@@ -150,6 +150,10 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-dl { align-self: center; margin-left: auto; padding: .12rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums;
   color: rgb(var(--acr)); background: rgba(var(--acr), .16); }
 .pl-tx { margin-top: .4rem; font-size: .74rem; font-weight: 500; color: rgba(255, 255, 255, .62); }
+.pl-mv + .pl-mv { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid rgba(255, 255, 255, .09); }
+.pl-mv .pl-tm { margin-top: .5rem; }
+.pl-mv + .pl-mv .pl-tm { margin-top: 0; }
+.pl-dl.sube { color: #4ade80; background: rgba(74, 222, 128, .16); } .pl-dl.baja { color: #fb923c; background: rgba(251, 146, 60, .16); }
 .pl-pb { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(var(--acr), .85); transform-origin: left;
   animation: pl-pb var(--ms, 9s) linear forwards; }
 @keyframes pl-pb { to { transform: scaleX(0); } }
@@ -178,7 +182,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 5;
+  const P = window.parent, D = P && P.document, V = 6;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -351,35 +355,58 @@ _JS = r"""
     try { const n = new N(a.titulo || 'Aviso', { body: a.texto || '', tag: a.id }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
   }
   const hora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  const num = s => parseFloat(String(s).replace(',', '.'));
-  const NUM = '([+-]?[0-9]+(?:[.,][0-9]+)?)';
-  const RE_LINEA = new RegExp('^(.+?): +(.+?) +' + NUM + ' *\u2192 *' + NUM + ' *$');
-  // Un cambio de línea llega como «BOS @ GS: Total 210.5 → 209.5» (o con campos partido / mercado / de / a). Devuelve null si no lo es.
+  const NUM = '([+\\u2212\\u2013-]?[0-9]+(?:[.,][0-9]+)?)';       // admite +, -, − (U+2212) y – (U+2013)
+  const RE_MOV = new RegExp('^(.+?) +' + NUM + ' *\\u2192 *' + NUM + ' *$');
+  const num = s => parseFloat(String(s).replace(/[\u2212\u2013]/g, '-').replace(',', '.'));
+  // Un cambio de línea llega como «BOS @ GS: Handicap local +8.5 → +7.5 · Total 210.5 → 209.5» (uno o varios mercados separados
+  // por « · »), o con campos partido / mercado / de / a. Devuelve null si no es un cambio de línea.
   function leerLinea(a) {
-    if (a.de !== undefined && a.a !== undefined) return { partido: String(a.partido || ''), mercado: String(a.mercado || 'Línea'), de: String(a.de), a: String(a.a) };
-    if (!(a.tipo === 'linea' || /l[ií]nea/i.test(String(a.titulo || '')))) return null;
-    const m = RE_LINEA.exec(String(a.texto || ''));
-    return m ? { partido: m[1], mercado: m[2], de: m[3], a: m[4] } : null;
+    let partido, movs = [];
+    if (a.de !== undefined && a.a !== undefined) { partido = String(a.partido || ''); movs = [{ mercado: String(a.mercado || 'Línea'), de: String(a.de), a: String(a.a) }]; }
+    else {
+      if (!(a.tipo === 'linea' || /l[ií]nea/i.test(String(a.titulo || '')))) return null;
+      const txt = String(a.texto || ''), i = txt.indexOf(': ');
+      if (i < 0) return null;
+      partido = txt.slice(0, i);
+      txt.slice(i + 2).split(' \u00B7 ').forEach(seg => { const m = RE_MOV.exec(seg.trim()); if (m) movs.push({ mercado: m[1], de: m[2], a: m[3] }); });
+    }
+    if (!movs.length) return null;
+    const pp = partido.split(' @ '), pv = partido.split(' vs ');       // «visita @ local» o «local vs visita»
+    const L = { partido, movs, local: '', visita: '' };
+    if (pp.length === 2) { L.visita = pp[0]; L.local = pp[1]; } else if (pv.length === 2) { L.local = pv[0]; L.visita = pv[1]; }
+    return L;
   }
   function cabecera(titulo) { const c = mk('div', 'pl-tk'); c.append(mk('span', '', titulo), mk('em', '', hora())); return c; }
-  function tarjetaLinea(L) {
-    const dn = num(L.a) - num(L.de), sube = dn > 0;
-    const t = mk('div', 'pl-toast pl-rica ' + (sube ? 'sube' : 'baja')), cuerpo = mk('div', 'pl-tb');
-    const par = mk('div', 'pl-tp'), pp = L.partido.split(' @ '), pv = L.partido.split(' vs ');
-    if (pp.length === 2) par.append(mk('span', 'pl-eq', pp[0]), mk('i', '', '@'), mk('span', 'pl-eq', pp[1]));
-    else if (pv.length === 2) par.append(mk('span', 'pl-eq', pv[0]), mk('i', '', 'vs'), mk('span', 'pl-eq', pv[1]));
-    else par.append(D.createTextNode(L.partido));
+  function explicar(m, L) {
+    const de = num(m.de), x = num(m.a), dn = x - de;
+    if (/^total/i.test(m.mercado)) return dn > 0 ? 'El mercado espera más puntos' : 'El mercado espera menos puntos';
+    let eq = null;
+    if (/local/i.test(m.mercado)) eq = L.local; else if (/visita/i.test(m.mercado)) eq = L.visita;
+    else { const t = /[A-Z]{2,5}$/.exec(m.mercado); eq = t && t[0]; }
+    if (!eq) return dn > 0 ? 'La línea sube' : 'La línea baja';
+    if (de < 0 && x > 0) return eq + ' deja de ser favorito';
+    if (de > 0 && x < 0) return eq + ' pasa a ser favorito';
+    return dn < 0 ? eq + ' gana terreno en la línea' : eq + ' pierde terreno en la línea';
+  }
+  function filaMov(m, L) {
+    const dn = num(m.a) - num(m.de), sube = dn > 0, w = mk('div', 'pl-mv');
+    const etiqueta = m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita');
     const fila = mk('div', 'pl-tm');
-    fila.append(mk('span', 'pl-mk', L.mercado), mk('span', 'pl-de', L.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', L.a),
-                mk('span', 'pl-dl', (sube ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(dn).toFixed(2))));
-    let txt;
-    if (/^total/i.test(L.mercado)) txt = sube ? 'El mercado espera más puntos' : 'El mercado espera menos puntos';
-    else {
-      const eq = /[A-Z]{2,4}$/.exec(L.mercado);
-      txt = eq ? (dn < 0 ? eq[0] + ' se perfila como más favorito' : eq[0] + ' pierde terreno como favorito') : (sube ? 'La línea sube' : 'La línea baja');
-    }
-    cuerpo.append(cabecera('Línea movida'), par, fila, mk('div', 'pl-tx', txt));
-    t.append(mk('div', 'pl-ti', sube ? '\uD83D\uDCC8' : '\uD83D\uDCC9'), cuerpo, mk('i', 'pl-pb'));
+    fila.append(mk('span', 'pl-mk', etiqueta), mk('span', 'pl-de', m.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', m.a),
+                mk('span', 'pl-dl ' + (sube ? 'sube' : 'baja'), (sube ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(dn).toFixed(2))));
+    w.append(fila, mk('div', 'pl-tx', explicar(m, L)));
+    return w;
+  }
+  function tarjetaLinea(L) {
+    const sig = L.movs.map(m => Math.sign(num(m.a) - num(m.de))), mismo = sig.every(x => x === sig[0]);
+    const t = mk('div', 'pl-toast pl-rica' + (mismo ? (sig[0] > 0 ? ' sube' : ' baja') : '')), cuerpo = mk('div', 'pl-tb');
+    const par = mk('div', 'pl-tp');
+    if (L.local && L.visita) par.append(mk('span', 'pl-eq', L.partido.indexOf(' @ ') > 0 ? L.visita : L.local), mk('i', '', L.partido.indexOf(' @ ') > 0 ? '@' : 'vs'),
+                                         mk('span', 'pl-eq', L.partido.indexOf(' @ ') > 0 ? L.local : L.visita));
+    else par.append(D.createTextNode(L.partido));
+    cuerpo.append(cabecera('Línea movida'), par);
+    L.movs.forEach(m => cuerpo.append(filaMov(m, L)));
+    t.append(mk('div', 'pl-ti', mismo ? (sig[0] > 0 ? '\uD83D\uDCC8' : '\uD83D\uDCC9') : '\uD83D\uDCCA'), cuerpo, mk('i', 'pl-pb'));
     return t;
   }
   function tarjetaGenerica(a) {
@@ -395,8 +422,9 @@ _JS = r"""
       const L = leerLinea(a);
       colocar(L ? tarjetaLinea(L) : tarjetaGenerica(a), 9000);
       sonar('alerta');
-      notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' · ' + L.partido : ''),
-                      texto: L.mercado + ' ' + L.de + ' \u2192 ' + L.a + ' (' + (num(L.a) > num(L.de) ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(num(L.a) - num(L.de)).toFixed(2)) + ')' } : a);
+      notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' \u00B7 ' + L.partido : ''),
+                      texto: L.movs.map(m => m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita') + ' ' + m.de + ' \u2192 ' + m.a
+                             + ' (' + (num(m.a) > num(m.de) ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(num(m.a) - num(m.de)).toFixed(2)) + ')').join(' \u00B7 ') } : a);
     });
     store.set('pl_alertas', JSON.stringify(vistas.slice(-300)));
   }
