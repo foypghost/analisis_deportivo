@@ -14,6 +14,7 @@ Uso (dentro de la ficha del jugador, en nba_jugadores.py o donde la dibujes):
 """
 import math
 import re
+from contextlib import contextmanager
 from html import escape as _e
 from statistics import median
 from urllib.parse import quote
@@ -23,7 +24,6 @@ import streamlit as st
 import estilos
 
 # Texto que se ve en el selector de estadística (la clave interna no cambia: sigue siendo la del box score)
-FICHA_VERSION = "fusion-2026-11-22"   # sirve para comprobar que la app carga ESTE archivo (ver instrucciones de reemplazo)
 ETIQ_RADIO = {"STL": "ROB"}
 
 NOMBRES = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "3PM": "Triples", "STL": "Robos", "BLK": "Tapones"}
@@ -168,7 +168,6 @@ def desglose_combinada(stat, series, n):
     return res if any(r is not None for r in res) else None
 
 
-_Z95 = 1.96              # intervalo de confianza del 95 %
 _PALIZA = 15             # diferencia final (pts) desde la que un partido cuenta como «paliza»: los titulares juegan menos
 _FRAC_POCOS_MIN = 0.7    # «pocos minutos»: menos del 70 % de los minutos medianos del jugador en la muestra
 _ESTADOS_OUT = {"out"}   # el resto de estados (Day-To-Day, Questionable...) se muestra como dudoso
@@ -251,8 +250,45 @@ def armar_partidos(historial, pa=None):
     return out
 
 
+def unificar_contexto(partidos, detalles, riv, n):
+    """Une `partidos` (filtros) y `detalles` (tooltips y marcas) en dos listas de n elementos, una por barra: (ctx, det).
+
+    ctx  {"local", "descanso", "titular", "gano", "margen", "min", "paliza"} para filtrar y marcar pocos minutos.
+    det  el detalle del tooltip, completado con la sede, el descanso y los minutos que solo venían en `partidos`.
+    Cada fuente se alinea con el final de la serie; si su largo no calza con n se descarta (mejor nada que datos de otro partido)."""
+    def _alinea(fuente):
+        lst = [d if isinstance(d, dict) else {} for d in (fuente or [])][-n:]
+        return lst if len(lst) == n else [{}] * n
+    pa, de = _alinea(partidos), _alinea(detalles)
+    ctxs, dets = [], []
+    for i in range(n):
+        p, d = pa[i], dict(de[i])
+        sede = d.get("sede") if d.get("sede") in ("Local", "Visita") else None
+        if sede is None and riv:
+            m = _RIVAL.match(riv[i][0].strip())
+            sede = None if not m else ("Local" if m.group(1) == "vs" else "Visita")
+        local = p.get("local") if p.get("local") is not None else (None if sede is None else sede == "Local")
+        desc = p.get("descanso") if p.get("descanso") is not None else d.get("descanso")
+        mins = p.get("min") if p.get("min") is not None else d.get("minutos")
+        gano = p.get("gano") if p.get("gano") is not None else d.get("gano")
+        ctxs.append({"local": local, "descanso": desc, "titular": p.get("titular"), "gano": gano,
+                     "margen": p.get("margen"), "min": mins, "paliza": p.get("paliza")})
+        if sede is None and local is not None:
+            d["sede"] = "Local" if local else "Visita"
+        elif sede is not None:
+            d["sede"] = sede
+        if d.get("descanso") is None and desc is not None:
+            d["descanso"] = int(desc) if float(desc).is_integer() else desc
+        elif isinstance(d.get("descanso"), float) and d["descanso"].is_integer():
+            d["descanso"] = int(d["descanso"])
+        if d.get("minutos") is None and mins is not None:
+            d["minutos"] = mins
+        dets.append(d)
+    return ctxs, dets
 
 
+_Z95 = 1.96              # intervalo de confianza del 95 %
+_MIN_FIABLE = 5          # con menos partidos válidos que estos, el % se marca como poco fiable
 _UMBRAL_SEGURA = 70      # una línea se considera «segura» si se cumplió en al menos este % de los partidos
 _PASOS_ESCALERA = 4      # la escalera muestra la línea actual ± este número de pasos de 1.0 (9 líneas en total)
 
@@ -350,7 +386,7 @@ def _corto_largo(r):
     return (str(r[0]), str(r[1])) if isinstance(r, (tuple, list)) and len(r) == 2 else (str(r), str(r))
 
 
-def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombres=None, ultimos=10, medios=False, buscador=None, escudo=None, logo_equipo=None, ventanas=None, historico=None, simulacion=None, detalles=None, partidos=None, proximo=None, **_otros):
+def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombres=None, ultimos=10, medios=False, buscador=None, escudo=None, logo_equipo=None, ventanas=None, historico=None, simulacion=None, detalles=None, partidos=None, proximo=None):
     """Dibuja la tarjeta. `series` = {"PTS": [valores], ...}, del partido más antiguo al más reciente.
 
     nombres   {sigla: nombre largo}; por defecto los de la NBA. Si el nombre largo es igual a la sigla, se muestra una vez.
@@ -372,20 +408,19 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
               barra: {"fecha": "2026-03-12", "rival": "Orlando Magic", "sede": "Local"/"Visita", "resultado": "Victoria 112–105",
               "gano": True/False, "minutos": 34.5, "fase": "Playoffs", "descanso": 0}. Todas las claves son opcionales.
               «sede» y «descanso» (días de descanso; 0 = back-to-back) alimentan las marcas discretas bajo cada barra: punto
-              lleno = local, anillo = visita, «B2B» = back-to-back. Sin «sede» se deduce de «vs» / «@» en el rival. Sin ella, el tooltip muestra
+              lleno = local, anillo = visita, «BTB» = back-to-back. Sin «sede» se deduce de «vs» / «@» en el rival. Sin ella, el tooltip muestra
               solo el rival, el valor y la diferencia con la línea.
-    simulacion opcional, función (estadística, línea, mas) -> % simulado del próximo partido (o None). Con ella, el encabezado
-              muestra «Historial 47 % · Simulación 52 %» y se ve de un vistazo si el historial y la proyección coinciden.
-
-    partidos  opcional, lista del más antiguo al más reciente con los últimos partidos del jugador (alineada con el final de cada
-              serie): {"local": bool, "descanso": días, "titular": bool, "gano": bool, "margen": pts del equipo, "min": minutos,
-              "paliza": bool opcional}. Cualquier dato puede faltar (None). Activa los filtros de contexto (sede, descanso, rol,
-              resultado, paliza) y la marca bajo cada barra de los partidos con pocos minutos. `armar_partidos(historial, pa)`
+    partidos  opcional, lista alineada con el final de las series (un dict por partido) para el CONTEXTO DEL PARTIDO:
+              {"local": bool, "descanso": días, "titular": bool, "gano": bool, "margen": pts del equipo, "min": minutos,
+              "paliza": bool opcional}. Todo puede faltar (None). Activa los filtros (sede, descanso, rol, resultado, paliza: se
+              aplican a barras, promedio, %, ponderado y escalera) y la marca ● bajo cada barra de un partido con pocos minutos.
+              Se combina con `detalles` (la sede, el descanso y los minutos se toman de donde estén). `armar_partidos(historial, pa)`
               la construye desde los DataFrames de nba_extra.
     proximo   opcional, {"rival": "MIA", "sede": "vs"|"@", "concede": {estadística: {"valor", "liga", "rank"}},
               "ritmo": {"valor", "liga", "rank"}, "bajas": [{"Jugador", "Estado", "Lesión"}], "bajas_equipo": [...]}.
-              Dibuja el panel «Próximo rival»: cuánto concede de la estadística elegida, su ritmo y las bajas (Out y Day-To-Day).
-              (Cualquier otro parámetro desconocido se ignora, para que un nba_jugadores más nuevo no rompa la tarjeta.)
+              Panel «Próximo rival»: cuánto concede de la estadística elegida, su ritmo y las bajas (Out y Day-To-Day).
+    simulacion opcional, función (estadística, línea, mas) -> % simulado del próximo partido (o None). Con ella, el encabezado
+              muestra «Historial 47 % · Simulación 52 %» y se ve de un vistazo si el historial y la proyección coinciden.
 
     Además de las barras, la tarjeta muestra: el rango probable del porcentaje (Wilson 95 %), la tendencia en todas las
     ventanas a la vez y la escalera de líneas (qué % habría con la línea ±4).
@@ -412,6 +447,57 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     with caja:
         _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo, logo_equipo, ventanas, historico, simulacion, detalles, partidos, proximo)
     st.caption("La frecuencia es histórica (cuántas veces cumplió la línea), no una predicción del partido de hoy.")
+
+
+_CSS_ESQUELETO = """
+<style>
+@keyframes fl-sk-brilla { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.fl-sk { position: relative; border-radius: 26px; padding: 1.4rem 1.6rem 1.2rem; margin: .4rem 0 .6rem; overflow: hidden;
+  background: radial-gradient(760px 320px at 0% 0%, rgba(99,102,241,.40), transparent 62%),
+              radial-gradient(700px 360px at 100% 100%, rgba(139,92,246,.32), transparent 62%),
+              linear-gradient(160deg, #0f172a 0%, #1e1b4b 55%, #2b1d66 100%);
+  border: 1px solid rgba(165,180,252,.24); box-shadow: 0 26px 60px -20px rgba(30,27,75,.65), 0 2px 0 rgba(255,255,255,.07) inset; }
+.fl-sk .b { display: block; border-radius: 12px; background: linear-gradient(100deg, rgba(255,255,255,.06) 30%, rgba(255,255,255,.2) 50%, rgba(255,255,255,.06) 70%);
+  background-size: 250% 100%; animation: fl-sk-brilla 1.5s ease-in-out infinite; }
+.fl-sk .fila { display: flex; gap: 14px; align-items: flex-end; margin-bottom: 1.1rem; }
+.fl-sk .barras { display: flex; align-items: flex-end; gap: 8px; height: 150px; margin-top: 1.4rem; }
+.fl-sk .barras .b { flex: 1; border-radius: 9px; }
+@media (prefers-reduced-motion: reduce) { .fl-sk .b { animation: none; } }
+</style>
+"""
+
+
+def _html_esqueleto():
+    alturas = (82, 78, 55, 60, 50, 66, 80, 72, 68, 80)
+    barras = "".join(f'<i class="b" style="height:{h}%;animation-delay:{i * .08:.2f}s"></i>' for i, h in enumerate(alturas))
+    return (_CSS_ESQUELETO + '<div class="fl-sk" role="status" aria-live="polite" aria-busy="true" aria-label="Cargando los partidos">'
+            '<div class="fila"><i class="b" style="flex:3.6;height:96px"></i><i class="b" style="flex:3.9;height:96px"></i><i class="b" style="flex:2;height:96px"></i></div>'
+            '<div class="fila"><i class="b" style="width:170px;height:42px"></i><i class="b" style="width:120px;height:42px"></i><i class="b" style="width:120px;height:42px"></i></div>'
+            '<i class="b" style="width:min(60%,420px);height:44px;margin-bottom:.7rem"></i>'
+            '<i class="b" style="width:min(30%,220px);height:20px;margin-bottom:1.6rem"></i>'
+            '<div class="fila" style="justify-content:space-between"><i class="b" style="width:150px;height:70px"></i><i class="b" style="width:190px;height:70px"></i></div>'
+            f'<div class="barras">{barras}</div></div>')
+
+
+def esqueleto():
+    """Dibuja una tarjeta «fantasma» con brillo (mismas proporciones que la real). Para usar con un st.empty(); mejor, con cargando()."""
+    st.markdown(_html_esqueleto(), unsafe_allow_html=True)
+
+
+@contextmanager
+def cargando():
+    """Mientras dura el bloque, muestra el esqueleto en el lugar donde luego irá la tarjeta; al terminar (o fallar) lo quita.
+
+        with ficha_linea.cargando():
+            historial = pedir_partidos(...)     # lo lento
+        ficha_linea.render(...)
+    """
+    hueco = st.empty()
+    hueco.markdown(_html_esqueleto(), unsafe_allow_html=True)
+    try:
+        yield
+    finally:
+        hueco.empty()
 
 
 _CSS_CAJA = """
@@ -516,7 +602,151 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-barras.sigue-b .corte { animation: fl-mueve-b .6s cubic-bezier(.22, 1, .36, 1) both; }
 .__C__ .fl-barras.sigue-a .fl-b { animation: fl-alt-a .6s cubic-bezier(.22, 1, .36, 1) both; }
 .__C__ .fl-barras.sigue-b .fl-b { animation: fl-alt-b .6s cubic-bezier(.22, 1, .36, 1) both; }
+/* Entrada de las barras: crecen desde la base, de izquierda a derecha (el retraso de cada una ya va en su style: i * .04 s).
+   Solo cuando NO hay sigue-a/b (primera pintura o cambio de estadística/ventana); al mover la línea mandan fl-alt-a/b.
+   fill-mode «backwards»: al terminar no deja un transform fijo, así el :hover (elevar la barra) sigue funcionando. */
+@keyframes fl-crece { from { transform: scaleY(0); opacity: 0; } 60% { opacity: 1; } to { transform: scaleY(1); opacity: 1; } }
+.__C__ .fl-barras:not(.sigue-a):not(.sigue-b) .fl-b { transform-origin: 50% 100%; animation: fl-crece .6s cubic-bezier(.22, 1, .36, 1) backwards; }
 @media (prefers-reduced-motion: reduce) { .__C__ .fl-barras .corte, .__C__ .fl-barras .fl-b { animation: none !important; } }
+/* Resaltado al pasar el mouse (o enfocar con el teclado): la barra activa se enciende y las demás se atenúan.
+   Sin :has() (navegadores antiguos) simplemente no se atenúan; la barra activa sigue elevándose. */
+.__C__ .fl-b { transition: transform .2s ease, filter .25s ease, opacity .25s ease; }
+.__C__ .fl-b:hover, .__C__ .fl-b:focus { filter: brightness(1.14) saturate(1.12); }
+.__C__ .fl-barras:has(.fl-b:hover, .fl-b:focus) .fl-b:not(:hover):not(:focus) { opacity: .4; filter: saturate(.6); }
+
+/* Medidor del %: se llena de izquierda a derecha y un brillo lo recorre de vez en cuando. */
+@keyframes fl-llena { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes fl-brilla { 0%, 55% { transform: translateX(-130%) skewX(-20deg); } 100% { transform: translateX(380%) skewX(-20deg); } }
+.__C__ .fl-meter i { position: relative; overflow: hidden; transform-origin: left center; animation: fl-llena 1s cubic-bezier(.22, 1, .36, 1) .2s backwards;
+  box-shadow: 0 0 12px rgba(74, 222, 128, .45); }
+.__C__ .fl-meter i::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .65), transparent); animation: fl-brilla 3.4s ease-in-out 1.3s infinite; }
+@media (prefers-reduced-motion: reduce) { .__C__ .fl-meter i, .__C__ .fl-meter i::after { animation: none !important; } .__C__ .fl-b { transition: none; } }
+/* Chip de la línea: pulso suave con box-shadow (el chip ya usa transform para centrarse, por eso no se escala). */
+@keyframes fl-pulso-chip { 0%, 100% { box-shadow: 0 0 0 0 rgba(165, 180, 252, .55); } 50% { box-shadow: 0 0 0 7px rgba(165, 180, 252, 0); } }
+.__C__ .fl-barras .corte .chip { animation: fl-pulso-chip 2.6s ease-in-out infinite; }
+
+/* Foto: flotación mínima (4 px, 7 s). */
+@keyframes fl-flota { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.__C__ .fl-foto { animation: fl-flota 7s ease-in-out infinite; will-change: transform; }
+
+/* Número grande de la línea: entrada suave al cargar y un «pop» breve cada vez que cambia la línea
+   (a y b se alternan, igual que en las barras, para que la animación se reinicie aunque el elemento se reutilice). */
+@keyframes fl-num-entra { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes fl-num-a { 0% { transform: scale(1.08); filter: brightness(1.35); } 100% { transform: none; filter: none; } }
+@keyframes fl-num-b { 0% { transform: scale(1.08); filter: brightness(1.35); } 100% { transform: none; filter: none; } }
+.__C__ .fl-linea { transform-origin: left center; animation: fl-num-entra .6s cubic-bezier(.22, 1, .36, 1) backwards; }
+.__C__ .fl:has(.fl-barras.sigue-a) .fl-linea { animation: fl-num-a .35s ease-out; }
+.__C__ .fl:has(.fl-barras.sigue-b) .fl-linea { animation: fl-num-b .35s ease-out; }
+@media (prefers-reduced-motion: reduce) { .__C__ .fl-barras .corte .chip, .__C__ .fl-foto, .__C__ .fl-linea { animation: none !important; } }
+/* Veredicto «Superó la línea en 7 de 10»: punto vivo cuando está en verde (clase .v). En rojo/neutro no lleva punto. */
+@keyframes fl-punto { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+.__C__ .fl-cab span.v::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: .5rem; border-radius: 50%; vertical-align: middle;
+  background: #4ade80; box-shadow: 0 0 8px #4ade80; animation: fl-punto 1.6s ease-in-out infinite; }
+
+/* Barras que superan la línea: halo verde sutil (las «borde» conservan su resplandor propio).
+   Las que no la superan: algo más apagadas (sin opacity, que ya usa el resaltado al pasar el mouse). */
+.__C__ .fl-b.ok:not(.borde) { box-shadow: 0 8px 22px -10px rgba(74, 222, 128, .55); }
+/* (las que no superan la línea van en rojo: ver «No superó en rojo» más abajo) */
+
+/* ===== Ajustes finos de alineación y legibilidad ===== */
+
+/* 1. Etiquetas LADO / LÍNEA / CUOTA (y las de los demás grupos): misma altura exacta, con o sin el icono «?» de ayuda,
+      para que queden en la misma línea y los controles de abajo (42 px) arranquen a la misma altura. */
+.__C__.__C__ [data-testid="stWidgetLabel"] { height: 1.25rem; min-height: 1.25rem; margin-bottom: .3rem; display: flex; align-items: center; }
+.__C__.__C__ [data-testid="stWidgetLabel"] p, .__C__.__C__ [data-testid="stWidgetLabel"] label { margin: 0 !important; line-height: 1.25rem !important; }
+.__C__.__C__ [data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"], .__C__.__C__ [data-testid="stTooltipHoverTarget"] { display: inline-flex; align-items: center; height: 1.25rem; }
+.__C__ [data-testid="stTooltipIcon"] svg { color: rgba(255, 255, 255, .7) !important; }   /* el «?» de la cuota también se lee */
+
+/* 2. HISTORIAL y SIMULACIÓN: los dos números comparten la misma línea base (la de la última línea de cada bloque),
+      aunque uno sea más grande. Si el navegador no entiende «last baseline», queda el alineado abajo de siempre. */
+.__C__ .fl-duo { align-items: flex-end; align-items: last baseline; }
+.__C__ .fl-d b { display: block; line-height: 1; }
+
+/* 3. Hueco bajo el nombre: con foto, el bloque «MÁS DE 30.5» se centra en la altura que deja libre la foto
+      en vez de quedarse pegado abajo, lejos del nombre. (En móvil no hay hueco: se deja como estaba.) */
+@media (min-width: 641px) {
+  .__C__ .fl:has(.fl-foto) .fl-fila { align-items: center; }
+}
+
+/* 4. Chip de la línea: ya no se sale por la derecha. En pantallas estrechas pasa a ir justo encima de la raya, pegado al borde. */
+.__C__ .fl-barras .corte .chip { right: -12px; }
+@media (max-width: 640px) {
+  .__C__ .fl-barras .corte .chip { right: 0; top: 0; transform: translateY(-115%); }
+}
+
+/* 5. Cuota: el valor de ejemplo (1.91) y lo que se escribe tienen más contraste. */
+.__C__.__C__.__C__ [data-testid="stTextInput"] input { color: #fff !important; }
+.__C__.__C__.__C__ [data-testid="stTextInput"] input::placeholder { color: rgba(255, 255, 255, .62) !important; opacity: 1 !important; font-weight: 600; }
+
+/* ===== Chip +EV ===== */
+.__C__ .fl-tags { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+@keyframes fl-latido-ev { 0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .5); } 50% { box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); } }
+.__C__ .fl-ev { font-size: .68rem; font-weight: 800; letter-spacing: .08em; padding: .2rem .6rem; border-radius: 999px; cursor: help; white-space: nowrap;
+  color: #052e16; background: linear-gradient(135deg, #86efac, #4ade80); animation: fl-latido-ev 2.4s ease-in-out infinite; }
+.__C__ .fl-ev.parcial { color: #422006; background: linear-gradient(135deg, #fde68a, #fbbf24); box-shadow: 0 0 14px rgba(251, 191, 36, .4); animation: none; }
+
+/* ===== Robustez: aviso de pocos partidos, foco visible y contraste ===== */
+.__C__ .fl-aviso { display: flex; align-items: flex-start; gap: .55rem; margin: .1rem 0 1rem; padding: .55rem .85rem; border-radius: 12px;
+  font-size: .8rem; line-height: 1.4; color: #fde68a; background: rgba(251, 191, 36, .12); border: 1px solid rgba(251, 191, 36, .38); }
+.__C__ .fl-aviso::before { content: "⚠"; flex: none; line-height: 1.4; }
+.__C__ .fl-aviso b { color: #fef3c7; }
+.__C__ .fl-pct small.fl-ic.poco, .__C__ .fl-pct small.fl-ic.poco b { color: #fde68a; }
+.__C__ .fl:has(.fl-aviso) .fl-pct b { text-decoration: underline dotted rgba(251, 191, 36, .75); text-underline-offset: 7px; }
+
+/* Teclado: las barras eran enfocables pero sin indicador (outline: none). Ahora se ve cuál está activa. */
+.__C__ .fl-b:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 3px; }
+
+/* Contraste (texto pequeño sobre el fondo índigo; WCAG AA pide 4.5:1). El blanco al 50 % da ~3.7:1 en la zona más clara
+   del degradado; al 70 % o más da ≥ 5.5:1. Los cuadritos de la leyenda también ganan borde para verse sin depender del color. */
+.__C__ .fl-cab { color: rgba(255, 255, 255, .74); }
+.__C__ .fl-cl { color: rgba(255, 255, 255, .78); }
+.__C__ .fl-kc.no { background: rgba(255, 255, 255, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6); }
+.__C__ .fl-kc.push { border-color: rgba(255, 255, 255, .7); }
+.__C__ .fl-pct small.fl-ic, .__C__ .fl-pct small.fl-pd { color: rgba(255, 255, 255, .72); }
+.__C__ .fl-pct small.fl-dl { color: rgba(255, 255, 255, .7); }
+.__C__ .fl-leg { color: rgba(255, 255, 255, .74); }
+.__C__ .fl-b:not(.ok):not(.stk) .df, .__C__ .fl-b.stk:not(.ok) .tot .df { color: rgba(226, 232, 255, .88); }
+
+/* ===== Marcas de sede y BTB: más claras bajo los equipos y leyenda en «píldoras» ===== */
+/* Bajo cada escudo: punto + letra (L / V) y chip BTB; si no caben (muchos partidos o móvil) se ve solo el punto */
+.__C__.__C__ .fl-riv span.fl-mk { flex-wrap: wrap; row-gap: 2px; column-gap: 5px; }
+.__C__.__C__ .fl-riv span.fl-mkp { display: inline-flex; flex: none; width: auto; align-items: center; gap: 3px; overflow: visible; white-space: nowrap;
+  font-size: .6rem; line-height: 1; color: rgba(224, 231, 255, .92); }
+.__C__.__C__ .fl-riv span.fl-mkp b { font-weight: 800; letter-spacing: .06em; font-size: .6rem; color: inherit; }
+.__C__.__C__ .fl-riv.denso span.fl-mkp b, .__C__.__C__ .fl-riv.medio span.fl-mkp b { display: none; }
+@media (max-width: 640px) { .__C__.__C__ .fl-riv span.fl-mkp b { display: none; } }
+
+/* Leyenda del eje: cada marca en una píldora con borde fino */
+.__C__ .fl-lg { gap: 8px; color: rgba(255, 255, 255, .78); }
+.__C__ .fl-lg .fl-k { gap: 6px; padding: .16rem .6rem; border-radius: 999px; background: rgba(165, 180, 252, .1); border: 1px solid rgba(165, 180, 252, .3);
+  color: #e0e7ff; cursor: help; }
+.__C__ .fl-lg .fl-k b { font-weight: 800; letter-spacing: .1em; font-size: .62rem; }
+.__C__ .fl-lg .fl-k.btb { padding: 0; background: none; border: 0; }
+.__C__.__C__ .fl-lg .fl-b2b { font-size: .6rem; padding: .16rem .6rem; border-radius: 999px; line-height: 1.2; border: 1px solid rgba(251, 191, 36, .4); }
+.__C__ .fl-eje { color: rgba(255, 255, 255, .62); }
+
+/* ===== No superó en rojo ===== */
+/* Barras simples que no cumplen: mismo estilo que las verdes pero en rojo (también las «borde», que traían un gris más claro) */
+.__C__.__C__ .fl-b:not(.ok):not(.push):not(.stk) { background: linear-gradient(180deg, #fca5a5 0%, #f87171 100%); color: #450a0a; border: 0;
+  box-shadow: 0 8px 22px -10px rgba(248, 113, 113, .5); }
+.__C__.__C__ .fl-b:not(.ok):not(.push):not(.stk) .df { color: rgba(69, 10, 10, .78); }
+/* Combinadas (barras apiladas): los segmentos conservan su color por componente; solo la diferencia sobre la barra pasa a rojo */
+.__C__.__C__ .fl-b.stk:not(.ok) .tot .df { color: #fca5a5; }
+/* Leyenda, veredicto, ponderado y tooltip */
+.__C__.__C__ .fl-kc.no { background: linear-gradient(180deg, #fca5a5, #f87171); box-shadow: none; }
+.__C__.__C__ .fl-cab .r { color: #fca5a5; }
+.__C__.__C__ .fl-pct small.fl-pd b.r { color: #fca5a5; }
+.__C__.__C__ .tt .tt-v.no span { color: #fca5a5; }
+
+/* Movimiento reducido: todo el panel queda estático (las animaciones terminan al instante en su estado final). */
+@media (prefers-reduced-motion: reduce) {
+  .__C__ *, .__C__ *::before, .__C__ *::after { animation-duration: .001ms !important; animation-delay: 0s !important;
+    animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+
+
+
 /* Barras justo al borde de la línea (la superan o se quedan cortas por solo 0,5): un tono algo más luminoso, un destello fino
    en el borde superior y un resplandor suave que cae por debajo, como una barra «elevada». Sin bordes ni cambios en las demás. */
 .__C__ .fl-b.borde { position: relative; z-index: 1; }
@@ -626,15 +856,37 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-leg .k.pts i { background: #4ade80; } .__C__ .fl-leg .k.reb i { background: #38bdf8; } .__C__ .fl-leg .k.ast i { background: #a78bfa; }
 
 /* Valor frente a la cuota */
-.__C__ .fl-val { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
-.__C__ .fl-vc { padding: .6rem .6rem .65rem; border-radius: 12px; background: rgba(255, 255, 255, .06); text-align: center; }
-.__C__ .fl-vc small { display: block; font-size: .64rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
-.__C__ .fl-vc b { display: block; margin: .2rem 0 .1rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.3rem; font-weight: 800;
-  letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.__C__ .fl-vc em { display: block; font-style: normal; font-size: .7rem; font-weight: 600; color: rgba(255, 255, 255, .6); }
-.__C__ .fl-vc span { display: block; margin-top: .15rem; font-size: .66rem; color: rgba(255, 255, 255, .42); }
-.__C__ .fl-vc.v { background: rgba(74, 222, 128, .10); } .__C__ .fl-vc.v b { color: #4ade80; }
-.__C__ .fl-vc.r { background: rgba(248, 113, 113, .09); } .__C__ .fl-vc.r b { color: #f87171; }
+.__C__ .fl-vh { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .55rem; }
+.__C__ .fl-vh b { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.02rem; font-weight: 800; letter-spacing: -.01em; }
+.__C__ .fl-vh.v b { color: #4ade80; } .__C__ .fl-vh.r b { color: #f87171; } .__C__ .fl-vh.n b { color: rgba(255, 255, 255, .88); }
+.__C__ .fl-vh span { font-size: .72rem; color: rgba(255, 255, 255, .5); font-variant-numeric: tabular-nums; }
+.__C__ .fl-vt { border-radius: 12px; background: rgba(255, 255, 255, .05); overflow: hidden; }
+.__C__ .fl-vr { display: grid; grid-template-columns: 1fr auto 6.5rem; align-items: center; gap: .5rem; padding: .5rem .75rem;
+  font-size: .8rem; font-variant-numeric: tabular-nums; border-top: 1px solid rgba(255, 255, 255, .06); }
+.__C__ .fl-vr:first-child { border-top: 0; }
+.__C__ .fl-vr.hd { padding: .4rem .75rem; font-size: .6rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: rgba(255, 255, 255, .42); }
+.__C__ .fl-vr > span:not(:first-child) { text-align: right; }
+.__C__ .fl-vr > span:first-child { font-weight: 600; color: rgba(255, 255, 255, .82); }
+.__C__ .fl-vr .d { font-weight: 700; color: rgba(255, 255, 255, .6); }
+.__C__ .fl-vr.v .d { color: #4ade80; } .__C__ .fl-vr.r .d { color: #f87171; }
+.__C__ .fl-vr .m { color: rgba(255, 255, 255, .55); }
+
+/* Contexto del partido: marca de pocos minutos bajo cada barra, filtros y próximo rival */
+.__C__ .fl-mins { display: flex; gap: 8px; margin-top: .3rem; height: .7rem; }
+.__C__ .fl-mins.medio { gap: 6px; } .__C__ .fl-mins.denso { gap: 4px; }
+.__C__ .fl-mins span { flex: 1; text-align: center; font-size: .6rem; line-height: .7rem; color: #fbbf24; cursor: help; }
+.__C__ .fl-filtros-nota { margin: .2rem 0 .5rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
+.__C__ .fl-filtros-nota b { color: #fbbf24; }
+.__C__ .fl-px { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .09); }
+.__C__ .fl-px-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.__C__ .fl-pt { padding: .55rem .6rem; border-radius: 12px; background: rgba(255, 255, 255, .06); text-align: center; }
+.__C__ .fl-pt small { display: block; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-pt b { display: block; margin: .15rem 0 .05rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.__C__ .fl-pt em { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-pt.v b { color: #4ade80; } .__C__ .fl-pt.r b { color: #f87171; }
+.__C__ .fl-bajas { margin-top: .6rem; font-size: .76rem; color: rgba(255, 255, 255, .55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.__C__ .fl-bj { padding: .15rem .55rem; border-radius: 999px; background: rgba(248, 113, 113, .16); color: #fca5a5; font-weight: 600; cursor: help; }
+.__C__ .fl-bj.dtd { background: rgba(251, 191, 36, .16); color: #fcd34d; }
 
 /* Panel de análisis: tendencia por ventana y escalera de líneas */
 .__C__ .fl-an { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .09); }
@@ -683,73 +935,6 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-kc.ok { background: linear-gradient(180deg, #86efac, #4ade80); }
 .__C__ .fl-kc.no { background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
 .__C__ .fl-kc.push { border: 1.5px dashed rgba(255, 255, 255, .5); }
-
-/* Contexto del partido: marca de pocos minutos bajo cada barra, filtros y próximo rival */
-.__C__ .fl-mins { display: flex; gap: 8px; margin-top: .3rem; height: .7rem; }
-.__C__ .fl-mins.medio { gap: 6px; } .__C__ .fl-mins.denso { gap: 4px; }
-.__C__ .fl-mins span { flex: 1; text-align: center; font-size: .6rem; line-height: .7rem; color: #fbbf24; cursor: help; }
-.__C__ .fl-b.poco { opacity: .62; }
-.__C__ .fl-filtros-nota { margin: .2rem 0 .5rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
-.__C__ .fl-filtros-nota b { color: #fbbf24; }
-.__C__ .fl-px { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .09); }
-.__C__ .fl-px-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.__C__ .fl-pt { padding: .55rem .6rem; border-radius: 12px; background: rgba(255, 255, 255, .06); text-align: center; }
-.__C__ .fl-pt small { display: block; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
-.__C__ .fl-pt b { display: block; margin: .15rem 0 .05rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.__C__ .fl-pt em { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
-.__C__ .fl-pt.v b { color: #4ade80; } .__C__ .fl-pt.r b { color: #f87171; }
-.__C__ .fl-bajas { margin-top: .6rem; font-size: .76rem; color: rgba(255, 255, 255, .55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.__C__ .fl-bj { padding: .15rem .55rem; border-radius: 999px; background: rgba(248, 113, 113, .16); color: #fca5a5; font-weight: 600; cursor: help; }
-.__C__ .fl-bj.dtd { background: rgba(251, 191, 36, .16); color: #fcd34d; }
-
-/* Panel de análisis: tendencia por ventana y escalera de líneas */
-.__C__ .fl-an { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .09); }
-.__C__ .fl-an-t { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; margin: .2rem 0 .55rem;
-  font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
-.__C__ .fl-an-t span { font-weight: 600; letter-spacing: .04em; text-transform: none; color: rgba(255, 255, 255, .42); }
-.__C__ .fl-tend { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(74px, 1fr); gap: 8px; overflow-x: auto; margin-bottom: 1.1rem; padding-bottom: 2px; }
-.__C__ .fl-tc { position: relative; padding: .55rem .6rem .7rem; border-radius: 12px; background: rgba(255, 255, 255, .06); text-align: center; overflow: hidden; }
-.__C__ .fl-tc.act { background: rgba(165, 180, 252, .16); }
-.__C__ .fl-tc small { display: block; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
-.__C__ .fl-tc b { display: block; margin: .15rem 0 .05rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.__C__ .fl-tc em { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
-.__C__ .fl-tc i { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 0 0; background: rgba(255, 255, 255, .35); }
-.__C__ .fl-tc.v b, .__C__ .fl-lc.v b { color: #4ade80; } .__C__ .fl-tc.v i, .__C__ .fl-lc.v i { background: #4ade80; }
-.__C__ .fl-tc.r b, .__C__ .fl-lc.r b { color: #f87171; } .__C__ .fl-tc.r i, .__C__ .fl-lc.r i { background: #f87171; }
-.__C__ .fl-lad { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(52px, 1fr); gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.__C__ .fl-lc { position: relative; padding: .45rem .3rem .6rem; border-radius: 10px; background: rgba(255, 255, 255, .05); text-align: center; overflow: hidden; }
-.__C__ .fl-lc.act { background: rgba(165, 180, 252, .2); box-shadow: inset 0 0 0 1px rgba(165, 180, 252, .55); }
-.__C__ .fl-lc small { display: block; font-size: .7rem; font-weight: 700; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
-.__C__ .fl-lc.act small { color: #fff; }
-.__C__ .fl-lc b { display: block; margin-top: .1rem; font-size: .95rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.__C__ .fl-lc i { position: absolute; left: 0; right: 0; bottom: 0; width: auto !important; opacity: .18; border-radius: 0; background: rgba(255, 255, 255, .5); pointer-events: none; }
-.__C__ .fl-an-nota { margin-top: .6rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
-.__C__ .fl-an-nota b { color: rgba(255, 255, 255, .88); }
-.__C__ .fl-barras.medio { gap: 6px; } .__C__ .fl-barras.denso { gap: 4px; }
-.__C__ .fl-barras.denso .fl-b { font-size: .74rem; border-radius: 7px; }
-.__C__ .fl-riv.medio { gap: 6px; } .__C__ .fl-riv.denso { gap: 4px; }
-.__C__ .fl-riv.denso span.fl-esc i { font-size: .55rem; letter-spacing: .02em; }
-@media (max-width: 900px) {
-  .__C__ .fl-riv.denso span.fl-esc i, .__C__ .fl-riv.medio span.fl-esc i { display: none; }
-  .__C__ .fl-riv.denso span.fl-esc img { width: clamp(12px, 92%, 28px); padding: 2px; }
-  .__C__ .fl-barras.denso .fl-b { font-size: .6rem; }
-}
-
-/* escudo del equipo del jugador, junto al texto de contexto */
-.__C__ .fl-ctx.fl-ctx-logo { display: flex; align-items: center; gap: .6rem; }
-.__C__ .fl-ctx .fl-logo-eq { width: 30px; height: 30px; flex: none; object-fit: contain; padding: 3px; border-radius: 50%;
-  background: rgba(255,255,255,.94); box-shadow: 0 4px 10px rgba(2,6,23,.35), inset 0 0 0 1px rgba(15,23,42,.06); }
-
-/* escudos de los rivales bajo cada barra */
-.__C__ .fl-riv { align-items: flex-start; margin-top: .55rem !important; }
-.__C__ .fl-riv span.fl-esc { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
-.__C__ .fl-riv span.fl-esc img { width: clamp(20px, 78%, 34px); aspect-ratio: 1; object-fit: contain; padding: 3px; border-radius: 50%;
-  background: rgba(255,255,255,.94); box-shadow: 0 4px 10px rgba(2,6,23,.35), inset 0 0 0 1px rgba(15,23,42,.06);
-  transition: transform .2s ease; }
-.__C__ .fl-riv span.fl-esc:hover img { transform: translateY(-2px) scale(1.06); }
-.__C__ .fl-riv span.fl-esc i { font-style: normal; font-size: .6rem; font-weight: 700; letter-spacing: .06em; white-space: nowrap;
-  color: rgba(205,213,245,.62); }
-@media (max-width: 640px) { .__C__ .fl-riv span.fl-esc i { font-size: .5rem; letter-spacing: 0; } }
 
 /* Eje de tiempo y marcas de contexto (local / visita / back-to-back) */
 .__C__ .fl-eje { display: flex; align-items: center; gap: .6rem; margin-top: .65rem; font-size: .62rem; font-weight: 700;
@@ -811,43 +996,43 @@ _RIVAL = re.compile(r"^(vs|@)\s+([A-Za-z]{2,5})$")
 
 
 def _html_marcas(sede, descanso):
-    """Marcas discretas bajo el escudo: punto lleno = local, anillo = visita, «B2B» = back-to-back."""
+    """Marcas discretas bajo el escudo: punto lleno + «L» = local, anillo + «V» = visita, «BTB» = back-to-back."""
     partes = []
     if sede == "Local":
-        partes.append('<span class="fl-sd l" title="Local"></span>')
+        partes.append('<span class="fl-mkp" title="Local"><span class="fl-sd l"></span><b>L</b></span>')
     elif sede == "Visita":
-        partes.append('<span class="fl-sd v" title="Visita"></span>')
+        partes.append('<span class="fl-mkp" title="Visita"><span class="fl-sd v"></span><b>V</b></span>')
     if descanso == 0:
-        partes.append('<span class="fl-b2b" title="Back-to-back: jugó el día anterior">B2B</span>')
+        partes.append('<span class="fl-b2b" title="Back-to-back: jugó el día anterior">BTB</span>')
     return f'<span class="fl-mk">{"".join(partes)}</span>' if partes else ""
 
 
-def _etiqueta_rival(corto, largo, escudo, marcas=""):
-    """Una columna bajo la barra: escudo en una chapa clara, y debajo la sede y la sigla (más las marcas). Sin escudo, solo el texto."""
-    m = _RIVAL.match(corto.strip())
-    url = _url_segura(escudo(m.group(2))) if (escudo and m) else ""
-    if not url:
-        if marcas:
-            return f'<span class="fl-esc" title="{_e(largo)}"><i>{_e(corto)}</i>{marcas}</span>'
-        return f"<span>{_e(corto)}</span>"
-    return (f'<span class="fl-esc" title="{_e(largo)}"><img src="{_e(url)}" alt="{_e(m.group(2))}" loading="lazy">'
-            f'<i>{_e(m.group(1))} {_e(m.group(2).upper())}</i>{marcas}</span>')
-
-
 def _tile_vs(titulo, d, mas, unidad=""):
-    """Casilla «valor del rival frente al promedio de la liga»: verde si favorece al lado elegido, rojo si lo perjudica."""
+    """Casilla del próximo rival: verde si favorece al lado elegido, rojo si lo perjudica.
+
+    d = {"valor", "liga"?, "rank"?, "rel"?, "nota"?}. Con "rel": True el valor ya es una diferencia en % frente al promedio
+    (p. ej. +4 = concede un 4 % más); si no, se compara con "liga" (promedio de la liga)."""
     if not isinstance(d, dict) or d.get("valor") is None:
         return ""
     v, liga, rank = float(d["valor"]), d.get("liga"), d.get("rank")
     sub, cl = [], ""
-    if liga is not None:
-        delta = v - float(liga)
-        sub.append(f"liga {float(liga):.1f} · {delta:+.1f}")
-        if abs(delta) >= 0.01 * max(abs(float(liga)), 1e-9):   # diferencia de al menos 1 % frente a la liga
-            cl = "v" if (delta > 0) == bool(mas) else "r"
+    if d.get("rel"):
+        sub.append("frente al promedio")
+        if abs(v) >= 1:
+            cl = "v" if (v > 0) == bool(mas) else "r"
+        texto = f"{v:+.0f}%".replace("-", "−")
+    else:
+        texto = f"{v:.1f}{unidad}"
+        if liga is not None:
+            delta = v - float(liga)
+            sub.append(f"liga {float(liga):.1f} · {delta:+.1f}")
+            if abs(delta) >= 0.01 * max(abs(float(liga)), 1e-9):   # diferencia de al menos 1 % frente a la liga
+                cl = "v" if (delta > 0) == bool(mas) else "r"
+    if d.get("nota"):
+        sub.append(str(d["nota"]))
     if rank:
         sub.append(f"#{int(rank)}")
-    return f'<div class="fl-pt {cl}"><small>{_e(titulo)}</small><b>{v:.1f}{unidad}</b><em>{_e(" · ".join(sub))}</em></div>'
+    return f'<div class="fl-pt {cl}"><small>{_e(titulo)}</small><b>{_e(texto)}</b><em>{_e(" · ".join(sub))}</em></div>'
 
 
 def _chips_bajas(bajas):
@@ -882,22 +1067,16 @@ def _html_proximo(px, stat, etiqueta_stat, mas, escudo=None):
     return f'<div class="fl-px"><div class="fl-an-t">Próximo rival<span>{_e((sede + " " + rival.upper()).strip())}</span></div>{cuerpo}</div>'
 
 
-def _completar_detalle(det, p):
-    """Rellena lo que falte en el detalle de un partido (sede, descanso, minutos) con lo que ya trae `partidos`."""
-    out = dict(det)
-    if out.get("sede") not in ("Local", "Visita") and p.get("local") is not None:
-        out["sede"] = "Local" if p["local"] else "Visita"
-    d = p.get("descanso")
-    if out.get("descanso") is None and d is not None:
-        try:
-            d = int(d)
-            if 0 <= d <= 10:          # más de 10 días = pausa de temporada: no es un dato de descanso útil
-                out["descanso"] = d
-        except (TypeError, ValueError):
-            pass
-    if out.get("minutos") is None and p.get("min") is not None:
-        out["minutos"] = p["min"]
-    return out
+def _etiqueta_rival(corto, largo, escudo, marcas=""):
+    """Una columna bajo la barra: escudo en una chapa clara, y debajo la sede y la sigla (más las marcas). Sin escudo, solo el texto."""
+    m = _RIVAL.match(corto.strip())
+    url = _url_segura(escudo(m.group(2))) if (escudo and m) else ""
+    if not url:
+        if marcas:
+            return f'<span class="fl-esc" title="{_e(largo)}"><i>{_e(corto)}</i>{marcas}</span>'
+        return f"<span>{_e(corto)}</span>"
+    return (f'<span class="fl-esc" title="{_e(largo)}"><img src="{_e(url)}" alt="{_e(m.group(2))}" loading="lazy">'
+            f'<i>{_e(m.group(1))} {_e(m.group(2).upper())}</i>{marcas}</span>')
 
 
 # Estadísticas del selector, en dos grupos (el orden es el de los chips)
@@ -921,9 +1100,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
     c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
     c2, c3, c4, _ = st.columns([1.7, 1, 1, 3.5], vertical_alignment="bottom")
-    cont_f = st.container()   # fila de filtros de contexto, justo debajo de los controles
     if not ventanas:
         cv = None
+    cont_f = st.container()   # fila de filtros de contexto, justo debajo de los controles
     # Estadística: dos radios (Básicas / Combinadas) con UNA sola elección. La clave «{key}_stat» guarda la elegida (la lee
     # nba_jugadores antes de dibujar la tarjeta) y un callback vacía el otro grupo al elegir en uno.
     basicas = [c for c in _BASICAS if c in series]
@@ -948,39 +1127,32 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                            horizontal=True, key=f"{key}_vent")
     valores = series[stat][-ventana:] if ventana else series[stat]
 
-    # ---- Contexto del partido: filtros, minutos jugados y rivales / detalles / desglose alineados con la ventana
+    # ---- Contexto del partido: rivales, detalles y filtros, todo alineado con la ventana elegida
     n0 = len(valores)
     riv = [_corto_largo(r) for r in _riv_stat(rivales, stat)][-n0:]
     if len(riv) != n0:   # sin rivales, o desalineados con la serie: mejor nada que una etiqueta equivocada
         riv = []
-    ns = len(series[stat])
-    part = list(partidos)[-ns:] if partidos and len(partidos) >= ns else []   # sin alinear: se ignora el contexto
-    part = part[-n0:] if part else []
-    det_lista = [d if isinstance(d, dict) else {} for d in (detalles or [])][-n0:]
-    if len(det_lista) != n0:    # desalineados con la serie: mejor ningún dato que el de otro partido
-        det_lista = [{}] * n0
-    if part:
-        det_lista = [_completar_detalle(d, p) for d, p in zip(det_lista, part)]
-    desglose = desglose_combinada(stat, series, n0)   # combinadas: cada barra se divide en segmentos por componente
-    pocos, umbral_min = pocos_minutos(part) if part else ([False] * n0, None)
+    ctx_l, det_lista = unificar_contexto(partidos, detalles, riv, n0)
+    desglose = desglose_combinada(stat, series, n0)          # combinadas: una lista de segmentos por partido
+    pocos, umbral_min = pocos_minutos(ctx_l)
     filtros = {}
-    if part:
-        disp = [c for c, (_, ops) in _FILTROS.items() if any(f(p) is not None for p in part for _, f in ops)]
-        if disp:
-            with cont_f:
-                cols_f = st.columns(len(disp))
-                for col_f, c in zip(cols_f, disp):
-                    filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, _ in _FILTROS[c][1]], key=f"{key}_f_{c}")
-    mascara = filtrar_partidos(part, filtros) if part else [True] * n0
+    disp = [c for c, (_, ops) in _FILTROS.items() if any(f(p) is not None for p in ctx_l for _, f in ops)]
+    if disp:
+        with cont_f:
+            for col_f, c in zip(st.columns(len(disp)), disp):
+                filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, _ in _FILTROS[c][1]], key=f"{key}_f_{c}")
+    mascara = filtrar_partidos(ctx_l, filtros)
     filtrado = not all(mascara)
-    sin_partidos = filtrado and not any(mascara)   # se avisa más abajo, con los controles ya dibujados (así se puede corregir)
-    if filtrado and not sin_partidos:
-        valores = [v for v, m in zip(valores, mascara) if m]
-        riv = [r for r, m in zip(riv, mascara) if m] if riv else []
-        part = [p for p, m in zip(part, mascara) if m]
-        pocos = [x for x, m in zip(pocos, mascara) if m]
-        det_lista = [d for d, m in zip(det_lista, mascara) if m]
-        desglose = [d for d, m in zip(desglose, mascara) if m] if desglose else None
+    if filtrado:
+        if not any(mascara):
+            st.info("Ningún partido cumple los filtros elegidos.")
+            return
+        sel = lambda lst: [x for x, m in zip(lst, mascara) if m]   # noqa: E731
+        valores, ctx_l, det_lista, pocos = sel(valores), sel(ctx_l), sel(det_lista), sel(pocos)
+        riv = sel(riv) if riv else []
+        desglose = sel(desglose) if desglose else None
+        if desglose is not None and not any(x is not None for x in desglose):
+            desglose = None
     lado = c2.radio("Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado")
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
     sugerida = min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
@@ -994,13 +1166,11 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                               help="Cuota decimal de la casa para esta línea y lado (por ejemplo 1.91). "
                                    "Convierte la cuota en probabilidad implícita y la compara con el historial, el ponderado y la simulación.")
     linea = _a_medio(linea)
-    if sin_partidos:
-        st.info("Ningún partido cumple los filtros elegidos.")
-        return
 
     mas = lado == "Más de"
     estados, k, n_validos, pct = evaluar(valores, linea, mas)
     n, pushes = len(valores), len(valores) - n_validos
+
     tope = max(max(valores), linea, 1) * 1.08
 
     # Animación al mover la línea: se recuerda dónde estaban la línea y las barras en el dibujo anterior de esta tarjeta.
@@ -1021,6 +1191,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if sigue:
             return f"height:{h:.0f}%;--de:{prev['alturas'][i]:.0f}%;--a:{h:.0f}%"
         return f"height:{h:.0f}%;animation-delay:{i * .04:.2f}s"
+
+    # (el desglose de las combinadas ya se calculó arriba, alineado con la ventana y los filtros)
 
     nombre_stat = nom.get(stat, stat)
 
@@ -1045,6 +1217,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if det.get("minutos") is not None:
             min_txt = "%g" % det["minutos"]
             extra.append(f'<span>{min_txt} min</span>')
+        if pocos[i]:
+            extra.append('<span class="rb">Pocos minutos</span>')
         desc = det.get("descanso")
         if desc == 0:
             extra.append('<span class="rb">Back-to-back</span>')
@@ -1062,8 +1236,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 f'<span class="{c.lower()}"><i></i>{c} {x:g}</span>' for c, x in seg) + "</div>")
         return f'<div class="tt">{"".join(filas)}</div>'
 
+    def _aria(i, v, e):
+        """Texto que lee un lector de pantalla para cada barra: partido, valor, diferencia con la línea y veredicto."""
+        det = det_lista[i]
+        cuando = ", ".join(x for x in (fecha_corta(det.get("fecha")), det.get("rival") or (riv[i][1] if riv else "")) if x)
+        ver = {"ok": "superó la línea" if mas else "quedó bajo la línea", "push": "empate con la línea",
+               "no": "no superó la línea" if mas else "no quedó bajo la línea"}[e]
+        return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {v:g} {nombre_stat.lower()}, {fmt_dif(v - linea)} frente a la línea {linea:g}; {ver}."
+
     def _barra(i, v, e):
-        clase_b = f'fl-b {"" if e == "no" else e}{" borde" if abs(v - linea) <= 0.5 + 1e-9 else ""}{" poco" if pocos[i] else ""}'
+        clase_b = f'fl-b {"" if e == "no" else e}{" borde" if abs(v - linea) <= 0.5 + 1e-9 else ""}'
         lado_tt = "tt-l" if i < min(2, n // 2) else ("tt-rt" if i >= n - min(2, n // 2) else "")
         dif = f'<i class="df">{fmt_dif(v - linea)}</i>'
         seg = desglose[i] if desglose else None
@@ -1072,34 +1254,15 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             segs = "".join(
                 f'<span class="sg {c.lower()}" style="flex:{x:g}">{f"{x:g}" if x / total >= _SEG_MIN else ""}</span>'
                 for c, x in seg if x > 0)
-            return (f'<div class="{clase_b} stk {lado_tt}" tabindex="0" style="{_estilo_barra(i, alturas[i])}">'
+            return (f'<div class="{clase_b} stk {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
                     f'<span class="tot"><b>{v:g}</b>{dif}</span><div class="stkw">{segs}</div>{_tooltip(i, v, e, seg)}</div>')
-        return (f'<div class="{clase_b} {lado_tt}" tabindex="0" style="{_estilo_barra(i, alturas[i])}">'
+        return (f'<div class="{clase_b} {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
                 f'<b class="vv">{v:g}</b>{dif}{_tooltip(i, v, e, None)}</div>')
 
     barras = "".join(_barra(i, v, e) for i, (v, e) in enumerate(zip(valores, estados)))
     leyenda = ('<div class="fl-leg">' + "".join(f'<span class="k {c.lower()}"><i></i>{c}</span>' for c in _COMPONENTES[stat])
                + "</div>") if desglose else ""
     denso = " denso" if n >= 15 else (" medio" if n > 10 else "")
-    # una marca (●) bajo cada barra de un partido con pocos minutos
-    mins_html = (f'<div class="fl-mins{denso}">' + "".join(
-        f'<span title="Jugó solo {part[i]["min"]:g} min (menos de {umbral_min:.0f}, el {_FRAC_POCOS_MIN:.0%} de sus minutos habituales)">●</span>' if pocos[i] else "<span></span>"
-        for i in range(n)) + "</div>") if any(pocos) else ""
-    nota_min = ""
-    if any(pocos):
-        sin = [v for v, x in zip(valores, pocos) if not x]
-        n_p = n - len(sin)
-        extra = ""
-        if len(sin) >= 3:
-            _, ks, ns_, ps = evaluar(sin, linea, mas)
-            extra = f' Sin ellos: <b>{ps}%</b> ({ks} de {ns_}).'
-        nota_min = (f'<div class="fl-res-nota"><span style="color:#fbbf24">●</span> {n_p} partido{"s" if n_p != 1 else ""} con pocos minutos '
-                    f'(&lt; {umbral_min:.0f} min): no leas esas barras como mala racha.{extra}</div>')
-    nota_filtro = ""
-    if filtrado:
-        activos = ", ".join(f"{o.lower()}" for o in filtros.values() if o != "Todos")
-        nota_filtro = (f'<div class="fl-filtros-nota">Filtro activo: <b>{_e(activos)}</b> · {n} de {n0} partidos. '
-                       f'La tendencia por ventana no usa el filtro.</div>')
     def _sede(i):
         """Local / Visita de la barra i: del detalle y, si no está, del «vs» / «@» de la etiqueta del rival."""
         s = det_lista[i].get("sede")
@@ -1113,13 +1276,36 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     etiquetas = (f'<div class="fl-riv{denso}">' + "".join(
         _etiqueta_rival(c, l, escudo, _html_marcas(sedes[i], descansos[i])) for i, (c, l) in enumerate(riv)) + "</div>") if riv else ""
 
+    # Marca ● bajo cada barra de un partido con pocos minutos (para no leerlo como mala racha) y nota con el % sin esos partidos
+    mins_html = (f'<div class="fl-mins{denso}">' + "".join(
+        f'<span title="Jugó solo {ctx_l[i]["min"]:g} min (menos de {umbral_min:.0f}, el {_FRAC_POCOS_MIN:.0%} de sus minutos habituales)">●</span>'
+        if pocos[i] else "<span></span>" for i in range(n)) + "</div>") if any(pocos) else ""
+    nota_min = ""
+    if any(pocos):
+        sin = [v for v, x in zip(valores, pocos) if not x]
+        n_p = n - len(sin)
+        extra_min = ""
+        if len(sin) >= 3:
+            _, ks, ns_, ps = evaluar(sin, linea, mas)
+            extra_min = f' Sin ellos: <b>{ps}%</b> ({ks} de {ns_}).'
+        nota_min = (f'<div class="fl-res-nota"><span style="color:#fbbf24">●</span> {n_p} partido{"s" if n_p != 1 else ""} con pocos minutos '
+                    f'(&lt; {umbral_min:.0f} min): no leas esas barras como mala racha.{extra_min}</div>')
+    nota_filtro = ""
+    rot_n = f"{n} de {n0} partidos (filtrados)" if filtrado else f"últimos {n} partidos"
+    if filtrado:
+        activos = ", ".join(o.lower() for o in filtros.values() if o != "Todos")
+        nota_filtro = (f'<div class="fl-filtros-nota">Filtro activo: <b>{_e(activos)}</b> · {n} de {n0} partidos. '
+                       f'La tendencia por ventana no usa el filtro.</div>')
+    prox = _html_proximo(proximo, stat, nombre_stat, mas, escudo)
+
     leyenda_mk = ""
 
     # Eje de tiempo: del partido más antiguo (izquierda) al más reciente (derecha), con la leyenda de las marcas en medio
     if any(sedes):
-        leyenda_mk += '<span class="fl-k"><span class="fl-sd l"></span>Local</span><span class="fl-k"><span class="fl-sd v"></span>Visita</span>'
+        leyenda_mk += ('<span class="fl-k" title="Local: jugó en casa"><span class="fl-sd l"></span><b>L</b></span>'
+                       '<span class="fl-k" title="Visita: jugó fuera"><span class="fl-sd v"></span><b>V</b></span>')
     if any(d == 0 for d in descansos):
-        leyenda_mk += '<span class="fl-k"><span class="fl-b2b">B2B</span>Back-to-back</span>'
+        leyenda_mk += '<span class="fl-k btb" title="BTB (back-to-back): jugó el día anterior"><span class="fl-b2b">BTB</span></span>'
     # Leyenda de colores de las barras (verde = cumplió la línea, gris = no; los empates, con borde punteado)
     t_ok, t_no = ("Superó", "No superó") if mas else ("Quedó bajo", "No quedó bajo")
     leyenda_col = (f'<span class="fl-cl"><span class="fl-kc ok"></span>{t_ok}<span class="fl-kc no"></span>{t_no}'
@@ -1147,8 +1333,18 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Rango probable del porcentaje: con pocos partidos el % no es un dato exacto
     ic = intervalo_wilson(k, n_validos)
-    ic_html = (f'<small class="fl-ic" title="Intervalo de confianza del 95 % (Wilson): con {n_validos} partidos, el porcentaje real '
+    poco = n_validos < _MIN_FIABLE
+    ic_html = (f'<small class="fl-ic{" poco" if poco else ""}" title="Intervalo de confianza del 95 % (Wilson): con {n_validos} partidos, el porcentaje real '
                f'de cumplir la línea podría estar entre {ic[0]} % y {ic[1]} %.">Rango probable: <b>{ic[0]}–{ic[1]}%</b></small>') if ic else ""
+
+    # Pocos partidos: aviso visible (el rango de Wilson, que ya se calcula, es lo que de verdad se puede afirmar)
+    aviso = ""
+    if poco:
+        if ic:
+            aviso = (f'<div class="fl-aviso" role="note"><span><b>Pocos partidos ({n_validos}).</b> El {pct} % no es fiable: con tan pocos datos '
+                     f'el valor real podría estar entre <b>{ic[0]}–{ic[1]} %</b>.</span></div>')
+        else:
+            aviso = '<div class="fl-aviso" role="note"><span><b>Sin partidos válidos.</b> No hay datos para calcular el porcentaje.</span></div>'
 
     # % ponderado (más peso a lo reciente) y estadísticas de resumen
     pp_pond = pct_ponderado(valores, linea, mas)
@@ -1156,7 +1352,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     if pp_pond is not None:
         dif = pp_pond - pct
         pond_html = (f'<small class="fl-pd" title="Cada partido pesa {_DECAY} veces el siguiente más reciente ({_DECAY}^k, k = partidos atrás): '
-                     f'lo último cuenta más. Simple: {pct} %.">Ponderado (recientes): <b class="{_clase_pct(pp_pond)}">{pp_pond}%</b>'
+                     f'lo último cuenta más. Simple: {pct} %.">Reciente (ponderado): <b class="{_clase_pct(pp_pond)}">{pp_pond}%</b>'
                      f'{f" ({dif:+d})" if dif else ""}</small>')
     rs = resumen_stats(valores)
     resumen = ""
@@ -1177,6 +1373,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Valor frente a la cuota de la casa (solo si se escribió una cuota)
     valor = ""
+    ev_chip = ""
     if str(cuota_txt or "").strip():
         cuota = parse_cuota(cuota_txt)
         if cuota is None:
@@ -1184,45 +1381,49 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                      'por ejemplo 1.91.</div></div>')
         else:
             implicita = 100 / cuota
-            filas_v = valor_vs_cuota(cuota, [("Historial", pct), ("Ponderado", pp_pond),
+            filas_v = valor_vs_cuota(cuota, [("Historial", pct), ("Reciente", pp_pond),
                                              ("Simulación", None if pct_sim is None else round(pct_sim))])
-            celdas_v = []
+            clases_v = [f[5] for f in filas_v]
+            if "v" in clases_v:   # chip junto al lado: dice en cuántas de las estimaciones la cuota paga más de lo que «vale»
+                todas = all(c == "v" for c in clases_v)
+                con = ", ".join(f[0] for f in filas_v if f[5] == "v")
+                sin = ", ".join(f[0] for f in filas_v if f[5] != "v")
+                explica = (f"La casa da {implicita:.0f} % de probabilidad a esta cuota ({cuota:g}). "
+                           f"Con ventaja de {_EDGE_MIN:g} puntos o más sobre ese %: {con}."
+                           + (f" Sin ventaja: {sin}." if sin else "")
+                           + " Detalle abajo, en «Valor frente a la cuota».")
+                texto_ev = "✓ Cuota con valor" if todas else f"Valor en {clases_v.count('v')} de {len(clases_v)}"
+                ev_chip = f'<span class="fl-ev{"" if todas else " parcial"}" title="{_e(explica)}">{texto_ev}</span>'
+            filas_html = []
             for nombre_v, pv, ventaja, ev, justa, cl in filas_v:
-                etq_cl = {"v": "Valor", "r": "Sin valor", "n": "Sin ventaja clara"}[cl]
-                justa_txt = f"{justa:.2f}" if justa else "—"
-                celdas_v.append(
-                    f'<div class="fl-vc {cl}" title="{_e(nombre_v)}: {pv}% estimado frente a {implicita:.1f}% implícito. '
-                    f'Valor esperado {ev:+.0f}% por unidad apostada. La apuesta tiene valor con cuotas superiores a {justa_txt}.">'
-                    f'<small>{_e(nombre_v)} {pv}%</small><b>{ventaja:+.1f} pts</b>'
-                    f'<em>{etq_cl} · EV {ev:+.0f}%</em><span>Cuota justa {justa_txt}</span></div>')
-            veredicto = ""
+                etq = {"v": "Con valor", "r": "Sin valor", "n": "Parejo"}[cl]
+                filas_html.append(
+                    f'<div class="fl-vr {cl}" title="{_e(nombre_v)}: {pv}% estimado frente a {implicita:.0f}% de la casa '
+                    f'({ventaja:+.1f} puntos porcentuales). Valor esperado {ev:+.0f}% por unidad apostada.">'
+                    f'<span>{_e(nombre_v)}</span><span>{pv}%</span><span class="d">{etq}</span></div>')
+            clase_h, titulo_h, detalle = "n", "Sin ventaja clara", ""
             if filas_v:
                 n_v = sum(1 for f in filas_v if f[5] == "v")
                 n_r = sum(1 for f in filas_v if f[5] == "r")
                 if n_v == len(filas_v):
-                    veredicto = "Todas las estimaciones superan la cuota: posible valor."
-                elif n_v == 0:
-                    veredicto = "Ninguna estimación supera la cuota con claridad: no hay valor."
-                elif n_r == 0:
-                    veredicto = "Solo algunas estimaciones superan la cuota: ventaja poco clara."
-                else:
-                    veredicto = "Las estimaciones no coinciden: unas ven valor y otras no."
+                    clase_h, titulo_h = "v", "Posible valor"
+                elif n_v == 0 and n_r == len(filas_v):
+                    clase_h, titulo_h = "r", "Sin valor"
                 if n_v and ic and ic[0] <= implicita <= ic[1]:
-                    veredicto += (f" Ojo: la cuota ({implicita:.0f}%) cae dentro del rango probable del historial "
-                                  f"({ic[0]}–{ic[1]}%), así que esa ventaja puede ser ruido.")
-            valor = (f'<div class="fl-an"><div class="fl-an-t">Valor frente a la cuota'
-                     f'<span>{_e(lado)} {linea:g} @ {cuota:.2f} · implícita {implicita:.1f}%</span></div>'
-                     f'<div class="fl-val">{"".join(celdas_v)}</div>'
-                     f'<div class="fl-an-nota">{veredicto} La probabilidad implícita incluye el margen de la casa '
-                     f'(con 1.91 a cada lado, 52.4 % y no 50 %).</div></div>')
+                    detalle = " La ventaja es pequeña y podría ser casualidad."
+            valor = (f'<div class="fl-an"><div class="fl-vh {clase_h}"><b>{titulo_h}</b>'
+                     f'<span>{_e(lado)} {linea:g} @ {cuota:.2f}</span></div>'
+                     f'<div class="fl-vt">{"".join(filas_html)}</div>'
+                     f'<div class="fl-an-nota">Con esta cuota la casa le da {implicita:.0f}%. '
+                     f'Hay valor si la estimación supera ese número.{detalle}</div></div>')
 
     # Tendencia en todas las ventanas a la vez (sin tocar el selector)
     vent_tend = ventanas if ventanas else tuple(w for w in (5, 10) if w < len(valores))
     celdas_t = []
-    for etq, n_ventana, kk, nn, pp, es_temp in tendencia_ventanas(series[stat], linea, mas, vent_tend, historico.get(stat)):
+    for etq, partidos, kk, nn, pp, es_temp in tendencia_ventanas(series[stat], linea, mas, vent_tend, historico.get(stat)):
         ici = intervalo_wilson(kk, nn)
         rango = f" · rango probable {ici[0]}–{ici[1]} %" if ici else ""
-        actual = " act" if (not es_temp and ventana and n_ventana == len(valores)) else ""
+        actual = " act" if (not es_temp and ventana and partidos == len(valores)) else ""
         celdas_t.append(
             f'<div class="fl-tc {_clase_pct(pp)}{actual}" title="{_e(lado)} {linea:g}: {kk} de {nn} partidos{rango}">'
             f'<small>{etq}</small><b>{pp}%</b><em>{kk} de {nn}</em><i style="width:{pp}%"></i></div>')
@@ -1242,8 +1443,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     escalera = (f'<div class="fl-an-t">Escalera de líneas<span>{_e(lado)} · últimos {n} partidos</span></div>'
                 f'<div class="fl-lad">{"".join(celdas_l)}</div><div class="fl-an-nota">{nota_seg}</div>') if celdas_l else ""
     analisis = f'<div class="fl-an">{tendencia}{escalera}</div>' if (tendencia or escalera) else ""
-    prox = _html_proximo(proximo, stat, nom.get(stat, stat), mas, escudo)
     nota_push = f" · {pushes} empate{'s' if pushes != 1 else ''}" if pushes else ""
+    aria_graf = (f"Últimos {n} partidos de {nombre}: {'superó' if mas else 'quedó bajo'} la línea {linea:g} en {k} de {n_validos}. "
+                 "Cada barra es un partido; se puede recorrer con el teclado.")
     foto = _url_segura(foto_url)
     logo = _url_segura(logo_equipo)
     logo_html = f'<img class="fl-logo-eq" src="{_e(logo)}" alt="" loading="lazy">' if logo else ""
@@ -1254,22 +1456,23 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
   <div class="fl-nombre">{_e(nombre)}</div>
   <div class="fl-ctx{' fl-ctx-logo' if logo else ''}">{logo_html}<span>{_e(nom.get(stat, stat))} · {_e(contexto)}{f' · últimos {n} partidos' if ventana else ''}</span></div>
   <div class="fl-fila">
-    <div><div class="fl-tag {clase}">{lado.upper()}</div><div class="fl-linea">{linea:g}</div></div>
-    <div class="fl-pct">{duo}<small>Frecuencia en sus últimos {n} partidos{nota_push}</small>{ic_html}{pond_html}
+    <div><div class="fl-tags"><div class="fl-tag {clase}">{lado.upper()}</div>{ev_chip}</div><div class="fl-linea">{linea:g}</div></div>
+    <div class="fl-pct">{duo}<small>Frecuencia en {rot_n}{nota_push}</small>{ic_html}{pond_html}
       <div class="fl-meter"><i style="width:{pct}%"></i></div></div>
   </div>
+  {aviso}
   {nota_filtro}
-  <div class="fl-cab"><span>Sus últimos {n} partidos{' · con el filtro' if filtrado else (' · todos los disponibles' if ventana and n < ventana else '')}{leyenda_col}</span>
+  <div class="fl-cab"><span>Sus últimos {n} partidos{' · todos los disponibles' if ventana and n < ventana else ''}{leyenda_col}</span>
     <span class="{'v' if pct >= 50 else 'r'}">{'Superó' if mas else 'Quedó bajo'} la línea en {k} de {n_validos}</span></div>
   {leyenda}
-  <div class="fl-barras{denso}{clase_sigue}{" apilada" if desglose else ""}"><div class="corte" style="bottom:{corte:.1f}%;--de:{de_corte:.1f}%;--a:{corte:.1f}%"><span class="chip">{linea:g}</span></div>{barras}</div>
+  <div class="fl-barras{denso}{clase_sigue}{" apilada" if desglose else ""}" role="group" aria-label="{_e(aria_graf)}"><div class="corte" aria-hidden="true" style="bottom:{corte:.1f}%;--de:{de_corte:.1f}%;--a:{corte:.1f}%"><span class="chip">{linea:g}</span></div>{barras}</div>
   {mins_html}
   {etiquetas}
   {eje}
   {nota_min}
   {resumen}
-  {valor}
   {prox}
+  {valor}
   {analisis}
 </div>"""
     st.markdown(html.replace("$", "&#36;"), unsafe_allow_html=True)

@@ -304,22 +304,6 @@ def _marcador(g):
     return (max(a, b), min(a, b)) if g.get("gano_equipo") else (min(a, b), max(a, b))
 
 
-def _ficha_render(**kw):
-    """Dibuja la tarjeta con ficha_linea.render, pasándole solo los parámetros que esa versión del archivo acepta.
-
-    Si ficha_linea.py está desactualizado respecto a este archivo (p. ej. por una copia a medias o un módulo viejo en memoria),
-    la tarjeta se dibuja igual, sin la función nueva, y se avisa qué falta en vez de romper toda la página con un TypeError."""
-    import inspect
-    params = inspect.signature(ficha_linea.render).parameters
-    if not any(p.kind is p.VAR_KEYWORD for p in params.values()):
-        sobran = [k for k in kw if k not in params]
-        if sobran:
-            st.warning("ficha_linea.py está desactualizado: no reconoce " + ", ".join(f"`{k}`" for k in sobran)
-                       + ". Reemplázalo por la última versión y reinicia la app para ver la tarjeta completa.")
-            kw = {k: v for k, v in kw.items() if k in params}
-    return ficha_linea.render(**kw)
-
-
 def _descanso_por_partido(hist):
     """{clave del partido: días de descanso antes de él} sobre el historial COMPLETO (más reciente primero).
 
@@ -1797,11 +1781,135 @@ def _buscador_linea(por_id, elegidos, idx, opciones_rival):
                      format_func=lambda a: "Todos los equipos" if not a else _texto_equipo(a))
 
 
+# ----- Contexto del partido y próximo rival para la tarjeta de línea (ficha_linea.render) -----
+_COMBINADAS_FR = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST")}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _titulares_partidos(pid, eventos):
+    """{evento: True/False} = si el jugador abrió ese partido, leído de los box scores (nba_extra; se guardan en disco, así que
+    cada partido se descarga una sola vez). El registro de partidos de ESPN no trae este dato. Los partidos cuyo box score no se
+    pueda leer simplemente no aparecen. {} si falla todo."""
+    try:
+        import nba_extra
+        cajas, _ = nba_extra.cargar_cajas([str(e) for e in eventos])
+    except Exception:  # noqa: BLE001 - el rol es un extra: sin él la tarjeta sale igual (sin ese filtro)
+        return {}
+    out = {}
+    for ev, caja in cajas.items():
+        for j in caja.get("jugadores", []):
+            if str(j.get("id")) == str(pid):
+                out[str(ev)] = bool(j.get("Titular"))
+                break
+    return out
+
+
+def _titulares_con_aviso(pid, juegos):
+    """Envoltorio de _titulares_partidos con aviso de carga (la primera vez baja varios box scores). {} si falla."""
+    eventos = tuple(str(g.get("event")) for g in juegos if g.get("event"))
+    if not eventos or pid is None:
+        return {}
+    try:
+        with st.spinner("Leyendo titularidades de los últimos partidos…"):
+            return _titulares_partidos(str(pid), eventos)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _partidos_contexto(juegos, titulares=None):
+    """Lo que `detalles` no trae y la tarjeta usa para sus filtros: diferencia final del equipo («paliza») y si fue titular.
+
+    `juegos` va del más antiguo al más reciente; `titulares` = {evento: bool} (ver _titulares_partidos). Si un partido no está
+    ahí, queda en None, y si ninguno lo está la tarjeta no ofrece el filtro de rol. Sede, descanso, resultado y minutos ya
+    viajan en `detalles`, y la tarjeta los une con esto."""
+    titulares = titulares or {}
+    out = []
+    for g in juegos:
+        mios, rival = _marcador(g)
+        tit = titulares.get(str(g.get("event")))
+        out.append({"margen": None if mios is None else mios - rival, "titular": tit})
+    return out
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _datos_rival(equipo, rival, sede, fecha, jugador):
+    """Del próximo rival: lo que concede (factor por estadística), su ritmo y las bajas de ambos equipos. None si no se puede.
+
+    Reutiliza el pronóstico de «Próximos» (nba_hoy._pronostico, ya con caché) y las bajas de ficha_equipos. Con la sede
+    desconocida (rival elegido a mano sin partido en el calendario) solo se muestran las bajas."""
+    import ficha_equipos as fe
+    import nba_hoy
+    alias = nba_hoy._ALIAS_ABREV
+    inverso = {v: k for k, v in alias.items()}
+    equipos = fe._equipos()
+
+    def buscar(ab):
+        ab = str(ab).upper()
+        cand = {ab, alias.get(ab, ab), inverso.get(ab, ab)}
+        return next((e for e in equipos if str(e.get("abbr", "")).upper() in cand), None)
+
+    e_riv, e_mio = buscar(rival), buscar(equipo)
+    if not e_riv:
+        return None
+    pr = None
+    if sede in ("Local", "Visita") and e_mio:
+        loc, vis = (e_mio["id"], e_riv["id"]) if sede == "Local" else (e_riv["id"], e_mio["id"])
+        try:
+            pr = nba_hoy._pronostico(loc, vis, fecha or None)
+        except Exception:  # noqa: BLE001 - sin pronóstico seguimos con las bajas
+            pr = None
+    if pr:
+        local = sede == "Local"
+        bajas_riv = pr.get("raw_bajas_v" if local else "raw_bajas_l")
+        bajas_eq = pr.get("raw_bajas_l" if local else "raw_bajas_v")
+        rit = pr.get("ritmo")
+        fr = pr.get("fr_l" if local else "fr_v") or {}
+        ritmo = {"valor": rit["pos"], "liga": nba_hoy._RITMO_LIGA, "nota": rit["cat"]} if rit else None
+    else:
+        fr, ritmo = {}, None
+        bajas_riv = fe._bajas_hoy(e_riv["id"], e_riv["nombre"])
+        bajas_eq = fe._bajas_hoy(e_mio["id"], e_mio["nombre"]) if e_mio else None
+    propias = [b for b in (bajas_eq or []) if str(b.get("Jugador", "")).strip().lower() != str(jugador).strip().lower()]
+    return {"fr": fr, "ritmo": ritmo, "bajas": list(bajas_riv or []), "bajas_equipo": propias}
+
+
+def _factor_stat(fr, stat, series):
+    """Factor de lo que el rival concede de `stat` (1.0 = en la media). Las combinadas se pesan por lo que aporta cada parte."""
+    if stat in fr:
+        return fr[stat]
+    comp = _COMBINADAS_FR.get(stat)
+    if comp and all(c in fr for c in comp):
+        pesos = [sum(series.get(c) or [0]) / max(len(series.get(c) or [0]), 1) for c in comp]
+        if sum(pesos) > 0:
+            return sum(p * fr[c] for p, c in zip(pesos, comp)) / sum(pesos)
+    return None
+
+
+def _proximo_rival(nombre, equipo, ctx, series):
+    """`proximo` para ficha_linea.render: rival, lo que concede de cada estadística, su ritmo y las bajas (Out y Day-To-Day)."""
+    if not ctx.get("rival"):
+        return None
+    try:
+        with st.spinner("Revisando al próximo rival..."):
+            d = _datos_rival(equipo, ctx["rival"], ctx.get("sede"), ctx.get("fecha"), nombre)
+    except Exception:  # noqa: BLE001 - el rival es un extra: si falla, la tarjeta sale igual
+        return None
+    if not d:
+        return None
+    concede = {}
+    for stat in series:
+        f = _factor_stat(d["fr"], stat, series)
+        if f is not None:
+            concede[stat] = {"valor": (f - 1) * 100, "rel": True}
+    return {"rival": ctx["rival"], "sede": {"Local": "vs", "Visita": "@"}.get(ctx.get("sede"), ""),
+            "concede": concede, "ritmo": d["ritmo"], "bajas": d["bajas"], "bajas_equipo": d["bajas_equipo"]}
+
+
 def _ficha_vacia(por_id):
     """Tarjeta sin jugador: silueta desconocida y todo en 0. Mantiene el buscador y los controles para elegir otro."""
     opciones = [""] + sorted(EQUIPOS_NBA, key=lambda a: EQUIPOS_NBA[a])
     series = {c: [0.0] * 10 for c in ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM", "STL", "BLK")}
-    _ficha_render(nombre="Elige un jugador", foto_url=ficha_linea.SILUETA, contexto="sin partidos · todo en 0",
+    ficha_linea.render(nombre="Elige un jugador", foto_url=ficha_linea.SILUETA, contexto="sin partidos · todo en 0",
                        series=series, key="fl_0", buscador=lambda: _buscador_linea(por_id, [], 0, opciones))
 
 
@@ -1888,7 +1996,7 @@ def render():
                 ultimos = list(reversed(hist_vs[:20]))       # del más antiguo al más reciente (izquierda → derecha)
                 if not ultimos:
                     # Misma tarjeta (misma clave) con todo en 0: así no desaparece ni se reinicia al elegir un rival sin partidos
-                    _ficha_render(
+                    ficha_linea.render(
                         nombre=n,
                         foto_url=f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png",
                         contexto=f"{eq} · sin partidos" + (f" contra {rival_sel}" if rival_sel else "") + " · todo en 0",
@@ -1908,7 +2016,7 @@ def render():
                 # La simulación se calcula antes de la tarjeta: su % aparece junto al del historial en el encabezado
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
-                _ficha_render(
+                ficha_linea.render(
                     nombre=n,
                     foto_url=f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png",
                     contexto=contexto,
@@ -1917,7 +2025,9 @@ def render():
                     ultimos=20, ventanas=(5, 10, 15, 20),
                     historico={c: [float(g.get(c) or 0) for g in reversed(hist_vs)] for c in series},
                     simulacion=_pct_simulacion(prep_sim),
-                    detalles=[_detalle_partido(g, descansos) for g in ultimos])
+                    detalles=[_detalle_partido(g, descansos) for g in ultimos],
+                    partidos=_partidos_contexto(ultimos, _titulares_con_aviso(pid, ultimos)),
+                    proximo=_proximo_rival(n, eq, prep_sim["ctx"], series))
                 if rival_sel and len(ultimos) < 10:
                     st.caption(f"Solo hay {len(ultimos)} partido(s) de {n} contra {EQUIPOS_NBA.get(rival_sel, rival_sel)} "
                                "en las temporadas elegidas; agrega más temporadas arriba para tener más muestra.")
