@@ -1948,8 +1948,8 @@ def _html_forma(rl, rv, prof) -> str:
             eficiencia = (f'<div class="pf-s">Por 100 posesiones · ataque <b>{u5["ortg"]:.1f}</b>{_flecha(u5["ortg"] - tot["ortg"], 2.0)}'
                           f' · defensa <b>{u5["drtg"]:.1f}</b>{_flecha(tot["drtg"] - u5["drtg"], 2.0)}</div>')
         filas.append(f'<div class="cx-f"><b>{_e(ab)}</b>{"".join(pills)}</div><div class="pf-s">{detalle}</div>{eficiencia}')
-    return '<div class="cx-b"><div class="cx-h">\U0001F4CA Forma actual</div>' + "".join(filas)
-            + '<div class="pf-s"><em>Flechas verdes: mejor que su promedio de la ventana (en defensa, menos puntos permitidos).</em></div></div>'
+    return ('<div class="cx-b"><div class="cx-h">\U0001F4CA Forma actual</div>' + "".join(filas)
+            + '<div class="pf-s"><em>Flechas verdes: mejor que su promedio de la ventana (en defensa, menos puntos permitidos).</em></div></div>')
 
 
 def _spark(ult) -> str:
