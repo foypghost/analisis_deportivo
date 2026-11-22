@@ -56,8 +56,83 @@ def cargar_config() -> dict:
 
 
 # ---------------------------------------------------------------- lógica (funciones puras: fáciles de probar)
-def alerta(tipo, emoji, titulo, texto, ident) -> dict:
-    return {"id": ident, "tipo": tipo, "emoji": emoji, "titulo": titulo, "texto": texto}
+def alerta(tipo, emoji, titulo, texto, ident, **extra) -> dict:
+    """`texto` es el resumen en una línea (respaldo y cuerpo de la notificación del sistema). `extra` trae lo estructurado
+    del aviso v2 que dibuja movimiento.py: kicker, titulo2, sub, equipos, jugador, chips, movs, lineas, nivel, icono."""
+    base = {"id": ident, "tipo": tipo, "emoji": emoji, "titulo": titulo, "texto": texto}
+    if extra:
+        base.update(extra, v=2)
+    return base
+
+
+def equipo_datos(abrev, nombre=None, fav=False) -> dict:
+    return {"abrev": str(abrev or "?"), "nombre": nombre or str(abrev or "?"), "url": fd.escudo(abrev), "fav": bool(fav)}
+
+
+def explicar_estado(estado):
+    """(etiqueta, frase que explica qué significa para el próximo partido). Estado vacío = ya no figura en el reporte."""
+    e = str(estado or "").lower()
+    if not estado:
+        return "Disponible", "Ya no figura en el reporte de lesiones: queda disponible para jugar."
+    nivel = fd.nivel_lesion(estado)
+    if nivel == "out":
+        return "Fuera", "No jugará el próximo partido."
+    if nivel == "dudoso":
+        return "Dudoso", "Es poco probable que juegue; lo más normal es que se quede fuera."
+    if nivel == "probable":
+        return "Probable", "Lo más probable es que juegue."
+    if "day" in e:
+        return "Día a día", "Su participación se decide el mismo día del partido."
+    return "En duda", "Es una incógnita: se confirma poco antes del partido."
+
+
+def _favorito(spread_local, local, visita):
+    """(equipo favorito, puntos de ventaja esperada) según el handicap del local; (None, 0) si está parejo o no hay dato."""
+    if spread_local is None or spread_local == 0:
+        return None, 0.0
+    return (local, abs(spread_local)) if spread_local < 0 else (visita, abs(spread_local))
+
+
+def explicar_favorito(spread_local, local, visita):
+    """Frase sobre quién es favorito según el handicap; '' si no hay dato."""
+    if spread_local is None:
+        return ""
+    fav, pts = _favorito(spread_local, local, visita)
+    return f"El mercado ve a {fav} como favorito por {pts:g} pts." if fav else "El mercado lo ve parejo."
+
+
+def explicar_handicap(a, b, local, visita):
+    """Explica en palabras qué cambió al pasar el handicap del local de `a` a `b`."""
+    fa, pa = _favorito(a, local, visita)
+    fb, pb = _favorito(b, local, visita)
+    if fa is None and fb is None:
+        return "El partido sigue parejo."
+    if fa is None:
+        return f"{fb} pasa a ser favorito por {pb:g} pts."
+    if fb is None:
+        return f"{fa} deja de ser favorito: el partido queda parejo."
+    if fa != fb:
+        return f"Cambio de favorito: ahora lo es {fb} (por {pb:g} pts); antes lo era {fa}."
+    if pb > pa:
+        return f"{fb} es más favorito: su ventaja esperada pasa de {pa:g} a {pb:g} pts."
+    return f"{fb} es menos favorito: su ventaja esperada baja de {pa:g} a {pb:g} pts."
+
+
+def movimientos_linea(ref, actual, umbral, local, visita) -> list[dict]:
+    """Cada mercado que se movió >= umbral, ya explicado. Mismo criterio que movimiento_linea()."""
+    out = []
+    for clave in ("spread", "total"):
+        x, y = ref.get(clave), actual.get(clave)
+        if x is None or y is None or abs(y - x) < umbral:
+            continue
+        d = round(y - x, 2)
+        if clave == "spread":
+            et, de, a_txt, txt = f"Handicap {local}", f"{x:+g}", f"{y:+g}", explicar_handicap(x, y, local, visita)
+        else:
+            et, de, a_txt = "Total de puntos", f"{x:g}", f"{y:g}"
+            txt = f"El mercado espera {'más' if d > 0 else 'menos'} puntos en el partido ({abs(d):g} {'más' if d > 0 else 'menos'})."
+        out.append({"etiqueta": et, "de": de, "a": a_txt, "delta": f"{abs(d):g}", "sube": d > 0, "texto": txt})
+    return out
 
 
 def cambio_lesion(prev, actual):
@@ -120,6 +195,10 @@ def revisar(cfg, ahora=None) -> list[dict]:
         eq = mapa.get(tid, {})
         local, visita = (eq.get("abrev", "?"), prox["rival"]) if prox["local"] else (prox["rival"], eq.get("abrev", "?"))
         duelo = f"{visita} @ {local}"
+        mio = equipo_datos(eq.get("abrev", "?"), eq.get("nombre"), fav=True)
+        rival = equipo_datos(prox["rival"], prox["rival_nombre"] or prox["rival"])
+        loc_d, vis_d = (mio, rival) if prox["local"] else (rival, mio)
+        hora = fd.cuando(prox["fecha"])[0]
         lin = fd.linea(prox["evento"], prox["fecha"]) if -5 <= mins <= HORIZONTE_LINEA_MIN else None
 
         if cfg["partido"] and prox.get("estado") == "pre" and 0 <= mins <= cfg["minutos"]:
@@ -127,9 +206,22 @@ def revisar(cfg, ahora=None) -> list[dict]:
             if lin:
                 extra = " · " + " · ".join(x for x in (str(lin["txt"]) if lin.get("txt") else "",
                                                        f'total {lin["total"]:g}' if lin.get("total") is not None else "") if x)
+            siguiendo = ", ".join(dict.fromkeys(quienes))
+            frases = [f"Lo ves porque sigues a {siguiendo}."]
+            if lin:
+                fav = explicar_favorito(lin.get("spread_local"), local, visita)
+                if fav:
+                    frases.append(fav)
+                if lin.get("total") is not None:
+                    frases.append(f'Se esperan unos {lin["total"]:g} puntos entre los dos equipos.')
+            chips = ([{"k": "Handicap", "t": str(lin["txt"])}] if lin and lin.get("txt") else []) + \
+                    ([{"k": "Total", "t": f'{lin["total"]:g}'}] if lin and lin.get("total") is not None else [])
+            cuenta = fd.cuenta_regresiva(mins)
             avisos.append(alerta("partido", "🏀", "Tu favorito juega pronto",
-                                 f'{duelo} {fd.cuenta_regresiva(mins)} ({", ".join(dict.fromkeys(quienes))}){extra}',
-                                 f'ini:{prox["evento"]}'))
+                                 f'{duelo} {cuenta} ({siguiendo}){extra}', f'ini:{prox["evento"]}',
+                                 kicker="Partido por empezar", titulo2=f"Empieza {cuenta}", nivel="info", equipos=[vis_d, loc_d], sede="@",
+                                 sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', chips=chips, lineas=frases, icono=mio["url"],
+                                 cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]} empieza {cuenta} ({hora}). ' + " ".join(frases)))
 
         if cfg["linea"] and lin and prox.get("estado") == "pre":
             actual = {"spread": lin.get("spread_local"), "total": lin.get("total")}
@@ -139,7 +231,14 @@ def revisar(cfg, ahora=None) -> list[dict]:
             else:
                 texto = movimiento_linea(ref, actual, cfg["umbral"])
                 if texto:
-                    avisos.append(alerta("linea", "📈", "Se movió la línea", f"{duelo}: {texto}", f'lin:{prox["evento"]}:{ahora}'))
+                    movs = movimientos_linea(ref, actual, cfg["umbral"], local, visita)
+                    signos = {m["sube"] for m in movs}
+                    nivel = ("sube" if True in signos else "baja") if len(signos) == 1 else "info"
+                    avisos.append(alerta("linea", "📈", "Se movió la línea", f"{duelo}: {texto}", f'lin:{prox["evento"]}:{ahora}',
+                                         kicker="Línea movida", titulo2="El mercado ajustó la línea", nivel=nivel, equipos=[vis_d, loc_d], sede="@",
+                                         sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', movs=movs, icono=mio["url"],
+                                         lineas=[f'Te avisamos porque cambió {cfg["umbral"]:g} pts o más desde la última referencia.'],
+                                         cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí
 
     # --- lesiones de jugadores favoritos
@@ -157,8 +256,22 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     nombre = info.get(pid, {}).get("nombre", f"Jugador {pid}")
                     x = les.get(pid) or {}
                     det = " · ".join(v for v in (x.get("lesion"), f'regreso est. {x["regreso"]}' if x.get("regreso") else "") if v)
+                    et_n, frase = explicar_estado(actual)
+                    et_p = explicar_estado(est_les[pid])[0] if est_les[pid] else "Sin reporte"
+                    nivel_n = fd.nivel_lesion(actual) if actual else "ok"
+                    nivel_p = fd.nivel_lesion(est_les[pid]) if est_les[pid] else "ok"
+                    eqj = fd.equipo_de_jugador(pid)
+                    eq_d = equipo_datos(eqj["abrev"], eqj["nombre"], fav=True) if eqj else None
+                    chips = [{"k": "Antes", "t": et_p, "c": nivel_p}, {"k": "Ahora", "t": et_n, "c": nivel_n}]
+                    if x.get("lesion"):
+                        chips.append({"k": "Lesión", "t": x["lesion"]})
+                    if x.get("regreso"):
+                        chips.append({"k": "Regreso est.", "t": x["regreso"]})
                     avisos.append(alerta("lesion", "🩹", "Cambió el estado de lesión", f'{nombre}: {texto}' + (f" ({det})" if det else ""),
-                                         f"les:{pid}:{ahora}"))
+                                         f"les:{pid}:{ahora}", kicker="Estado de lesión", nivel=nivel_n, titulo2=f"{et_p} → {et_n}",
+                                         jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": eq_d, "sub": eqj["nombre"] if eqj else ""},
+                                         chips=chips, lineas=[frase], icono=fd.foto(pid),
+                                         cuerpo=f"{nombre}: {et_p} → {et_n}. {frase}" + (f" {det}." if det else "")))
                     est_les[pid] = actual
 
     # limpiar referencias de partidos que ya pasaron (el diccionario no crece sin límite)
@@ -216,7 +329,11 @@ def _vigilar():
     hist = st.session_state.setdefault("al_hist", [])
     nuevos = []
     if st.session_state.pop("al_prueba", False):
-        nuevos.append(alerta("prueba", "🔔", "Aviso de prueba", "Así se verá y sonará una alerta de tus favoritos.", f"prueba:{int(time.time() * 1000)}"))
+        nuevos.append(alerta("prueba", "🔔", "Aviso de prueba", "Así se verá y sonará una alerta de tus favoritos.", f"prueba:{int(time.time() * 1000)}",
+                             kicker="Aviso de prueba", titulo2="Así te llegarán las alertas", nivel="info", sede="@",
+                             equipos=[equipo_datos("BOS", "Boston Celtics"), equipo_datos("LAL", "Los Angeles Lakers", fav=True)],
+                             sub="Ejemplo con dos equipos (★ = tu favorito)", chips=[{"k": "Handicap", "t": "LAL -3.5"}, {"k": "Total", "t": "221.5"}],
+                             lineas=["Pasa el mouse por encima para pausar el tiempo y usa la ✕ para cerrarlo cuando quieras."]))
     # La primera pasada de la sesión no revisa: así no frena el arranque de la página. Revisa desde el minuto siguiente.
     primera = not st.session_state.get("al_listo")
     st.session_state["al_listo"] = True

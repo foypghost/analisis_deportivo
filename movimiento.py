@@ -126,7 +126,60 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 @keyframes pl-toast-out { to { opacity: 0; transform: translate3d(-24px, 0, 0); } }
 
 /* Aviso enriquecido (cambio de línea y alertas de favoritos): icono, partido, mercado, de → a, variación y barra de tiempo */
-.pl-toast { pointer-events: auto; cursor: pointer; }
+.pl-toast { pointer-events: auto; cursor: default; position: relative; overflow: hidden; --acr: 165, 180, 252;
+  transition: height .38s cubic-bezier(.4, 0, .2, 1), margin .38s cubic-bezier(.4, 0, .2, 1), padding .38s cubic-bezier(.4, 0, .2, 1),
+              border-color .2s ease, box-shadow .25s ease; }
+.pl-toast:not(.pl-rica) { padding-right: 2.6rem; }
+.pl-toast:hover, .pl-toast:focus-within { border-color: rgba(var(--acr), .55); box-shadow: 0 18px 40px -12px rgba(15, 23, 42, .7), 0 0 0 1px rgba(var(--acr), .25); }
+/* Salida: se desliza y se pliega, y los demás avisos bajan suavemente en vez de saltar */
+.pl-toast.sale { height: 0 !important; margin-bottom: -8px; padding-top: 0 !important; padding-bottom: 0 !important; border-width: 0; opacity: 0; pointer-events: none; }
+/* Cerrar: aparece solo con el mouse encima (o con el foco del teclado); en pantallas táctiles se ve siempre */
+.pl-x { position: absolute; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  font: inherit; font-size: .78rem; line-height: 1; color: #fff; cursor: pointer; background: rgba(255, 255, 255, .14);
+  opacity: 0; transform: scale(.6); transition: opacity .18s ease, transform .22s cubic-bezier(.3, 1.5, .5, 1), background .15s ease; }
+.pl-toast:hover .pl-x, .pl-toast:focus-within .pl-x, .pl-x:focus-visible { opacity: 1; transform: scale(1); }
+.pl-x:hover { background: rgba(255, 255, 255, .3); } .pl-x:active { transform: scale(.88); }
+.pl-x:focus-visible { outline: 2px solid rgb(var(--acr)); outline-offset: 2px; }
+.pl-tk em { transition: opacity .15s ease; }
+.pl-toast:hover .pl-tk em, .pl-toast:focus-within .pl-tk em { opacity: 0; }
+@media (hover: none) { .pl-x { opacity: 1; transform: none; } .pl-toast .pl-tk em { opacity: 0; } }
+/* Con el mouse encima el tiempo se detiene: la barra se congela y se atenúa */
+.pl-toast.pausa .pl-pb { animation-play-state: paused; opacity: .45; }
+.pl-pb { transition: opacity .2s ease; }
+.pl-todo { align-self: flex-start; pointer-events: auto; padding: .28rem .8rem; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: .72rem; font-weight: 700; color: rgba(255, 255, 255, .85); background: rgba(15, 23, 42, .82); backdrop-filter: blur(8px);
+  animation: pl-toast-in .35s cubic-bezier(.2, .9, .3, 1.2) both; transition: background .15s ease; }
+.pl-todo:hover { background: rgba(79, 70, 229, .9); } .pl-todo[hidden] { display: none; }
+
+/* ---- Avisos de favoritos v2: escudos, foto, chips y explicación ---- */
+.pl-v2 { width: min(92vw, 380px); }
+.pl-v2.n-out { --acr: 248, 113, 113; } .pl-v2.n-dudoso { --acr: 251, 146, 60; } .pl-v2.n-duda { --acr: 250, 204, 21; }
+.pl-v2.n-probable, .pl-v2.n-ok, .pl-v2.sube { --acr: 74, 222, 128; } .pl-v2.baja { --acr: 251, 146, 60; } .pl-v2.n-marcador { --acr: 250, 204, 21; }
+.pl-duelo { display: flex; align-items: center; gap: .55rem; margin: .65rem 0 .1rem; }
+.pl-eqb { display: flex; flex-direction: column; align-items: center; gap: .22rem; min-width: 56px; padding: .35rem .5rem .3rem; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.pl-eqb b { font-size: .66rem; font-weight: 800; letter-spacing: .1em; color: rgba(255, 255, 255, .85); }
+.pl-eqb.fav { background: rgba(var(--acr), .14); box-shadow: inset 0 0 0 1px rgba(var(--acr), .45); }
+.pl-eqb.fav b::after { content: " ★"; color: rgb(var(--acr)); }
+.pl-esc { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .45)); }
+.pl-at { font-style: normal; font-size: .8rem; font-weight: 700; color: rgba(255, 255, 255, .4); }
+.pl-jug { display: flex; align-items: center; gap: .8rem; margin: .6rem 0 .1rem; }
+.pl-av { position: relative; flex: none; width: 54px; height: 54px; }
+.pl-foto { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; object-position: 50% 8%; background: radial-gradient(circle at 50% 28%, #c7d2fe, #6366f1);
+  box-shadow: 0 0 0 2px rgba(var(--acr), .85); }
+.pl-av .pl-esc { position: absolute; right: -7px; bottom: -5px; width: 26px; height: 26px; padding: 2px; border-radius: 50%; background: #fff; filter: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+.pl-jn { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.05rem; font-weight: 800; line-height: 1.15; }
+.pl-js { margin-top: .15rem; font-size: .78rem; color: rgba(255, 255, 255, .62); }
+.pl-h { margin-top: .6rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.05rem; font-weight: 800; line-height: 1.25; }
+.pl-sub { margin-top: .15rem; font-size: .78rem; color: rgba(255, 255, 255, .6); }
+.pl-chs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .6rem; }
+.pl-ch { display: inline-flex; align-items: baseline; gap: .35rem; padding: .22rem .6rem; border-radius: 8px; font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, .92); background: rgba(255, 255, 255, .1); }
+.pl-ch i { font-style: normal; font-size: .62rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; opacity: .62; }
+.pl-ch.out { color: #fecaca; background: rgba(248, 113, 113, .2); } .pl-ch.dudoso { color: #fed7aa; background: rgba(251, 146, 60, .2); }
+.pl-ch.duda { color: #fef08a; background: rgba(250, 204, 21, .18); } .pl-ch.probable, .pl-ch.ok { color: #bbf7d0; background: rgba(74, 222, 128, .18); }
+.pl-v2 .pl-tx { margin-top: .45rem; font-size: .8rem; line-height: 1.4; color: rgba(255, 255, 255, .74); }
+.pl-v2 .pl-mv:first-of-type { margin-top: .2rem; }
+
 .pl-toast.pl-rica { position: relative; overflow: hidden; align-items: flex-start; gap: .75rem; width: min(86vw, 360px); padding: .8rem .95rem .95rem 1.05rem;
   font-weight: 500; background: linear-gradient(145deg, #12102f, #1e1b4b 72%); --acr: 165, 180, 252; }
 .pl-rica.sube { --acr: 74, 222, 128; } .pl-rica.baja { --acr: 251, 146, 60; }
@@ -157,7 +210,7 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-pb { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(var(--acr), .85); transform-origin: left;
   animation: pl-pb var(--ms, 9s) linear forwards; }
 @keyframes pl-pb { to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) { .pl-pb { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pl-pb { display: none; } .pl-toast { transition: none; } }
 .pl-confeti { position: fixed; inset: 0; z-index: 1000003; pointer-events: none; }
 @media (max-width: 640px) { .pl-dock { right: 10px; bottom: 12px; } #pl-toasts { left: 10px; bottom: 64px; } }
 
@@ -182,7 +235,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 6;
+  const P = window.parent, D = P && P.document, V = 7;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -318,13 +371,31 @@ _JS = r"""
 
   // ---------------------------------------------------------------- Avisos y confeti
   const cont = mk('div'); cont.id = 'pl-toasts'; cont.setAttribute('aria-live', 'polite'); D.body.appendChild(cont);
-  function colocar(t, ms) {                                   // pone un aviso en pantalla; se quita solo o al tocarlo
-    while (cont.children.length >= 3) cont.firstChild.remove();
-    t.style.setProperty('--ms', (ms || 5200) + 'ms');
-    cont.appendChild(t);
-    const quitar = () => { if (!t.isConnected || t.classList.contains('sale')) return; t.classList.add('sale'); timers.push(setTimeout(() => t.remove(), 400)); };
-    t.addEventListener('click', quitar);
-    timers.push(setTimeout(quitar, ms || 5200));
+  const bTodo = mk('button', 'pl-todo', 'Cerrar todo'); bTodo.type = 'button'; bTodo.hidden = true; cont.appendChild(bTodo);
+  const activos = () => Array.from(cont.querySelectorAll('.pl-toast:not(.sale)'));
+  const refTodo = () => { bTodo.hidden = activos().length < 2; };
+  function cerrar(t, rapido) {
+    if (!t || !t.isConnected || t.classList.contains('sale')) return;
+    t.style.height = t.offsetHeight + 'px'; void t.offsetHeight;          // fija la altura para que los demás avisos bajen suave al irse este
+    t.classList.add('sale'); refTodo();
+    timers.push(setTimeout(() => { t.remove(); refTodo(); }, rapido ? 60 : 400));
+  }
+  bTodo.addEventListener('click', () => { activos().forEach(t => cerrar(t)); sonar('tick'); });
+  function colocar(t, ms) {                                   // pone un aviso en pantalla: se quita solo, o con la ✕
+    ms = ms || 5200;
+    while (activos().length >= 4) cerrar(activos()[0], true);
+    t.style.setProperty('--ms', ms + 'ms');
+    const x = mk('button', 'pl-x', '\u2715'); x.type = 'button'; x.title = 'Cerrar'; x.setAttribute('aria-label', 'Cerrar aviso');
+    x.addEventListener('click', e => { e.stopPropagation(); sonar('tick'); cerrar(t); });
+    if (!t.querySelector('.pl-pb')) t.append(mk('i', 'pl-pb'));
+    t.append(x); cont.appendChild(t); refTodo();
+    // El tiempo corre SOLO mientras el mouse (o el foco del teclado) no está encima; al soltarlo sigue por donde iba.
+    let resta = ms, ini = performance.now(), h = setTimeout(() => cerrar(t), resta);
+    const pausar = () => { if (!h) return; clearTimeout(h); h = 0; resta -= performance.now() - ini; t.classList.add('pausa'); };
+    const seguir = () => { if (h || !t.isConnected || t.classList.contains('sale')) return; ini = performance.now(); h = setTimeout(() => cerrar(t), Math.max(1500, resta)); t.classList.remove('pausa'); };
+    t.addEventListener('pointerenter', pausar); t.addEventListener('pointerleave', seguir);
+    t.addEventListener('focusin', pausar); t.addEventListener('focusout', seguir);
+    t.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(t); });
   }
   function aviso(emoji, partes, ms) {
     const t = mk('div', 'pl-toast'); t.append(mk('span', '', emoji));
@@ -352,7 +423,7 @@ _JS = r"""
   let vistas = []; try { vistas = JSON.parse(store.get('pl_alertas', '[]')) || []; } catch (e) { vistas = []; }
   function notificar(a) {
     const N = P.Notification; if (!N || N.permission !== 'granted') return;
-    try { const n = new N(a.titulo || 'Aviso', { body: a.texto || '', tag: a.id }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
+    try { const n = new N(a.titulo || 'Aviso', { body: a.cuerpo || a.texto || '', tag: a.id, icon: a.icono || undefined }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
   }
   const hora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const NUM = '([+\\u2212\\u2013-]?[0-9]+(?:[.,][0-9]+)?)';       // admite +, -, − (U+2212) y – (U+2013)
@@ -415,12 +486,48 @@ _JS = r"""
     t.append(mk('div', 'pl-ti', a.emoji || '\uD83D\uDD14'), cuerpo, mk('i', 'pl-pb'));
     return t;
   }
+  // Aviso v2 (lo arma alertas.py con todo explicado): escudos del duelo o foto del jugador, titular, chips, cambios de línea y frases.
+  const dur = t => Math.min(22000, Math.max(9000, 5500 + (t.textContent || '').length * 55));   // más texto, más tiempo para leerlo
+  function img(src, cls, alt) { const i = mk('img', cls); i.alt = alt || ''; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; i.onerror = () => { i.style.visibility = 'hidden'; }; i.src = src; return i; }
+  function cresta(e) {
+    const w = mk('div', 'pl-eqb' + (e.fav ? ' fav' : '')); w.title = (e.nombre || e.abrev || '') + (e.fav ? ' (tu favorito)' : '');
+    if (e.url) w.append(img(e.url, 'pl-esc', e.abrev)); w.append(mk('b', '', e.abrev || '')); return w;
+  }
+  function filaMovV2(m) {
+    const w = mk('div', 'pl-mv'), f = mk('div', 'pl-tm');
+    f.append(mk('span', 'pl-mk', m.etiqueta), mk('span', 'pl-de', m.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', m.a),
+             mk('span', 'pl-dl ' + (m.sube ? 'sube' : 'baja'), (m.sube ? '\u25B2 ' : '\u25BC ') + m.delta));
+    w.append(f, mk('div', 'pl-tx', m.texto)); return w;
+  }
+  function tarjetaV2(a) {
+    const t = mk('div', 'pl-toast pl-rica pl-v2 n-' + (a.nivel || 'info') + (a.nivel === 'sube' || a.nivel === 'baja' ? ' ' + a.nivel : '')), c = mk('div', 'pl-tb');
+    t.setAttribute('role', 'status');
+    c.append(cabecera((a.emoji ? a.emoji + '  ' : '') + (a.kicker || a.titulo || 'Aviso')));
+    if (a.equipos && a.equipos.length) { const d = mk('div', 'pl-duelo'); a.equipos.forEach((e, i) => { if (i) d.append(mk('i', 'pl-at', a.sede || '@')); d.append(cresta(e)); }); c.append(d); }
+    if (a.jugador) {
+      const j = a.jugador, av = mk('div', 'pl-av'), tx = mk('div');
+      if (j.foto) av.append(img(j.foto, 'pl-foto', j.nombre));
+      if (j.equipo && j.equipo.url) av.append(img(j.equipo.url, 'pl-esc', j.equipo.abrev));
+      tx.append(mk('div', 'pl-jn', j.nombre || ''), mk('div', 'pl-js', j.sub || ''));
+      const f = mk('div', 'pl-jug'); f.append(av, tx); c.append(f);
+    }
+    if (a.titulo2) c.append(mk('div', 'pl-h', a.titulo2));
+    if (a.sub) c.append(mk('div', 'pl-sub', a.sub));
+    if (a.chips && a.chips.length) {
+      const f = mk('div', 'pl-chs');
+      a.chips.forEach(x => { const s = mk('span', 'pl-ch' + (x.c ? ' ' + x.c : '')); if (x.k) s.append(mk('i', '', x.k)); s.append(D.createTextNode(x.t)); f.append(s); });
+      c.append(f);
+    }
+    (a.movs || []).forEach(m => c.append(filaMovV2(m)));
+    (a.lineas || []).forEach(s => c.append(mk('div', 'pl-tx', s)));
+    t.append(c, mk('i', 'pl-pb')); return t;
+  }
   function alertas(items) {
     (items || []).forEach(a => {
       if (!a || !a.id || vistas.indexOf(a.id) !== -1) return;       // el navegador recuerda lo que ya mostró: nunca se repite
       vistas.push(a.id);
-      const L = leerLinea(a);
-      colocar(L ? tarjetaLinea(L) : tarjetaGenerica(a), 9000);
+      const v2 = a.v === 2, L = v2 ? null : leerLinea(a), t = v2 ? tarjetaV2(a) : (L ? tarjetaLinea(L) : tarjetaGenerica(a));
+      colocar(t, v2 ? dur(t) : 9000);
       sonar('alerta');
       notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' \u00B7 ' + L.partido : ''),
                       texto: L.movs.map(m => m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita') + ' ' + m.de + ' \u2192 ' + m.a
