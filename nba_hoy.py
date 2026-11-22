@@ -4,6 +4,7 @@ Junta lo que antes estaba repartido en Ranking y Elo, Líneas y Lesiones. Si la 
 (liga=None) la vista sigue funcionando, solo sin Elo.
 """
 import json
+import logging
 import math
 import statistics
 import os
@@ -22,8 +23,11 @@ import streamlit as st
 import estilos
 import nba
 import nba_extra
+import nba_profundo as npf
 import nba_sim_jugadores as sj
 from common import ZONA, normalizar
+
+log = logging.getLogger(__name__)
 
 _ET = "America/New_York"  # ESPN agrupa los partidos por día en hora del Este
 _GRAVEDAD = {"out": 0, "doubtful": 1, "questionable": 2, "day-to-day": 3}
@@ -474,6 +478,27 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .cx-q .h{font-size:.62rem;font-weight:800;color:#475569;letter-spacing:.06em}
 .cx-q .t{font-weight:800;color:#3730a3;background:#eef2ff}
 .cx-q span:nth-child(6){background:#e0e7ff;color:#3730a3}
+/* Análisis profundo: forma, jugadores en foco, bajas y regresos, emparejamientos */
+.pf-eq{font-size:.7rem;font-weight:800;color:#0f172a;margin:6px 0 2px;letter-spacing:.04em}
+.pf-eq:first-of-type{margin-top:0}
+.pf-r{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto;gap:2px 10px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}
+.pf-r:last-child{border-bottom:0}
+.pf-n{font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-sp{display:inline-flex;align-items:flex-end;gap:2px;height:16px;margin-left:6px;vertical-align:middle}
+.pf-sp i{display:block;width:5px;border-radius:2px 2px 0 0;background:#a5b4fc;min-height:2px}
+.pf-sp i:last-child{background:#6366f1}
+.pf-up{color:#047857;font-weight:700}.pf-dn{color:#b91c1c;font-weight:700}
+.pf-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:4px 22px}
+.pf-b{padding:5px 0 6px;border-bottom:1px dashed #e2e8f0}
+.pf-b:last-child{border-bottom:0}
+.pf-s{font-size:.7rem;color:#475569;line-height:1.5}
+.pf-m{padding:6px 0;border-bottom:1px dashed #e2e8f0}
+.pf-m:last-of-type{border-bottom:0}
+.pf-par{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px 10px;align-items:center}
+.pf-par .d{text-align:right}
+.pf-vs{font-size:.62rem;font-weight:800;color:#94a3b8;letter-spacing:.08em}
+.pf-pos{display:inline-block;min-width:26px;text-align:center;padding:0 5px;margin-right:5px;border-radius:6px;font-size:.62rem;font-weight:800;background:#e0e7ff;color:#3730a3}
+.pf-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:3px}
 .ok{color:#047857;font-weight:700}.mal{color:#b91c1c;font-weight:700}
 .hp-tit{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#475569;margin:14px 0 4px}
 .hp-ok{color:#047857;font-weight:700}.hp-no{color:#b91c1c;font-weight:700}
@@ -1212,6 +1237,49 @@ def _impacto_bajas(bajas, jug):
     return min(perdidos, 14.0), min(defensa, 4.0), detalle[:3]
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _posiciones_liga() -> dict:
+    """{id de jugador: {pos, alt}} de los planteles de toda la liga (para los emparejamientos); {} si ESPN no responde.
+
+    Son ~30 consultas en paralelo, cacheadas una hora. Si alguna falla se ignora: los emparejamientos solo se publican cuando se
+    conoce la posición de casi todos los jugadores (ver nba_profundo.COBERTURA_POSICIONES)."""
+    try:
+        import ficha_equipos as fe
+        ids = [str(e["id"]) for e in fe._equipos()]
+    except Exception:  # noqa: BLE001
+        log.warning("posiciones: no se pudo leer la lista de equipos", exc_info=True)
+        return {}
+
+    def plantel(tid):
+        try:
+            js = fe._json(f"{nba.BASE}/teams/{tid}/roster") or {}
+        except Exception:  # noqa: BLE001
+            return []
+        crudos = js.get("athletes") or []
+        if crudos and isinstance(crudos[0], dict) and "items" in crudos[0]:
+            crudos = [a for g in crudos for a in g.get("items", [])]
+        return crudos
+
+    out = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for crudos in pool.map(plantel, ids):
+            for a in crudos:
+                pos = (a.get("position") or {}).get("abbreviation")
+                if a.get("id") and pos:
+                    alt = a.get("height")
+                    out[str(a["id"])] = {"pos": str(pos), "alt": round(alt * 2.54) if isinstance(alt, (int, float)) else None}
+    return out
+
+
+def _prof_seguro(*args):
+    """Análisis profundo sin que un fallo tire abajo el pronóstico: si algo sale mal se registra y el bloque no se muestra."""
+    try:
+        return npf.analizar(*args)
+    except Exception:  # noqa: BLE001
+        log.exception("análisis profundo del partido falló")
+        return None
+
+
 @st.cache_data(ttl=300, show_spinner=False)
 def _pronostico(local_id, visita_id, dia_iso=None):
     """Puntos proyectados de cada equipo = ritmo esperado × (ataque propio + defensa rival) / 2, con ventaja de local,
@@ -1282,7 +1350,8 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "ab_l": ab_l, "ab_v": ab_v, "fat_l": fat_l, "fat_v": fat_v, "ritmo": rit,
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
-            "h2h": _cara_a_cara(comp_l, visita_id, dia)}
+            "h2h": _cara_a_cara(comp_l, visita_id, dia),
+            "prof": _prof_seguro(sl, sv, caj_l, caj_v, bajas_l, bajas_v, local_id, visita_id, _posiciones_liga())}
 
 
 # --- Simulación de la paliza ---------------------------------------------------------------------------------------
@@ -1842,6 +1911,211 @@ def _fmt_fecha(iso):
         return iso
 
 
+def _sg(x, dec=1) -> str:
+    """Número con signo y el menos tipográfico (+3.2 / −1.5)."""
+    return f"{x:+.{dec}f}".replace("-", "\u2212")
+
+
+def _rec(b) -> str:
+    return f'{b["g"]}-{b["p"]}'
+
+
+def _html_forma(rl, rv, prof) -> str:
+    """Forma actual: récord y diferencial de los últimos 5 frente a toda la ventana, racha y rendimiento en la sede de hoy."""
+    filas = []
+    for ab, lado in ((rl, "l"), (rv, "v")):
+        f = (prof.get(lado) or {}).get("forma")
+        if not f:
+            filas.append(f'<div class="cx-f"><b>{_e(ab)}</b> <em>sin partidos suficientes</em></div>')
+            continue
+        u5, tot, sede = f["u5"], f["total"], f["sede"]
+        pills = [_pill(f'Últ. 5: {_rec(u5)}', "bien" if u5["g"] >= 4 else "mal" if u5["g"] <= 1 else "")]
+        if f["tendencia"] == "alza":
+            pills.append(_pill("\u25B2 en alza", "bien"))
+        elif f["tendencia"] == "baja":
+            pills.append(_pill("\u25BC a la baja", "mal"))
+        if f["racha"] and f["racha"]["n"] >= 2:
+            r = f["racha"]
+            texto = f'{r["n"]} {"victorias" if r["gano"] else "derrotas"} seguidas'
+            pills.append(_pill(texto, "bien" if r["gano"] else "mal"))
+        detalle = (f'Diferencial últ. 5: <b>{_sg(u5["dif"])}</b> pts por partido · en {tot["n"]}: {_rec(tot)} ({_sg(tot["dif"])})')
+        if sede:
+            lugar = "en casa" if f["es_local"] else "de visita"
+            detalle += f' · {lugar}: {_rec(sede)} ({_sg(sede["dif"])})'
+        eficiencia = ""
+        if u5["ortg"] is not None and tot["ortg"] is not None:
+            # en defensa menos es mejor: la flecha se invierte para que verde siempre signifique «mejor que su ventana»
+            eficiencia = (f'<div class="pf-s">Por 100 posesiones · ataque <b>{u5["ortg"]:.1f}</b>{_flecha(u5["ortg"] - tot["ortg"], 2.0)}'
+                          f' · defensa <b>{u5["drtg"]:.1f}</b>{_flecha(tot["drtg"] - u5["drtg"], 2.0)}</div>')
+        filas.append(f'<div class="cx-f"><b>{_e(ab)}</b>{"".join(pills)}</div><div class="pf-s">{detalle}</div>{eficiencia}')
+    return '<div class="cx-b"><div class="cx-h">\U0001F4CA Forma actual</div>' + "".join(filas)
+            + '<div class="pf-s"><em>Flechas verdes: mejor que su promedio de la ventana (en defensa, menos puntos permitidos).</em></div></div>'
+
+
+def _spark(ult) -> str:
+    """Mini barras con los puntos de sus últimos partidos (la última, más oscura)."""
+    if not ult:
+        return ""
+    tope = max([p for p, _ in ult] + [1])
+    barras = "".join(f'<i title="{p:.0f} pts" style="height:{max(12, round(100 * p / tope))}%"></i>' for p, _ in ult)
+    return f'<span class="pf-sp" aria-hidden="true">{barras}</span>'
+
+
+def _flecha(d, umbral, dec=1) -> str:
+    if d is None or abs(d) < umbral:
+        return ""
+    clase, simbolo = ("pf-up", "\u25B2") if d > 0 else ("pf-dn", "\u25BC")
+    return f' <span class="{clase}">{simbolo} {_sg(d, dec)}</span>'
+
+
+def _html_foco(rl, rv, prof) -> str:
+    """Los jugadores más usados: puntos de los últimos 5 frente a su promedio, minutos y señales de racha (un equipo por columna)."""
+    cols = []
+    for ab, lado in ((rl, "l"), (rv, "v")):
+        lista = (prof.get(lado) or {}).get("foco")
+        partes = [f'<div class="pf-eq">{_e(ab)}</div>']
+        if not lista:
+            partes.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
+        for j in lista or []:
+            marca = {"caliente": " \U0001F525", "frio": " \U0001F9CA"}.get(j["etiqueta"], "")
+            estado = f' {_pill(j["estado"], "mal" if "out" in j["estado"].lower() else "med")}' if j["estado"] else ""
+            pts = f'<b>{j["ppg5"]:.1f}</b> pts <em>(prom. {j["ppg"]:.1f})</em>' if j["g5"] else f'<em>prom. {j["ppg"]:.1f} pts</em>'
+            mins = f'{j["mpg5"]:.0f} min' if j["g5"] else f'{j["mpg"]:.0f} min'
+            partes.append(f'<div class="pf-r"><span class="pf-n" title="{_e(j["nombre"])}">{_e(j["nombre"])}{marca}{estado}</span>'
+                          f'<span>{pts}{_flecha(j["d_pts"], 2.0)}{_spark(j["ult"])}</span>'
+                          f'<span class="pf-s">{mins}{_flecha(j["d_min"], 3.0, 0)}</span></div>')
+        cols.append(f'<div>{"".join(partes)}</div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco (últimos 5 vs su ventana)</div>'
+            f'<div class="pf-2">{"".join(cols)}</div>'
+            '<div class="pf-s"><em>\U0001F525 / \U0001F9CA = muy por encima / por debajo de su promedio. Las barras son sus puntos en los últimos partidos; '
+            'los minutos comparan los últimos 5 con el resto.</em></div></div>')
+
+
+def _clase_estado(estado) -> str:
+    e = str(estado).lower()
+    return "mal" if "out" in e or "doubtful" in e else "med" if e else ""
+
+
+def _html_baja(b) -> str:
+    estado = _pill(b["estado"], _clase_estado(b["estado"])) if b["estado"] else ""
+    lesion = f' <em>{_e(b["lesion"])}</em>' if b["lesion"] else ""
+    lineas = [f'<div>\U0001FA7A <b>{_e(b["nombre"])}</b> {estado}{lesion}</div>']
+    info = []
+    if b["larga"]:
+        info.append("fuera de larga duración: no aparece en sus últimos partidos")
+    else:
+        info.append(f'{b["ppg"]:.1f} pts · {b["mpg"]:.0f} min')
+        k = b["fuera_n"]
+        info.append(f'lleva {k} partido{"s" if k != 1 else ""} sin jugar' if k else "jugó el último partido")
+    if b["puede_volver"]:
+        info.append("podría volver hoy: revisa sus minutos")
+    if b["regreso"]:
+        info.append(f'regreso estimado: {_e(b["regreso"])}')
+    lineas.append(f'<div class="pf-s">{" · ".join(info)}</div>')
+    con, sin = b["con"], b["sin"]
+    if con and sin:
+        cae = con["dif"] - sin["dif"]
+        if sin["n"] < npf.MIN_MUESTRA_VEREDICTO:
+            veredicto = f'<em>muestra pequeña ({sin["n"]} partidos sin él): sin conclusión</em>'
+        else:
+            veredicto = (f'<span class="pf-dn">cae {cae:.1f} pts de diferencia sin él</span>' if cae >= 3
+                         else f'<span class="pf-up">rinde {abs(cae):.1f} pts mejor sin él</span>' if cae <= -3 else "casi no cambia sin él")
+        lineas.append(f'<div class="pf-s">Sin él: <b>{_rec(sin)}</b> ({_sg(sin["dif"])}) en {sin["n"]} · con él: <b>{_rec(con)}</b> '
+                      f'({_sg(con["dif"])}) en {con["n"]} · {veredicto}</div>')
+    if b["absorben"]:
+        quienes = ", ".join(f'{_e(a["nombre"])} {_sg(a["d_pts"])} pts ({_sg(a["d_min"], 0)} min)' for a in b["absorben"])
+        lineas.append(f'<div class="pf-s">Lo absorben: {quienes}</div>')
+    return f'<div class="pf-b">{"".join(lineas)}</div>'
+
+
+def _html_regreso(r) -> str:
+    hace = f'regresó hace {r["desde"]} partido{"s" if r["desde"] != 1 else ""}'
+    pills = [_pill(hace, "med")]
+    if r["limitado"]:
+        pills.append(_pill("minutos limitados", "mal"))
+    perdidos = f'al menos {r["perdidos"]}' if r["desde_antes_ventana"] else f'{r["perdidos"]}'
+    mins = f'{r["min_desde"]:.0f} min desde que volvió'
+    if r["min_antes"]:
+        mins += f' (antes {r["min_antes"]:.0f})'
+    lineas = [f'<div>\u21A9\uFE0F <b>{_e(r["nombre"])}</b> {"".join(pills)}</div>',
+              f'<div class="pf-s">Se perdió {perdidos} partidos · {mins} · {r["ppg_desde"]:.1f} pts</div>']
+    if r["equipo_sin"] and r["equipo_desde"]:
+        lineas.append(f'<div class="pf-s">Equipo: {_rec(r["equipo_desde"])} ({_sg(r["equipo_desde"]["dif"])}) desde su vuelta · '
+                      f'{_rec(r["equipo_sin"])} ({_sg(r["equipo_sin"]["dif"])}) sin él</div>')
+    return f'<div class="pf-b">{"".join(lineas)}</div>'
+
+
+def _html_bajas_regresos(rl, rv, prof) -> str:
+    cols = []
+    for ab, lado in ((rl, "l"), (rv, "v")):
+        d = prof.get(lado) or {}
+        cuerpo = [f'<div class="pf-eq">{_e(ab)}</div>']
+        if d.get("bajas_conocidas") is False:
+            cuerpo.append('<div class="pf-s"><em>ESPN no entregó el parte de lesiones ahora.</em></div>')
+        cuerpo += [_html_baja(b) for b in d.get("bajas") or []]
+        cuerpo += [_html_regreso(r) for r in d.get("regresos") or []]
+        if len(cuerpo) == 1:
+            cuerpo.append('<div class="pf-s"><em>Sin bajas reportadas ni regresos recientes.</em></div>')
+        cols.append(f'<div>{"".join(cuerpo)}</div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001FA7A Bajas, impacto y regresos de lesión</div>'
+            f'<div class="pf-2">{"".join(cols)}</div>'
+            '<div class="pf-s"><em>«Sin él / con él» compara los partidos de la ventana en que faltó y en que jugó (récord y diferencial de puntos); '
+            'con pocos partidos es orientativo.</em></div></div>')
+
+
+def _chip_concede(ab_def, grupo, x, y, ab_otro) -> str:
+    """«OKC concede 24.3 pts a Guardias (+2.1 vs MIA)»: verde si la defensa es permisiva para ese atacante."""
+    if x is None:
+        return ""
+    d = None if y is None else x - y
+    clase = "bien" if d is not None and d >= 2 else "mal" if d is not None and d <= -2 else ""
+    extra = f' ({_sg(d)} vs {_e(ab_otro)})' if d is not None else ""
+    return _pill(f'{ab_def} concede {x:.1f} pts a {grupo.lower()}{extra}', clase)
+
+
+def _html_emparejamientos(rl, rv, prof) -> str:
+    """Quinteto probable emparejado por posición y altura, con lo que cada defensa permite a esa posición."""
+    pares = prof.get("emparejamientos")
+    if not pares:
+        return ""
+    conc = prof.get("concede") or {}
+    cl, cv = conc.get("l") or {}, conc.get("v") or {}
+
+    def jug(j):
+        alt = f'{j["alt"]} cm · ' if j.get("alt") else ""
+        pts = j["ppg5"] if j.get("ppg5") is not None else j["ppg"]
+        return f'<span class="pf-pos">{_e(j["pos"])}</span><b>{_e(j["nombre"])}</b> <em>{alt}{pts:.1f} pts</em>'
+
+    filas = []
+    for p in pares:
+        a, b = p["l"], p["v"]
+        alt = ""
+        if p["dalt"] is not None and abs(p["dalt"]) >= 5:
+            quien = rl if p["dalt"] > 0 else rv
+            alt = _pill(f'{quien} +{abs(p["dalt"])} cm', "med")
+        chips = _chip_concede(rv, a["grupo"], cv.get(a["grupo"]), cl.get(a["grupo"]), rl) + _chip_concede(rl, b["grupo"], cl.get(b["grupo"]), cv.get(b["grupo"]), rv)
+        filas.append(f'<div class="pf-m"><div class="pf-par"><span>{jug(a)}</span><span class="pf-vs">VS</span><span class="d">{jug(b)}</span></div>'
+                     f'<div class="pf-chips">{alt}{chips}</div></div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F6E1\uFE0F Emparejamientos probables (por posición y tamaño)</div>'
+            f'<div class="pf-s"><em>{_e(rl)} (izquierda) vs {_e(rv)} (derecha). Quinteto probable = los más titulares de los últimos 5 partidos, sin bajas seguras.</em></div>'
+            + "".join(filas)
+            + '<div class="pf-s"><em>ESPN no publica quién defiende a quién: el cruce es orientativo (por posición y altura). «Concede» = puntos por partido que esa '
+              'defensa permitió a rivales de esa posición en sus últimos partidos (verde = permisiva frente al otro equipo).</em></div></div>')
+
+
+def _bloques_profundos(rl, rv, pr) -> list:
+    """Bloques del análisis profundo para añadir al contexto del partido; lista vacía si no hubo datos."""
+    prof = pr.get("prof")
+    if not prof:
+        return []
+    bloques = [_html_forma(rl, rv, prof), _html_foco(rl, rv, prof)]
+    bloques.append(_html_bajas_regresos(rl, rv, prof))
+    emp = _html_emparejamientos(rl, rv, prof)
+    if emp:
+        bloques.append(emp)
+    return bloques
+
+
 def _html_contexto(rl, rv, pr) -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
@@ -1930,6 +2204,7 @@ def _html_contexto(rl, rv, pr) -> str:
                       + filas)
         bloques.append(f'<div class="cx-b"><div class="cx-h">⚔️ Cara a cara</div>{cuerpo}</div>')
 
+    bloques += _bloques_profundos(rl, rv, pr)
     if not bloques:
         return ""
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
