@@ -1,0 +1,111 @@
+"""Análisis deportivo: NBA, fútbol y tenis con datos reales y marcadores en vivo.
+
+Cómo ejecutarlo:  streamlit run app.py
+
+Este archivo solo arma el menú y enruta a cada página:
+  efectos.py     colores por deporte y animaciones
+  secciones.py   nombres y descripciones del menú          inicio.py        página de Inicio
+  nba_panel.py   sección NBA (grupos y vistas)             diagnostico.py   prueba de las fuentes de datos
+  football.py    sección de fútbol                         diseno.py        estilos globales
+  tennis_lineas.py  sección de tenis (líneas de jugadores)
+  pulido.py      identidad visual (navegación en tres niveles)
+  portada.py     portada personalizada (favoritos)         alertas.py    avisos de favoritos
+  favoritos.py / favoritos_datos.py   favoritos globales y sus datos
+  movimiento.py  animaciones, interacciones, sonidos y celebración de goles
+"""
+import streamlit as st
+
+# set_page_config debe ser lo PRIMERO que Streamlit ejecuta, por eso va antes de importar los módulos.
+st.set_page_config(page_title="Análisis deportivo", page_icon="📈", layout="wide")
+
+import alertas  # noqa: E402
+import diagnostico  # noqa: E402
+import diseno  # noqa: E402
+import efectos  # noqa: E402
+import estilos  # noqa: E402
+import football  # noqa: E402
+import inicio  # noqa: E402
+import movimiento  # noqa: E402
+import nba  # noqa: E402
+import nba_panel  # noqa: E402
+import portada  # noqa: E402
+import pulido  # noqa: E402
+import tennis_lineas  # noqa: E402
+from secciones import DESCRIPCIONES, DIAGNOSTICO, FUTBOL, INICIO, NBA, VIVO  # noqa: E402
+
+diseno.instalar_estilo_tablas()
+
+# Sección de Tenis: se agrega aquí, justo después de Fútbol, sin tocar secciones.py.
+TENIS = "🎾 Tenis"
+SECCIONES = {}
+for _nombre, _desc in DESCRIPCIONES.items():
+    SECCIONES[_nombre] = _desc
+    if _nombre == FUTBOL:
+        SECCIONES[TENIS] = "Líneas de jugadores ATP y WTA: games, sets, tie-breaks, rachas y cara a cara."
+
+
+def pagina_inicio():
+    """Inicio: primero la portada personalizada (favoritos) y debajo la página de siempre."""
+    portada.render()
+    inicio.pagina_inicio()
+
+
+def pagina_vivo():
+    """Marcadores en vivo de un deporte, con actualización automática."""
+    st.markdown('<span class="badge-vivo"><span class="punto-vivo"></span>EN VIVO</span>', unsafe_allow_html=True)
+    st.title("Centro en vivo")
+
+    # Controles de actualización (en el menú lateral para no ocupar espacio en la página).
+    st.sidebar.markdown("**Actualización**")
+    auto = st.sidebar.toggle("Actualizar automáticamente", True,
+                             help="Si lo apagas, los marcadores solo cambian cuando recargas la página.")
+    segundos = st.sidebar.slider("Cada (segundos)", 10, 120, 30, step=5, disabled=not auto,
+                                 help="Cada cuánto tiempo se vuelven a pedir los marcadores.")
+
+    deporte = st.radio("Deporte", [NBA, FUTBOL], horizontal=True, label_visibility="collapsed", key="vivo_deporte")
+
+    # Cada deporte tiene su propio panel en vivo, definido en su módulo.
+    paneles = {NBA: nba.live_panel, FUTBOL: football.live_panel}
+    panel = paneles[deporte]
+
+    if auto:
+        st.caption(f"🔄 Se actualiza solo cada {segundos} segundos.")
+    else:
+        st.caption("⏸️ Actualización automática apagada.")
+
+    # st.fragment vuelve a ejecutar solo el panel, sin recargar toda la página ni perder los controles.
+    st.fragment(panel, run_every=segundos if auto else None)()
+
+
+# ---------------------------------------------------------------------------
+# MENÚ LATERAL Y NAVEGACIÓN
+# ---------------------------------------------------------------------------
+st.sidebar.markdown(
+    '<div class="marca"><div class="marca-logo">📈</div><div><div class="marca-nombre">Análisis deportivo</div>'
+    '<div class="marca-sub">NBA · Fútbol · Tenis</div></div></div>', unsafe_allow_html=True)
+# Si quedó guardada una sección que ya no existe, se vuelve al inicio.
+if st.session_state.get("seccion") not in SECCIONES:
+    st.session_state["seccion"] = INICIO
+seccion = st.sidebar.radio("Sección", list(SECCIONES), key="seccion", label_visibility="collapsed")
+st.sidebar.caption(SECCIONES[seccion])
+st.sidebar.divider()
+alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones
+
+# Tenis usa los colores de Fútbol (verde), porque diseno.py y efectos.py solo conocen las secciones de secciones.py.
+estilo = FUTBOL if seccion == TENIS else seccion
+diseno.aplicar_estilos(list(DESCRIPCIONES).index(estilo))
+estilos.cargar("deporte")  # capa global «app deportiva» (css/deporte.css o la copia incluida en estilos.py)
+efectos.aplicar(estilo)  # colores por deporte + animaciones
+pulido.aplicar(estilo)   # identidad visual sobria y unificada (no toca las tablas)
+movimiento.aplicar(estilo, list(SECCIONES).index(seccion))  # animaciones, interacciones y sonido (va al último)
+
+# Cada sección apunta a la función que la dibuja.
+PAGINAS = {
+    INICIO: pagina_inicio,
+    VIVO: pagina_vivo,
+    NBA: nba_panel.render,
+    FUTBOL: football.render,
+    TENIS: tennis_lineas.render,
+    DIAGNOSTICO: diagnostico.pagina_diagnostico,
+}
+PAGINAS[seccion]()
