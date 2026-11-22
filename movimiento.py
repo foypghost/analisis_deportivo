@@ -124,6 +124,36 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-toast b { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-variant-numeric: tabular-nums; }
 @keyframes pl-toast-in { from { opacity: 0; transform: translate3d(-24px, 0, 0) scale(.95); } to { opacity: 1; transform: none; } }
 @keyframes pl-toast-out { to { opacity: 0; transform: translate3d(-24px, 0, 0); } }
+
+/* Aviso enriquecido (cambio de línea y alertas de favoritos): icono, partido, mercado, de → a, variación y barra de tiempo */
+.pl-toast { pointer-events: auto; cursor: pointer; }
+.pl-toast.pl-rica { position: relative; overflow: hidden; align-items: flex-start; gap: .75rem; width: min(86vw, 360px); padding: .8rem .95rem .95rem 1.05rem;
+  font-weight: 500; background: linear-gradient(145deg, #12102f, #1e1b4b 72%); --acr: 165, 180, 252; }
+.pl-rica.sube { --acr: 74, 222, 128; } .pl-rica.baja { --acr: 251, 146, 60; }
+.pl-rica::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: rgb(var(--acr)); }
+.pl-ti { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-size: 1.15rem;
+  background: rgba(var(--acr), .16); box-shadow: inset 0 0 0 1px rgba(var(--acr), .38); }
+.pl-tb { min-width: 0; flex: 1; }
+.pl-tk { display: flex; justify-content: space-between; align-items: center; gap: .6rem; font-size: .62rem; font-weight: 800; letter-spacing: .14em;
+  text-transform: uppercase; color: rgb(var(--acr)); }
+.pl-tk em { font-style: normal; font-weight: 600; letter-spacing: .04em; color: rgba(255, 255, 255, .45); font-variant-numeric: tabular-nums; }
+.pl-tp { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .25rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1rem; font-weight: 800; }
+.pl-tp i { font-style: normal; font-size: .75rem; font-weight: 600; color: rgba(255, 255, 255, .5); }
+.pl-eq { padding: .05rem .5rem; border-radius: 7px; background: rgba(255, 255, 255, .1); }
+.pl-tp.pl-tt { font-family: inherit; font-size: .88rem; font-weight: 600; line-height: 1.35; display: block; }
+.pl-tm { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; margin-top: .55rem; }
+.pl-mk { align-self: center; padding: .1rem .5rem; border-radius: 999px; font-size: .64rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .78); background: rgba(255, 255, 255, .1); }
+.pl-de { font-size: .95rem; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .5); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .3); }
+.pl-ar { color: rgba(255, 255, 255, .45); }
+.pl-toast .pl-a { font-size: 1.5rem; line-height: 1; color: #fff; }
+.pl-dl { align-self: center; margin-left: auto; padding: .12rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums;
+  color: rgb(var(--acr)); background: rgba(var(--acr), .16); }
+.pl-tx { margin-top: .4rem; font-size: .74rem; font-weight: 500; color: rgba(255, 255, 255, .62); }
+.pl-pb { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(var(--acr), .85); transform-origin: left;
+  animation: pl-pb var(--ms, 9s) linear forwards; }
+@keyframes pl-pb { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .pl-pb { animation: none; } }
 .pl-confeti { position: fixed; inset: 0; z-index: 1000003; pointer-events: none; }
 @media (max-width: 640px) { .pl-dock { right: 10px; bottom: 12px; } #pl-toasts { left: 10px; bottom: 64px; } }
 
@@ -284,12 +314,18 @@ _JS = r"""
 
   // ---------------------------------------------------------------- Avisos y confeti
   const cont = mk('div'); cont.id = 'pl-toasts'; cont.setAttribute('aria-live', 'polite'); D.body.appendChild(cont);
-  function aviso(emoji, partes, ms) {
+  function colocar(t, ms) {                                   // pone un aviso en pantalla; se quita solo o al tocarlo
     while (cont.children.length >= 3) cont.firstChild.remove();
+    t.style.setProperty('--ms', (ms || 5200) + 'ms');
+    cont.appendChild(t);
+    const quitar = () => { if (!t.isConnected || t.classList.contains('sale')) return; t.classList.add('sale'); timers.push(setTimeout(() => t.remove(), 400)); };
+    t.addEventListener('click', quitar);
+    timers.push(setTimeout(quitar, ms || 5200));
+  }
+  function aviso(emoji, partes, ms) {
     const t = mk('div', 'pl-toast'); t.append(mk('span', '', emoji));
     partes.forEach(p => t.append(p.b ? mk('b', '', p.t) : D.createTextNode(p.t)));
-    cont.appendChild(t);
-    timers.push(setTimeout(() => { t.classList.add('sale'); timers.push(setTimeout(() => t.remove(), 400)); }, ms || 5200));
+    colocar(t, ms);
   }
   function confeti(x, y) {
     if (ligero()) return;
@@ -314,12 +350,53 @@ _JS = r"""
     const N = P.Notification; if (!N || N.permission !== 'granted') return;
     try { const n = new N(a.titulo || 'Aviso', { body: a.texto || '', tag: a.id }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
   }
+  const hora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const num = s => parseFloat(String(s).replace(',', '.'));
+  const NUM = '([+-]?[0-9]+(?:[.,][0-9]+)?)';
+  const RE_LINEA = new RegExp('^(.+?): +(.+?) +' + NUM + ' *\u2192 *' + NUM + ' *$');
+  // Un cambio de línea llega como «BOS @ GS: Total 210.5 → 209.5» (o con campos partido / mercado / de / a). Devuelve null si no lo es.
+  function leerLinea(a) {
+    if (a.de !== undefined && a.a !== undefined) return { partido: String(a.partido || ''), mercado: String(a.mercado || 'Línea'), de: String(a.de), a: String(a.a) };
+    if (!(a.tipo === 'linea' || /l[ií]nea/i.test(String(a.titulo || '')))) return null;
+    const m = RE_LINEA.exec(String(a.texto || ''));
+    return m ? { partido: m[1], mercado: m[2], de: m[3], a: m[4] } : null;
+  }
+  function cabecera(titulo) { const c = mk('div', 'pl-tk'); c.append(mk('span', '', titulo), mk('em', '', hora())); return c; }
+  function tarjetaLinea(L) {
+    const dn = num(L.a) - num(L.de), sube = dn > 0;
+    const t = mk('div', 'pl-toast pl-rica ' + (sube ? 'sube' : 'baja')), cuerpo = mk('div', 'pl-tb');
+    const par = mk('div', 'pl-tp'), pp = L.partido.split(' @ '), pv = L.partido.split(' vs ');
+    if (pp.length === 2) par.append(mk('span', 'pl-eq', pp[0]), mk('i', '', '@'), mk('span', 'pl-eq', pp[1]));
+    else if (pv.length === 2) par.append(mk('span', 'pl-eq', pv[0]), mk('i', '', 'vs'), mk('span', 'pl-eq', pv[1]));
+    else par.append(D.createTextNode(L.partido));
+    const fila = mk('div', 'pl-tm');
+    fila.append(mk('span', 'pl-mk', L.mercado), mk('span', 'pl-de', L.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', L.a),
+                mk('span', 'pl-dl', (sube ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(dn).toFixed(2))));
+    let txt;
+    if (/^total/i.test(L.mercado)) txt = sube ? 'El mercado espera más puntos' : 'El mercado espera menos puntos';
+    else {
+      const eq = /[A-Z]{2,4}$/.exec(L.mercado);
+      txt = eq ? (dn < 0 ? eq[0] + ' se perfila como más favorito' : eq[0] + ' pierde terreno como favorito') : (sube ? 'La línea sube' : 'La línea baja');
+    }
+    cuerpo.append(cabecera('Línea movida'), par, fila, mk('div', 'pl-tx', txt));
+    t.append(mk('div', 'pl-ti', sube ? '\uD83D\uDCC8' : '\uD83D\uDCC9'), cuerpo, mk('i', 'pl-pb'));
+    return t;
+  }
+  function tarjetaGenerica(a) {
+    const t = mk('div', 'pl-toast pl-rica'), cuerpo = mk('div', 'pl-tb');
+    cuerpo.append(cabecera(a.titulo || 'Aviso'), mk('div', 'pl-tp pl-tt', a.texto || ''));
+    t.append(mk('div', 'pl-ti', a.emoji || '\uD83D\uDD14'), cuerpo, mk('i', 'pl-pb'));
+    return t;
+  }
   function alertas(items) {
     (items || []).forEach(a => {
       if (!a || !a.id || vistas.indexOf(a.id) !== -1) return;       // el navegador recuerda lo que ya mostró: nunca se repite
       vistas.push(a.id);
-      aviso(a.emoji || '🔔', [{ t: (a.titulo || 'Aviso') + ': ' }, { t: a.texto || '', b: true }], 9000);
-      sonar('alerta'); notificar(a);
+      const L = leerLinea(a);
+      colocar(L ? tarjetaLinea(L) : tarjetaGenerica(a), 9000);
+      sonar('alerta');
+      notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' · ' + L.partido : ''),
+                      texto: L.mercado + ' ' + L.de + ' \u2192 ' + L.a + ' (' + (num(L.a) > num(L.de) ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(num(L.a) - num(L.de)).toFixed(2)) + ')' } : a);
     });
     store.set('pl_alertas', JSON.stringify(vistas.slice(-300)));
   }
