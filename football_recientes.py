@@ -43,17 +43,48 @@ def limpiar_cache():
         _calentando.clear()
 
 
+VIEJO_MAX = 1200   # segundos extra en que un dato vencido aún se sirve al instante (mientras se renueva por detrás)
+_refrescando: set = set()
+
+
+def _renovar(clave, ttl, fn):
+    """Vuelve a calcular `clave` en segundo plano (una sola vez a la vez) sin hacer esperar a nadie."""
+    with _lock:
+        if clave in _refrescando:
+            return
+        _refrescando.add(clave)
+
+    def tarea():
+        try:
+            valor = fn()
+            if valor is not None:
+                t = time.time()
+                with _lock:
+                    _cache[clave] = (t + ttl, valor, t + VIEJO_MAX)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _lock:
+                _refrescando.discard(clave)
+    threading.Thread(target=tarea, daemon=True).start()
+
+
 def _cacheado(clave, ttl, fn):
     """fn() devuelve el valor, o None si falló. Los aciertos se guardan `ttl` segundos; los fallos solo 2 minutos
-    (así no se reintenta en cada clic, pero tampoco se esconde un fallo pasajero mucho rato). Los fallos dan None."""
+    (así no se reintenta en cada clic, pero tampoco se esconde un fallo pasajero mucho rato). Los fallos dan None.
+    Si un acierto ya venció hace poco (VIEJO_MAX), se devuelve igual AL INSTANTE y se renueva por detrás: nadie espera."""
     ahora = time.time()
     with _lock:
         hit = _cache.get(clave)
-    if hit and ahora < hit[0]:
-        return hit[1]
+    if hit:
+        if ahora < hit[0]:
+            return hit[1]
+        if hit[1] is not None and ahora < hit[2]:
+            _renovar(clave, ttl, fn)
+            return hit[1]
     valor = fn()
     with _lock:
-        _cache[clave] = (ahora + (ttl if valor is not None else 120), valor)
+        _cache[clave] = (ahora + (ttl if valor is not None else 120), valor, ahora + (VIEJO_MAX if valor is not None else 0))
     return valor
 
 
@@ -246,3 +277,10 @@ def precalentar(espn_id, nombre_equipo, liga_espn, n=25):
         except Exception:  # noqa: BLE001
             pass
     threading.Thread(target=tarea, daemon=True).start()
+
+
+def calentar_eventos(liga_espn):
+    """Baja (en paralelo) todos los marcadores recientes de las competiciones de la liga: sirven a TODOS sus equipos."""
+    tareas = [(s_, *_bloques(k)) for s_ in competiciones(liga_espn) for k in range(-(-DIAS_ATRAS // TROZO_DIAS))]
+    with ThreadPoolExecutor(16) as ex:
+        list(ex.map(lambda x: _eventos(*x), tareas))

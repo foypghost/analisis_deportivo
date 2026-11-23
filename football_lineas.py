@@ -12,6 +12,8 @@ from urllib.parse import quote
 import difflib
 import math
 import re
+import threading
+import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from html import escape as _e
@@ -1401,6 +1403,49 @@ def _proximos_de(liga_espn, eqs):
         return {}
 
 
+_PRECARGA: dict = {}
+_PRECARGA_LOCK = threading.Lock()
+
+
+def _precargar_liga(equipos, liga_espn):
+    """Al abrir una liga, baja EN SEGUNDO PLANO lo que cada equipo necesita (últimos partidos, bajas, calendario).
+    Así, al tocar un escudo que no habías visto, todo ya está en memoria y la tarjeta aparece sin esperar la descarga."""
+    if not liga_espn or not equipos:
+        return
+    ahora = time.time()
+    with _PRECARGA_LOCK:
+        if _PRECARGA.get(liga_espn, 0) > ahora:
+            return
+        _PRECARGA[liga_espn] = ahora + 600
+    try:   # el hilo hereda el contexto de Streamlit para poder usar las funciones con caché sin avisos
+        from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
+        ctx = get_script_run_ctx()
+    except Exception:  # noqa: BLE001
+        add_script_run_ctx, ctx = None, None
+
+    def entrar():
+        if add_script_run_ctx and ctx:
+            add_script_run_ctx(threading.current_thread(), ctx)
+
+    def uno(eq):
+        try:
+            _bajas_de(liga_espn, eq)
+            fr.ultimos(eq.get("espn_id"), eq["nombre"], 10, liga_espn)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def tarea():
+        entrar()
+        try:
+            _proximos_de(liga_espn, [])
+            fr.calentar_eventos(liga_espn)
+            with ThreadPoolExecutor(4, initializer=entrar) as ex:
+                list(ex.map(uno, [e for e in equipos if e.get("espn_id")]))
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=tarea, daemon=True).start()
+
+
 def _bajas_de(liga_espn, eq):
     """Lesionados y sancionados del equipo según ESPN (para la tarjeta). None si no hay dato o ESPN no responde."""
     if not liga_espn or not eq.get("espn_id"):
@@ -1523,6 +1568,8 @@ def render(liga, comparativa, jugador=False):
         else:
             da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
             db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
+    if liga_espn and not nacional:
+        _precargar_liga(equipos, liga_espn)   # todos los equipos de la liga, en segundo plano: elegir otro escudo es instantáneo
     if liga_espn and not nacional and not h2h:   # con la pantalla ya servida, se adelanta el resto de ventanas (5…25) en segundo plano
         for eq_ in (eq_a, eq_b):
             if eq_:

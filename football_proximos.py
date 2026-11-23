@@ -21,6 +21,7 @@ Pronóstico (modelo de Poisson, el estándar para goles de fútbol):
 """
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from html import escape as _e
 
@@ -94,19 +95,25 @@ def _equipo_espn(c):
             "nombres": [t.get(k) for k in ("displayName", "shortDisplayName", "name", "location")]}
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def _calendario(liga_espn, dias):
     """Partidos de ESPN de los días dados (tupla de 'YYYYMMDD'), una consulta por día (ESPN rechaza los rangos con 400).
 
     Si falla un día se ignora; solo LANZA error si fallan todos, así no se guarda un resultado vacío en caché."""
     eventos, vistos, ultimo_error, ok = [], set(), None, 0
-    for d in dias:
+
+    def pedir(d):
         try:
-            js = get_json(ESPN_MARCADOR.format(liga=liga_espn), params={"dates": d})
-            ok += 1
+            return get_json(ESPN_MARCADOR.format(liga=liga_espn), params={"dates": d}), None
         except Exception as e:  # noqa: BLE001
-            ultimo_error = e
+            return None, e
+    with ThreadPoolExecutor(max(1, len(dias))) as ex:   # un día por hilo: tarda lo de uno solo, no la suma de todos
+        respuestas = list(ex.map(pedir, dias))
+    for js, err in respuestas:
+        if err is not None:
+            ultimo_error = err
             continue
+        ok += 1
         eventos += [ev for ev in js.get("events") or [] if ev.get("id") not in vistos and not vistos.add(ev.get("id"))]
     if not ok:
         raise ultimo_error
