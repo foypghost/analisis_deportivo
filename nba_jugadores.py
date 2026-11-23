@@ -1206,7 +1206,7 @@ def _buscador_rapido(por_id, elegidos, nombre, idx=None):
         st.session_state[clave] = elegidos[idx] if idx < len(elegidos) and elegidos[idx] in por_id else None
         try:
             st.selectbox("Buscar o cambiar jugador", _orden_favoritos(por_id), index=None, key=clave,
-                         format_func=_fmt_jugador(por_id), placeholder="🔎 Escribe un nombre para buscar un jugador...",
+                         format_func=_fmt_jugador(por_id), placeholder="Buscar jugador",
                          label_visibility="collapsed", on_change=_cambiar_jugador_pestana, args=(clave, idx))
         except TypeError:   # Streamlit antiguo sin index=None / placeholder
             st.selectbox("Buscar o cambiar jugador", _orden_favoritos(por_id), key=clave,
@@ -1921,10 +1921,27 @@ def _opciones_rival(hist):
     return [""] + sorted(siglas, key=lambda a: EQUIPOS_NBA.get(a, a))
 
 
+# Estilo del buscador de la tarjeta: caja oscura, borde claro, lupa a la izquierda y sin flecha (solo el buscador del jugador).
+_LUPA = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' "
+         "stroke='%23c7cbd6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7.5'/%3E"
+         "%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E")
+_SEL_BUSCADOR = '[data-testid="stMain"] [class*="st-key-jug_busca_linea_"] [data-baseweb="select"]'
+_CSS_BUSCADOR = ("<style>"
+                 f'{_SEL_BUSCADOR} > div{{background-color:#141416 !important;background-image:url("{_LUPA}") !important;'
+                 'background-repeat:no-repeat !important;background-position:16px center !important;background-size:20px !important;'
+                 'border:1.5px solid rgba(255,255,255,.88) !important;border-radius:15px !important;min-height:50px !important;'
+                 'padding-left:44px !important;box-shadow:none !important;transition:border-color .15s,box-shadow .15s}'
+                 f'{_SEL_BUSCADOR} > div:focus-within{{border-color:#fff !important;box-shadow:0 0 0 3px rgba(255,255,255,.14) !important}}'
+                 f'{_SEL_BUSCADOR} input::placeholder{{color:rgba(255,255,255,.6) !important;opacity:1 !important}}'
+                 f'{_SEL_BUSCADOR} svg[title="open"]{{display:none !important}}'
+                 "</style>")
+
+
 def _buscador_linea(por_id, elegidos, idx, opciones_rival):
     """Lo que va dentro de la tarjeta de línea: buscador de jugadores + selector de equipo rival, en una sola fila.
 
     Las claves usan la POSICIÓN (no el jugador): al quitar o cambiar al jugador, la estadística, el lado y la línea se mantienen."""
+    st.markdown(_CSS_BUSCADOR, unsafe_allow_html=True)
     c1, c2 = st.columns([3, 2])
     with c1:
         _buscador_rapido(por_id, elegidos, f"linea_{idx}", idx)
