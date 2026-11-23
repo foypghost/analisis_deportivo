@@ -105,6 +105,11 @@ def explicar_estado(estado):
     return "En duda", "Es una incógnita: se confirma poco antes del partido."
 
 
+def _pts(x) -> str:
+    """'1 pt' / '3.5 pts' (en singular solo cuando es exactamente 1)."""
+    return f"{x:g} pt" if abs(x) == 1 else f"{x:g} pts"
+
+
 def _favorito(spread_local, local, visita):
     """(equipo favorito, puntos de ventaja esperada) según el handicap del local; (None, 0) si está parejo o no hay dato."""
     if spread_local is None or spread_local == 0:
@@ -117,7 +122,7 @@ def explicar_favorito(spread_local, local, visita):
     if spread_local is None:
         return ""
     fav, pts = _favorito(spread_local, local, visita)
-    return f"El mercado ve a {fav} como favorito por {pts:g} pts." if fav else "El mercado lo ve parejo."
+    return f"El mercado ve a {fav} como favorito por {_pts(pts)}." if fav else "El mercado lo ve parejo."
 
 
 def explicar_handicap(a, b, local, visita):
@@ -127,14 +132,14 @@ def explicar_handicap(a, b, local, visita):
     if fa is None and fb is None:
         return "El partido sigue parejo."
     if fa is None:
-        return f"{fb} pasa a ser favorito por {pb:g} pts."
+        return f"{fb} pasa a ser favorito por {_pts(pb)}."
     if fb is None:
         return f"{fa} deja de ser favorito: el partido queda parejo."
     if fa != fb:
-        return f"Cambio de favorito: ahora lo es {fb} (por {pb:g} pts); antes lo era {fa}."
+        return f"Cambio de favorito: ahora lo es {fb} (por {_pts(pb)}); antes lo era {fa}."
     if pb > pa:
-        return f"{fb} es más favorito: su ventaja esperada pasa de {pa:g} a {pb:g} pts."
-    return f"{fb} es menos favorito: su ventaja esperada baja de {pa:g} a {pb:g} pts."
+        return f"{fb} es más favorito: su ventaja esperada pasa de {pa:g} a {_pts(pb)}."
+    return f"{fb} es menos favorito: su ventaja esperada baja de {pa:g} a {_pts(pb)}."
 
 
 def movimientos_linea(ref, actual, umbral, local, visita) -> list[dict]:
@@ -145,12 +150,14 @@ def movimientos_linea(ref, actual, umbral, local, visita) -> list[dict]:
         if x is None or y is None or abs(y - x) < umbral:
             continue
         d = round(y - x, 2)
+        sube = d > 0
         if clave == "spread":
+            sube = d < 0        # handicap más negativo = el equipo es más favorito: ▲ significa «gana fuerza», como dice la frase
             et, de, a_txt, txt = f"Handicap {local}", f"{x:+g}", f"{y:+g}", explicar_handicap(x, y, local, visita)
         else:
             et, de, a_txt = "Total de puntos", f"{x:g}", f"{y:g}"
             txt = f"El mercado espera {'más' if d > 0 else 'menos'} puntos en el partido ({abs(d):g} {'más' if d > 0 else 'menos'})."
-        out.append({"etiqueta": et, "de": de, "a": a_txt, "delta": f"{abs(d):g}", "sube": d > 0, "texto": txt})
+        out.append({"etiqueta": et, "de": de, "a": a_txt, "delta": f"{abs(d):g}", "sube": sube, "texto": txt})
     return out
 
 
@@ -298,7 +305,7 @@ def avisos_vivo(juegos, cfg, objetivos, est_vivo, ahora) -> list[dict]:
                 if j.get("reloj") is not None:
                     frases.append(f'Quedan {_fmt_reloj(j["reloj"])} del último cuarto.')
                 avisos.append(_aviso_vivo(j, objetivos, "parejo", emoji="🔥", kicker="Final apretado", nivel="marcador",
-                                          titulo2=(f"Último cuarto a {dif:.0f} pts" if dif else "Último cuarto empatado"), lineas=frases))
+                                          titulo2=(f"Último cuarto a {_pts(dif)}" if dif else "Último cuarto empatado"), lineas=frases))
 
             # 3) tiempo extra (uno por cada prórroga)
             if cfg["v_ot"] and per >= 5 and f"ot{per - 4}" not in vistos:
@@ -343,16 +350,16 @@ def avisos_vivo(juegos, cfg, objetivos, est_vivo, ahora) -> list[dict]:
                 uno = fav_l != fav_v                                   # exactamente uno de los dos es favorito tuyo
                 mio = (L if fav_l else V) if uno else None
                 if uno:
-                    frases.append(f'{mio["nombre"]} {"ganó" if mio is gana else "perdió"} por {dif:.0f} pts.')
+                    frases.append(f'{mio["nombre"]} {"ganó" if mio is gana else "perdió"} por {_pts(dif)}.')
                 rh = resultado_handicap(j.get("linea_txt"), pl - pv, L["abrev"], V["abrev"]) if j.get("linea_txt") else None
                 if rh:
                     eq, mg = rh
-                    frases.append(f'Handicap {j["linea_txt"]}: ' + (f"{eq} cubrió por {mg:g} pts de margen." if eq else "quedó exacto (se devuelve)."))
+                    frases.append(f'Handicap {j["linea_txt"]}: ' + (f"{eq} cubrió por {_pts(mg)} de margen." if eq else "quedó exacto (se devuelve)."))
                     chips.append({"k": "Handicap", "t": f"{eq} cubrió" if eq else "Exacto"})
                 if lt is not None:
                     tipo, dd = resultado_total(pl + pv, lt)
-                    frases.append({"over": f"Total {lt:g}: terminó en {pl + pv:.0f}, {dd:g} pts por encima de la línea (Over).",
-                                   "under": f"Total {lt:g}: terminó en {pl + pv:.0f}, {dd:g} pts por debajo de la línea (Under).",
+                    frases.append({"over": f"Total {lt:g}: terminó en {pl + pv:.0f}, {_pts(dd)} por encima de la línea (Over).",
+                                   "under": f"Total {lt:g}: terminó en {pl + pv:.0f}, {_pts(dd)} por debajo de la línea (Under).",
                                    "push": f"Total {lt:g}: terminó exacto en {pl + pv:.0f} (se devuelve)."}[tipo])
                     chips.append({"k": "Total", "t": f'{pl + pv:.0f} · {tipo.capitalize()}'})
                 if not frases:
@@ -430,7 +437,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     avisos.append(alerta("linea", "📈", "Se movió la línea", f"{duelo}: {texto}", f'lin:{prox["evento"]}:{ahora}',
                                          kicker="Línea movida", titulo2="El mercado ajustó la línea", nivel=nivel, equipos=[vis_d, loc_d], sede="@",
                                          sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', movs=movs, icono=mio["url"],
-                                         lineas=[f'Te avisamos porque cambió {cfg["umbral"]:g} pts o más desde la última referencia.'],
+                                         lineas=[f'Te avisamos porque cambió {_pts(cfg["umbral"])} o más desde la última referencia.'],
                                          cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí
 
