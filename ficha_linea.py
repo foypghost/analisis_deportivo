@@ -1241,10 +1241,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if extra:
             filas.append(f'<div class="tt-x">{"".join(extra)}</div>')
         cuartos = det.get("cuartos")
-        if cuartos:   # minutos jugados en cada cuarto (C1…C4 y, si hubo, TP1, TP2…)
+        if cuartos:   # tiempo jugado en cada cuarto, en min:seg (el dato viene en segundos) (C1…C4 y, si hubo, TP1, TP2…)
             etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(len(cuartos))]
             filas.append('<div class="tt-q">' + "".join(
-                f'<span><small>{t}</small><b>{c:g}\'</b></span>' for t, c in zip(etq, cuartos)) + "</div>")
+                f'<span><small>{t}</small><b>{int(c) // 60}:{int(c) % 60:02d}</b></span>' for t, c in zip(etq, cuartos)) + "</div>")
         sing, plur = _UNIDAD.get(stat, (nombre_stat.lower(), nombre_stat.lower()))
         filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span></div>')
         anot = det.get("anotacion") if stat == "PTS" else None

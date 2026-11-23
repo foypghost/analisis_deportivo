@@ -402,7 +402,7 @@ def _bajar_cambios(eid):
 
 
 def _minutos_por_cuarto(datos, pid, total, entra_primero):
-    """Minutos (enteros) por cuarto de `pid`, o None si no suman `total` (± 1 min)."""
+    """Segundos jugados en cada cuarto por `pid`, o None si no suman `total` minutos (± 1 min)."""
     largo = lambda per: 720 if per <= 4 else 300
     mins, periodo, desde = {}, 1, (720 if str(pid) in datos["tit"] else None)
 
@@ -423,10 +423,10 @@ def _minutos_por_cuarto(datos, pid, total, entra_primero):
             mins[per] = mins.get(per, 0) + desde - seg
             desde = None
     avanzar_hasta(datos["n"] + 1)
-    lista = [mins.get(k, 0) / 60 for k in range(1, datos["n"] + 1)]
-    if total is None or abs(sum(lista) - float(total)) > 1.0:
+    segundos = [int(round(mins.get(k, 0))) for k in range(1, datos["n"] + 1)]
+    if total is None or abs(sum(segundos) / 60 - float(total)) > 1.0:
         return None
-    return [round(x) for x in lista]
+    return segundos
 
 
 def _cuartos_de_partidos(pid, juegos):
