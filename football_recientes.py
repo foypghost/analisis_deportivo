@@ -128,7 +128,7 @@ def _partidos_equipo(espn_id, liga_espn):
 
 # ---------------------------------------------------------------- estadísticas del partido
 _STATS = {"totalShots": "Tiros", "shotsOnTarget": "TP", "wonCorners": "Corners", "foulsCommitted": "Faltas",
-          "yellowCards": "Amarillas", "redCards": "Rojas"}
+          "yellowCards": "Amarillas", "redCards": "Rojas", "offsides": "FJ"}
 
 
 def _stats_partido(slug, evento_id):
@@ -178,7 +178,8 @@ def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
                       "TP": a.get("TP", np.nan), "TPRival": b.get("TP", np.nan),
                       "Corners": a.get("Corners", np.nan), "CornersRival": b.get("Corners", np.nan),
                       "Faltas": a.get("Faltas", np.nan), "Amarillas": a.get("Amarillas", np.nan), "Rojas": a.get("Rojas", np.nan),
-                      "FaltasRival": b.get("Faltas", np.nan), "AmarillasRival": b.get("Amarillas", np.nan), "RojasRival": b.get("Rojas", np.nan)})
+                      "FaltasRival": b.get("Faltas", np.nan), "AmarillasRival": b.get("Amarillas", np.nan), "RojasRival": b.get("Rojas", np.nan),
+                      "FueraJuego": a.get("FJ", np.nan), "FueraJuegoRival": b.get("FJ", np.nan)})
     t = pd.DataFrame(filas).dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
     t["Puntos"] = t["Resultado"].map({"G": 3, "E": 1, "P": 0})

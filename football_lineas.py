@@ -128,6 +128,8 @@ MERCADOS_F = {
         "Hay tarjeta roja en el partido": _sino("rojas_partido", "TARJETA ROJA", "Sí", "Hubo roja en", "Mide cuántas veces se mostró al menos una tarjeta roja en el partido."),
         "Puntos de tarjetas del equipo (amarilla 10, roja 25)": _O("pts_tarj"),
         "Puntos de tarjetas del partido (amarilla 10, roja 25)": _O("pts_tarj_tot"),
+        "Fueras de juego del equipo": _O("fj"), "Fueras de juego del rival": _O("fj_riv"),
+        "Fueras de juego totales del partido": _O("fj_tot"),
     },
 }
 MERCADOS = {nombre: m for grupo in MERCADOS_F.values() for nombre, m in grupo.items()}
@@ -138,13 +140,15 @@ MEJORES = "⭐ Mejores por Elo"
 # (nombre, clave, ¿del partido entero? True = una sola línea para los dos equipos; False = una por equipo)
 MERCADOS_RACHA = [("Total de goles", "total", True), ("Goles", "pf", False), ("Córners", "corners", False),
                   ("Tiros", "tiros", False), ("Tiros a puerta", "tp", False), ("Córners totales", "corners_tot", True),
-                  ("Faltas", "faltas", False), ("Tarjetas amarillas", "amarillas", False)]
+                  ("Faltas", "faltas", False), ("Tarjetas amarillas", "amarillas", False),
+                  ("Fueras de juego", "fj", False), ("Fueras de juego totales", "fj_tot", True)]
 
 # Columna de la tabla por equipo (liga.t) que alimenta cada dato de la tarjeta
 CAMPOS = {"pf": "GF", "pc": "GC", "total": "Total", "margen": "Margen", "tiros": "Tiros", "tiros_riv": "TirosRival", "tp": "TP",
           "tp_riv": "TPRival", "corners": "Corners", "corners_riv": "CornersRival", "corners_tot": "CornersTotal",
           "faltas": "Faltas", "amarillas": "Amarillas", "rojas": "Rojas", "t1": "Goles1T", "t2": "Goles2T",
-          "faltas_riv": "FaltasRival", "amarillas_riv": "AmarillasRival", "rojas_riv": "RojasRival"}
+          "faltas_riv": "FaltasRival", "amarillas_riv": "AmarillasRival", "rojas_riv": "RojasRival",
+          "fj": "FueraJuego", "fj_riv": "FueraJuegoRival"}
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +384,8 @@ def _derivados(r):
                       "ht_ft": sn(gf1 > gc1 and gf > gc), "remonta": sn(gf1 < gc1 and gf > gc),
                       "pierde_ventaja": sn(gf1 > gc1 and gf <= gc)})
     for clave, (a, b) in {"tiros": ("Tiros", "TirosRival"), "tp": ("TP", "TPRival"), "corners": ("Corners", "CornersRival"),
-                          "faltas": ("Faltas", "FaltasRival"), "amarillas": ("Amarillas", "AmarillasRival")}.items():
+                          "faltas": ("Faltas", "FaltasRival"), "amarillas": ("Amarillas", "AmarillasRival"),
+                          "fj": ("FueraJuego", "FueraJuegoRival")}.items():
         x, y = v(a), v(b)
         if x is not None and y is not None:
             d[f"{clave}_tot"] = x + y
@@ -513,7 +518,7 @@ def _seccion_racha(eq_a, eq_b, ra, rb, ha, hb):
 # Autoanálisis: qué líneas cumple cada equipo y si también las cumplieron sus rivales
 # ---------------------------------------------------------------------------
 # dato del equipo -> el mismo dato pero del rival en esos mismos partidos
-_CONTRARIO = {"pf": "pc", "tiros": "tiros_riv", "tp": "tp_riv", "tf": "tf_riv", "corners": "corners_riv", "faltas": "faltas_riv",
+_CONTRARIO = {"pf": "pc", "tiros": "tiros_riv", "tp": "tp_riv", "tf": "tf_riv", "corners": "corners_riv", "faltas": "faltas_riv", "fj": "fj_riv",
               "amarillas": "amarillas_riv", "rojas": "rojas_riv", "tarjetas": "tarjetas_riv", "p1": "pc1", "p2": "pc2",
               "anota": "rival_anota"}
 _DEL_PARTIDO = {"total", "t1", "t2", "pts_tarj_tot"}   # además de todo lo que termina en «_tot»: una sola línea para los dos equipos
