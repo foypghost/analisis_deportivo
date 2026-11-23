@@ -2022,7 +2022,8 @@ def _datos_rival(equipo, rival, sede, fecha, jugador):
         bajas_riv = fe._bajas_hoy(e_riv["id"], e_riv["nombre"])
         bajas_eq = fe._bajas_hoy(e_mio["id"], e_mio["nombre"]) if e_mio else None
     propias = [b for b in (bajas_eq or []) if str(b.get("Jugador", "")).strip().lower() != str(jugador).strip().lower()]
-    return {"fr": fr, "ritmo": ritmo, "bajas": list(bajas_riv or []), "bajas_equipo": propias}
+    return {"fr": fr, "ritmo": ritmo, "bajas": list(bajas_riv or []), "bajas_equipo": propias,
+            "margen_local": pr.get("margen") if pr else None}
 
 
 def _factor_stat(fr, stat, series):
@@ -2035,6 +2036,32 @@ def _factor_stat(fr, stat, series):
         if sum(pesos) > 0:
             return sum(p * fr[c] for p, c in zip(pesos, comp)) / sum(pesos)
     return None
+
+
+def _riesgo_paliza(equipo, ctx, margen_modelo):
+    """Riesgo de que el próximo partido se decida por 15+ puntos (los titulares juegan menos en el último cuarto).
+
+    Parte del margen del modelo (local − visita) y, si ESPN ya publicó el hándicap, lo mezcla con el del mercado igual que
+    «Próximos». Devuelve {prob, margen, fav, mercado, handicap, umbral, alto} o None si falta la sede o el margen."""
+    if ctx.get("sede") not in ("Local", "Visita") or margen_modelo is None:
+        return None
+    import favoritos_datos as fd
+    import nba
+    import nba_hoy
+    m, mercado, txt = float(margen_modelo), False, None
+    try:
+        if ctx.get("evento") and ctx.get("fecha"):
+            dia = str(ctx["fecha"])[:10].replace("-", "")      # el marcador de ESPN se agrupa por día en hora del Este
+            j = next((g for g in nba.scoreboard(dia) if str(g.get("id")) == str(ctx["evento"])), None)
+            esp = fd.spread_local(j.get("linea_txt"), j["local"]["abrev"]) if j else None
+            if esp is not None:
+                m = (1 - nba_hoy._PESO_MERCADO) * m + nba_hoy._PESO_MERCADO * (-esp)
+                mercado, txt = True, j.get("linea_txt")
+    except Exception:  # noqa: BLE001 - sin hándicap se queda con el modelo
+        pass
+    m_eq = m if ctx["sede"] == "Local" else -m
+    return {"prob": nba_hoy._prob_paliza(m), "margen": abs(m), "fav": equipo if m_eq > 0 else ctx["rival"],
+            "mercado": mercado, "handicap": txt, "umbral": nba_hoy._MARGEN_PALIZA, "alto": nba_hoy._AVISO_PALIZA}
 
 
 def _proximo_rival(nombre, equipo, ctx, series):
@@ -2054,7 +2081,8 @@ def _proximo_rival(nombre, equipo, ctx, series):
         if f is not None:
             concede[stat] = {"valor": (f - 1) * 100, "rel": True}
     return {"rival": ctx["rival"], "sede": {"Local": "vs", "Visita": "@"}.get(ctx.get("sede"), ""),
-            "concede": concede, "ritmo": d["ritmo"], "bajas": d["bajas"], "bajas_equipo": d["bajas_equipo"]}
+            "concede": concede, "ritmo": d["ritmo"], "bajas": d["bajas"], "bajas_equipo": d["bajas_equipo"],
+            "paliza": _riesgo_paliza(equipo, ctx, d.get("margen_local"))}
 
 
 def _ficha_vacia(por_id):

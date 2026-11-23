@@ -896,6 +896,10 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-pt b { display: block; margin: .15rem 0 .05rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .__C__ .fl-pt em { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
 .__C__ .fl-pt.v b { color: #4ade80; } .__C__ .fl-pt.r b { color: #f87171; }
+.__C__ .fl-pt-pal { grid-column: 1 / -1; }
+.__C__ .fl-pt-pal b { font-size: 1.15rem; }
+.__C__ .fl-pt-pal .fl-pal-h { display: block; margin-top: .35rem; font-size: .7rem; line-height: 1.35; color: rgba(255, 255, 255, .62); }
+.__C__ .fl-pt-pal .fl-pal-h b { display: inline; margin: 0; font-size: inherit; color: rgba(255, 255, 255, .9); }
 .__C__ .fl-bajas { margin-top: .6rem; font-size: .76rem; color: rgba(255, 255, 255, .55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .__C__ .fl-bj { padding: .15rem .55rem; border-radius: 999px; background: rgba(248, 113, 113, .16); color: #fca5a5; font-weight: 600; cursor: help; }
 .__C__ .fl-bj.dtd { background: rgba(251, 191, 36, .16); color: #fcd34d; }
@@ -1083,7 +1087,45 @@ def _chips_bajas(bajas):
     return "".join(out)
 
 
-def _html_proximo(px, stat, etiqueta_stat, mas, escudo=None):
+def paliza_historial(valores, ctxs):
+    """Cómo le fue en sus partidos de paliza (15+ de diferencia) frente a los parejos: {n_pal, prom_pal, n_par, prom_par} o None.
+
+    Pide al menos 1 paliza y 2 partidos parejos con el dato del margen; si no, mejor nada que un promedio sin sentido."""
+    pal, par = [], []
+    for v, c in zip(valores, ctxs):
+        e = es_paliza(c)
+        if e is not None:
+            (pal if e else par).append(float(v))
+    if not pal or len(par) < 2:
+        return None
+    return {"n_pal": len(pal), "prom_pal": sum(pal) / len(pal), "n_par": len(par), "prom_par": sum(par) / len(par)}
+
+
+def _tile_paliza(pz, stat, etiqueta_stat, mas, hist):
+    """Casilla «Riesgo de paliza» del próximo partido: probabilidad, favorito y hándicap, y cómo rinde el jugador en palizas."""
+    if not isinstance(pz, dict) or pz.get("prob") is None:
+        return ""
+    prob = float(pz["prob"])
+    alto = prob >= float(pz.get("alto", 0.30))
+    nivel = "Alto" if alto else ("Medio" if prob >= 0.15 else "Bajo")
+    # alto = en contra de «más de» (y a favor de «menos de»); bajo = al revés; medio = neutro
+    cl = ("r" if mas else "v") if alto else (("v" if mas else "") if prob < 0.15 else "")
+    origen = f"hándicap {_e(pz['handicap'])}" if pz.get("mercado") and pz.get("handicap") else "según el modelo"
+    sub = f"{_e(str(pz.get('fav', '')).upper())} favorito por {float(pz.get('margen', 0)):.1f} · {origen} · diferencia de {int(pz.get('umbral', 15))}+"
+    extra = ""
+    if hist:
+        sing, plur = _UNIDAD.get(stat, (etiqueta_stat.lower(), etiqueta_stat.lower()))
+        extra = (f'<span class="fl-pal-h">En sus palizas: <b>{hist["prom_pal"]:.1f}</b> {plur} de promedio ({hist["n_pal"]}) · '
+                 f'en partidos parejos: <b>{hist["prom_par"]:.1f}</b> ({hist["n_par"]})</span>')
+    aviso = ""
+    if alto:
+        aviso = ('<span class="fl-pal-h">Si el partido se decide pronto, los titulares suelen jugar menos en el último cuarto: '
+                 + ("riesgo para «más de»." if mas else "juega a favor de «menos de».") + '</span>')
+    return (f'<div class="fl-pt fl-pt-pal {cl}"><small>Riesgo de paliza</small><b>{prob:.0%} · {nivel}</b>'
+            f'<em>{sub}</em>{extra}{aviso}</div>')
+
+
+def _html_proximo(px, stat, etiqueta_stat, mas, escudo=None, pal_hist=None):
     """Panel «Próximo rival»: lo que concede de la estadística elegida, su ritmo y las bajas (Out y Day-To-Day). "" si no hay datos."""
     if not isinstance(px, dict) or not str(px.get("rival") or "").strip():
         return ""
@@ -1091,7 +1133,8 @@ def _html_proximo(px, stat, etiqueta_stat, mas, escudo=None):
     sede = str(px.get("sede") or "").strip()
     conc = px.get("concede") or {}
     d_conc = conc.get(stat) if isinstance(conc, dict) and stat in conc else (conc if isinstance(conc, dict) and "valor" in conc else None)
-    tiles = _tile_vs(f"Concede · {etiqueta_stat}", d_conc, mas) + _tile_vs("Ritmo (posesiones)", px.get("ritmo"), mas)
+    tiles = (_tile_vs(f"Concede · {etiqueta_stat}", d_conc, mas) + _tile_vs("Ritmo (posesiones)", px.get("ritmo"), mas)
+             + _tile_paliza(px.get("paliza"), stat, etiqueta_stat, mas, pal_hist))
     bajas = _chips_bajas(px.get("bajas"))
     propias = _chips_bajas(px.get("bajas_equipo"))
     if not (tiles or bajas or propias):
@@ -1172,6 +1215,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     if len(riv) != n0:   # sin rivales, o desalineados con la serie: mejor nada que una etiqueta equivocada
         riv = []
     ctx_l, det_lista = unificar_contexto(partidos, detalles, riv, n0)
+    pal_hist = paliza_historial(valores, ctx_l)               # antes de filtrar: cómo rinde en palizas vs partidos parejos
     desglose = desglose_combinada(stat, series, n0)          # combinadas: una lista de segmentos por partido
     pocos, umbral_min = pocos_minutos(ctx_l)
     filtros = {}
@@ -1344,7 +1388,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         activos = ", ".join(o.lower() for o in filtros.values() if o != "Todos")
         nota_filtro = (f'<div class="fl-filtros-nota">Filtro activo: <b>{_e(activos)}</b> · {n} de {n0} partidos. '
                        f'La tendencia por ventana no usa el filtro.</div>')
-    prox = _html_proximo(proximo, stat, nombre_stat, mas, escudo)
+    prox = _html_proximo(proximo, stat, nombre_stat, mas, escudo, pal_hist)
 
     leyenda_mk = ""
 
