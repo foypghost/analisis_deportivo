@@ -4,7 +4,9 @@ Uso (en app.py, dentro del menú lateral):
     alertas.panel()
 
 Cómo funciona
-  · Un fragmento revisa los favoritos cada 60 s en TODAS las secciones (no hace falta estar en Inicio).
+  · Un fragmento revisa los favoritos cada 30 s en TODAS las secciones (no hace falta estar en Inicio).
+  · DURANTE EL PARTIDO (solo partidos de tus favoritos): empezó · final apretado en el último cuarto · tiempo extra · terminó
+    (con el resultado frente al handicap y el total) · la proyección en vivo supera o queda bajo el total de la línea.
   · Qué cuenta como favorito: tus equipos, y los jugadores (y sus equipos para los avisos de partido y de línea).
   · Los avisos nuevos viajan al navegador, donde movimiento.py los muestra como aviso en pantalla + sonido + notificación del
     sistema (si diste permiso). El navegador recuerda cuáles ya mostró, así que nunca se repiten.
@@ -16,16 +18,27 @@ import json
 import os
 import time
 
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
 import favoritos
 import favoritos_datos as fd
+import nba
 
 _CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_CONFIG = os.path.join(_CARPETA, "alertas_config.json")
 ARCHIVO_ESTADO = os.path.join(_CARPETA, "alertas_estado.json")
-CONFIG_BASE = {"partido": True, "lesion": True, "linea": True, "minutos": 30, "umbral": 1.0}
+CONFIG_BASE = {"partido": True, "lesion": True, "linea": True, "minutos": 30, "umbral": 1.0,
+               "v_inicio": True, "v_parejo": True, "v_ot": True, "v_final": True, "v_proy": True,
+               "parejo_dif": 5, "proy_margen": 6.0}
+LIVE_KEYS = ("v_inicio", "v_parejo", "v_ot", "v_final", "v_proy")
+ET = "America/New_York"                # ESPN agrupa el marcador por día en hora del este
+INICIO_MAX_MIN = 4                     # «empezó» solo si van <= 4 min jugados (no avisa de un partido que ya va por la mitad)
+RECIENTE_MIN = 270                     # un final solo se avisa si el partido empezó hace <= 4,5 h (o si lo vimos en vivo)
+PROY_MIN_JUGADOS, PROY_MAX_JUGADOS = 12, 42   # antes la proyección es muy inestable; al final ya no hay nada que proyectar
+PROY_MAX_AVISOS = 3                    # tope de avisos de proyección por partido
+VIVO_GUARDAR_DIAS = 3
 HORIZONTE_LINEA_MIN = 48 * 60          # solo se vigila la línea de partidos que empiezan en las próximas 48 h
 MAX_HISTORIAL = 12
 
@@ -52,7 +65,13 @@ def cargar_config() -> dict:
     cfg = {**CONFIG_BASE, **_leer_json(ARCHIVO_CONFIG, {})}
     cfg["minutos"] = int(min(180, max(5, cfg["minutos"])))
     cfg["umbral"] = float(min(10.0, max(0.5, cfg["umbral"])))
+    cfg["parejo_dif"] = int(min(15, max(1, cfg["parejo_dif"])))
+    cfg["proy_margen"] = float(min(20.0, max(3.0, cfg["proy_margen"])))
     return cfg
+
+
+def hay_alertas(cfg) -> bool:
+    return any(cfg[k] for k in ("partido", "lesion", "linea") + LIVE_KEYS)
 
 
 # ---------------------------------------------------------------- lógica (funciones puras: fáciles de probar)
@@ -173,11 +192,185 @@ def _objetivos():
     return out
 
 
+# ---------------------------------------------------------------- durante el partido
+def _fmt_reloj(seg) -> str:
+    if seg is None:
+        return ""
+    seg = max(0, int(seg))
+    return f"{seg // 60}:{seg % 60:02d}"
+
+
+def resultado_handicap(txt, margen_local, local, visita):
+    """Quién cubrió el handicap: (abrev, margen de cobertura) · (None, 0.0) si fue exacto · None si no hay dato."""
+    s = fd.spread_local(txt, local)
+    if s is None:
+        return None
+    cubre = margen_local + s
+    if cubre > 0:
+        return local, round(cubre, 2)
+    if cubre < 0:
+        return visita, round(-cubre, 2)
+    return None, 0.0
+
+
+def resultado_total(total_pts, linea):
+    """('over' | 'under' | 'push', diferencia absoluta) del total jugado frente a la línea."""
+    d = round(total_pts - linea, 2)
+    return ("over" if d > 0 else "under" if d < 0 else "push"), abs(d)
+
+
+def _min_desde_inicio(j):
+    try:
+        return (pd.Timestamp.now(tz="UTC") - pd.to_datetime(j["fecha"], utc=True)).total_seconds() / 60
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _juegos_favoritos(objetivos) -> list[dict]:
+    """Partidos de hoy (y de ayer hasta las 6 a. m. ET, por los que cruzan la medianoche) donde juega algún favorito."""
+    et = pd.Timestamp.now(tz=ET)
+    dias = [et.strftime("%Y%m%d")] + ([(et - pd.Timedelta(days=1)).strftime("%Y%m%d")] if et.hour < 6 else [])
+    vistos, out = set(), []
+    for dia in dias:
+        try:
+            juegos = nba.scoreboard(dia)
+        except Exception:  # noqa: BLE001
+            continue
+        for j in juegos:
+            if j["id"] not in vistos and (j["local"]["id"] in objetivos or j["visita"]["id"] in objetivos):
+                vistos.add(j["id"])
+                out.append(j)
+    return out
+
+
+def _aviso_vivo(j, objetivos, clave, *, emoji, kicker, titulo2, lineas, chips=(), nivel="info", sonido="alerta", reloj=True, **extra):
+    L, V = j["local"], j["visita"]
+    loc = equipo_datos(L["abrev"], L["nombre"], fav=L["id"] in objetivos)
+    vis = equipo_datos(V["abrev"], V["nombre"], fav=V["id"] in objetivos)
+    fav = loc if loc["fav"] else vis
+    marcador = f'{V["abrev"]} {V["puntos"]:.0f} – {L["puntos"]:.0f} {L["abrev"]}'
+    fila = [{"k": "Marcador", "t": marcador}] + ([{"k": "Reloj", "t": j["detalle"]}] if reloj and j.get("detalle") else [])
+    return alerta("vivo", emoji, kicker, f'{vis["abrev"]} @ {loc["abrev"]}: {titulo2}. {marcador}.', f'vivo:{j["id"]}:{clave}',
+                  kicker=kicker, titulo2=titulo2, nivel=nivel, equipos=[vis, loc], sede="@", sub=f'{vis["nombre"]} @ {loc["nombre"]}',
+                  chips=fila + list(chips), lineas=lineas, icono=fav["url"], sonido=sonido,
+                  cuerpo=f'{vis["nombre"]} @ {loc["nombre"]}: {titulo2}. {marcador}. ' + " ".join(lineas), **extra)
+
+
+def avisos_vivo(juegos, cfg, objetivos, est_vivo, ahora) -> list[dict]:
+    """Avisos nuevos de los partidos en juego o recién terminados. `est_vivo` guarda qué se avisó de cada partido (se modifica)."""
+    avisos = []
+    for j in juegos:
+        if j["estado"] not in ("in", "post"):
+            continue
+        g = est_vivo.setdefault(j["id"], {"vistos": [], "live": False, "proy_lado": None, "proy_n": 0})
+        g["t"] = ahora
+        vistos = g["vistos"]
+        L, V = j["local"], j["visita"]
+        pl, pv = L["puntos"], V["puntos"]
+        dif = abs(pl - pv)
+        quienes = list(dict.fromkeys(objetivos.get(V["id"], []) + objetivos.get(L["id"], [])))
+        spread = fd.spread_local(j.get("linea_txt"), L["abrev"])
+        lt = j.get("linea_total")
+
+        if j["estado"] == "in":
+            g["live"] = True
+            per = j["periodo"]
+            jug = nba.minutos_jugados(per, j["reloj"]) if per > 0 and j.get("reloj") is not None else None
+
+            # 1) empezó el partido
+            if cfg["v_inicio"] and per == 1 and jug is not None and jug <= INICIO_MAX_MIN and "inicio" not in vistos:
+                vistos.append("inicio")
+                frases = [f'Lo ves porque sigues a {", ".join(quienes)}.']
+                fav_txt = explicar_favorito(spread, L["abrev"], V["abrev"])
+                if fav_txt:
+                    frases.append(fav_txt)
+                if lt is not None:
+                    frases.append(f"La línea espera unos {lt:g} puntos entre los dos equipos.")
+                chips = ([{"k": "Handicap", "t": str(j["linea_txt"])}] if j.get("linea_txt") else []) + ([{"k": "Total", "t": f"{lt:g}"}] if lt is not None else [])
+                avisos.append(_aviso_vivo(j, objetivos, "inicio", emoji="🏀", kicker="Empezó el partido", titulo2="Ya se está jugando",
+                                          lineas=frases, chips=chips, sonido="ok"))
+
+            # 2) último cuarto con diferencia corta
+            if cfg["v_parejo"] and per == 4 and dif <= cfg["parejo_dif"] and "parejo" not in vistos:
+                vistos.append("parejo")
+                lider = L if pl > pv else V if pv > pl else None
+                frases = [f'{lider["nombre"]} va ganando por {dif:.0f}.' if lider else "El partido está empatado."]
+                if j.get("reloj") is not None:
+                    frases.append(f'Quedan {_fmt_reloj(j["reloj"])} del último cuarto.')
+                avisos.append(_aviso_vivo(j, objetivos, "parejo", emoji="🔥", kicker="Final apretado", nivel="marcador",
+                                          titulo2=(f"Último cuarto a {dif:.0f} pts" if dif else "Último cuarto empatado"), lineas=frases))
+
+            # 3) tiempo extra (uno por cada prórroga)
+            if cfg["v_ot"] and per >= 5 and f"ot{per - 4}" not in vistos:
+                vistos.append(f"ot{per - 4}")
+                n = per - 4
+                frases = ["El tiempo extra cuenta para el handicap y para el total de la línea."]
+                if j.get("reloj") is not None:
+                    frases.insert(0, f'Quedan {_fmt_reloj(j["reloj"])} de este tiempo extra.')
+                avisos.append(_aviso_vivo(j, objetivos, f"ot{n}", emoji="⏱️", kicker="Tiempo extra", nivel="marcador",
+                                          titulo2=("Se fue a tiempo extra" if n == 1 else f"{n}.º tiempo extra"), lineas=frases))
+
+            # 5) proyección vs total (con histéresis: avisa al cruzar el margen y no vuelve a avisar hasta volver a la zona neutra)
+            if cfg["v_proy"] and lt:
+                an = nba.analisis_vivo(j)
+                proy, jugados = an.get("proy_total"), an.get("jugados")
+                if proy is not None and jugados is not None and PROY_MIN_JUGADOS <= jugados <= PROY_MAX_JUGADOS:
+                    d, m = proy - lt, cfg["proy_margen"]
+                    if abs(d) < m / 2:
+                        g["proy_lado"] = None
+                    lado = "sobre" if d >= m else "bajo" if d <= -m else None
+                    if lado and lado != g["proy_lado"] and g["proy_n"] < PROY_MAX_AVISOS:
+                        g["proy_lado"] = lado
+                        g["proy_n"] += 1
+                        sobre = lado == "sobre"
+                        frases = [f'Con el ritmo actual terminaría cerca de {proy:.0f} pts, {abs(d):.0f} {"por encima" if sobre else "por debajo"} de la línea ({lt:g}).']
+                        if an.get("ritmo48"):
+                            frases.append(f'Ritmo actual: {an["ritmo48"]:.0f} pts cada 48 min.')
+                        frases.append("Es una estimación según el ritmo del partido, no un resultado seguro.")
+                        chips = [{"k": "Línea", "t": f"{lt:g}"}, {"k": "Proyección", "t": f"{proy:.0f}"}, {"k": "Diferencia", "t": f"{d:+.0f}"}]
+                        avisos.append(_aviso_vivo(j, objetivos, f'proy{g["proy_n"]}', emoji="📊", kicker="Proyección vs línea",
+                                                  nivel="sube" if sobre else "baja", chips=chips, lineas=frases,
+                                                  titulo2="La proyección supera el total" if sobre else "La proyección queda bajo el total"))
+
+        # 4) terminó (solo si lo vimos en vivo o empezó hace poco: así no avisa de partidos de ayer)
+        elif cfg["v_final"] and "final" not in vistos:
+            desde = _min_desde_inicio(j)
+            if g["live"] or (desde is not None and desde <= RECIENTE_MIN):
+                vistos.append("final")
+                gana = L if pl > pv else V
+                fav_l, fav_v = L["id"] in objetivos, V["id"] in objetivos
+                frases, chips = [], []
+                uno = fav_l != fav_v                                   # exactamente uno de los dos es favorito tuyo
+                mio = (L if fav_l else V) if uno else None
+                if uno:
+                    frases.append(f'{mio["nombre"]} {"ganó" if mio is gana else "perdió"} por {dif:.0f} pts.')
+                rh = resultado_handicap(j.get("linea_txt"), pl - pv, L["abrev"], V["abrev"]) if j.get("linea_txt") else None
+                if rh:
+                    eq, mg = rh
+                    frases.append(f'Handicap {j["linea_txt"]}: ' + (f"{eq} cubrió por {mg:g} pts de margen." if eq else "quedó exacto (se devuelve)."))
+                    chips.append({"k": "Handicap", "t": f"{eq} cubrió" if eq else "Exacto"})
+                if lt is not None:
+                    tipo, dd = resultado_total(pl + pv, lt)
+                    frases.append({"over": f"Total {lt:g}: terminó en {pl + pv:.0f}, {dd:g} pts por encima de la línea (Over).",
+                                   "under": f"Total {lt:g}: terminó en {pl + pv:.0f}, {dd:g} pts por debajo de la línea (Under).",
+                                   "push": f"Total {lt:g}: terminó exacto en {pl + pv:.0f} (se devuelve)."}[tipo])
+                    chips.append({"k": "Total", "t": f'{pl + pv:.0f} · {tipo.capitalize()}'})
+                if not frases:
+                    frases.append("Partido finalizado.")
+                gano_fav = uno and mio is gana
+                avisos.append(_aviso_vivo(j, objetivos, "final", emoji="🏁", kicker="Terminó el partido", reloj=False, chips=chips, lineas=frases,
+                                          titulo2=f'{gana["nombre"]} ganó {max(pl, pv):.0f}–{min(pl, pv):.0f}' + (" en tiempo extra" if j["periodo"] >= 5 else ""),
+                                          nivel=("sube" if gano_fav else "baja") if uno else "info", sonido="gol" if gano_fav else "ok",
+                                          confeti=bool(gano_fav)))
+    return avisos
+
+
 def revisar(cfg, ahora=None) -> list[dict]:
     """Calcula los avisos NUEVOS y actualiza el estado en disco. No toca la interfaz."""
     ahora = ahora or int(time.time())
     estado = _leer_json(ARCHIVO_ESTADO, {})
     est_les, est_lin = estado.get("lesiones", {}), estado.get("lineas", {})
+    est_vivo = estado.get("vivo") if isinstance(estado.get("vivo"), dict) else {}
     avisos, mapa = [], fd.mapa_equipos()
     objetivos = _objetivos()
     fd.precargar(list(objetivos), favoritos.jugadores())   # pide todo a la vez; el resto sale de la caché
@@ -241,6 +434,13 @@ def revisar(cfg, ahora=None) -> list[dict]:
                                          cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí
 
+    # --- durante el partido
+    if objetivos and any(cfg[k] for k in LIVE_KEYS):
+        try:
+            avisos += avisos_vivo(_juegos_favoritos(objetivos), cfg, objetivos, est_vivo, ahora)
+        except Exception:  # noqa: BLE001 - un fallo aquí no debe impedir los avisos de lesiones y líneas
+            pass
+
     # --- lesiones de jugadores favoritos
     if cfg["lesion"] and favoritos.jugadores():
         les = fd.lesiones()
@@ -277,7 +477,10 @@ def revisar(cfg, ahora=None) -> list[dict]:
     # limpiar referencias de partidos que ya pasaron (el diccionario no crece sin límite)
     if len(est_lin) > 80:
         est_lin = dict(list(est_lin.items())[-60:])
-    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin})
+    est_vivo = {k: v for k, v in est_vivo.items() if ahora - v.get("t", 0) < VIVO_GUARDAR_DIAS * 86400}
+    if len(est_vivo) > 60:
+        est_vivo = dict(sorted(est_vivo.items(), key=lambda kv: kv[1].get("t", 0))[-60:])
+    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin, "vivo": est_vivo})
     return avisos
 
 
@@ -315,7 +518,11 @@ pintar();})();
 def _guardar_config():
     cfg = {"partido": st.session_state.get("al_partido", True), "lesion": st.session_state.get("al_lesion", True),
            "linea": st.session_state.get("al_linea", True), "minutos": int(st.session_state.get("al_minutos", 30)),
-           "umbral": float(st.session_state.get("al_umbral", 1.0))}
+           "umbral": float(st.session_state.get("al_umbral", 1.0)),
+           "v_inicio": st.session_state.get("al_v_inicio", True), "v_parejo": st.session_state.get("al_v_parejo", True),
+           "v_ot": st.session_state.get("al_v_ot", True), "v_final": st.session_state.get("al_v_final", True),
+           "v_proy": st.session_state.get("al_v_proy", True), "parejo_dif": int(st.session_state.get("al_parejo_dif", 5)),
+           "proy_margen": float(st.session_state.get("al_proy_margen", 6.0))}
     _escribir_json(ARCHIVO_CONFIG, cfg)
 
 
@@ -323,7 +530,7 @@ def _probar():
     st.session_state["al_prueba"] = True
 
 
-@st.fragment(run_every=60)
+@st.fragment(run_every=30)
 def _vigilar():
     cfg = cargar_config()
     hist = st.session_state.setdefault("al_hist", [])
@@ -337,7 +544,7 @@ def _vigilar():
     # La primera pasada de la sesión no revisa: así no frena el arranque de la página. Revisa desde el minuto siguiente.
     primera = not st.session_state.get("al_listo")
     st.session_state["al_listo"] = True
-    if (cfg["partido"] or cfg["lesion"] or cfg["linea"]) and favoritos.hay_favoritos() and not primera:
+    if hay_alertas(cfg) and favoritos.hay_favoritos() and not primera:
         try:
             nuevos += revisar(cfg)
         except Exception:  # noqa: BLE001 - una falla de red no debe romper el menú
@@ -364,7 +571,7 @@ def _esc(t):
 
 
 def panel():
-    """Panel «🔔 Alertas» del menú lateral + vigilancia en segundo plano (cada 60 s)."""
+    """Panel «🔔 Alertas» del menú lateral + vigilancia en segundo plano (cada 30 s)."""
     cfg = cargar_config()
     with st.sidebar.expander("🔔 Alertas de favoritos"):
         st.toggle("Partido por empezar", cfg["partido"], key="al_partido", on_change=_guardar_config)
@@ -374,6 +581,18 @@ def panel():
         st.toggle("Movimiento de la línea", cfg["linea"], key="al_linea", on_change=_guardar_config)
         st.slider("Mover la línea al menos …", 0.5, 5.0, float(min(5.0, cfg["umbral"])), step=0.5, key="al_umbral", on_change=_guardar_config,
                   disabled=not st.session_state.get("al_linea", cfg["linea"]), help="Puntos de diferencia en el handicap o en el total.")
+        st.caption("Durante el partido")
+        st.toggle("Empezó el partido", cfg["v_inicio"], key="al_v_inicio", on_change=_guardar_config)
+        st.toggle("Final apretado (último cuarto)", cfg["v_parejo"], key="al_v_parejo", on_change=_guardar_config)
+        st.slider("Apretado = diferencia de … pts o menos", 1, 15, cfg["parejo_dif"], key="al_parejo_dif", on_change=_guardar_config,
+                  disabled=not st.session_state.get("al_v_parejo", cfg["v_parejo"]))
+        st.toggle("Tiempo extra", cfg["v_ot"], key="al_v_ot", on_change=_guardar_config)
+        st.toggle("Terminó (con el resultado)", cfg["v_final"], key="al_v_final", on_change=_guardar_config,
+                  help="Incluye si cubrió el handicap y si pasó o no el total de la línea.")
+        st.toggle("Proyección vs total de la línea", cfg["v_proy"], key="al_v_proy", on_change=_guardar_config,
+                  help="Estimación según el ritmo del partido. Avisa entre el minuto 12 y el 42 de juego, máximo 3 veces por partido.")
+        st.slider("Avisar si la proyección difiere … pts de la línea", 3, 20, int(cfg["proy_margen"]), key="al_proy_margen", on_change=_guardar_config,
+                  disabled=not st.session_state.get("al_v_proy", cfg["v_proy"]))
         components.html(_BOTON_NOTIF, height=44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
         st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")

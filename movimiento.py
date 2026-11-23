@@ -235,7 +235,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 7;
+  const P = window.parent, D = P && P.document, V = 8;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -528,7 +528,8 @@ _JS = r"""
       vistas.push(a.id);
       const v2 = a.v === 2, L = v2 ? null : leerLinea(a), t = v2 ? tarjetaV2(a) : (L ? tarjetaLinea(L) : tarjetaGenerica(a));
       colocar(t, v2 ? dur(t) : 9000);
-      sonar('alerta');
+      sonar(a.sonido || 'alerta');                                   // cada aviso puede traer su propio sonido
+      if (a.confeti) confeti(P.innerWidth / 2, P.innerHeight * .4);
       notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' \u00B7 ' + L.partido : ''),
                       texto: L.movs.map(m => m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita') + ' ' + m.de + ' \u2192 ' + m.a
                              + ' (' + (num(m.a) > num(m.de) ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(num(m.a) - num(m.de)).toFixed(2)) + ')').join(' \u00B7 ') } : a);
