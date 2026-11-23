@@ -95,8 +95,11 @@ def _plantel(t):
         for a in plantilla:
             for j in (a.get("items", []) if "items" in a else [a]):
                 if j.get("id"):
+                    alt = j.get("height")
                     filas.append({"id": str(j["id"]), "nombre": j.get("displayName") or j.get("fullName", "?"),
-                                  "equipo": t.get("abbreviation", "")})
+                                  "equipo": t.get("abbreviation", ""),
+                                  "pos": (j.get("position") or {}).get("abbreviation", ""),
+                                  "cm": round(alt * 2.54) if isinstance(alt, (int, float)) and alt > 0 else None})
         return filas
     return None
 
@@ -269,7 +272,7 @@ def _jugadores():
     Los 30 planteles se piden a la vez (antes, uno tras otro) y la lista se guarda en disco: al reiniciar la app o
     al volver a abrirla se lee de ahí al instante. Si ESPN falla, se usa la última lista guardada aunque sea vieja."""
     reciente = _leer_lista_disco(_TTL_LISTA)
-    if reciente:
+    if reciente and "pos" in reciente[0]:      # una lista guardada antes de añadir posición y altura se vuelve a bajar una vez
         return reciente
     try:
         equipos = _get_json(BASE + "/teams")["sports"][0]["leagues"][0]["teams"]

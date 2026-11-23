@@ -337,6 +337,26 @@ def _detalle_partido(g, descansos=None):
             "anotacion": _anotacion(g)}
 
 
+_POSICIONES = {"PG": "Base", "SG": "Escolta", "SF": "Alero", "PF": "Ala-pívot", "C": "Pívot",
+               "G": "Guardia", "F": "Alero", "GF": "Escolta-alero", "FC": "Ala-pívot"}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _biometria():
+    """{id: (posición en español, altura en cm)} de la misma lista de jugadores que usa la vista; {} si no se pudo leer."""
+    try:
+        return {str(j["id"]): (_POSICIONES.get(str(j.get("pos") or "").upper().replace("-", ""), j.get("pos") or ""), j.get("cm"))
+                for j in h._jugadores()}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _bio_texto(pid, separador=" · "):
+    """«Alero · 2.03 m» (o solo una de las dos partes, o «» si no hay datos)."""
+    pos, cm = _biometria().get(str(pid), ("", None))
+    return separador.join(x for x in (pos, f"{cm / 100:.2f} m" if cm else "") if x)
+
+
 def _leer_tiros(texto):
     """'5-11' -> (5, 11); None si el dato no existe o no se entiende (a diferencia de _hechos, que devuelve (0, 0))."""
     try:
@@ -760,9 +780,10 @@ div[data-testid="stDialog"] [data-testid="stVerticalBlock"] { gap: .4rem !import
 .tg-t thead th { padding: .4rem .8rem; text-align: left; background: __cab__;
   border-bottom: 3px solid var(--c, __borde__); white-space: nowrap; }
 .tg-t thead th.tg-n { text-align: center; font-size: .66rem; letter-spacing: .12em; color: __suave__; width: 44px; }
-.tg-hp { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--c); font-size: .9rem; }
+.tg-hp { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-weight: 800; color: var(--c); font-size: .9rem; }
 .tg-hp .tg-foto { width: 28px; height: 28px; border-width: 2px; }
 .tg-hp .tg-foto img { top: 2px; }
+.tg-hp .tg-bio { flex-basis: 100%; font-style: normal; font-size: .66rem; font-weight: 600; letter-spacing: .02em; opacity: .7; text-transform: none; }
 .tg-hp em { font-style: normal; padding: 0 8px; border-radius: 999px; background: var(--c); color: #fff; font-size: .62rem; letter-spacing: .08em; }
 
 .tg-t td { padding: .22rem .8rem; border-bottom: 1px solid __borde__; vertical-align: middle; }
@@ -822,10 +843,13 @@ def _heroes_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor):
         foto = f'<span class="tg-foto"><img src="{_foto(pid)}" alt=""></span>' if pid else ""
         chip_eq = f'<span class="tg-eq">{esc(eq)}</span>' if eq else ""
         chip_min = f'<span class="tg-chip">⏱ {h._fmt(mins)} min/partido</span>' if mins is not None else ""
+        pos_b, cm_b = _biometria().get(str(pid), ("", None))
+        chip_bio = (f'<span class="tg-chip">🧍 {esc(pos_b)}</span>' if pos_b else "") + \
+                   (f'<span class="tg-chip">📏 {cm_b / 100:.2f} m</span>' if cm_b else "")
         cinta = '<span class="tg-cinta">👑 LÍDER</span>' if lider == i else ""
         tarjetas.append(
             f'<div class="tg-card{" lider" if lider == i else ""}" style="--c:{c}"><div class="tg-top">{foto}<div><div class="tg-nom">{esc(n)}{cinta}</div>'
-            f'<div class="tg-chips">{chip_eq}{chip_min}</div></div></div>'
+            f'<div class="tg-chips">{chip_eq}{chip_bio}{chip_min}</div></div></div>'
             f'<div class="tg-kpis">'
             f'<div><small>PROMEDIO</small><b>{h._fmt(prom)}{sufijo}</b></div>'
             f'<div><small>MEJOR</small><b>{_val(mejor, clave)}</b></div>'
@@ -847,7 +871,9 @@ def _tabla_grande_html(nombres, series, clave, colores, ids, equipos, mas_es_mej
     for n, c, pid, eq in zip(nombres, colores, ids, equipos):
         foto = f'<span class="tg-foto"><img src="{_foto(pid)}" alt=""></span>' if pid else ""
         chip = f'<em>{esc(eq)}</em>' if eq else ""
-        cab += f'<th style="--c:{c}"><div class="tg-hp">{foto}<span>{esc(n)}</span>{chip}</div></th>'
+        bio = _bio_texto(pid)
+        chip_bio = f'<i class="tg-bio">{esc(bio)}</i>' if bio else ""
+        cab += f'<th style="--c:{c}"><div class="tg-hp">{foto}<span>{esc(n)}</span>{chip}{chip_bio}</div></th>'
 
     cuerpo = []
     for k in range(filas):
@@ -2040,7 +2066,7 @@ def render():
                 series = {c: [g.get(c) or 0 for g in ultimos] for c in ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM", "STL", "BLK")
                           if any(g.get(c) is not None for g in ultimos)}
                 rivales = [f'{"vs" if g.get("sede") == "Local" else "@"} {g.get("rival", "?")}' for g in ultimos]
-                contexto = eq + (f" · contra {rival_sel}" if rival_sel else "")   # la tarjeta añade «últimos N partidos» según la ventana
+                contexto = eq + (f" · {_bio_texto(pid)}" if _bio_texto(pid) else "") + (f" · contra {rival_sel}" if rival_sel else "")   # la tarjeta añade «últimos N partidos» según la ventana
                 # La simulación se calcula antes de la tarjeta: su % aparece junto al del historial en el encabezado
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
