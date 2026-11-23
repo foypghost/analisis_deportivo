@@ -716,8 +716,6 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__.__C__ .fl-riv span.fl-mkp { display: inline-flex; flex: none; width: auto; align-items: center; gap: 3px; overflow: visible; white-space: nowrap;
   font-size: .6rem; line-height: 1; color: rgba(224, 231, 255, .92); }
 .__C__.__C__ .fl-riv span.fl-mkp b { font-weight: 800; letter-spacing: .06em; font-size: .6rem; color: inherit; }
-.__C__.__C__ .fl-riv.denso span.fl-mkp b, .__C__.__C__ .fl-riv.medio span.fl-mkp b { display: none; }
-@media (max-width: 640px) { .__C__.__C__ .fl-riv span.fl-mkp b { display: none; } }
 
 /* Leyenda del eje: cada marca en una píldora con borde fino */
 .__C__ .fl-lg { gap: 8px; color: rgba(255, 255, 255, .78); }
@@ -991,6 +989,7 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .45rem; margin-top: .35rem; }
 .__C__ .fl-chip { display: inline-flex; align-items: center; padding: .22rem .65rem; border-radius: 999px; font-size: .78rem; font-weight: 700;
   letter-spacing: .01em; color: rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.__C__ .fl-chip-eq { margin-left: -.25rem; padding: .22rem .2rem; font-size: .95rem; font-weight: 800; letter-spacing: .06em; color: #fff; background: transparent; box-shadow: none; }
 .__C__ .fl-chip-stat { font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #fff;
   background: linear-gradient(135deg, #6366f1, #a855f7); box-shadow: 0 6px 18px -4px rgba(139, 92, 246, .75); }
 .__C__ .fl-chip-rival { color: #fde68a; background: rgba(251, 191, 36, .14); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, .4); }
@@ -1011,6 +1010,24 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-riv span.fl-esc i { font-style: normal; font-size: .6rem; font-weight: 700; letter-spacing: .06em; white-space: nowrap;
   color: rgba(205,213,245,.62); }
 @media (max-width: 640px) { .__C__ .fl-riv span.fl-esc i { font-size: .5rem; letter-spacing: 0; } }
+
+/* ===== Marcas L / V / BTB: píldoras de color (local = cian lleno, visita = violeta con borde, BTB = ámbar) ===== */
+.__C__.__C__ .fl-riv span.fl-mk { column-gap: 3px; row-gap: 3px; min-height: 15px; }
+.__C__.__C__ .fl-riv span.fl-mkp, .__C__.__C__ .fl-lg .fl-mkp { display: inline-flex; flex: none; width: auto; align-items: center; justify-content: center;
+  min-width: 16px; height: 15px; padding: 0 5px; border-radius: 999px; box-sizing: border-box; line-height: 1; font-size: .6rem; }
+.__C__.__C__ .fl-riv span.fl-mkp b, .__C__.__C__ .fl-lg .fl-mkp b { display: inline; font-size: .6rem; font-weight: 800; letter-spacing: .04em; color: inherit; }
+.__C__.__C__ .fl-mkp.l { color: #04313b; background: linear-gradient(180deg, #67e8f9, #22d3ee); box-shadow: 0 2px 8px -2px rgba(34, 211, 238, .7); }
+.__C__.__C__ .fl-mkp.v { color: #f3e8ff; background: rgba(168, 85, 247, .22); box-shadow: inset 0 0 0 1.5px #a855f7; }
+.__C__.__C__ .fl-riv span.fl-mk .fl-b2b { height: 15px; display: inline-flex; align-items: center; padding: 0 5px; border-radius: 999px; font-size: .56rem;
+  color: #422006; background: linear-gradient(180deg, #fde68a, #fbbf24); box-shadow: 0 2px 8px -2px rgba(251, 191, 36, .6); }
+.__C__.__C__ .fl-riv.denso .fl-b2b { font-size: .5rem; padding: 0 4px; }
+.__C__.__C__ .fl-riv.denso span.fl-mkp { min-width: 14px; padding: 0 4px; }
+.__C__.__C__ .fl-lg { gap: 14px; }
+.__C__.__C__ .fl-lg .fl-k, .__C__.__C__ .fl-lg .fl-k.btb { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; border: 0;
+  font-size: .64rem; font-weight: 700; letter-spacing: .06em; color: rgba(255, 255, 255, .78); }
+.__C__.__C__ .fl-lg .fl-b2b { height: 15px; display: inline-flex; align-items: center; padding: 0 6px; border: 0; border-radius: 999px; font-size: .58rem;
+  color: #422006; background: linear-gradient(180deg, #fde68a, #fbbf24); }
+@media (max-width: 640px) { .__C__.__C__ .fl-lg .fl-k { font-size: 0; gap: 0; } .__C__.__C__ .fl-lg .fl-k .fl-mkp, .__C__.__C__ .fl-lg .fl-k .fl-b2b { font-size: .56rem; } }
 </style>
 """
 
@@ -1019,12 +1036,12 @@ _RIVAL = re.compile(r"^(vs|@)\s+([A-Za-z]{2,5})$")
 
 
 def _html_marcas(sede, descanso):
-    """Marcas discretas bajo el escudo: punto lleno + «L» = local, anillo + «V» = visita, «BTB» = back-to-back."""
+    """Marcas bajo el escudo, siempre con letra: «L» (píldora cian llena) = local, «V» (píldora violeta con borde) = visita, «BTB» = back-to-back."""
     partes = []
     if sede == "Local":
-        partes.append('<span class="fl-mkp" title="Local"><span class="fl-sd l"></span><b>L</b></span>')
+        partes.append('<span class="fl-mkp l" title="Local: jugó en casa"><b>L</b></span>')
     elif sede == "Visita":
-        partes.append('<span class="fl-mkp" title="Visita"><span class="fl-sd v"></span><b>V</b></span>')
+        partes.append('<span class="fl-mkp v" title="Visita: jugó fuera"><b>V</b></span>')
     if descanso == 0:
         partes.append('<span class="fl-b2b" title="Back-to-back: jugó el día anterior">BTB</span>')
     return f'<span class="fl-mk">{"".join(partes)}</span>' if partes else ""
@@ -1334,10 +1351,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Eje de tiempo: del partido más antiguo (izquierda) al más reciente (derecha), con la leyenda de las marcas en medio
     if any(sedes):
-        leyenda_mk += ('<span class="fl-k" title="Local: jugó en casa"><span class="fl-sd l"></span><b>L</b></span>'
-                       '<span class="fl-k" title="Visita: jugó fuera"><span class="fl-sd v"></span><b>V</b></span>')
+        leyenda_mk += ('<span class="fl-k" title="Local: jugó en casa"><span class="fl-mkp l"><b>L</b></span>Local</span>'
+                       '<span class="fl-k" title="Visita: jugó fuera"><span class="fl-mkp v"><b>V</b></span>Visita</span>')
     if any(d == 0 for d in descansos):
-        leyenda_mk += '<span class="fl-k btb" title="BTB (back-to-back): jugó el día anterior"><span class="fl-b2b">BTB</span></span>'
+        leyenda_mk += '<span class="fl-k btb" title="BTB (back-to-back): jugó el día anterior"><span class="fl-b2b">BTB</span>Back-to-back</span>'
     # Leyenda de colores de las barras (verde = cumplió la línea, gris = no; los empates, con borde punteado)
     t_ok, t_no = ("Superó", "No superó") if mas else ("Quedó bajo", "No quedó bajo")
     leyenda_col = (f'<span class="fl-cl"><span class="fl-kc ok"></span>{t_ok}<span class="fl-kc no"></span>{t_no}'
@@ -1483,9 +1500,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     logo_html = f'<img class="fl-logo-eq" src="{_e(logo)}" alt="" loading="lazy">' if logo else ""
     img = f'<img class="fl-foto" src="{_e(foto)}" alt="">' if foto else ""
     # Encabezado en «chips»: la estadística bien visible y, aparte, equipo / posición / altura / rival y cuántos partidos se analizan
-    chips_ctx = f'<span class="fl-chip fl-chip-stat">{_e(nom.get(stat, stat))}</span>' + "".join(
-        f'<span class="fl-chip{" fl-chip-rival" if p.lower().startswith("contra ") else ""}">{_e(p)}</span>'
-        for p in str(contexto or "").split(" · ") if p.strip())
+    partes = [x.strip() for x in str(contexto or "").split(" · ") if x.strip()]
+    sigla = partes[0] if (logo and partes and partes[0].isalpha() and partes[0].isupper() and len(partes[0]) <= 4) else None
+    if sigla:
+        partes = partes[1:]
+    chips_ctx = (f'<span class="fl-chip fl-chip-eq">{_e(sigla)}</span>' if sigla else "") + \
+        f'<span class="fl-chip fl-chip-stat">{_e(nom.get(stat, stat))}</span>' + "".join(
+        f'<span class="fl-chip{" fl-chip-rival" if x.lower().startswith("contra ") else ""}">{_e(x)}</span>' for x in partes)
     if ventana:
         aviso_n = (f"Elegiste los últimos {ventana}, pero solo hay {n} partidos disponibles" if n < ventana
                    else f"Se analizan los últimos {n} partidos")
