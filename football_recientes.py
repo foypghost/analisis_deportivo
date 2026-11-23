@@ -19,7 +19,7 @@ from common import get_json
 ESPN_SCORE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
 ESPN_RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
 
-DIAS_ATRAS = 150      # ventana de búsqueda (alcanza de sobra para 25 partidos)
+DIAS_ATRAS = 200      # tope de la búsqueda hacia atrás (4 bloques de 50 días); solo se llega hasta ahí si hacen falta más partidos
 TROZO_DIAS = 50       # el scoreboard se pide en trozos para que ESPN no recorte la lista
 EUROPA = ["uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup"]
 COPAS = {
@@ -40,6 +40,7 @@ _cache: dict = {}
 def limpiar_cache():
     with _lock:
         _cache.clear()
+        _calentando.clear()
 
 
 def _cacheado(clave, ttl, fn):
@@ -103,27 +104,46 @@ def _eventos(slug, d1, d2):
     return _cacheado(("ev", slug, d1, d2), 900, pedir) or []
 
 
-def _partidos_equipo(espn_id, liga_espn):
+def _bloques(k):
+    """Bloque k (0 = el más reciente) de TROZO_DIAS días, anclado al día de hoy: así todas las consultas comparten las mismas
+    peticiones en caché (pedir 5 partidos y luego 25 no repite lo ya descargado)."""
     hoy = pd.Timestamp.today().normalize()
-    ini = hoy - pd.Timedelta(days=DIAS_ATRAS)
-    trozos, a = [], ini
-    while a <= hoy:
-        b = min(a + pd.Timedelta(days=TROZO_DIAS - 1), hoy)
-        trozos.append((a.strftime("%Y%m%d"), b.strftime("%Y%m%d")))
-        a = b + pd.Timedelta(days=1)
-    tareas = [(s, d1, d2) for s in competiciones(liga_espn) for d1, d2 in trozos]
-    with ThreadPoolExecutor(8) as ex:
-        resultados = list(ex.map(lambda x: _eventos(*x), tareas))
-    vistos, mios = set(), []
-    for lista in resultados:
-        for e in lista:
-            if e["id"] in vistos:
-                continue
-            if str(espn_id) in (e["local"]["id"], e["visita"]["id"]):
-                vistos.add(e["id"])
-                mios.append(e)
-    mios.sort(key=lambda e: e["fecha"] or "")
-    return mios
+    fin = hoy - pd.Timedelta(days=TROZO_DIAS * k)
+    ini = fin - pd.Timedelta(days=TROZO_DIAS - 1)
+    return ini.strftime("%Y%m%d"), fin.strftime("%Y%m%d")
+
+
+def _de_sede(eventos, espn_id, sede):
+    if not sede:   # «Local» / «Visita»: sin los de cancha neutral
+        return eventos
+    return [e for e in eventos if (e["local"]["id"] == str(espn_id)) == (sede == "Local") and not e["neutral"]]
+
+
+def _partidos_equipo(espn_id, liga_espn, n=25, sede=None):
+    """Partidos terminados del equipo, del más antiguo al más reciente. Empieza por pocas semanas (lo normal para 5-10 partidos)
+    y solo si no alcanzan retrocede hasta DIAS_ATRAS. Todas las peticiones salen a la vez (16 hilos)."""
+    def buscar():
+        comps = competiciones(liga_espn)
+        total = -(-DIAS_ATRAS // TROZO_DIAS)
+        primero = min(total, max(1, -(-(n * 9) // TROZO_DIAS)))
+        vistos, mios, hechos = set(), [], 0
+        for hasta in sorted({primero, total}):
+            tareas = [(s_, *_bloques(k)) for s_ in comps for k in range(hechos, hasta)]
+            hechos = hasta
+            with ThreadPoolExecutor(16) as ex:
+                resultados = list(ex.map(lambda x: _eventos(*x), tareas))
+            for lista in resultados:
+                for e in lista:
+                    if e["id"] in vistos:
+                        continue
+                    if str(espn_id) in (e["local"]["id"], e["visita"]["id"]):
+                        vistos.add(e["id"])
+                        mios.append(e)
+            mios.sort(key=lambda e: e["fecha"] or "")
+            if len(_de_sede(mios, espn_id, sede)) >= n:
+                break
+        return mios or None   # None = no se guarda mucho rato (se reintenta pronto)
+    return _cacheado(("pe", str(espn_id), liga_espn, n, sede), 300, buscar) or []
 
 
 # ---------------------------------------------------------------- estadísticas del partido
@@ -151,18 +171,16 @@ def _stats_partido(slug, evento_id):
 
 
 # ---------------------------------------------------------------- tabla del equipo
-def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
+def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     """Últimos `n` partidos terminados del equipo en todas las competiciones, del más antiguo al más reciente.
     Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame vacío si ESPN no responde."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
-    eventos = _partidos_equipo(espn_id, liga_espn)
-    if sede:   # «Local» / «Visita»: se filtra ANTES de tomar los últimos n (los n últimos de esa sede, no de todos)
-        eventos = [e for e in eventos if (e["local"]["id"] == str(espn_id)) == (sede == "Local") and not e["neutral"]]
-    eventos = eventos[-n:]
+    eventos = _partidos_equipo(espn_id, liga_espn, n, sede)
+    eventos = _de_sede(eventos, espn_id, sede)[-n:]   # se filtra ANTES de tomar los últimos n (los n últimos de esa sede)
     if not eventos:
         return pd.DataFrame()
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(16) as ex:
         stats = list(ex.map(lambda e: _stats_partido(e["slug"], e["id"]), eventos))
     eid, filas = str(espn_id), []
     for e, st_ in zip(eventos, stats):
@@ -195,3 +213,36 @@ def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     desc = (dia - dia.shift()).dt.days - 1
     t["Descanso"] = desc.where(desc <= 14).clip(lower=0)
     return t
+
+
+def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
+    """Igual que antes, pero el resultado se recuerda 5 minutos: cambiar de mercado o de tarjeta ya no vuelve a armar la tabla."""
+    if not espn_id or not liga_espn:
+        return pd.DataFrame()
+    def armar():
+        d = _ultimos(espn_id, nombre_equipo, n, liga_espn, sede)
+        return None if d.empty else d
+    d = _cacheado(("ul", str(espn_id), nombre_equipo, n, liga_espn, sede), 300, armar)
+    return pd.DataFrame() if d is None else d.copy()
+
+
+_calentando: dict = {}
+
+
+def precalentar(espn_id, nombre_equipo, liga_espn, n=25):
+    """En segundo plano baja los últimos `n` partidos con sus estadísticas. Así, al pasar de «Últimos 5» a «Últimos 25»
+    (o a otra sede) los datos ya están en caché y el cambio es instantáneo. No bloquea la pantalla ni lanza errores."""
+    if not espn_id or not liga_espn:
+        return
+    clave, ahora = (str(espn_id), liga_espn, n), time.time()
+    with _lock:
+        if _calentando.get(clave, 0) > ahora:
+            return
+        _calentando[clave] = ahora + 300
+
+    def tarea():
+        try:
+            ultimos(espn_id, nombre_equipo, n, liga_espn)
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=tarea, daemon=True).start()

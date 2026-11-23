@@ -5,7 +5,10 @@ Un grupo (Equipos) con sus vistas. Datos: football-data.co.uk (resultados, tiros
 """
 import io
 import math
+import threading
+import time
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 
 import altair as alt
 import numpy as np
@@ -55,6 +58,32 @@ Liga = namedtuple("Liga", "df t rat hist codigo")  # partidos, partidos por equi
 
 
 # ================================================================ datos
+_MEMO: dict = {}
+_MEMO_LOCK = threading.Lock()
+_CERROJOS: dict = {}
+
+
+def _memo(clave, ttl, fn):
+    """Recuerda en memoria lo que devuelve fn() = (valor, guardar). Se comparte entre sesiones y NO se copia en cada clic
+    (st.cache_data copia y vuelve a «hashear» los DataFrame grandes en cada interacción: eso era lo que hacía lenta la pantalla).
+    Solo se guarda si guardar=True (un fallo pasajero no se queda una hora). Una sola sesión arma cada clave a la vez."""
+    with _MEMO_LOCK:
+        hit = _MEMO.get(clave)
+        if hit and time.time() < hit[0]:
+            return hit[1]
+        cerrojo = _CERROJOS.setdefault(clave, threading.Lock())
+    with cerrojo:
+        with _MEMO_LOCK:
+            hit = _MEMO.get(clave)
+            if hit and time.time() < hit[0]:
+                return hit[1]
+        valor, guardar = fn()
+        if guardar:
+            with _MEMO_LOCK:
+                _MEMO[clave] = (time.time() + ttl, valor)
+        return valor
+
+
 def limpiar(df: pd.DataFrame) -> pd.DataFrame:
     df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).copy()
     df["Date"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
@@ -65,16 +94,17 @@ def limpiar(df: pd.DataFrame) -> pd.DataFrame:
     return df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def descargar(season: str, league: str) -> pd.DataFrame:
+def _bajar_temporada(season: str, league: str) -> pd.DataFrame:
     status, contenido = get_bytes(BASE_URL.format(season=season, league=league))
     if status == 404:
         return pd.DataFrame()
     return limpiar(pd.read_csv(io.StringIO(contenido.decode("latin-1"))))
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def descargar_america(codigo: str) -> pd.DataFrame:
+descargar = st.cache_data(ttl=3600, show_spinner=False)(_bajar_temporada)
+
+
+def _bajar_america(codigo: str) -> pd.DataFrame:
     """Archivos /new/: todas las temporadas en un CSV (sin tiros ni córners)."""
     status, contenido = get_bytes(URL_NEW.format(code=codigo))
     if status == 404:
@@ -87,8 +117,10 @@ def descargar_america(codigo: str) -> pd.DataFrame:
     return limpiar(raw)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def descargar_selecciones() -> pd.DataFrame:
+descargar_america = st.cache_data(ttl=3600, show_spinner=False)(_bajar_america)
+
+
+def _bajar_selecciones() -> pd.DataFrame:
     """Resultados de selecciones nacionales (martj42/international_results). No trae tiros, córners ni tarjetas."""
     status, contenido = get_bytes(URL_SELECCIONES)
     if status == 404:
@@ -104,6 +136,9 @@ def descargar_selecciones() -> pd.DataFrame:
     raw["HomeTeam"], raw["AwayTeam"] = raw["HomeTeam"].map(selecciones.nombre), raw["AwayTeam"].map(selecciones.nombre)
     raw["Temporada"] = raw["Date"].dt.year.astype(str)
     return limpiar(raw)
+
+
+descargar_selecciones = st.cache_data(ttl=3600, show_spinner=False)(_bajar_selecciones)
 
 
 def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
@@ -140,8 +175,7 @@ def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ================================================================ modelos
-@st.cache_data(show_spinner=False)
-def calcular_elo(df: pd.DataFrame, k: float = 20.0, ventaja: float = 60.0, regresion: float = 0.25):
+def _elo(df: pd.DataFrame, k: float = 20.0, ventaja: float = 60.0, regresion: float = 0.25):
     """Elo por equipo con multiplicador por diferencia de goles y regresión parcial entre temporadas."""
     rat, ult, hist = {}, {}, []
     for r in df.sort_values("Date").itertuples(index=False):
@@ -159,6 +193,9 @@ def calcular_elo(df: pd.DataFrame, k: float = 20.0, ventaja: float = 60.0, regre
         rat[h], rat[a] = rat[h] + delta, rat[a] - delta
         hist += [(r.Date, h, rat[h]), (r.Date, a, rat[a])]
     return rat, pd.DataFrame(hist, columns=["Date", "Equipo", "Elo"])
+
+
+calcular_elo = st.cache_data(show_spinner=False)(_elo)
 
 
 def _poisson(k: int, lam: float) -> float:
@@ -328,6 +365,8 @@ def _actualizar():
         f.clear()
     import football_recientes
     football_recientes.limpiar_cache()
+    with _MEMO_LOCK:
+        _MEMO.clear()
     st.session_state.pop(_CLAVE_TS, None)
 
 
@@ -349,7 +388,7 @@ def _cargar_selecciones(columna):
     """Selecciones nacionales: años y tipo de partido en la página. El Elo se calcula con todo el historial descargado
     (desde 2010), así el ranking es el de hoy aunque analices solo un año. Devuelve Liga o None si falla."""
     try:
-        completo = descargar_selecciones()
+        completo = _memo(("sel_raw",), 3600, lambda: (_bajar_selecciones(), True))
     except Exception as e:  # noqa: BLE001
         _barra_datos()
         st.error(f"No se pudieron descargar los resultados de selecciones: {e}")
@@ -377,12 +416,57 @@ def _cargar_selecciones(columna):
         _barra_datos()
         st.error("No hay partidos con ese filtro.")
         return None
-    rat, hist = calcular_elo(completo, 30.0, 100.0, 0.0)   # sin ventaja de local en cancha neutral ni regresión por año
+    rat, hist = _memo(("sel_elo",), 3600, lambda: (_elo(completo, 30.0, 100.0, 0.0), True))   # sin ventaja de local en cancha neutral ni regresión por año
     st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
     _barra_datos()
     st.caption(f"Selecciones nacionales · {len(df):,} partidos · último: {df.Date.max():%d/%m/%Y} · {(df.FTHG + df.FTAG).mean():.2f} goles por partido "
                "· solo resultados: no trae tiros, córners ni tarjetas.")
-    return Liga(df, partidos_por_equipo(df), rat, hist, "INT")
+    return _memo(("sel", tuple(temps), tipo), 3600, lambda: (Liga(df, partidos_por_equipo(df), rat, hist, "INT"), True))
+
+
+def _liga_europa(liga_n, temps):
+    """(Liga | None, avisos). Descarga las temporadas A LA VEZ y arma tabla por equipo + Elo; el conjunto se recuerda 1 hora."""
+    def armar():
+        def bajar(tn):
+            try:
+                d = _memo(("temp", TEMPORADAS[tn], LIGAS[liga_n]), 3600,
+                          lambda: (_bajar_temporada(TEMPORADAS[tn], LIGAS[liga_n]), True))
+                return tn, d, None
+            except Exception as e:  # noqa: BLE001
+                return tn, None, e
+        frames, avisos, completo = [], [], True
+        with ThreadPoolExecutor(max(1, min(len(temps), 8))) as ex:
+            for tn, d, err in ex.map(bajar, temps):
+                if err is not None:
+                    avisos.append(f"No se pudo cargar {tn}: {err}")
+                    completo = False
+                elif d.empty:
+                    avisos.append(f"No se pudo cargar {tn}: archivo no disponible aún")
+                else:
+                    frames.append(d.assign(Temporada=tn))
+        if not frames:
+            return (None, avisos), False
+        df = pd.concat(frames, ignore_index=True).sort_values("Date").reset_index(drop=True)
+        rat, hist = _elo(df)
+        return (Liga(df, partidos_por_equipo(df), rat, hist, LIGAS[liga_n]), avisos), completo
+    return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
+
+
+def _america_df(codigo):
+    return _memo(("am", codigo), 3600, lambda: (_bajar_america(codigo), True))
+
+
+def _liga_america(liga_n, temps):
+    def armar():
+        base = _america_df(LIGAS_AMERICA[liga_n])
+        if base is None or base.empty:
+            return (None, []), False
+        df = base[base["Temporada"].isin(temps)].copy().sort_values("Date").reset_index(drop=True)
+        if df.empty:
+            return (None, []), False
+        rat, hist = _elo(df)
+        return (Liga(df, partidos_por_equipo(df), rat, hist, None), []), True
+    return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
 
 
 def _cargar_liga():
@@ -393,10 +477,10 @@ def _cargar_liga():
     if liga_n == SELECCIONES:
         return _cargar_selecciones(c2)
     america = liga_n in LIGAS_AMERICA
-    base_am = None
     if america:
+        base_am = None
         try:
-            base_am = descargar_america(LIGAS_AMERICA[liga_n])
+            base_am = _america_df(LIGAS_AMERICA[liga_n])
         except Exception as e:  # noqa: BLE001
             st.error(f"No se pudo descargar {liga_n}: {e}")
         opciones = sorted(base_am["Temporada"].unique(), reverse=True) if base_am is not None and not base_am.empty else []
@@ -408,32 +492,19 @@ def _cargar_liga():
         st.info("Elige al menos una temporada arriba.")
         return None
 
-    frames = []
-    if america:
-        if base_am is not None and not base_am.empty:
-            frames.append(base_am[base_am["Temporada"].isin(temps)].copy())
-    else:
-        for tn in temps:
-            try:
-                d = descargar(TEMPORADAS[tn], LIGAS[liga_n])
-            except Exception as e:  # noqa: BLE001
-                st.warning(f"No se pudo cargar {tn}: {e}")
-                continue
-            if d.empty:
-                st.warning(f"No se pudo cargar {tn}: archivo no disponible aún")
-            else:
-                frames.append(d.assign(Temporada=tn))
-    if not frames:
+    liga, avisos = (_liga_america if america else _liga_europa)(liga_n, tuple(temps))
+    for a in avisos:
+        st.warning(a)
+    if liga is None:
         _barra_datos()
         st.error("No hay datos para mostrar.")
         return None
-    df = pd.concat(frames, ignore_index=True).sort_values("Date").reset_index(drop=True)
-    rat, hist = calcular_elo(df)
+    df = liga.df
     st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
     _barra_datos()
     st.caption(f"{liga_n} · {len(df):,} partidos · {df.Temporada.nunique()} temporadas · último: {df.Date.max():%d/%m/%Y} "
                f"· {(df.FTHG + df.FTAG).mean():.2f} goles por partido")
-    return Liga(df, partidos_por_equipo(df), rat, hist, None if america else LIGAS[liga_n])
+    return liga
 
 
 def render():

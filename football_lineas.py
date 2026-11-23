@@ -816,22 +816,21 @@ _JUG_CSS = """<style>
 
 
 _FONDO_CSS = """<style>
-/* ---- fondo de cancha animado: franjas de césped que se desplazan, líneas de campo y balones rodando ---- */
+/* ---- fondo de cancha: césped fijo, líneas de campo y balones rodando (solo transform: lo dibuja la GPU, sin repintar la página) ---- */
 .stApp,[data-testid="stAppViewContainer"]{background:repeating-linear-gradient(90deg,#dff1e1 0 120px,#f3fbf4 120px 240px) !important;
-  background-size:240px 100% !important;animation:fjCesped 18s linear infinite}
-@keyframes fjCesped{from{background-position:0 0}to{background-position:240px 0}}
+  background-size:240px 100% !important}
 [data-testid="stHeader"]{background:transparent !important}
 [data-testid="stMainBlockContainer"],.block-container{position:relative;z-index:1}
-.fj-cancha{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.fj-cancha{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .fj-cancha .medio{position:absolute;top:0;bottom:0;left:50%;width:4px;margin-left:-2px;background:rgba(22,163,74,.16)}
 .fj-cancha .centro{position:absolute;top:50%;left:50%;width:300px;height:300px;margin:-150px 0 0 -150px;border:4px solid rgba(22,163,74,.16);border-radius:50%}
 .fj-cancha .area{position:absolute;top:50%;width:150px;height:340px;margin-top:-170px;border:4px solid rgba(22,163,74,.16)}
 .fj-cancha .area.i{left:-4px}.fj-cancha .area.d{right:-4px}
-.fj-pelota{position:absolute;left:0;font-size:34px;line-height:1;filter:drop-shadow(0 4px 3px rgba(0,0,0,.25));animation:fjRueda var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
-.fj-pelota i{display:block;font-style:normal;animation:fjGira var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
+.fj-pelota{position:absolute;left:0;font-size:34px;line-height:1;will-change:transform;animation:fjRueda var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
+.fj-pelota i{display:block;font-style:normal;will-change:transform;animation:fjGira var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
 @keyframes fjRueda{from{transform:translateX(-8vw)}to{transform:translateX(108vw)}}
 @keyframes fjGira{from{transform:rotate(0)}to{transform:rotate(1440deg)}}
-@media (prefers-reduced-motion:reduce){.stApp,[data-testid="stAppViewContainer"],.fj-pelota,.fj-pelota i{animation:none !important}}
+@media (prefers-reduced-motion:reduce){.fj-pelota,.fj-pelota i{animation:none !important}}
 /* ---- botones y controles sólidos (sin transparencia) ---- */
 [data-testid="stRadio"] div[role="radiogroup"]{background:#fff !important;border:1px solid #cfe3d3 !important;box-shadow:0 2px 8px rgba(16,40,28,.08)}
 [data-testid="stRadio"] label{background:#fff}
@@ -1517,8 +1516,17 @@ def render(liga, comparativa, jugador=False):
         return d
 
     with st.spinner("Cargando últimos partidos de todas las competiciones..."):
-        da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
-        db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
+        if not h2h and idb and not nacional:   # los dos equipos se descargan a la vez, no uno detrás de otro
+            with ThreadPoolExecutor(2) as ex:
+                fa, fb = ex.submit(recientes, eq_a, n, sede_a), ex.submit(recientes, eq_b, n, sede_b)
+                da, db = fa.result(), fb.result()
+        else:
+            da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
+            db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
+    if liga_espn and not nacional and not h2h:   # con la pantalla ya servida, se adelanta el resto de ventanas (5…25) en segundo plano
+        for eq_ in (eq_a, eq_b):
+            if eq_:
+                fr.precalentar(eq_.get("espn_id"), eq_["nombre"], liga_espn)
     sa, sb = _serie(da, abbr), (_serie(db, abbr) if idb else [])
     if not sa:
         if h2h:
