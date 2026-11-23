@@ -1252,7 +1252,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             etq = (("dobles", "Dobles", "d2", 2), ("triples", "Triples", "d3", 3), ("libres", "Tiros libres", "tl", 1))
             filas.append('<div class="tt-p">' + "".join(
                 f'<div class="{c}{" cero" if anot[k][0] == 0 else ""}"><i></i><span>{n}</span>'
-                f'<em>{anot[k][0]:g} × {m}</em><b>{anot[k][1]:g} pts</b></div>'
+                f'<em>{anot[k][0]:g}/{m}</em><b>{anot[k][1]:g} pts</b></div>'
                 for k, n, c, m in etq if k in anot) + "</div>")
         if seg:
             filas.append('<div class="tt-k">' + "".join(
