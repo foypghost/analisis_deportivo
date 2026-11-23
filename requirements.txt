@@ -5,3 +5,5 @@ altair>=5
 requests
 openpyxl
 SpeechRecognition
+imageio-ffmpeg
+edge-tts
