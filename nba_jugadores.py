@@ -333,7 +333,35 @@ def _detalle_partido(g, descansos=None):
     sigla = g.get("rival", "")
     return {"fecha": g.get("fecha"), "rival": g.get("rival_nombre") or EQUIPOS_NBA.get(sigla, sigla), "sede": g.get("sede"),
             "resultado": resultado, "gano": None if gano is None else bool(gano), "minutos": g.get("MIN"), "fase": g.get("fase"),
-            "descanso": (descansos or {}).get(g.get("event") or g.get("fecha"))}
+            "descanso": (descansos or {}).get(g.get("event") or g.get("fecha")),
+            "anotacion": _anotacion(g)}
+
+
+def _leer_tiros(texto):
+    """'5-11' -> (5, 11); None si el dato no existe o no se entiende (a diferencia de _hechos, que devuelve (0, 0))."""
+    try:
+        hechos, intentos = str(texto).split("-")
+        return int(hechos), int(intentos)
+    except (ValueError, TypeError):
+        return None
+
+
+def _anotacion(g):
+    """Cómo se hicieron los puntos de un partido: {"dobles": (canastas, pts), "triples": (...), "libres": (...)}.
+
+    Dobles = tiros de campo anotados menos los triples. Si no hay datos de tiros, o si lo calculado no suma los
+    puntos del partido (datos incompletos), devuelve None y el tooltip simplemente no muestra el desglose."""
+    fg, tp, ft = _leer_tiros(g.get("FG")), _leer_tiros(g.get("3PT")), _leer_tiros(g.get("FT"))
+    if fg is None or tp is None or ft is None or fg[0] < tp[0]:
+        return None
+    dobles, triples, libres = fg[0] - tp[0], tp[0], ft[0]
+    total = dobles * 2 + triples * 3 + libres
+    try:
+        if g.get("PTS") is not None and abs(float(g["PTS"]) - total) > 1e-6:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return {"dobles": (dobles, dobles * 2), "triples": (triples, triples * 3), "libres": (libres, libres)}
 
 
 def _url_escudo_nba(abbr):

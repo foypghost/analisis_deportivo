@@ -826,6 +826,12 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .tt .tt-k { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: .45rem; font-size: .7rem; font-weight: 700; color: rgba(255, 255, 255, .75); }
 .__C__ .tt .tt-k span { display: inline-flex; align-items: center; gap: 5px; }
 .__C__ .tt .tt-k i { width: 8px; height: 8px; border-radius: 2px; }
+.__C__ .tt .tt-p { display: grid; gap: 3px; margin-top: .45rem; padding-top: .4rem; border-top: 1px solid rgba(255, 255, 255, .12); font-size: .72rem; color: rgba(255, 255, 255, .7); }
+.__C__ .tt .tt-p span { display: flex; align-items: center; gap: 6px; }
+.__C__ .tt .tt-p b { min-width: 3.1rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.__C__ .tt .tt-p small { color: rgba(255, 255, 255, .5); font-size: .68rem; }
+.__C__ .tt .tt-p i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.__C__ .tt .tt-p .d2 i { background: #38bdf8; } .__C__ .tt .tt-p .d3 i { background: #fbbf24; } .__C__ .tt .tt-p .tl i { background: #f472b6; }
 .__C__ .tt .tt-k .pts i { background: #4ade80; } .__C__ .tt .tt-k .reb i { background: #38bdf8; } .__C__ .tt .tt-k .ast i { background: #a78bfa; }
 
 /* Barras apiladas de las combinadas: un segmento por componente (PTS abajo, luego REB, luego AST).
@@ -1231,6 +1237,12 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                      "push": "Empate con la línea (no cuenta)"}[e]
         filas.append(f'<div class="tt-v {e}"><b>{_e(nombre_stat)} {v:g}</b><span>{fmt_dif(v - linea)} frente a {linea:g}</span>'
                      f'<em>{veredicto}</em></div>')
+        anot = det.get("anotacion") if stat == "PTS" else None
+        if anot:   # de dónde salieron los puntos: dobles (×2), triples (×3) y tiros libres (×1)
+            etq = (("dobles", "Dobles", "d2"), ("triples", "Triples", "d3"), ("libres", "Libres", "tl"))
+            filas.append('<div class="tt-p">' + "".join(
+                f'<span class="{c}"><i></i><b>{anot[k][1]:g} pts</b> {n} <small>({anot[k][0]:g})</small></span>'
+                for k, n, c in etq if k in anot) + "</div>")
         if seg:
             filas.append('<div class="tt-k">' + "".join(
                 f'<span class="{c.lower()}"><i></i>{c} {x:g}</span>' for c, x in seg) + "</div>")
