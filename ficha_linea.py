@@ -987,6 +987,15 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
   .__C__ .fl:has(.fl-foto) .fl-fila { margin-top: 1.1rem; }
 }
 
+/* Encabezado en chips: estadística destacada + datos del jugador */
+.__C__ .fl-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .45rem; margin-top: .35rem; }
+.__C__ .fl-chip { display: inline-flex; align-items: center; padding: .22rem .65rem; border-radius: 999px; font-size: .78rem; font-weight: 700;
+  letter-spacing: .01em; color: rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.__C__ .fl-chip-stat { font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #fff;
+  background: linear-gradient(135deg, #6366f1, #a855f7); box-shadow: 0 6px 18px -4px rgba(139, 92, 246, .75); }
+.__C__ .fl-chip-rival { color: #fde68a; background: rgba(251, 191, 36, .14); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, .4); }
+.__C__ .fl-chip-n { color: rgba(255, 255, 255, .62); font-weight: 600; background: transparent; box-shadow: none; padding-left: .2rem; }
+
 /* escudo del equipo del jugador, junto al texto de contexto */
 .__C__ .fl-ctx.fl-ctx-logo { display: flex; align-items: center; gap: .6rem; }
 .__C__ .fl-ctx .fl-logo-eq { width: 30px; height: 30px; flex: none; object-fit: contain; padding: 3px; border-radius: 50%;
@@ -1473,11 +1482,19 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     logo = _url_segura(logo_equipo)
     logo_html = f'<img class="fl-logo-eq" src="{_e(logo)}" alt="" loading="lazy">' if logo else ""
     img = f'<img class="fl-foto" src="{_e(foto)}" alt="">' if foto else ""
+    # Encabezado en «chips»: la estadística bien visible y, aparte, equipo / posición / altura / rival y cuántos partidos se analizan
+    chips_ctx = f'<span class="fl-chip fl-chip-stat">{_e(nom.get(stat, stat))}</span>' + "".join(
+        f'<span class="fl-chip{" fl-chip-rival" if p.lower().startswith("contra ") else ""}">{_e(p)}</span>'
+        for p in str(contexto or "").split(" · ") if p.strip())
+    if ventana:
+        aviso_n = (f"Elegiste los últimos {ventana}, pero solo hay {n} partidos disponibles" if n < ventana
+                   else f"Se analizan los últimos {n} partidos")
+        chips_ctx += f'<span class="fl-chip fl-chip-n" title="{_e(aviso_n)}">{n} partidos analizados</span>'
     html = f"""
 <div class="fl">
   {img}
   <div class="fl-nombre">{_e(nombre)}</div>
-  <div class="fl-ctx{' fl-ctx-logo' if logo else ''}">{logo_html}<span>{_e(nom.get(stat, stat))} · {_e(contexto)}{f' · últimos {n} partidos' if ventana else ''}</span></div>
+  <div class="fl-ctx{' fl-ctx-logo' if logo else ''}">{logo_html}{chips_ctx}</div>
   <div class="fl-fila">
     <div><div class="fl-tags"><div class="fl-tag {clase}">{lado.upper()}</div>{ev_chip}</div><div class="fl-linea">{linea:g}</div></div>
     <div class="fl-pct">{duo}<small>Frecuencia en {rot_n}{nota_push}</small>{ic_html}{pond_html}
