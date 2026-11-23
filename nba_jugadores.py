@@ -11,6 +11,7 @@ import json
 import os
 import re
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import numpy as np
@@ -355,6 +356,103 @@ def _bio_texto(pid, separador=" · "):
     """«Alero · 2.03 m» (o solo una de las dos partes, o «» si no hay datos)."""
     pos, cm = _biometria().get(str(pid), ("", None))
     return separador.join(x for x in (pos, f"{cm / 100:.2f} m" if cm else "") if x)
+
+
+# --- Minutos por cuarto -----------------------------------------------------------------------------------------
+# ESPN no da los minutos por cuarto, pero sí los cambios de cada partido (quién entra y quién sale, con cuarto y reloj).
+# Con los titulares y esos cambios se reconstruye cuánto estuvo en cancha cada cuarto. Si lo reconstruido no suma los
+# minutos oficiales del partido (± 1), el dato se descarta: mejor nada que minutos inventados.
+_CAMBIOS = {}   # evento -> {"tit": {ids}, "cambios": [(cuarto, segundos que faltan, id1, id2)], "n": cuartos} | None (sin datos)
+
+
+def _reloj_seg(txt):
+    """'11:34' -> 694; '45.2' -> 45; None si no se entiende."""
+    try:
+        t = str(txt).strip()
+        if ":" in t:
+            m, s_ = t.split(":")
+            return int(m) * 60 + int(float(s_))
+        return int(float(t))
+    except (ValueError, TypeError):
+        return None
+
+
+def _bajar_cambios(eid):
+    """Titulares y cambios de un partido, o None si ESPN no los trae. Sin Streamlit: corre en hilos."""
+    j = h._get_json(f"{h.BASE}/summary?event={eid}")
+    tit = set()
+    for eq in (j.get("boxscore") or {}).get("players") or []:
+        for grupo in eq.get("statistics") or []:
+            for a in grupo.get("athletes") or []:
+                if a.get("starter"):
+                    tit.add(str((a.get("athlete") or {}).get("id")))
+    cambios, n = [], 4
+    for p in j.get("plays") or []:
+        per = (p.get("period") or {}).get("number")
+        if isinstance(per, int):
+            n = max(n, per)
+        txt = p.get("text") or ""
+        if "Substitution" not in str((p.get("type") or {}).get("text") or "") and " enters the game for " not in txt:
+            continue
+        ids = [str((x.get("athlete") or {}).get("id")) for x in p.get("participants") or []]
+        seg = _reloj_seg((p.get("clock") or {}).get("displayValue"))
+        if len(ids) >= 2 and isinstance(per, int) and seg is not None:
+            cambios.append((per, seg, ids[0], ids[1]))
+    return {"tit": tit, "cambios": cambios, "n": n} if tit and cambios else None
+
+
+def _minutos_por_cuarto(datos, pid, total, entra_primero):
+    """Minutos (enteros) por cuarto de `pid`, o None si no suman `total` (± 1 min)."""
+    largo = lambda per: 720 if per <= 4 else 300
+    mins, periodo, desde = {}, 1, (720 if str(pid) in datos["tit"] else None)
+
+    def avanzar_hasta(destino):
+        nonlocal periodo, desde
+        while periodo < destino:
+            if desde is not None:
+                mins[periodo] = mins.get(periodo, 0) + desde       # estaba en cancha hasta el final del cuarto
+                desde = largo(periodo + 1)                         # y sigue en cancha al empezar el siguiente
+            periodo += 1
+
+    for per, seg, a, b in datos["cambios"]:
+        avanzar_hasta(per)
+        entra, sale = (a, b) if entra_primero else (b, a)
+        if entra == str(pid) and desde is None:
+            desde = seg
+        elif sale == str(pid) and desde is not None:
+            mins[per] = mins.get(per, 0) + desde - seg
+            desde = None
+    avanzar_hasta(datos["n"] + 1)
+    lista = [mins.get(k, 0) / 60 for k in range(1, datos["n"] + 1)]
+    if total is None or abs(sum(lista) - float(total)) > 1.0:
+        return None
+    return [round(x) for x in lista]
+
+
+def _cuartos_de_partidos(pid, juegos):
+    """Una lista por partido (en el orden de `juegos`) con sus minutos por cuarto, o None donde no se pudo."""
+    faltan = list({g.get("event") for g in juegos if g.get("event") and g.get("event") not in _CAMBIOS})
+    if faltan:
+        def bajar(e):
+            try:
+                return True, _bajar_cambios(e)
+            except Exception:  # noqa: BLE001 - una falla de red no se guarda: se reintenta en la próxima carga
+                return False, None
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for e, (ok, d) in zip(faltan, pool.map(bajar, faltan)):
+                if ok:
+                    _CAMBIOS[e] = d
+    salida = []
+    for g in juegos:
+        d, total = _CAMBIOS.get(g.get("event")), g.get("MIN")
+        r = None
+        if d:
+            for entra_primero in (True, False):   # no se sabe cuál de los dos participantes es el que entra: gana el orden que cuadra
+                r = _minutos_por_cuarto(d, g.get("id_jugador") or pid, total, entra_primero)
+                if r:
+                    break
+        salida.append(r)
+    return salida
 
 
 def _leer_tiros(texto):
@@ -2070,6 +2168,10 @@ def render():
                 # La simulación se calcula antes de la tarjeta: su % aparece junto al del historial en el encabezado
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
+                detalles_tt = [_detalle_partido(g, descansos) for g in ultimos]
+                with st.spinner("Cargando minutos por cuarto..."):
+                    for d_tt, c_tt in zip(detalles_tt, _cuartos_de_partidos(pid, ultimos)):
+                        d_tt["cuartos"] = c_tt
                 ficha_linea.render(
                     nombre=n,
                     foto_url=f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png",
@@ -2079,7 +2181,7 @@ def render():
                     ultimos=20, ventanas=(5, 10, 15, 20),
                     historico={c: [float(g.get(c) or 0) for g in reversed(hist_vs)] for c in series},
                     simulacion=_pct_simulacion(prep_sim),
-                    detalles=[_detalle_partido(g, descansos) for g in ultimos],
+                    detalles=detalles_tt,
                     partidos=_partidos_contexto(ultimos, _titulares_con_aviso(pid, ultimos)),
                     proximo=_proximo_rival(n, eq, prep_sim["ctx"], series))
                 if rival_sel and len(ultimos) < 10:

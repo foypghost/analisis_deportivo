@@ -147,6 +147,8 @@ def fecha_corta(iso):
 
 # Estadísticas combinadas y sus componentes, de abajo hacia arriba en la barra apilada
 _COMPONENTES = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST")}
+_UNIDAD = {"PTS": ("pt", "pts"), "REB": ("reb", "reb"), "AST": ("ast", "ast"), "3PM": ("triple", "triples"),
+           "STL": ("robo", "robos"), "BLK": ("tapón", "tapones")}   # para «Hizo 10 pts» en el tooltip
 _SEG_MIN = 0.22          # un segmento escribe su número dentro solo si ocupa al menos esta parte de la barra
 
 
@@ -826,11 +828,17 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .tt .tt-k { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: .45rem; font-size: .7rem; font-weight: 700; color: rgba(255, 255, 255, .75); }
 .__C__ .tt .tt-k span { display: inline-flex; align-items: center; gap: 5px; }
 .__C__ .tt .tt-k i { width: 8px; height: 8px; border-radius: 2px; }
-.__C__ .tt .tt-p { display: grid; gap: 3px; margin-top: .45rem; padding-top: .4rem; border-top: 1px solid rgba(255, 255, 255, .12); font-size: .72rem; color: rgba(255, 255, 255, .7); }
-.__C__ .tt .tt-p span { display: flex; align-items: center; gap: 6px; }
-.__C__ .tt .tt-p b { min-width: 3.1rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-.__C__ .tt .tt-p small { color: rgba(255, 255, 255, .5); font-size: .68rem; }
-.__C__ .tt .tt-p i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.__C__ .tt .tt-q { display: grid; grid-template-columns: repeat(auto-fit, minmax(2.2rem, 1fr)); gap: 4px; margin-top: .4rem; }
+.__C__ .tt .tt-q span { display: grid; justify-items: center; padding: .2rem 0 .25rem; border-radius: 8px; background: rgba(255, 255, 255, .07); line-height: 1.15; }
+.__C__ .tt .tt-q small { font-size: .56rem; font-weight: 800; letter-spacing: .08em; color: rgba(255, 255, 255, .5); }
+.__C__ .tt .tt-q b { font-size: .8rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.__C__ .tt .tt-p { display: grid; gap: 5px; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid rgba(255, 255, 255, .12); font-size: .72rem; }
+.__C__ .tt .tt-p div { display: grid; grid-template-columns: 8px 1fr auto 3.6rem; align-items: center; column-gap: 8px; }
+.__C__ .tt .tt-p span { font-weight: 700; color: rgba(255, 255, 255, .85); }
+.__C__ .tt .tt-p em { font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); font-variant-numeric: tabular-nums; }
+.__C__ .tt .tt-p b { text-align: right; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.__C__ .tt .tt-p .cero { opacity: .38; }
+.__C__ .tt .tt-p i { width: 8px; height: 8px; border-radius: 2px; }
 .__C__ .tt .tt-p .d2 i { background: #38bdf8; } .__C__ .tt .tt-p .d3 i { background: #fbbf24; } .__C__ .tt .tt-p .tl i { background: #f472b6; }
 .__C__ .tt .tt-k .pts i { background: #4ade80; } .__C__ .tt .tt-k .reb i { background: #38bdf8; } .__C__ .tt .tt-k .ast i { background: #a78bfa; }
 
@@ -1221,8 +1229,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if det.get("resultado"):
             extra.append(f'<span class="{"g" if det.get("gano") else "p" if det.get("gano") is False else ""}">{_e(det["resultado"])}</span>')
         if det.get("minutos") is not None:
-            min_txt = "%g" % det["minutos"]
-            extra.append(f'<span>{min_txt} min</span>')
+            m = round(float(det["minutos"]))
+            extra.append(f'<span>Jugó {m} minuto{"s" if m != 1 else ""}</span>')
         if pocos[i]:
             extra.append('<span class="rb">Pocos minutos</span>')
         desc = det.get("descanso")
@@ -1232,17 +1240,20 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             extra.append(f'<span>{desc} día{"s" if desc != 1 else ""} de descanso</span>')
         if extra:
             filas.append(f'<div class="tt-x">{"".join(extra)}</div>')
-        veredicto = {"ok": "Superó la línea" if mas else "Quedó bajo la línea",
-                     "no": "No superó la línea" if mas else "No quedó bajo la línea",
-                     "push": "Empate con la línea (no cuenta)"}[e]
-        filas.append(f'<div class="tt-v {e}"><b>{_e(nombre_stat)} {v:g}</b><span>{fmt_dif(v - linea)} frente a {linea:g}</span>'
-                     f'<em>{veredicto}</em></div>')
+        cuartos = det.get("cuartos")
+        if cuartos:   # minutos jugados en cada cuarto (C1…C4 y, si hubo, TP1, TP2…)
+            etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(len(cuartos))]
+            filas.append('<div class="tt-q">' + "".join(
+                f'<span><small>{t}</small><b>{c:g}\'</b></span>' for t, c in zip(etq, cuartos)) + "</div>")
+        sing, plur = _UNIDAD.get(stat, (nombre_stat.lower(), nombre_stat.lower()))
+        filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span></div>')
         anot = det.get("anotacion") if stat == "PTS" else None
         if anot:   # de dónde salieron los puntos: dobles (×2), triples (×3) y tiros libres (×1)
-            etq = (("dobles", "Dobles", "d2"), ("triples", "Triples", "d3"), ("libres", "Libres", "tl"))
+            etq = (("dobles", "Dobles", "d2", 2), ("triples", "Triples", "d3", 3), ("libres", "Tiros libres", "tl", 1))
             filas.append('<div class="tt-p">' + "".join(
-                f'<span class="{c}"><i></i><b>{anot[k][1]:g} pts</b> {n} <small>({anot[k][0]:g})</small></span>'
-                for k, n, c in etq if k in anot) + "</div>")
+                f'<div class="{c}{" cero" if anot[k][0] == 0 else ""}"><i></i><span>{n}</span>'
+                f'<em>{anot[k][0]:g} × {m}</em><b>{anot[k][1]:g} pts</b></div>'
+                for k, n, c, m in etq if k in anot) + "</div>")
         if seg:
             filas.append('<div class="tt-k">' + "".join(
                 f'<span class="{c.lower()}"><i></i>{c} {x:g}</span>' for c, x in seg) + "</div>")
