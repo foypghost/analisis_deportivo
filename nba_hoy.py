@@ -476,7 +476,12 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2-num b{font-size:2.1rem;font-weight:800;line-height:1;letter-spacing:-.03em}
 .h2-num b.l{color:#4f46e5}.h2-num b.v{color:#64748b}
 .h2-num i{font-style:normal;color:#cbd5e1;font-size:1.1rem}
-.h2-sin{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#eef2f7;color:#64748b;font-size:.5rem;font-weight:800}
+.h2 .h2-lg{display:inline-flex !important;flex:none !important;align-items:center;justify-content:center;overflow:hidden !important;position:relative}
+.h2 .h2-lg.s{width:20px !important;height:20px !important;min-width:20px !important}
+.h2 .h2-lg.g{width:30px !important;height:30px !important;min-width:30px !important}
+.h2 .h2-lg img{display:block !important;width:100% !important;height:100% !important;max-width:100% !important;max-height:100% !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain !important;position:static !important;transform:none !important;filter:none}
+.h2 .h2-sin{border-radius:50%;background:#eef2f7;color:#64748b;font-size:.46rem;font-weight:800}
+.h2 .h2-lg.g.h2-sin{font-size:.58rem}
 .h2-bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;margin-bottom:9px}
 .h2-bar i{display:block}.h2-bar .l{background:#6366f1}.h2-bar .v{background:#94a3b8}
 .h2-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:4px}
@@ -484,10 +489,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2-chips span b{color:#334155}
 .h2-temp{display:flex;align-items:center;gap:8px;margin:10px 0 3px;font-size:.58rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
 .h2-temp::after{content:"";flex:1;height:1px;background:#e2e8f0}
-.h2-fila{display:grid;grid-template-columns:2.6rem 1fr 2.2rem;align-items:center;gap:8px;padding:6px 0 6px 9px;border-top:1px solid #eef2f7;border-left:3px solid #cbd5e1}
+.h2-fila{display:grid;grid-template-columns:2.6rem minmax(0,1fr) 2.2rem;align-items:center;gap:8px;padding:6px 0 6px 9px;border-top:1px solid #eef2f7;border-left:3px solid #cbd5e1}
 .h2-fila.l{border-left-color:#6366f1}.h2-fila.v{border-left-color:#94a3b8}
 .h2-fecha{font-size:.68rem;font-weight:700;color:#475569;white-space:nowrap}
-.h2-m{display:flex;align-items:center;justify-content:center;gap:7px;font-variant-numeric:tabular-nums}
+.h2-m{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;font-variant-numeric:tabular-nums}
 .h2-m>i{font-style:normal;color:#cbd5e1}
 .h2-lado{display:flex;align-items:center;gap:5px;min-width:0}
 .h2-lado.izq{justify-content:flex-end}.h2-lado.der{justify-content:flex-start}
@@ -495,7 +500,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2-lado b{min-width:1.7rem;font-size:.95rem;font-weight:800;color:#94a3b8}
 .h2-lado.izq b{text-align:right}.h2-lado.der b{text-align:left}
 .h2-lado.g b{color:#0f172a}.h2-lado.g em{color:#334155}
-.h2-lado.p .h2-lg{opacity:.55}
+.h2-lado.p .h2-lg{opacity:.5}
 .h2-tot{font-size:.7rem;font-weight:700;color:#64748b;text-align:right;line-height:1.1}
 .h2-tot small{display:block;font-size:.5rem;font-weight:600;color:#94a3b8}
 .h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
@@ -1972,13 +1977,15 @@ def _temporada_de(iso):
     return f"{ini}-{str(ini + 1)[2:]}"
 
 
-def _img_escudo(ab, ids, logos, px):
-    """Escudo del equipo (`ab` = abreviatura) de `px` píxeles; si no hay URL segura, la abreviatura en un círculo."""
+def _img_escudo(ab, ids, logos, tam="s"):
+    """Escudo del equipo (`ab` = abreviatura) dentro de una cajita de tamaño fijo (tam «s» = chico, «g» = algo mayor).
+
+    La cajita fija el tamaño y recorta lo que sobre, así ninguna regla global de imágenes de la página puede agrandarlo.
+    Sin URL segura se muestra la sigla en un círculo."""
     logo = str((logos or {}).get(str((ids or {}).get(ab)), ""))
     if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\"):
-        return (f'<img class="h2-lg" src="{_e(logo)}" alt="" style="width:{px}px !important;height:{px}px !important;'
-                f'max-width:none !important;margin:0;border-radius:0;object-fit:contain">')
-    return f'<span class="h2-lg h2-sin" style="width:{px}px;height:{px}px">{_e(ab[:3])}</span>'
+        return f'<span class="h2-lg {tam}"><img src="{_e(logo)}" alt=""></span>'
+    return f'<span class="h2-lg h2-sin {tam}">{_e(ab[:3])}</span>'
 
 
 def _html_h2h(h2h, rl, rv, ids=None, logos=None):
@@ -1994,9 +2001,9 @@ def _html_h2h(h2h, rl, rv, ids=None, logos=None):
     tot = sum(x["pl"] + x["pv"] for x in h2h) / n
     marg = sum(x["pl"] - x["pv"] for x in h2h) / n
     marg_txt = (f'{_e(rl)} +{marg:.1f}' if marg > 0 else f'{_e(rv)} +{-marg:.1f}' if marg < 0 else "parejos")
-    cab += (f'<div class="h2-marc"><div class="h2-eq">{_img_escudo(rl, ids, logos, 34)}<span>{_e(rl)}</span></div>'
+    cab += (f'<div class="h2-marc"><div class="h2-eq">{_img_escudo(rl, ids, logos, "g")}<span>{_e(rl)}</span></div>'
             f'<div class="h2-num"><b class="l">{gl}</b><i>–</i><b class="v">{gv}</b></div>'
-            f'<div class="h2-eq">{_img_escudo(rv, ids, logos, 34)}<span>{_e(rv)}</span></div></div>'
+            f'<div class="h2-eq">{_img_escudo(rv, ids, logos, "g")}<span>{_e(rv)}</span></div></div>'
             f'<div class="h2-bar"><i class="l" style="width:{gl / n * 100:.0f}%"></i><i class="v" style="width:{gv / n * 100:.0f}%"></i></div>'
             f'<div class="h2-chips"><span>{n} partido{"s" if n != 1 else ""} · últimas {_TEMP_H2H} temporadas</span>'
             f'<span>Total promedio <b>{tot:.0f}</b></span><span>Margen medio <b>{marg_txt}</b></span></div>')
@@ -2017,9 +2024,9 @@ def _html_h2h(h2h, rl, rv, ids=None, logos=None):
             fecha = x["fecha"]
         filas.append(
             f'<div class="h2-fila {"l" if gana_rl else "v"}"><span class="h2-fecha">{fecha}</span>'
-            f'<span class="h2-m"><span class="h2-lado izq {"g" if gana_izq else "p"}">{_img_escudo(izq, ids, logos, 22)}'
+            f'<span class="h2-m"><span class="h2-lado izq {"g" if gana_izq else "p"}">{_img_escudo(izq, ids, logos)}'
             f'<em>{_e(izq)}</em><b>{p_izq}</b></span><i>–</i>'
-            f'<span class="h2-lado der {"p" if gana_izq else "g"}"><b>{p_der}</b><em>{_e(der)}</em>{_img_escudo(der, ids, logos, 22)}</span></span>'
+            f'<span class="h2-lado der {"p" if gana_izq else "g"}"><b>{p_der}</b><em>{_e(der)}</em>{_img_escudo(der, ids, logos)}</span></span>'
             f'<span class="h2-tot">{p_izq + p_der}<small>pts</small></span></div>')
     extra = f'<div class="h2-mas">y {n - _H2H_MAX} más en el resumen</div>' if n > _H2H_MAX else ""
     return (cab + "".join(filas) + extra
