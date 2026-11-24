@@ -531,6 +531,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-q.no{padding:1px 8px;font-weight:700;letter-spacing:0;color:#475569;background:#e2e8f0;border:1px solid #cbd5e1}
 .fv-ref-t{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
 .fv-ref-n{margin-top:2px;padding-top:6px;border-top:1px dashed #cbd5e1;color:#64748b}
+.dl-cab{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:2px 0 8px;font-size:.7rem;font-weight:800;letter-spacing:.06em;color:#475569}
+.dl-cab>span{display:flex;align-items:center;gap:6px}.dl-cab>span:last-child{justify-content:flex-end}
+.dl-cab>span:nth-child(2){font-size:.56rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.dl-f{padding:6px 0;border-top:1px solid #eef2f7}
+.dl-n{text-align:center;font-size:.64rem;font-weight:700;color:#64748b;margin-bottom:3px}
+.dl-v{display:grid;grid-template-columns:3rem 1fr 3rem;align-items:center;gap:8px}
+.dl-v b{font-size:.86rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums}
+.dl-v b:first-child{text-align:right}.dl-v b.g{color:#15803d;font-weight:800}
+.dl-b{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;gap:2px}
+.dl-b i{display:block;height:100%;background:#cbd5e1}.dl-b i.g{background:#22c55e}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -1483,6 +1493,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "corr_l": corr_l, "corr_v": corr_v,
             "ab_l": ab_l, "ab_v": ab_v, "fat_l": fat_l, "fat_v": fat_v, "ritmo": rit,
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
+            "duelo": _duelo(sl, sv),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
             "h2h_hist": _enfrentamientos(local_id, visita_id, dia, actual),
@@ -2483,6 +2494,55 @@ def _bloques_profundos(rl, rv, pr) -> list:
     return bloques
 
 
+_DUELO_FILAS = (("Triples", "tri", True), ("Rebotes", "reb", True), ("Asistencias", "ast", True), ("Pérdidas", "to", False),
+                ("Puntos en la pintura", "paint", True), ("Puntos de contraataque", "fast", True), ("Tiros libres anotados", "ftm", True))
+
+
+def _duelo(sl, sv):
+    """Cifras esperadas de cada equipo cruzando su ataque con lo que concede el rival: [(nombre, esperado local, esperado visita, ¿más es mejor?)]."""
+    filas = []
+    a_l, d_l, a_v, d_v = _pond(sl, "ortg"), _pond(sl, "drtg"), _pond(sv, "ortg"), _pond(sv, "drtg")
+    if None not in (a_l, d_l, a_v, d_v):
+        filas.append(("Puntos por 100 posesiones", (a_l + d_v) / 2, (a_v + d_l) / 2, True))
+    for nombre, k, mejor in _DUELO_FILAS:
+        x1, x2, y1, y2 = _pond(sl, k), _pond(sv, "r_" + k), _pond(sv, k), _pond(sl, "r_" + k)
+        if None in (x1, x2, y1, y2):
+            continue
+        filas.append((nombre, (x1 + x2) / 2, (y1 + y2) / 2, mejor))
+    return filas
+
+
+def _html_duelo(rl, rv, filas, ids=None, logos=None) -> str:
+    """Tarjeta «Duelo de estadísticas»: para cada rubro, lo esperado de cada equipo y quién tiene la ventaja."""
+    cab = '<div class="cx-b dl"><div class="cx-h">\u2694\uFE0F Duelo de estadísticas <span class="h2-sub">ataque propio + lo que concede el rival</span></div>'
+    cab += (f'<div class="dl-cab"><span>{_img_escudo(rl, ids, logos)}<b>{_e(rl)}</b></span><span>esperado por partido</span>'
+            f'<span><b>{_e(rv)}</b>{_img_escudo(rv, ids, logos)}</span></div>')
+    gl = gv = 0
+    cuerpo = []
+    for nombre, a, b, mejor in filas:
+        dif = (a - b) if mejor else (b - a)
+        rel = abs(a - b) / max((a + b) / 2, 1e-9)
+        win = "l" if dif > 0 else "v"
+        marcada = rel >= 0.03
+        if marcada:
+            gl += win == "l"
+            gv += win == "v"
+        pa = 100 * a / (a + b) if a + b else 50
+        cl = lambda lado: " g" if marcada and win == lado else ""
+        cuerpo.append(f'<div class="dl-f"><div class="dl-n">{_e(nombre)}</div>'
+                      f'<div class="dl-v"><b class="{cl("l").strip()}">{a:.1f}</b>'
+                      f'<div class="dl-b"><i class="l{cl("l")}" style="width:{pa:.0f}%"></i><i class="v{cl("v")}" style="flex:1"></i></div>'
+                      f'<b class="{cl("v").strip()}">{b:.1f}</b></div></div>')
+    if gl == gv:
+        lec = "Ventajas repartidas: ningún equipo domina el cruce." if gl else "Cruce muy parejo en todos los rubros."
+    else:
+        fav, n, tot = (rl, gl, gl + gv) if gl > gv else (rv, gv, gl + gv)
+        lec = f"<b>{_e(fav)}</b> tiene ventaja en {n} de {tot} rubros con diferencia clara."
+    return (cab + "".join(cuerpo) + f'<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F4A1</span><div>{lec}</div></div>'
+            '<div class="h2-nota">Verde = ventaja (en pérdidas, menos es mejor) · se marca si la diferencia es de 3 % o más</div></div>')
+
+
+
 def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
@@ -2537,20 +2597,9 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
                      'domina y cuándo. Sirve para pensar en las líneas de la 1.ª mitad.</div>')
         bloques.append('<div class="cx-b cq"><div class="cx-h">🕐 Cuartos proyectados</div>' + base + alt + '</div>')
 
-    # 9. línea contra el historial
-    hl, hv = pr.get("hist_l"), pr.get("hist_v")
-    if hl and hv and (hl["ats"][1] or hv["ats"][1] or hl["over"][1] or hv["over"][1]):
-        def lado(ab, h):
-            def un(par, nom):
-                a, n = par
-                if n < 3:
-                    return f'{nom} <em>sin datos</em>'
-                c = a / n
-                return f'{nom} <span class="{"ok" if c >= 0.6 else "mal" if c <= 0.4 else ""}">{a}/{n}</span>'
-            return f'<div><b>{_e(ab)}</b> · {un(h["ats"], "cubrió")} · {un(h["over"], "Más")}</div>'
-        bloques.append('<div class="cx-b"><div class="cx-h">📈 Línea vs historial (últimos 10)</div>'
-                       + lado(rl, hl) + lado(rv, hv)
-                       + '<div><em>«cubrió» = hándicap · «Más» = total sobre la línea</em></div></div>')
+    # 9. duelo de estadísticas: dónde está la ventaja del cruce
+    if pr.get("duelo"):
+        bloques.append(_html_duelo(rl, rv, pr["duelo"], ids, logos))
 
     # 12. cara a cara: enfrentamientos oficiales de las últimas temporadas
     hist = pr.get("h2h_hist")
