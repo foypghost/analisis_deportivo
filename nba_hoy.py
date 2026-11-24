@@ -541,13 +541,19 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .dl-v b:first-child{text-align:right}.dl-v b.g{color:#15803d;font-weight:800}
 .dl-b{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;gap:2px}
 .dl-b i{display:block;height:100%;background:#cbd5e1}.dl-b i.g{background:#22c55e}
-.pp-eq{display:flex;align-items:center;gap:7px;margin:10px 0 5px;font-size:.74rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
-.pp-eq:first-of-type{margin-top:0}
-.pp-eq span{margin-left:auto;font-size:.66rem;font-weight:600;letter-spacing:0;color:#64748b}
-.pp-lab{display:flex;justify-content:space-between;font-size:.66rem;color:#64748b;margin-bottom:3px}.pp-lab b{color:#0f172a}
-.pp-bar{height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}.pp-bar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#818cf8)}
-.pp-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px}
-.pp-chips span{padding:2px 9px;border-radius:99px;font-size:.64rem;font-weight:600;background:#f1f5f9;color:#64748b}.pp-chips b{color:#334155}
+.pp-sec{padding:10px 10px 11px;margin-bottom:8px;border-radius:12px;background:#f8fafc;border:1px solid #e8edf4}
+.pp-eq{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.pp-cab{display:flex;align-items:center;gap:7px;font-size:.78rem;font-weight:800;letter-spacing:.06em;color:#0f172a}
+.pp-pc{font-size:.64rem;color:#64748b;text-align:right;line-height:1.25}.pp-pc b{font-size:.84rem;color:#4338ca}
+.pp-bar{height:5px;border-radius:99px;background:#e2e8f0;overflow:hidden}.pp-bar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#818cf8)}
+.pp-js{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 8px}
+.pp-j{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}
+.pp-j b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem;font-weight:800;color:#0f172a}
+.pp-j span{font-size:.64rem;font-weight:600;color:#64748b;font-variant-numeric:tabular-nums}
+.pp-t{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.pp-t div{padding:5px 2px 4px;border-radius:9px;background:#fff;border:1px solid #eaeff5;text-align:center;line-height:1.15}
+.pp-t b{display:block;font-size:.76rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.pp-t small{display:block;margin-top:2px;font-size:.5rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#94a3b8}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -2568,32 +2574,44 @@ def _perfil(serie, jug):
 
 
 def _html_perfil(rl, rv, pl, pv, ids=None, logos=None) -> str:
-    """Tarjeta «Perfil del plantel»: de quién depende cada equipo y qué tan regulares son sus partidos."""
-    cuerpo, lecturas = [], []
+    """Tarjeta «Perfil del plantel»: por equipo, sus 3 anotadores (con rostro), cuánto pesan y qué tan regulares son."""
+    cuerpo, dep, irr, reg, prof = [], [], [], [], []
     for ab, p in ((rl, pl), (rv, pv)):
+        cab = f'<div class="pp-cab">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b></div>'
         if not p:
-            cuerpo.append(f'<div class="pp-eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b></div><div class="pf-s"><em>sin datos suficientes</em></div>')
+            cuerpo.append(f'<div class="pp-eq">{cab}</div><div class="pf-s"><em>sin datos suficientes</em></div></div>')
             continue
-        top = ", ".join(f'{_e(n.split()[-1])} {pt:.1f}' for n, pt in p["top"])
-        cuerpo.append(
-            f'<div class="pp-eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b><span>{top} pts</span></div>'
-            f'<div class="pp-lab"><span>3 máximos anotadores <b>{p["top3"]:.0%}</b> de los puntos</span><span>resto <b>{1 - p["top3"]:.0%}</b></span></div>'
-            f'<div class="pp-bar"><i style="width:{p["top3"] * 100:.0f}%"></i></div>'
-            f'<div class="pp-chips"><span>Banca <b>{p["banca"]:.0%}</b></span><span>Margen ±<b>{p["sd"]:.1f}</b></span>'
-            f'<span>Reñidos <b>{p["renidos"]:.0%}</b></span><span>Palizas <b>{p["palizas"]:.0%}</b></span></div>')
+        tid = (ids or {}).get(ab)
+        fotos = _fotos_plantel(tid) if tid else {}
+        jug = "".join(
+            f'<div class="pp-j">{_cara(n, fotos.get(normalizar(n)))}<b title="{_e(n)}">{_e(n.split()[-1])}</b><span>{pt:.1f} pts</span></div>'
+            for n, pt in p["top"])
+        tiles = "".join(f'<div><b>{v}</b><small>{t}</small></div>' for t, v in (
+            ("Banca", f'{p["banca"]:.0%}'), ("Margen ±", f'{p["sd"]:.1f}'), ("Reñidos", f'{p["renidos"]:.0%}'), ("Palizas", f'{p["palizas"]:.0%}')))
+        cuerpo.append(f'<div class="pp-eq">{cab}<span class="pp-pc"><b>{p["top3"]:.0%}</b> de los puntos en 3 jugadores</span></div>'
+                      f'<div class="pp-bar"><i style="width:{p["top3"] * 100:.0f}%"></i></div>'
+                      f'<div class="pp-js">{jug}</div><div class="pp-t">{tiles}</div></div>')
         if p["top3"] >= 0.60:
-            lecturas.append(f'<b>{_e(ab)}</b> depende mucho de sus 3 anotadores: una baja o una mala noche pesa más')
-        elif p["banca"] >= 0.36:
-            lecturas.append(f'<b>{_e(ab)}</b> reparte el peso: su banca aporta {p["banca"]:.0%} de los puntos')
+            dep.append(ab)
         if p["sd"] >= 13:
-            lecturas.append(f'<b>{_e(ab)}</b> es irregular (marcadores muy variables): el hándicap es más arriesgado')
+            irr.append(ab)
         elif p["sd"] <= 9:
-            lecturas.append(f'<b>{_e(ab)}</b> es muy regular: sus resultados se parecen entre sí')
-    lec = ""
-    if lecturas:
-        lec = ('<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F9EC</span><div>' + ". ".join(lecturas[:3]) + ".</div></div>")
+            reg.append(ab)
+        if p["banca"] >= 0.36:
+            prof.append(ab)
+    nb = lambda l: " y ".join(f"<b>{_e(x)}</b>" for x in l)
+    lecturas = []
+    if dep:
+        lecturas.append(f"{nb(dep)} depende{'n' if len(dep) > 1 else ''} mucho de sus 3 anotadores")
+    if prof:
+        lecturas.append(f"{nb(prof)} tiene{'n' if len(prof) > 1 else ''} una banca que pesa")
+    if irr:
+        lecturas.append(f"{'Ambos son irregulares' if len(irr) == 2 else nb(irr) + ' es irregular'}: el hándicap es más arriesgado")
+    elif reg:
+        lecturas.append(f"{'Ambos son muy regulares' if len(reg) == 2 else nb(reg) + ' es muy regular'}")
+    lec = ('<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F9EC</span><div>' + ". ".join(lecturas) + ".</div></div>") if lecturas else ""
     return ('<div class="cx-b pp"><div class="cx-h">\U0001F9EC Perfil del plantel <span class="h2-sub">dependencia y regularidad</span></div>'
-            + "".join(cuerpo) + lec
+            + '<div class="pp-sec">'.join(["", *cuerpo]) + lec
             + '<div class="h2-nota">Banca = jugadores de menos de 24 min · Margen ± = variación del resultado · Reñidos = decididos por 5 o menos · Palizas = 15 o más</div></div>')
 
 
