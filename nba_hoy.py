@@ -3388,9 +3388,11 @@ def _resolver_registro(forzar: bool = False):
                 cache_sb[fecha] = {}
         return cache_sb[fecha]
 
+    estados = {}
     for gid in pend:
         r = reg[gid]
         if r["fecha"] > hoy:
+            estados[gid] = "es de un día futuro (ET)"
             continue
         f0 = datetime.strptime(r["fecha"], "%Y%m%d")
         x = None
@@ -3398,12 +3400,21 @@ def _resolver_registro(forzar: bool = False):
             x = marcador(f).get(str(gid))
             if x:
                 break
-        if not x or x["estado"] != "post":
+        if not x:
+            estados[gid] = "no aparece en el marcador de ESPN (ni ese día ni los vecinos)"
             continue
+        if x["estado"] != "post":
+            estados[gid] = "todavía no empieza" if x["estado"] == "pre" else "en juego"
+            continue
+        estados[gid] = "terminado: esperando box score completo"
         try:
             cambio = _resolver_partido(gid, r, x) or cambio
+            if r.get("cerrado"):
+                estados[gid] = "resuelto"
         except Exception as e:  # noqa: BLE001
             ss["nba_pk_err_res"].append(f"partido {gid}: {type(e).__name__}: {e}")
+    ss["nba_pk_estados"] = estados
+    ss["nba_pk_hoy_et"] = hoy
     if cambio:
         _guardar_registro(reg)
 
@@ -3753,6 +3764,13 @@ def _panel_historial():
     c_cap.caption(f"{res_t} picks resueltos" + (f" · {pend_j} partidos guardados sin cerrar ({pen_t} picks pendientes)" if pend_j else ""))
     c_btn.button("🔄 Buscar resultados", key="nba_hist_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_hist_forzar", True))
+    _est = st.session_state.get("nba_pk_estados") or {}
+    if pend_j:
+        with st.expander(f"Ver los {pend_j} partidos sin cerrar y por qué", expanded=True):
+            st.caption(f"Hoy (hora del Este): {st.session_state.get('nba_pk_hoy_et', '—')}")
+            for _g, _r in sorted(reg_total.items(), key=lambda kv: kv[1]["fecha"]):
+                if not _r.get("cerrado"):
+                    st.caption(f"{_r['fecha']} · {_r['ab_l']} vs {_r['ab_v']} · {_est.get(_g, 'aún no revisado: aprieta el botón')}")
     for _m in (st.session_state.get("nba_pk_err_res") or [])[:3]:
         st.caption(f"⚠ No se pudo resolver: {_m}")
     if st.session_state.get("nba_pk_err_guardar"):
