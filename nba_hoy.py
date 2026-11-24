@@ -568,7 +568,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t small{display:block;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
 .pr-t b{display:block;margin:3px 0 2px;font-size:1.05rem;font-weight:800;color:#0f172a}
 .pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
-.pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.35;color:#64748b}
+.pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.8;word-spacing:.14em;letter-spacing:.01em;color:#64748b}
+.pr-t em .pr-cu{display:block;margin-top:6px;font-weight:700;color:#334155}
+.pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
 .bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
 .bz{padding:9px 12px 8px;border-radius:12px;background:#fff;border:1px solid #e2e8f0}
 .bz-h{display:flex;align-items:center;gap:7px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #eef2f7;font-size:.74rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
@@ -1904,7 +1906,7 @@ def _txt_cuota(cuota, p, que=""):
         veredicto = "➖ Apuesta justa"
     else:
         veredicto = "❌ No conviene"
-    return f"<br><span>💰 {que}Paga {cuota:.2f} · {veredicto}</span>"
+    return f'<span class="pr-cu">💰 Paga {cuota:.2f} &nbsp;·&nbsp; {veredicto}</span>'
 
 
 def _grado_pick(c):
@@ -2777,22 +2779,31 @@ def _html_pron(j, pr, logos=None) -> str:
         pl, pv = (pl + 1, pv) if gana_l else (pl, pv + 1)
     m = abs(ml)
     fuerza = "Muy parejo" if m < 2 else "Ligera ventaja" if m < 5 else "Ventaja clara" if m < 9 else "Amplia ventaja"
-    tiles = [("", "Margen proyectado", f'{_e(rl if gana_l else rv)} +{m:.1f}', fuerza)]
+    def esc(ab):
+        """Escudo chico (16 px) antes de la sigla; si no hay escudo válido, solo la sigla."""
+        tid = L["id"] if ab == rl else V["id"] if ab == rv else None
+        logo = str((logos or {}).get(str(tid), ""))
+        img = ""
+        if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\"):
+            img = f'<img class="pr-esc" src="{_e(logo)}" alt="" width="16" height="16">'
+        return f"{img}{_e(ab)}"
+
+    tiles = [("", "Margen proyectado", f'{esc(rl if gana_l else rv)} +{m:.1f}', fuerza)]
 
     cu = j.get("cuotas") or {}
     lec = _lectura_handicap(pr, j)
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
-        tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{_e(lec["pick"])} {lec["pick_v"]:+g}',
-                      f'{"underdog" if lec["dog_pick"] else "favorito"} · {lec["p"]:.0%}<br>'
-                      f'{_e(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'
+        tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{esc(lec["pick"])} {lec["pick_v"]:+g}',
+                      f'{lec["p"]:.0%} de probabilidad<br>'
+                      f'{esc(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'
                       + _txt_cuota((cu.get("sp") or {}).get("local" if lec["pick"] == rl else "visita"), lec["p"])))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
-        tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{_e(pr["dog_ab"])} gana {p_up:.0%}',
-                      ("el underdog tiene opción real" if alerta else "poco probable")
-                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up, "Ganar: ")))
+        tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{esc(pr["dog_ab"])} gana {p_up:.0%}',
+                      ("tiene opción real de ganar" if alerta else "es poco probable")
+                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up)))
     lt = j.get("linea_total")
     if lt:
         mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
@@ -2859,7 +2870,7 @@ def _linea_prox(j, pr=None) -> str:
             if v < 0:
                 filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>(favorito)</em>")
             elif v > 0:
-                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>(underdog)</em>")
+                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b>")
             else:
                 filas.append("🎯 Hándicap <b>parejo</b> <em>(sin favorito)</em>")
         elif txt.upper() in ("EVEN", "PK", "PICK", "PICK'EM", "PICKEM"):
@@ -2869,7 +2880,7 @@ def _linea_prox(j, pr=None) -> str:
     lec = _lectura_handicap(pr, j) if pr else None
     if lec:       # el pick del hándicap: puede ser el underdog (+) o el favorito (−)
         filas.append(f'Pick <b class="{"px-mas" if lec["dog_pick"] else ""}">{_e(lec["pick"])} {lec["pick_v"]:+g}</b> '
-                     f'<em>({"underdog" if lec["dog_pick"] else "favorito"} · {lec["p"]:.0%})</em>')
+                     f'<em>({"favorito · " if not lec["dog_pick"] else ""}{lec["p"]:.0%})</em>')
     if j.get("linea_total"):
         t = float(j["linea_total"])
         if pr:   # con pronóstico se elige un lado; sin él solo se muestra la línea
