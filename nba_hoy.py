@@ -516,6 +516,13 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-m.med{background:#fffdf5;border-color:#fde68a}.fv-m.med b{color:#b45309}
 .fv-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
 .fv-nd{margin-top:6px}
+.fv-lec{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:11px;background:#f5f7ff;border:1px solid #e3e8fb;font-size:.7rem;line-height:1.5;color:#475569}
+.fv-lec b{color:#1e293b}
+.fv-bal{font-size:1rem;line-height:1}
+.fv-ref{margin-top:10px;display:grid;gap:5px;font-size:.62rem;color:#64748b}
+.fv-ref>div:not(.fv-ref-t):not(.fv-ref-n){display:flex;align-items:center;gap:7px}
+.fv-ref-t{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.fv-ref-n{margin-top:2px;padding-top:6px;border-top:1px dashed #e2e8f0;color:#94a3b8}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -2124,6 +2131,52 @@ def _pie_descanso(rl, rv, ql, qv):
     return f'<div class="cq-pie">Al descanso: <b>{quien}</b> <em>({a}–{b})</em> · {a + b} pts entre ambos</div>'
 
 
+def _lectura_fatiga(rl, rv, fl, fv):
+    """(equipo con ventaja de frescura o None, texto) comparando descanso, carga de 7 días, viaje y back-to-back; None sin datos."""
+    if not fl or not fv:
+        return None
+    razon = {rl: [], rv: []}
+    dl, dv = fl["desc"], fv["desc"]
+    if dl is not None and dv is not None and dl != dv:
+        n = abs(dl - dv)
+        razon[rl if dl > dv else rv].append(f'descansó {n} día{"s" if n != 1 else ""} más')
+    dg = fl["g7"] - fv["g7"]
+    if dg:
+        razon[rl if dg < 0 else rv].append(f'jugó {abs(dg)} partido{"s" if abs(dg) != 1 else ""} menos en 7 días')
+    dk = fl["km"] - fv["km"]
+    if abs(dk) >= 500:
+        razon[rl if dk < 0 else rv].append(f'viajó {abs(dk):,.0f} km menos'.replace(",", "."))
+    for ab, f, otro in ((rl, fl, rv), (rv, fv, rl)):
+        if f["b2b"]:
+            razon[otro].append(f'{ab} juega back-to-back')
+        elif f["tres4"]:
+            razon[otro].append(f'{ab} juega su 3.º partido en 4 noches')
+    nl, nv = len(razon[rl]), len(razon[rv])
+    if nl == nv == 0:
+        return None, "Llegan en condiciones parecidas: el cansancio no inclina el partido hacia ningún lado."
+    if nl == nv:
+        return None, f'Ventajas repartidas. <b>{_e(rl)}</b>: {_e("; ".join(razon[rl]))}. <b>{_e(rv)}</b>: {_e("; ".join(razon[rv]))}.'
+    fav = rl if nl > nv else rv
+    return fav, f'<b>{_e(fav)}</b> llega más fresco: {_e("; ".join(razon[fav]))}.'
+
+
+def _html_lectura_fatiga(rl, rv, fl, fv, ids=None, logos=None, hay_ajuste=False):
+    """Cierre de «Descanso y viaje»: quién llega más fresco y cómo mide la app el cansancio (para no dejar la tarjeta vacía)."""
+    lec = _lectura_fatiga(rl, rv, fl, fv)
+    out = ""
+    if lec:
+        fav, texto = lec
+        marca = _img_escudo(fav, ids, logos) if fav else '<span class="fv-bal">⚖️</span>'
+        out += f'<div class="fv-lec">{marca}<div>{texto}</div></div>'
+    out += ('<div class="fv-ref"><div class="fv-ref-t">Cómo lo mide la app</div>'
+            f'<div>{_pill("Back-to-back", "mal")}<span>juega dos noches seguidas: resta {abs(_AJ_B2B):.1f} pts</span></div>'
+            f'<div>{_pill("3 en 4 noches", "mal")}<span>tercer partido en cuatro noches: resta {abs(_AJ_3EN4):.1f} pts</span></div>'
+            f'<div>{_pill("Viaje largo", "med")}<span>{_KM_VIAJE_LARGO:,.0f} km o más con poco descanso: resta {abs(_AJ_VIAJE):.1f} pts</span></div>'.replace(",", ".")
+            + ('<div class="fv-ref-n">El marcador y los picks del equipo cansado ya incluyen este ajuste.</div>' if hay_ajuste else "")
+            + '</div>')
+    return out
+
+
 _MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 _H2H_MAX = 6   # partidos que se listan; el resumen usa todos los encontrados
 
@@ -2416,7 +2469,7 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
         bloques.append('<div class="cx-b"><div class="cx-h">😴 Descanso y viaje</div>'
                        + _html_fatiga(rl, pr.get("fat_l"), (pr.get("fat_l") or {}).get("aj", 0), ids, logos)
                        + _html_fatiga(rv, pr.get("fat_v"), (pr.get("fat_v") or {}).get("aj", 0), ids, logos)
-                       + ('<div><em>El marcador y los picks del equipo cansado ya incluyen este ajuste.</em></div>' if cansado else "")
+                       + _html_lectura_fatiga(rl, rv, pr.get("fat_l"), pr.get("fat_v"), ids, logos, cansado)
                        + '</div>')
 
     # 6. ritmo esperado
