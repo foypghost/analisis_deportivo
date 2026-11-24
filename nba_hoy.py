@@ -699,6 +699,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .bx-s small{font-size:.64rem;color:#94a3b8}
 .bx-im{margin:4px 2px 0 41px;font-size:.68rem;line-height:1.45;color:#64748b}
 .bx-im b{color:#0f172a}
+.bx-det b.bx-g{color:#047857}.bx-det b.bx-p{color:#b91c1c}
 .bx-det{display:block;font-size:.62rem;color:#94a3b8;font-variant-numeric:tabular-nums}
 .bx-mn{margin:2px 2px 0 41px}
 .bx-mt{height:5px;border-radius:999px;background:#eef2f7;overflow:hidden}
@@ -2704,16 +2705,19 @@ def _html_bajas_regresos(rl, rv, prof, ids=None, logos=None) -> str:
             cae = con["dif"] - sin["dif"]
             if cae >= 3:
                 chip = (f'<span class="bx-i mal" title="El equipo rinde {cae:.1f} puntos peor por partido sin él">'
-                        f'\u2212{cae:.1f} sin él</span>')
+                        f'\u2212{cae:.1f} pts sin él</span>')
                 lectura = f'sin él el equipo rinde <b>{cae:.1f} pts peor</b> por partido'
             elif cae <= -3:
                 chip = (f'<span class="bx-i ok" title="El equipo rinde {abs(cae):.1f} puntos mejor por partido sin él">'
-                        f'+{abs(cae):.1f} sin él</span>')
+                        f'+{abs(cae):.1f} pts sin él</span>')
                 lectura = f'sin él el equipo rinde <b>{abs(cae):.1f} pts mejor</b> por partido'
             else:
                 lectura = "su ausencia casi no cambia el rendimiento del equipo"
-            impacto = (f'<div class="bx-im">{lectura}<span class="bx-det">margen sin él {_sg(sin["dif"])} '
-                       f'({sin["n"]} PJ) \u00b7 con él {_sg(con["dif"])} ({con["n"]} PJ)</span></div>')
+            def _gp(x):
+                return (f'gana por <b class="bx-g">{x:.1f}</b>' if x > 0 else
+                        f'pierde por <b class="bx-p">{abs(x):.1f}</b>' if x < 0 else "empata (<b>0.0</b>)")
+            impacto = (f'<div class="bx-im">{lectura}<span class="bx-det">sin él {_gp(sin["dif"])} de media '
+                       f'({sin["n"]} PJ) \u00b7 con él {_gp(con["dif"])} ({con["n"]} PJ)</span></div>')
         elif con and sin:
             impacto = f'<div class="bx-im"><em>solo {sin["n"]} partidos sin él: muestra muy pequeña para concluir</em></div>'
         sub = _lesion_es(b["lesion"]) if b["lesion"] else ""
@@ -2734,7 +2738,7 @@ def _html_bajas_regresos(rl, rv, prof, ids=None, logos=None) -> str:
     def fila_regreso(r, fotos):
         lim = '<span class="bx-i mal" title="Juega bastante menos que antes de lesionarse">minutos limitados</span>' if r["limitado"] else ""
         perdidos = f'al menos {r["perdidos"]}' if r["desde_antes_ventana"] else f'{r["perdidos"]}'
-        sub = f'se perdió {perdidos} partidos \u00b7 {r["ppg_desde"]:.1f} pts desde que volvió'
+        sub = f'se perdió {perdidos} partidos \u00b7 promedia {r["ppg_desde"]:.1f} pts por partido desde que volvió'
         ahora, sano = r["min_desde"], r["min_antes"]
         if sano:
             pct = max(0, min(100, ahora / sano * 100))
@@ -2781,7 +2785,7 @@ def _html_bajas_regresos(rl, rv, prof, ids=None, logos=None) -> str:
             'La barra muestra qué parte de su carga normal ha recuperado.</div>'
             '<div><b>+X / \u2212X sin él.</b> Es el margen de puntos del equipo por partido (anotados menos recibidos) sin ese jugador, '
             'comparado con cuando juega. <span class="mal">Rojo</span>: el equipo empeora. <span class="ok">Verde</span>: mejora. '
-            'Ej.: «+16.6 sin él» = rinde 16.6 puntos mejor por partido sin él. Con pocos partidos sin él (PJ), puede ser casualidad.</div>'
+            '«Gana por 3.0» = gana de media por 3 puntos; «pierde por 3.0», lo contrario. Ej.: «+16.6 pts sin él» = rinde 16.6 puntos mejor por partido sin él. Con pocos partidos sin él (PJ), puede ser casualidad.</div>'
             '<div><b>\u21B3 Lo absorben.</b> Compañeros que suben en puntos (y minutos) cuando él no juega.</div></div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001FA7A Bajas y regresos</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>{guia}</div>')
