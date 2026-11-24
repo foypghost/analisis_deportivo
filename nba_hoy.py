@@ -644,8 +644,13 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pf-eq:first-of-type{margin-top:0}
 .pf-2.fc{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:8px 32px}
 .fc-eq{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:0 0 8px}
-.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 66px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
-.fc-r:last-child{border-bottom:0}
+.fc-w{border-bottom:1px solid #f1f5f9}.fc-w:last-child{border-bottom:0}
+.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 66px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;font-size:.78rem}
+.fc-rep{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:-2px 2px 9px 40px;padding:7px 10px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:.7rem;color:#475569}
+.fc-rt{font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.fc-ri{display:inline-flex;align-items:center;gap:6px}.fc-ri>span:nth-child(2){font-weight:700;color:#0f172a}
+.fc-ri em{font-style:normal;color:#64748b}.fc-rp{color:#047857;font-weight:800;font-variant-numeric:tabular-nums}
+
 .fc-r.fuera{opacity:.55}
 .fc-h{padding:0 2px 6px;border-bottom:1px solid #e2e8f0 !important;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
 .fc-h span:not(:first-child){text-align:right}
@@ -2484,6 +2489,8 @@ def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
         lista = (prof.get(lado) or {}).get("foco")
         tid = (ids or {}).get(ab)
         fotos = _fotos_plantel(tid) if tid and lista else {}
+        absorben = {normalizar(str(b.get("nombre", ""))): b.get("absorben") or []
+                    for b in (prof.get(lado) or {}).get("bajas") or []}      # quién absorbe a cada lesionado
         filas = [f'<div class="fc-eq">{_img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>']
         if not lista:
             filas.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
@@ -2497,18 +2504,29 @@ def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
             ult5 = f'{j["ppg5"]:.1f}' if j["g5"] else "—"
             mins = f'{(j["mpg5"] if j["g5"] else j["mpg"]):.0f}'
             dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
-            filas.append(f'<div class="fc-r{" fuera" if fuera else ""}">'
+            rep_html = ""
+            if est:
+                quien = []
+                for a in (absorben.get(normalizar(j["nombre"])) or [])[:2]:
+                    dp = f'<b class="fc-rp">{_sg(a["d_pts"])} pts</b>' if a.get("d_pts") is not None else ""
+                    dmn = f' · {_sg(a["d_min"], 0)} min' if a.get("d_min") is not None else ""
+                    quien.append(f'<span class="fc-ri">{_cara_mini(a["nombre"], fotos.get(normalizar(a["nombre"])))}'
+                                 f'<span>{_e(a["nombre"])}</span>{dp}<em>{dmn}</em></span>')
+                if quien:
+                    rep_html = (f'<div class="fc-rep"><span class="fc-rt">{"Lo reemplaza" if fuera else "Si no juega, lo reemplaza"}</span>'
+                                f'{"".join(quien)}</div>')
+            filas.append(f'<div class="fc-w"><div class="fc-r{" fuera" if fuera else ""}">'
                          f'<span class="fc-j">{_cara(j["nombre"], fotos.get(normalizar(j["nombre"])))}'
                          f'<span class="fc-t"><b title="{_e(j["nombre"])}">{_e(j["nombre"])}</b>'
                          f'<small>{pill}<span>{mins} min{dm}</span></small></span></span>'
                          f'<span class="fc-p">{ult5}</span><span class="fc-a">{j["ppg"]:.1f}</span>'
-                         f'{cambio(j["d_pts"], 2.0)}<span class="fc-s">{_spark(j["ult"])}</span></div>')
+                         f'{cambio(j["d_pts"], 2.0)}<span class="fc-s">{_spark(j["ult"])}</span></div>{rep_html}</div>')
         cols.append(f'<div>{"".join(filas)}</div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>'
             '<div class="pf-s fc-nota"><em>Prom. actual: puntos por partido en sus últimos 5. Antes: su promedio anterior. '
             '<span class="pf-up">Verde</span>: rinde por encima · <span class="pf-dn">rojo</span>: por debajo. '
-            'Cambio: cuánto sube o baja ahora. Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
+            'Cambio: cuánto sube o baja ahora. Si un jugador está fuera o en duda, debajo aparece quién absorbe sus puntos y minutos. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
 
 
 def _clase_estado(estado) -> str:
@@ -3178,6 +3196,16 @@ def _cara(nombre, url) -> str:
            f'height:30px !important;max-width:none !important;object-fit:cover;object-position:top center;margin:0;border-radius:0">') if url else ""
     return (f'<span class="pk-fc" style="position:relative;display:inline-block;flex:none;width:30px;height:30px;min-width:30px;'
             f'border-radius:50%;overflow:hidden">{_e(ini) if not url else ""}{img}</span>')
+
+
+def _cara_mini(nombre, url) -> str:
+    """Rostro redondo de 22 px (para listas apretadas); sin foto, las iniciales."""
+    ini = "".join(w[0] for w in nombre.split()[:2]).upper()
+    img = (f'<img src="{_e(url)}" alt="" loading="lazy" style="position:absolute;left:0;top:1px;width:22px !important;'
+           f'height:22px !important;max-width:none !important;object-fit:cover;object-position:top center;margin:0;border-radius:0">') if url else ""
+    return (f'<span style="position:relative;display:inline-block;flex:none;width:22px;height:22px;min-width:22px;border-radius:50%;'
+            f'overflow:hidden;background:#e2e8f0;border:1px solid #cbd5e1;font-size:.52rem;font-weight:800;color:#64748b;'
+            f'line-height:20px;text-align:center">{_e(ini) if not url else ""}{img}</span>')
 
 
 def _escudo_hist(ab, tid, logos) -> str:
