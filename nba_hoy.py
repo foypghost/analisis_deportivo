@@ -519,8 +519,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-lec{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:11px;background:#f5f7ff;border:1px solid #e3e8fb;font-size:.7rem;line-height:1.5;color:#475569}
 .fv-lec b{color:#1e293b}
 .fv-bal{font-size:1rem;line-height:1}
-.fv-ref{margin-top:10px;display:grid;gap:5px;font-size:.62rem;color:#64748b}
-.fv-rf{padding:7px 9px;border-radius:10px;background:#fafbfd;border:1px solid #eef2f7;opacity:.62}
+.fv-ref{margin-top:8px;display:grid;gap:4px;font-size:.62rem;color:#64748b}
+.fv-rf{padding:4px 8px;border-radius:10px;background:#fafbfd;border:1px solid #eef2f7;opacity:.62}
+.fv-rf .cx-pill{font-size:.6rem;padding:1px 8px}
 .fv-rf.on{opacity:1;background:#fffaf5;border-color:#fde2c4}
 .fv-rf-a{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .fv-rf-q{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
@@ -2189,8 +2190,9 @@ def _html_lectura_fatiga(rl, rv, fl, fv, ids=None, logos=None, hay_ajuste=False)
             (_pill("Viaje largo", "med"), f'{_KM_VIAJE_LARGO:,.0f} km o más con poco descanso'.replace(",", "."),
              lambda f: f["km"] >= _KM_VIAJE_LARGO and f["desc"] is not None and f["desc"] <= 1, _AJ_VIAJE)):
         quien, aplica = quienes(cond, pts)
+        # si no le toca a nadie, la fila queda en una sola línea (atenuada); solo si aplica se agregan los equipos afectados
         filas.append(f'<div class="fv-rf{" on" if aplica else ""}"><div class="fv-rf-a">{pill}<span>{txt}</span></div>'
-                     f'<div class="fv-rf-q">{quien}</div></div>')
+                     + (f'<div class="fv-rf-q">{quien}</div>' if aplica else "") + '</div>')
     out += ('<div class="fv-ref"><div class="fv-ref-t">Ajustes por cansancio · a quién le toca hoy</div>' + "".join(filas)
             + ('<div class="fv-ref-n">El marcador y los picks del equipo cansado ya incluyen este ajuste.</div>' if hay_ajuste else "")
             + '</div>')
