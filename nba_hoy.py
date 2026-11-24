@@ -520,7 +520,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
 .rt-num small{display:block;margin-top:2px;font-size:.58rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
-.rt-ap{display:block;margin-top:5px;font-size:.64rem;color:#64748b}
+.rt-ap{display:block;margin-top:5px;font-size:.66rem;color:#64748b}.rt-ap b{color:#334155}
 .rt-esc{margin:12px 2px 4px}
 .rt-pista{position:relative;display:flex;height:8px;border-radius:99px;background:#e2e8f0;overflow:visible}
 .rt-pista .z{display:block;height:100%}
@@ -2026,8 +2026,10 @@ def _html_ritmo(rit, rl, rv, ids=None, logos=None):
     pct = lambda v: max(2.0, min(98.0, (v - _RT_MIN) / (_RT_MAX - _RT_MIN) * 100))
     clase = {"rápido": "bien", "lento": "mal"}.get(cat, "")
     dif_total = (pos - _RITMO_LIGA) * 2 * 1.15          # ~1.15 puntos por posesión y dos equipos
-    aprox = (f'<span class="rt-ap">{"+" if dif_total > 0 else "−"}{abs(dif_total):.0f} pts en el total frente a un ritmo normal (aprox.)</span>'
-             if abs(dif_total) >= 1 else "")
+    # Solo se muestra si el ritmo mueve el total al menos 3 puntos: con menos, es un dato casi irrelevante
+    n_pts = round(abs(dif_total))
+    aprox = (f'<span class="rt-ap">Unos <b>{n_pts} puntos {"más" if dif_total > 0 else "menos"}</b> en total que un partido de ritmo normal</span>'
+             if abs(dif_total) >= 3 else "")
     top = (f'<div class="rt-top"><div class="rt-num"><b>{pos:.1f}</b><small>posesiones por equipo</small></div>'
            f'<span class="cx-pill {clase}">{cat.capitalize()}</span></div>{aprox}')
     escala = (f'<div class="rt-esc"><div class="rt-pista"><i class="z l"></i><i class="z n"></i><i class="z r"></i>'
