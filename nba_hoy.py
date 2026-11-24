@@ -3813,8 +3813,54 @@ def _pronosticos_guardados(reg_total, con_sim):
         st.markdown(_html_resultado_guardado(r, logos, abr_id), unsafe_allow_html=True)
 
 
+def _fusionar_registro(actual: dict, otro: dict) -> tuple[dict, int]:
+    """Une dos historiales por partido. Si un partido está en los dos, queda el más avanzado (terminado antes que pendiente);
+    en empate se conserva el actual. Devuelve (historial unido, partidos nuevos o mejorados)."""
+    reg, n = dict(actual), 0
+    for gid, r in otro.items():
+        if not isinstance(r, dict) or "fecha" not in r or "ab_l" not in r or "ab_v" not in r:
+            continue
+        e = reg.get(gid)
+        avance = lambda x: (bool(x.get("cerrado")), bool(x.get("final")), bool(x.get("vista")))     # noqa: E731
+        if e is None or avance(r) > avance(e):
+            reg[gid], n = r, n + 1
+    return reg, n
+
+
+def _copia_seguridad_historial():
+    """Descargar el historial como archivo y volver a subirlo. En Streamlit Cloud el disco se borra al reiniciar la app:
+    con esto no se pierde nada (y se puede traer el picks.json de otro computador)."""
+    with st.expander("💾 Copia de seguridad del historial (descargar / subir)"):
+        st.caption("En la web de Streamlit el historial puede borrarse cuando la app se reinicia. Descarga una copia de vez en cuando; "
+                   "si se pierde, súbela aquí y vuelve todo. También sirve para traer el picks.json de tu computador.")
+        subido = st.file_uploader("Subir historial (picks.json)", type="json", key="nba_hist_subir")
+        if subido is not None:
+            marca = f"{subido.name}-{subido.size}"
+            if st.session_state.get("nba_hist_subido_ok") != marca:
+                try:
+                    datos = json.loads(subido.getvalue().decode("utf-8"))
+                    if not isinstance(datos, dict):
+                        raise ValueError("el archivo no es un historial de picks")
+                    unido, n = _fusionar_registro(_cargar_registro(), datos)
+                    if n and not _guardar_registro(unido):
+                        raise OSError("no se pudo escribir el historial en el disco de la app")
+                    st.session_state["nba_hist_subido_ok"] = marca
+                    st.success(f"Listo: {n} partidos nuevos o actualizados ({len(datos)} en el archivo)." if n
+                               else "Ese archivo no traía nada nuevo: ya estaba todo en el historial.")
+                except Exception as e:  # noqa: BLE001
+                    st.error(f"No se pudo importar: {e}")
+            else:
+                st.caption("Ese archivo ya se cargó.")
+        actual = _cargar_registro()
+        if actual:
+            st.download_button(f"⬇ Descargar historial ({len(actual)} partidos)",
+                               json.dumps(actual, ensure_ascii=False, default=_json_def).encode("utf-8"),
+                               file_name="picks.json", mime="application/json", key="nba_hist_bajar")
+
+
 def _panel_historial():
     """Desplegable con cuánto aciertan los picks y el pronóstico, comparado con la confianza que prometían."""
+    _copia_seguridad_historial()      # primero: si se importa algo, todo lo de abajo ya lo ve
     _resolver_registro(forzar=bool(st.session_state.pop("nba_hist_forzar", False)))
     reg_total = _cargar_registro()
     res_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") in ("ok", "no"))
