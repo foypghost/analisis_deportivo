@@ -238,6 +238,23 @@ def _insignia(tam, color, logo, ini):
     return out
 
 
+_LOGO_RUTAS = ("logo_scoreline.png", "assets/logo_scoreline.png", "static/logo_scoreline.png", "logo.png")
+
+
+@lru_cache(maxsize=8)
+def _logo(ancho):
+    """Logo de la app (PNG transparente) escalado a `ancho`; None si el archivo no está junto al módulo."""
+    for r in _LOGO_RUTAS:
+        ruta = _AQUI / r
+        if ruta.exists():
+            try:
+                im = Image.open(ruta).convert("RGBA")
+                return im.resize((ancho, max(1, round(im.height * ancho / im.width))), Image.LANCZOS)
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
 def _escala(capa, k):
     if abs(k - 1) < 0.01:
         return capa
@@ -305,6 +322,26 @@ def _num_anim(texto, k):
     return texto[:m.start()] + f"{v:.{dec}f}".replace(".", sep) + texto[m.end():]
 
 
+def _cuota(txt):
+    """'1.36' o '1,36' -> 1.36 ; vacío o menor o igual a 1 -> None."""
+    m = re.search(r"\d+(?:[.,]\d+)?", str(txt or ""))
+    if not m:
+        return None
+    v = float(m.group(0).replace(",", "."))
+    return v if v > 1.0 else None
+
+
+def cuota_combinada(picks):
+    """Cuota total (producto) si hay 2 o más selecciones y todas tienen cuota; si no, None."""
+    cs = [_cuota(p.get("cuota")) for p in picks if str(p.get("seleccion") or "").strip() or str(p.get("linea") or "").strip()]
+    if len(cs) < 2 or not all(cs):
+        return None
+    tot = 1.0
+    for x in cs:
+        tot *= x
+    return tot
+
+
 def _hablar(s):
     """Prepara '+215.5' o '-4.5' para que la voz lo lea bien."""
     s = str(s)
@@ -350,6 +387,11 @@ class _Ctx:
         self.confianza = int(d.get("confianza") or 0)
         self.firma = (d.get("firma") or "").strip()
         self.total = 1.0
+        self.max_s = float(d.get("max_s") or 30)
+        self.narrar = bool(d.get("narrar"))
+        self.recortados = 0
+        self.cuota_total = cuota_combinada(self.picks)
+        self.cuotas_txt = " × ".join(f"{_cuota(p['cuota']):.2f}" for p in self.picks) if self.cuota_total else ""
         self._insignias = {}
         ca = self.vis["color"] if self.vis else C["lila"]
         cb = self.loc["color"] if self.loc else C["naranja"]
@@ -426,30 +468,60 @@ def _cabecera(c, im, t, kicker, titulo, derecha=None):
         _pega(im, _pill(derecha, C["lila"], 22), c.W - c.P, y + 6, k, "r")
 
 
+def _combo(c, im, y, h, t, t0):
+    """Tarjeta «CUOTA TOTAL» de la combinada: producto de las cuotas, con el número contando hasta el valor final."""
+    k = _out(_ent(t, t0, 0.5))
+    if k <= 0 or not c.cuota_total:
+        return
+    x, w = c.P, c.W - 2 * c.P
+    yy = int(y + 30 * (1 - k))
+    fondo = _mezcla(C["panel"], C["verde"], 0.12)
+    _tarjeta(im, x, yy, w, h, k, 30, fill=fondo, borde=_mezcla(C["linea"], C["verde"], 0.65), barra=C["verde"])
+    num = f"{c.cuota_total:.2f}"
+    px = int(h * 0.56)
+    kk = _out(_ent(t, t0 + 0.1, 0.9))
+    capa_num = _txt(_num_anim(num, kk), 800, px, C["verde"])
+    _pega(im, capa_num, x + w - 44, yy + h / 2, k, "r", "m")
+    ancho_izq = w - 44 - 44 - (_ancho(num, 800, px) + 30)
+    _pega(im, _txt("CUOTA TOTAL", 800, 32, C["verde"], 5), x + 44, yy + h * 0.33, k, "l", "m")
+    n = len(c.picks)
+    sub = f"Combinada de {n} selecciones · {c.cuotas_txt}"
+    if _ancho(sub, 400, 26) > ancho_izq:
+        sub = f"Combinada de {n} selecciones"
+    _pega(im, _txt(sub, 400, 26, C["suave"]), x + 44, yy + h * 0.69, k, "l", "m")
+
+
 def _intro(c, im, t):
     W, H = c.W, c.H
-    k = _out(_ent(t, 0.05, 0.6))
-    _pega(im, _txt("ANÁLISIS NBA", 600, 30, C["suave"], 8), W / 2, H * 0.10 - 18 * (1 - k), k, "m")
+    lg = _logo(int(W * 0.52))
+    if lg is not None:
+        yl = H * 0.115
+        _pega(im, lg, W / 2, yl, 1.0, "m", "m")   # el logo se ve desde el primer fotograma
+        yk = yl + lg.height / 2 + 46
+    else:
+        yk = H * 0.10
+    k = 0.4 + 0.6 * _out(_ent(t, 0.0, 0.5))
+    _pega(im, _txt("ANÁLISIS NBA", 600, 30, C["suave"], 8), W / 2, yk, k, "m")
     cy = H * 0.31
     if c.vis and c.loc:
         tam = int(min(300, H * 0.16))
-        for lado, cx, t0 in (("v", W * 0.26, 0.25), ("l", W * 0.74, 0.5)):
+        for lado, cx, t0 in (("v", W * 0.26, 0.1), ("l", W * 0.74, 0.3)):
             e = c.vis if lado == "v" else c.loc
-            kk = _ent(t, t0, 0.75)
+            kk = _ent(t, t0, 0.6)
             capa = _escala(c.insignia(lado, tam), 0.55 + 0.45 * _back(kk))
             _pega(im, capa, cx, cy, _out(kk * 2), "m", "m")
-            ka = _out(_ent(t, t0 + 0.25, 0.5))
+            ka = _out(_ent(t, t0 + 0.2, 0.4))
             ny = cy + tam / 2 + 54 + 14 * (1 - ka)
-            for i, ln in enumerate(_wrap(e["nombre"], 800, 46, W * 0.40, 2)):
+            nom = _wrap(e["nombre"], 800, 46, W * 0.40, 2)
+            for i, ln in enumerate(nom):
                 _pega(im, _txt(ln, 800, 46, C["texto"]), cx, ny + i * 56, ka, "m")
-            nl = len(_wrap(e["nombre"], 800, 46, W * 0.40, 2))
-            _pega(im, _txt("VISITA" if lado == "v" else "LOCAL", 600, 22, e["color"], 5), cx, ny + nl * 56 + 8, ka, "m")
-        ka = _out(_ent(t, 0.45, 0.5))
+            _pega(im, _txt("VISITA" if lado == "v" else "LOCAL", 600, 22, e["color"], 5), cx, ny + len(nom) * 56 + 8, ka, "m")
+        ka = _out(_ent(t, 0.3, 0.4))
         _pega(im, _txt("@", 800, 84, C["suave"]), W / 2, cy, ka, "m", "m")
         y_titulo = H * 0.585
     else:
         y_titulo = H * 0.30
-    kt = _out(_ent(t, 0.95, 0.6))
+    kt = _out(_ent(t, 0.6, 0.5))
     if c.vis and c.loc:
         _pega(im, Image.new("RGBA", (int(W * 0.18 * kt) + 2, 4), C["lila"] + (255,)), W / 2, y_titulo - 36, kt, "m")
     titulo = c.titulo or ("Análisis del partido" if c.vis and c.loc else "Mi análisis")
@@ -459,13 +531,12 @@ def _intro(c, im, t):
     y = y_titulo + len(lineas) * 78 + 10
     if c.detalle:
         _pega(im, _txt(c.detalle, 400, 34, C["suave"]), W / 2, y, kt, "m")
-    # mercados que se analizan
     mercados = list(dict.fromkeys(p["mercado"] for p in c.picks))
     if mercados:
         pills = [_pill(m.upper(), MERCADOS.get(m, C["suave"]), 24) for m in mercados]
         tot = sum(p.width for p in pills) + 16 * (len(pills) - 1)
         x = W / 2 - tot / 2
-        km = _out(_ent(t, 1.35, 0.6))
+        km = _out(_ent(t, 0.95, 0.5))
         for p in pills:
             _pega(im, p, x, H * 0.80 + 16 * (1 - km), km)
             x += p.width + 16
@@ -475,26 +546,30 @@ def _picks(c, im, t):
     W, H, P = c.W, c.H, c.P
     _cabecera(c, im, t, "LA JUGADA", "Selecciones")
     n = len(c.picks)
-    y0, y1, gap = int(H * 0.19), int(H * 0.80), 26
+    combo = bool(c.cuota_total)
+    h_combo = int(H * 0.095)
+    y0, gap = int(H * 0.19), 26
+    y1 = int(H * (0.70 if combo else 0.80))
     ch = int(min(400, (y1 - y0 - (n - 1) * gap) / n))
     w = W - 2 * P
     for i, p in enumerate(c.picks):
-        t0 = 0.5 + 0.45 * i
-        k = _out(_ent(t, t0, 0.6))
+        t0 = 0.3 + 0.3 * i
+        k = _out(_ent(t, t0, 0.5))
         x, y = P, y0 + i * (ch + gap) + 54 * (1 - k)
         col = MERCADOS.get(p["mercado"], C["suave"])
         _tarjeta(im, x, int(y), w, ch, k, 30, barra=col)
-        _pega(im, _pill(p["mercado"].upper(), col, 22), x + 44, y + ch * 0.12, k)
-        # número / línea a la derecha
+        pm = _pill(p["mercado"].upper(), col, 22)
+        _pega(im, pm, x + 44, y + ch * 0.12, k)
+        compacto = ch < 260          # tarjetas pequeñas: la cuota va junto a la etiqueta del mercado
         linea = p["linea"]
         num_sz = 124 if ch >= 340 else 100 if ch >= 260 else 80
-        ancho_num, unidad = 0, ""
+        ancho_num = 0
         if linea:
-            kk = _out(_ent(t, t0 + 0.2, 1.0))
+            kk = _out(_ent(t, t0 + 0.15, 0.8))
             unidad = "pts" if p["mercado"] == "Total" else ""
             wu = _ancho(" " + unidad, 600, 34) + 8 if unidad else 0
             ancho_num = _ancho(linea, 800, num_sz) + wu + 8
-            yb = y + ch * 0.66
+            yb = y + ch * (0.80 if ch < 200 else 0.66)
             xr = x + w - 44
             if unidad:
                 _pega_base(im, unidad, 600, 34, C["suave"], xr, yb, k, "r")
@@ -504,13 +579,16 @@ def _picks(c, im, t):
             _pega(im, _txt("GANA", 800, 64, col), x + w - 44, y + ch * 0.5, k, "r", "m")
             ancho_num = _ancho("GANA", 800, 64) + 8
         if p["cuota"]:
-            _pega(im, _pill("CUOTA " + p["cuota"], C["suave"], 20, 20, 9, 2), x + w - 44, y + ch - 26, k, "r", "b")
-        # selección (con escudo si es uno de los equipos)
+            pc = _pill("CUOTA " + p["cuota"], C["suave"], 20, 20, 9, 2)
+            if compacto:
+                _pega(im, pc, x + 44 + pm.width + 14, y + ch * 0.12 + (pm.height - pc.height) / 2, k)
+            else:
+                _pega(im, pc, x + w - 44, y + ch - 26, k, "r", "b")
         lado, eq = c.equipo_de(p["seleccion"])
         off = 0
         if eq:
             dia = int(min(110, ch * 0.34))
-            _pega(im, _escala(c.insignia(lado, dia), 1.0), x + 44 + dia / 2 + 6, y + ch * 0.60, k, "m", "m")
+            _pega(im, _escala(c.insignia(lado, dia), 1.0), x + 44 + dia / 2 + 6, y + ch * (0.68 if ch < 200 else 0.60), k, "m", "m")
             off = dia + 28
         maxw = w - 44 - off - ancho_num - 60
         sz = 66 if ch >= 340 else 56 if ch >= 260 else 48
@@ -521,19 +599,37 @@ def _picks(c, im, t):
             sz -= 4
         lineas = _wrap(p["seleccion"], 800, sz, maxw, 3)
         alto = len(lineas) * int(sz * 1.15)
-        ytxt = y + ch * 0.60 - alto / 2
+        ytxt = y + ch * (0.68 if ch < 200 else 0.60) - alto / 2
         for j, ln in enumerate(lineas):
             _pega(im, _txt(ln, 800, sz, C["texto"]), x + 44 + off, ytxt + j * int(sz * 1.15), k)
+    y_fin = y0 + n * ch + (n - 1) * gap
+    t_c = 0.3 + 0.3 * n + 0.1
+    if combo:
+        _combo(c, im, y_fin + 28, h_combo, t, t_c)
     if c.confianza:
-        kc = _out(_ent(t, 0.5 + 0.45 * n + 0.2, 0.6))
-        yc = H * 0.855
-        _pega(im, _txt("CONFIANZA", 600, 22, C["suave"], 6), W / 2, yc - 6 * (1 - kc), kc, "m")
+        yb = y_fin + (28 + h_combo if combo else 0) + 50
+        t_e = t_c + (0.45 if combo else 0.0)
+        kc = _out(_ent(t, t_e, 0.5))
+        _pega(im, _txt("CONFIANZA", 600, 22, C["suave"], 6), W / 2, yb - 6 * (1 - kc), kc, "m")
         tam, sep = 52, 14
         x = W / 2 - (5 * tam + 4 * sep) / 2
         for i in range(5):
-            ke = _out(_ent(t, 0.5 + 0.45 * n + 0.3 + 0.08 * i, 0.4))
+            ke = _out(_ent(t, t_e + 0.1 + 0.08 * i, 0.4))
             _pega(im, _escala(_estrella(tam, i < c.confianza, C["ambar"]), 0.6 + 0.4 * _back(ke)), x + i * (tam + sep) + tam / 2,
-                  yc + 66, ke, "m", "m")
+                  yb + 60, ke, "m", "m")
+
+
+def _t_voz(txt):
+    """Segundos que tarda una voz en leer el texto (≈ 2.8 palabras por segundo)."""
+    return 0.4 + len(str(txt).split()) / 2.8
+
+
+def _peso(p, corto, voz=False):
+    """Segundos que un punto está en pantalla: lo que tarda en leerse (o en decirse, si hay voz, ya con un leve aceleramiento)."""
+    if voz:
+        return max(1.9, _t_voz(p) / 1.12)
+    n = len(p.split())
+    return max(1.9, n / 4.2 + 0.7) if corto else max(2.0, n / 3.4 + 0.8)
 
 
 class _Pagina:
@@ -549,15 +645,15 @@ class _Pagina:
         for p in puntos:
             ls = _wrap(p, 400, self.FS, self.tw, max_l)
             self.items.append((p, ls, len(ls) * self.LH + 56))
-        self.pesos = [max(2.0, len(p.split()) / 3.4 + 0.8) for p in puntos]
+        self.pesos = [_peso(p, c.max_s <= 40, c.narrar) for p in puntos]
         self.t_rev = []
         self.ajustar(self.dur_min())
 
     def dur_min(self):
-        return 0.5 + sum(self.pesos) + 1.2
+        return 0.4 + sum(self.pesos) + 0.9
 
     def ajustar(self, dur):
-        disp, tot, acc = max(1.0, dur - 1.7), sum(self.pesos), 0.5
+        disp, tot, acc = max(1.0, dur - 1.3), sum(self.pesos), 0.4
         self.t_rev = []
         for w in self.pesos:
             self.t_rev.append(acc)
@@ -590,13 +686,15 @@ def _resumen(c, im, t):
     _cabecera(c, im, t, "RESUMEN", "La jugada")
     y0, rh, gap = int(H * 0.19), 118, 18
     w = W - 2 * P
+    n = len(c.picks)
     for i, p in enumerate(c.picks):
-        k = _out(_ent(t, 0.35 + 0.2 * i, 0.5))
+        k = _out(_ent(t, 0.2 + 0.15 * i, 0.4))
         y = y0 + i * (rh + gap) + 30 * (1 - k)
         col = MERCADOS.get(p["mercado"], C["suave"])
         _tarjeta(im, P, int(y), w, rh, k, 24, barra=col)
-        _pega(im, _pill(p["mercado"].upper(), col, 20, 18, 8, 2), P + 38, y + rh / 2, k, "l", "m")
-        x_sel = P + 38 + _pill(p["mercado"].upper(), col, 20, 18, 8, 2).width + 22
+        pill = _pill(p["mercado"].upper(), col, 20, 18, 8, 2)
+        _pega(im, pill, P + 38, y + rh / 2, k, "l", "m")
+        x_sel = P + 38 + pill.width + 22
         linea = (p["linea"] + (" pts" if p["mercado"] == "Total" and p["linea"] else "")).strip()
         wl = _ancho(linea, 800, 52) + 40 if linea else 0
         sel = _wrap(p["seleccion"], 800, 40, w - (x_sel - P) - wl - 30, 1)
@@ -604,30 +702,40 @@ def _resumen(c, im, t):
             _pega(im, _txt(sel[0], 800, 40, C["texto"]), x_sel, y + rh / 2, k, "l", "m")
         if linea:
             _pega(im, _txt(linea, 800, 52, col if p["mercado"] != "Handicap" else C["texto"]), P + w - 38, y + rh / 2, k, "r", "m")
-    yb = y0 + len(c.picks) * (rh + gap) + 40
-    kd = _out(_ent(t, 0.35 + 0.2 * len(c.picks) + 0.2, 0.6))
+    yb = y0 + n * (rh + gap) + 22
+    if c.cuota_total:
+        _combo(c, im, yb, 150, t, 0.2 + 0.15 * n + 0.05)
+        yb += 150 + 30
+    kd = _out(_ent(t, 0.2 + 0.15 * n + 0.3, 0.5))
     _pega(im, Image.new("RGBA", (w, 2), C["linea"] + (255,)), P, yb, kd)
     for i, (s, sz, col) in enumerate([("Análisis estadístico, no una garantía.", 34, C["cuerpo"]),
                                       ("Solo +18 · Juega con responsabilidad", 30, C["suave"])]):
         _pega(im, _txt(s, 400, sz, col), W / 2, yb + 44 + i * 50, kd, "m")
     if c.firma:
-        kf = _out(_ent(t, 1.4, 0.7))
-        _pega(im, _txt(c.firma, 800, 54, C["texto"]), W / 2, H * 0.80 + 14 * (1 - kf), kf, "m")
+        kf = _out(_ent(t, 0.2 + 0.15 * n + 0.5, 0.5))
+        _pega(im, _txt(c.firma, 800, 54, C["texto"]), W / 2, yb + 44 + 100 + 70 + 14 * (1 - kf), kf, "m")
 
 
-def _marco(c, im, g):
-    """Barra de progreso inferior y marca discreta (se dibuja encima de todas las escenas)."""
+def _marco(c, im, g, escena=""):
+    """Barra de progreso inferior y logo de la app (se dibuja encima de todas las escenas)."""
     W, H = c.W, c.H
     d = ImageDraw.Draw(im)
     d.rectangle([0, H - 6, W, H], fill=(24, 30, 62))
     d.rectangle([0, H - 6, int(W * _cl(g / c.total)), H], fill=c.acento)
-    _pega(im, _txt("ANÁLISIS DEPORTIVO", 600, 20, C["suave"], 5), W / 2, H - 44, 0.65, "m")
+    if escena == "intro":
+        return
+    lg = _logo(230)
+    if lg is not None:
+        _pega(im, lg, W / 2, H - 52, 0.9, "m", "m")
+    else:
+        _pega(im, _txt("ANÁLISIS DEPORTIVO", 600, 20, C["suave"], 5), W / 2, H - 44, 0.65, "m")
 
 
 class _Esc:
     def __init__(self, nombre, dur, narracion, fn, pagina=None):
-        self.nombre, self.min, self.dur, self.narr, self.fn, self.pagina = nombre, dur, dur, narracion, fn, pagina
-        self.audio = None
+        self.nombre, self.base, self.min, self.dur = nombre, dur, dur, dur
+        self.narr, self.fn, self.pagina = narracion, fn, pagina
+        self.audio, self.dur_a = None, None
 
     def fijar(self, dur):
         self.dur = dur
@@ -635,58 +743,87 @@ class _Esc:
             self.pagina.ajustar(dur)
 
 
+def _elegir_puntos(c, corto, presupuesto):
+    """Reparte los puntos de la explicación en pantallas sin pasar del tiempo disponible.
+    Devuelve (pantallas, cuántos puntos quedaron fuera). En modo corto hay una sola pantalla."""
+    area = c.H * 0.90 - c.H * 0.19
+    tw = c.W - 2 * c.P - 40 - 60 - 24 - 40
+    max_l = max(2, int((area - 60) / _Pagina.LH))
+    grupos, act, alto, coste, usados = [], [], 0, 0.0, 0
+    for p in c.puntos:
+        h = len(_wrap(p, 400, _Pagina.FS, tw, max_l)) * _Pagina.LH + 56 + 22
+        nueva = bool(act) and alto + h > area
+        if nueva and corto:
+            break
+        extra = _peso(p, corto, c.narrar) + (1.3 if nueva or (not act and not grupos) else 0.0)
+        if usados >= 1 and coste + extra > presupuesto:
+            break
+        if nueva:
+            grupos.append(act)
+            act, alto = [], 0
+        act.append(p)
+        alto += h
+        coste += extra
+        usados += 1
+    if act:
+        grupos.append(act)
+    return grupos, len(c.puntos) - usados
+
+
 def _armar_escenas(c):
+    corto = c.max_s <= 40
     esc = []
-    if c.vis and c.loc:
-        narr = f"Análisis. {c.vis['nombre']} visita a {c.loc['nombre']}."
-    else:
-        narr = "Análisis."
-    if c.titulo:
+    narr = f"Análisis. {c.vis['nombre']} visita a {c.loc['nombre']}." if c.vis and c.loc else "Análisis."
+    if c.titulo and not corto:
         narr += " " + c.titulo + "."
-    esc.append(_Esc("intro", 3.4, narr, _intro))
+    d_intro = 2.8 if corto else 3.4
+    if c.narrar:
+        d_intro = max(d_intro, _t_voz(narr) / 1.12 + 0.7)
+    esc.append(_Esc("intro", d_intro, narr, _intro))
     if c.picks:
         frases = []
         for p in c.picks:
             m, s, lin = p["mercado"], p["seleccion"], _hablar(p["linea"])
             if m == "Total":
-                frases.append(f"Total: {s} {lin} puntos")
+                frases.append(f"Total: {s} {_hablar(re.sub(r'^[+\-−–]\s*', '', p['linea']))}")
             elif m == "Handicap":
                 frases.append(f"Handicap: {s} {lin}")
             else:
                 frases.append(f"{m}: {s} {lin}".strip())
-        esc.append(_Esc("picks", 0.5 + 0.45 * len(c.picks) + 3.2, "La jugada. " + ". ".join(frases) + ".", _picks))
+        narr_p = ". ".join(frases) + "."
+        if c.cuota_total:
+            narr_p += " Cuota total " + _hablar(f"{c.cuota_total:.2f}") + "."
+        n = len(c.picks)
+        d = 0.3 + 0.3 * n + (0.5 if c.cuota_total else 0) + (0.4 if c.confianza else 0) + (1.7 if corto else 2.6)
+        if c.narrar:
+            d = max(d, _t_voz(narr_p) / 1.12 + 0.7)
+        esc.append(_Esc("picks", d, narr_p, _picks))
+    txt_res = "Análisis estadístico, no una garantía. Juega con responsabilidad." if corto else \
+        "Resumen. Esto es un análisis estadístico, no una garantía. Juega con responsabilidad."
+    d_res = (3.0 if corto else 3.6) if c.picks else 0.0
+    if c.picks and c.narrar:
+        d_res = max(d_res, _t_voz(txt_res) / 1.12 + 0.7)
+    c.recortados = 0
     if c.puntos:
-        probe = _Pagina(c, [], 0, 0, 1)  # solo para conocer el alto disponible
-        area, grupos, act, alto = c.H * 0.90 - c.H * 0.19, [], [], 0
-        for p in c.puntos:
-            h = len(_wrap(p, 400, _Pagina.FS, probe.tw, max(2, int((area - 60) / _Pagina.LH)))) * _Pagina.LH + 56 + 22
-            if act and alto + h > area:
-                grupos.append(act)
-                act, alto = [], 0
-            act.append(p)
-            alto += h
-        if act:
-            grupos.append(act)
+        fijo = sum(e.base for e in esc) + d_res
+        grupos, c.recortados = _elegir_puntos(c, corto, max(4.0, c.max_s - fijo))
         ini = 0
         for i, g in enumerate(grupos):
             pg = _Pagina(c, g, ini, i, len(grupos))
             ini += len(g)
-            esc.append(_Esc(f"expl{i}", pg.dur_min(), (" ".join(x.rstrip(".") + "." for x in g)), pg.dibujar, pg))
+            esc.append(_Esc(f"expl{i}", pg.dur_min(), " ".join(x.rstrip(".") + "." for x in g), pg.dibujar, pg))
     if c.picks:
-        esc.append(_Esc("resumen", 3.6, "Resumen. " + "Esto es un análisis estadístico, no una garantía. Juega con responsabilidad.", _resumen))
+        esc.append(_Esc("resumen", d_res, txt_res, _resumen))
     return esc
 
 
 def _cuadro(c, e, t, g):
     im = c.bg(g)
-    if e.pagina:
-        e.fn(c, im, t)
-    else:
-        e.fn(c, im, t)
+    e.fn(c, im, t)
     if t > e.dur - 0.4:  # cada escena se desvanece hacia el fondo; la siguiente nace desde él
         k = _cl((t - (e.dur - 0.4)) / 0.4)
         im = Image.blend(im, c.bg(g), k * k)
-    _marco(c, im, g)
+    _marco(c, im, g, e.nombre)
     return im
 
 
@@ -784,17 +921,25 @@ def _render_escena(ff, c, e, g0, ruta, avance):
     os.replace(tmp, ruta)
 
 
+def _acelerar(ff, ruta, factor, destino):
+    _correr([ff, "-y", "-loglevel", "error", "-i", str(ruta), "-filter:a", f"atempo={factor:.3f}", "-c:a", "aac", "-b:a", "160k",
+             str(destino)], "acelerar voz")
+
+
 def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
     """Genera el MP4. Devuelve {bytes, duracion, narracion (motor o None), avisos [texto]}.
-    `progreso(fracción, texto)` es opcional."""
+    `datos["max_s"]` fija la duración máxima (30 s por defecto). `progreso(fracción, texto)` es opcional."""
     ff = buscar_ffmpeg()
     if not ff:
         raise RuntimeError("No se encontró ffmpeg. Instálalo en el sistema o ejecuta:  pip install imageio-ffmpeg")
-    c = _Ctx(datos)
+    c = _Ctx({**datos, "narrar": narrar})
     if not c.picks and not c.puntos:
         raise RuntimeError("Escribe al menos una selección (con su línea) o la explicación.")
     esc = _armar_escenas(c)
     avisos, motor = [], None
+    if c.recortados:
+        avisos.append(f"Para que el video dure como máximo {c.max_s:.0f} s se usaron los primeros {len(c.puntos) - c.recortados} "
+                      f"puntos de la explicación; quedaron fuera {c.recortados}. Pon arriba los más importantes.")
     say = progreso or (lambda f, t: None)
     tmp = Path(tempfile.mkdtemp(prefix="video_analisis_"))
     try:
@@ -811,8 +956,25 @@ def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
                                   "). El video sale sin narración.")
                     break
                 motor = m
-                e.audio, e.min = ruta, max(e.min, 0.3 + dur_a + 0.7)
-            if not ok:
+                e.audio, e.dur_a = ruta, dur_a
+            if ok:
+                def total_con(f):
+                    return sum(max(e.base, 0.2 + e.dur_a / f + 0.5) for e in esc)
+                f = 1.0
+                while f < 1.3 and total_con(f) > c.max_s + 0.1:
+                    f = round(f + 0.05, 2)
+                if f > 1.0:  # la voz es más larga que el tiempo máximo: se acelera un poco, igual para todas las escenas
+                    say(0.04, "Ajustando la voz al tiempo máximo…")
+                    for i, e in enumerate(esc):
+                        nuevo_a = tmp / f"a{i}f.m4a"
+                        _acelerar(ff, e.audio, f, nuevo_a)
+                        e.audio, e.dur_a = nuevo_a, _duracion(ff, nuevo_a) or e.dur_a / f
+                for e in esc:
+                    e.min = max(e.base, 0.2 + e.dur_a + 0.5)
+                if sum(e.min for e in esc) > c.max_s + 0.5:
+                    avisos.append(f"La voz no cabe en {c.max_s:.0f} s ni acelerándola un 30 %: el video dura "
+                                  f"{sum(e.min for e in esc):.0f} s. Acorta la explicación.")
+            else:
                 motor = None
                 for e in esc:
                     e.audio = None
@@ -823,7 +985,7 @@ def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
         for i, e in enumerate(esc):
             base = hechos
 
-            def avance(f, base=base, e=e):
+            def avance(f, base=base, e=e, i=i):
                 say(0.06 + 0.88 * (base + f * e.dur * FPS) / total_frames, f"Dibujando escena {i + 1} de {len(esc)}…")
             ruta = tmp / f"s{i}.mp4"
             _render_escena(ff, c, e, g0, ruta, avance)
@@ -854,9 +1016,11 @@ def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
 
 
 def duracion_estimada(datos):
-    """Segundos que durará el video sin voz (con voz depende del audio)."""
+    """{dur, usados, total}: segundos del video sin voz y cuántos puntos de la explicación entran."""
     try:
-        return sum(e.min for e in _armar_escenas(_Ctx(datos)))
+        c = _Ctx(datos)
+        esc = _armar_escenas(c)
+        return {"dur": sum(e.min for e in esc), "usados": len(c.puntos) - c.recortados, "total": len(c.puntos)}
     except Exception:  # noqa: BLE001
         return None
 
@@ -952,8 +1116,15 @@ def render():
         linea = cc.text_input("Línea", key=f"vid_l{i}", placeholder=ph, help="Escríbela como quieras verla: +215.5, -4.5, 27.5 pts…")
         cuota = d.text_input("Cuota", key=f"vid_c{i}", placeholder="opcional")
         picks.append({"mercado": m, "seleccion": sel, "linea": linea, "cuota": cuota})
+    cc = cuota_combinada(picks)
+    if cc:
+        st.success(f"Cuota total de la combinada: **{cc:.2f}** (sale en el video)")
+    elif n >= 2:
+        st.caption("Escribe la cuota de cada selección y el video mostrará la cuota total de la combinada.")
 
-    fa, fb = st.columns([2.2, 1])
+    fa, fc, fb = st.columns([1.7, 1.1, 1])
+    completo = fc.toggle("Texto completo", False, key="vid_completo",
+                         help="Apagado: 4 puntos clave, ideal para un video de 30 s. Encendido: todos los puntos del análisis.")
     hoy_et = pd.Timestamp.now(tz="America/New_York").date()
     fecha = fb.date_input("Fecha del partido", value=hoy_et, key="vid_fecha", help="Sirve para calcular el descanso de cada equipo.")
     listo = bool(vis and loc and vis != loc and vis in por_nombre and loc in por_nombre)
@@ -963,7 +1134,7 @@ def render():
             try:
                 import analisis_auto
                 r = analisis_auto.generar(por_nombre[vis], por_nombre[loc], picks, fecha)
-                st.session_state["vid_expl"] = r["texto"]
+                st.session_state["vid_expl"] = r["texto"] if completo else r["texto_corto"]
                 st.session_state["vid_avisos_auto"] = r["avisos"]
             except Exception as e:  # noqa: BLE001
                 st.session_state["vid_avisos_auto"] = [f"No se pudo generar el análisis: {e}"]
@@ -981,6 +1152,8 @@ def render():
     formato = c5.selectbox("Formato", list(FORMATOS), key="vid_formato")
     confianza = c6.slider("Confianza", 0, 5, 0, key="vid_conf", help="0 = no mostrar estrellas.")
     firma = c7.text_input("Tu canal o firma", key="vid_firma", placeholder="@tucanal")
+    dur_max = st.select_slider("Duración máxima del video", options=[15, 20, 30, 45, 60], value=30, key="vid_dur",
+                               format_func=lambda v: f"{v} s", help="30 s o menos funciona mejor para enganchar en TikTok y Reels.")
     narrar = st.toggle("🎙️ Narrar la explicación con voz", False, key="vid_narrar",
                        help="Lee en voz alta cada escena. Necesita el paquete edge-tts (o gTTS) y conexión a internet.")
     voz = "Hombre · Chile"
@@ -990,15 +1163,17 @@ def render():
             st.warning("Para la voz instala un paquete:  `pip install edge-tts`  (recomendado) o  `pip install gTTS`.  "
                        "Sin él, el video sale mudo.")
 
-    datos = {"titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
+    datos = {"max_s": dur_max, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
              "confianza": confianza, "firma": firma,
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
 
     est = duracion_estimada(datos)
     if est:
-        st.caption(f"Duración estimada: ~{est:.0f} s" + (" · para Reels, TikTok o estados conviene menos de 60 s: acorta o quita puntos."
-                                                         if est > 60 else ""))
+        msg = f"Duración estimada: ~{est['dur']:.0f} s (máximo {dur_max} s)"
+        if est["total"] > est["usados"]:
+            msg += f" · entran {est['usados']} de {est['total']} puntos de la explicación: pon arriba los más importantes."
+        st.caption(msg)
     b1, b2, _ = st.columns([1.3, 1.3, 3])
     if b2.button("👁️ Vista previa", key="vid_prev", use_container_width=True, help="Muestra fotogramas clave sin generar el video."):
         try:
