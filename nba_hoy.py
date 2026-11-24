@@ -541,6 +541,29 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .rt-ajs{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;margin-top:8px;font-size:.62rem;color:#94a3b8}
 .rt-aj{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 5px;border-radius:99px;background:#f1f5f9;font-size:.64rem;font-weight:700;color:#334155}
 .rt-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.56rem;color:#94a3b8;text-align:center}
+/* Cuartos proyectados */
+.cq-tit{display:flex;align-items:center;gap:7px;margin:2px 0 7px}
+.cq-tit em{font-style:normal;font-size:.6rem;color:#94a3b8}
+.cq-pill{padding:2px 10px;border-radius:99px;font-size:.6rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:#eef2ff;color:#4338ca}
+.cq-pill.alt{background:#fef3c7;color:#92400e}
+.cq-t{display:grid;grid-template-columns:3.9rem repeat(4,minmax(0,1fr)) 2.6rem;align-items:center;border:1px solid #e3e8f0;border-radius:11px;overflow:hidden;background:#fff}
+.cq-t>span{padding:6px 2px;text-align:center;font-size:.78rem;color:#64748b;font-variant-numeric:tabular-nums;border-top:1px solid #eef2f7}
+.cq-t>span.h{padding:5px 2px;border-top:0;background:#f8fafc;font-size:.56rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.cq-t>span:nth-child(-n+6){border-top:0}
+.cq-t>span.eq{display:flex;align-items:center;gap:5px;padding:6px 6px;text-align:left}
+.cq-t>span.eq b{font-size:.68rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
+.cq-t>span.w{font-weight:800;color:#0f172a;background:#f1f4ff}
+.cq-t>span.t{font-weight:800;color:#312e81;background:#eef2ff}
+.cq-t>span.h.t{background:#e0e7ff;color:#4338ca}
+.cq-t.alt>span.w{background:#fff8e6}
+.cq-t.alt>span.t{background:#fff3d6;color:#92400e}
+.cq-t.alt>span.h.t{background:#fde9b6;color:#92400e}
+.cq-pie{margin:6px 2px 4px;font-size:.68rem;color:#475569}
+.cq-pie em{font-style:normal;color:#94a3b8}
+.cq-nota{margin:6px 2px 2px;font-size:.6rem;line-height:1.45;color:#94a3b8}
+.cq .cq-tit.x{margin-top:12px}
+.cq-tit+.cq-t{margin-top:0}
+.cq .cq-pie+.cq-tit,.cq div+.cq-tit{margin-top:12px}
 .h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
 .h2-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.58rem;color:#94a3b8;text-align:center}
 .cx-pill.med{background:#fef3c7;color:#92400e;border-color:#fcd34d}
@@ -2069,6 +2092,38 @@ def _html_ritmo(rit, rl, rv, ids=None, logos=None):
               f'{_RITMO_LIGA:.1f} por 48 min.</div></div>')
 
 
+_ESC_FAV = (3, 2, -2, -3)   # escenario «el favorito arranca fuerte»: puntos que gana el favorito en cada cuarto (y pierde el rival)
+
+
+def _escenario_favorito(ql, qv):
+    """Cuartos si el favorito arranca fuerte: domina los dos primeros cuartos y el rival acorta en la 2.ª mitad.
+
+    En cada cuarto el favorito suma lo que el rival resta, así que el total del cuarto y el marcador final NO cambian: solo
+    cambia quién domina y cuándo. Devuelve (ql2, qv2, favorito_es_local) o None si algún cuarto quedaría demasiado bajo."""
+    fav_local = sum(ql) >= sum(qv)
+    f, o = (ql, qv) if fav_local else (qv, ql)
+    nf, no = [f[k] + d for k, d in enumerate(_ESC_FAV)], [o[k] - d for k, d in enumerate(_ESC_FAV)]
+    if min(nf + no) < 10:
+        return None
+    return (nf, no, True) if fav_local else (no, nf, False)
+
+
+def _tabla_cuartos(rl, rv, ql, qv, ids=None, logos=None, clase=""):
+    """Tabla de cuartos: escudo chico y sigla de cada equipo, un número por cuarto (más fuerte quien gana ese cuarto) y el total."""
+    def fila(ab, q, otro):
+        celdas = "".join(f'<span class="{"w" if a > b else ""}">{a}</span>' for a, b in zip(q, otro))
+        return f'<span class="eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b></span>{celdas}<span class="t">{sum(q)}</span>'
+    cab = '<span></span>' + "".join(f'<span class="h">{k}.º</span>' for k in range(1, 5)) + '<span class="h t">Total</span>'
+    return f'<div class="cq-t {clase}">{cab}{fila(rl, ql, qv)}{fila(rv, qv, ql)}</div>'
+
+
+def _pie_descanso(rl, rv, ql, qv):
+    """«Al descanso: ORL +1 (55–54) · 109 pts entre ambos» a partir de los dos primeros cuartos."""
+    a, b = sum(ql[:2]), sum(qv[:2])
+    quien = f"{_e(rl)} +{a - b}" if a > b else f"{_e(rv)} +{b - a}" if b > a else "empatados"
+    return f'<div class="cq-pie">Al descanso: <b>{quien}</b> <em>({a}–{b})</em> · {a + b} pts entre ambos</div>'
+
+
 _MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 _H2H_MAX = 6   # partidos que se listan; el resumen usa todos los encontrados
 
@@ -2390,14 +2445,20 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
                 elif r["mejora"] <= -2:
                     t.append(f'se apaga en la 2.ª mitad ({r["mejora"]:+.1f})')
             return f'<div><b>{_e(ab)}</b> {_e(", ".join(t)).replace("-", "−")}</div>' if t else ""
-        bloques.append(
-            '<div class="cx-b"><div class="cx-h">🕐 Cuartos proyectados</div>'
-            '<div class="cx-q"><span></span><span class="h">1.º</span><span class="h">2.º</span><span class="h">3.º</span>'
-            '<span class="h">4.º</span><span class="h">TOTAL</span>'
-            + fila(rl, cq["ql"]) + fila(rv, cq["qv"]) + '</div>'
-            f'<div>1.ª mitad proyectada: <b>{mitad:.0f}</b> pts entre ambos '
-            f'<em>({sum(cq["ql"][:2]):.0f}–{sum(cq["qv"][:2]):.0f})</em></div>'
-            + rasgo(rl, cq["rl"]) + rasgo(rv, cq["rv"]) + '</div>')
+        ql, qv = [int(x) for x in cq["ql"]], [int(x) for x in cq["qv"]]
+        base = ('<div class="cq-tit"><span class="cq-pill">Escenario base</span><em>el desarrollo más probable</em></div>'
+                + _tabla_cuartos(rl, rv, ql, qv, ids, logos) + _pie_descanso(rl, rv, ql, qv)
+                + rasgo(rl, cq["rl"]) + rasgo(rv, cq["rv"]))
+        esc = _escenario_favorito(ql, qv)
+        alt = ""
+        if esc:
+            ql2, qv2, fav_local = esc
+            fav = rl if fav_local else rv
+            alt = (f'<div class="cq-tit"><span class="cq-pill alt">Si {_e(fav)} arranca fuerte</span></div>'
+                   + _tabla_cuartos(rl, rv, ql2, qv2, ids, logos, "alt") + _pie_descanso(rl, rv, ql2, qv2)
+                   + '<div class="cq-nota">Cada cuarto suma los mismos puntos y el marcador final no cambia: solo cambia quién '
+                     'domina y cuándo. Sirve para pensar en las líneas de la 1.ª mitad.</div>')
+        bloques.append('<div class="cx-b cq"><div class="cx-h">🕐 Cuartos proyectados</div>' + base + alt + '</div>')
 
     # 9. línea contra el historial
     hl, hv = pr.get("hist_l"), pr.get("hist_v")
