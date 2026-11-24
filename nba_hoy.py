@@ -2752,7 +2752,7 @@ def _html_emparejamientos(rl, rv, prof, ids=None, logos=None) -> str:
         txt = f'{ab_def} concede {x:.1f} pts a {grupo.lower()} ({_sg(d)} vs {ab_otro})'
         return (f'<span class="em-t {"ok" if d > 0 else "mal"}" title="{_e(txt)}">'
                 f'{"Defensa rival permisiva" if d > 0 else "Defensa rival cerrada"} {_sg(d)} pts</span>'
-                f'<span class="em-s">{"Puede hacerle más puntos a esta defensa" if d > 0 else "Le costará hacerle puntos a esta defensa"}</span>')
+                f'<span class="em-s">{"Pueden hacerle más pts a esta defensa" if d > 0 else "Le costará hacerle pts a la defensa rival"}</span>')
 
     def lado(j, tag, der):
         alt = f'{j["alt"]} cm · ' if j.get("alt") else ""
