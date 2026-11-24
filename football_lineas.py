@@ -338,7 +338,10 @@ def _de_sede(d, sede):
 
 
 def _ventana(t, equipo, n, rival=None, sede=None):
-    """Últimos n partidos del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más reciente."""
+    """Últimos n partidos del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más reciente.
+    Sin tabla (t=None, p. ej. equipos de ligas distintas) no hay partidos."""
+    if t is None:
+        return pd.DataFrame()
     d = t[t.Equipo == equipo]
     if rival:
         d = d[d.Rival == rival]
@@ -1458,6 +1461,96 @@ def _bajas_de(liga_espn, eq):
         return None
 
 
+SIN_VISITANTE = "— Sin equipo visitante —"
+
+
+def _hilo_con_ctx():
+    """Función para `initializer` de un ThreadPoolExecutor: el hilo hereda el contexto de Streamlit (así las funciones con caché
+    funcionan sin avisos). None si no se puede."""
+    try:
+        from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
+        ctx = get_script_run_ctx()
+    except Exception:  # noqa: BLE001
+        return None
+    if ctx is None:
+        return None
+    return lambda: add_script_run_ctx(threading.current_thread(), ctx)
+
+
+def _equipos_de(clave, lg):
+    """Equipos de una liga o de las selecciones, con escudo/bandera: [{id, nombre, abbr, logo, color, espn_id}]."""
+    t = lg.t
+    nombres = tuple(sorted(t.Equipo.unique()))
+    if lg.codigo == "INT":
+        return _equipos_selecciones(nombres)
+    todos = _equipos_liga(nombres, ESPN_LIGA.get(clave))
+    # los equipos de la temporada más reciente cargada (los que se pueden querer analizar hoy)
+    actuales = set(t.loc[t.Temporada == t.loc[t.Date.idxmax(), "Temporada"], "Equipo"])
+    return [e for e in todos if e["nombre"] in actuales] if len(actuales) >= 4 else todos
+
+
+def _catalogo(unis, actual):
+    """(lista con TODOS los equipos y selecciones, {liga: contexto}). Cada equipo lleva `_u` (su liga), `_etq` (texto del buscador)
+    y `_nacional`. Los de la liga elegida van primero y conservan su id (la pestaña Próximos los usa); el resto recibe un id único."""
+    claves = list(unis)
+
+    def uno(c):
+        try:
+            return _equipos_de(c, unis[c])
+        except Exception:  # noqa: BLE001
+            return []
+    with ThreadPoolExecutor(8, initializer=_hilo_con_ctx()) as ex:
+        listas = dict(zip(claves, ex.map(uno, claves)))
+    todos, vistos, ctxs = [], set(), {}
+    for c in ([actual] if actual in unis else []) + [c for c in claves if c != actual]:
+        lg, nacional = unis[c], unis[c].codigo == "INT"
+        ctxs[c] = {"t": lg.t, "nacional": nacional, "liga_espn": None if nacional else ESPN_LIGA.get(c), "equipos": []}
+        for e in listas[c]:
+            e = dict(e)
+            while e["id"] in vistos:
+                e["id"] += "x"
+            vistos.add(e["id"])
+            e["_u"], e["_nacional"] = c, nacional
+            e["_etq"] = f"{e['nombre']} — " + ("Selección nacional" if nacional else c)
+            todos.append(e)
+            ctxs[c]["equipos"].append(e)
+    return todos, ctxs
+
+
+def _elegir_equipo(clave_id, widget):
+    """Callback de los buscadores: lo elegido pasa a ser el equipo local (fe_a) o visitante (fe_b)."""
+    ss = st.session_state
+    ss[clave_id] = ss.get("ff_mapa", {}).get(ss.get(widget))   # None = «sin visitante»
+
+
+def _buscadores(todos, actual):
+    """Dos buscadores («Equipo local» y «Equipo visitante») con todos los clubes y selecciones. Devuelve por_id."""
+    ss = st.session_state
+    por_id = {e["id"]: e for e in todos}
+    primero = next((e["id"] for e in todos if e["_u"] == actual), todos[0]["id"])
+    ss.setdefault("fe_a", primero)
+    ss.setdefault("fe_b", None)
+    if ss["fe_a"] not in por_id:   # p. ej. quedó guardado un equipo de otra liga o de la NBA
+        ss["fe_a"] = primero
+    local = por_id[ss["fe_a"]]
+    b = por_id.get(ss["fe_b"])
+    if b is None or b["id"] == local["id"] or b["_nacional"] != local["_nacional"]:   # no se mezclan clubes con selecciones
+        ss["fe_b"] = None
+    ss["ff_mapa"] = {e["_etq"]: e["id"] for e in todos}
+    etq_de = {e["id"]: e["_etq"] for e in todos}
+    opciones_b = [SIN_VISITANTE] + [e["_etq"] for e in todos if e["_nacional"] == local["_nacional"] and e["id"] != local["id"]]
+    for clave_id, widget, defecto in (("fe_a", "ff_local", None), ("fe_b", "ff_visita", SIN_VISITANTE)):
+        etq = etq_de.get(ss[clave_id], defecto)
+        if ss.get(widget) != etq:   # lo que manda es fe_a / fe_b (los cambia el callback o la pestaña Próximos)
+            ss[widget] = etq
+    c1, c2 = st.columns(2)
+    c1.selectbox("Equipo local", [e["_etq"] for e in todos], key="ff_local", on_change=_elegir_equipo, args=("fe_a", "ff_local"),
+                 help="Escribe el nombre para buscar entre todos los clubes de las ligas y las selecciones nacionales.")
+    c2.selectbox("Equipo visitante (opcional, para comparar)", opciones_b, key="ff_visita", on_change=_elegir_equipo,
+                 args=("fe_b", "ff_visita"), help="Si el local es un club, aquí salen los demás clubes; si es una selección, las demás selecciones.")
+    return por_id
+
+
 def render(liga, comparativa, jugador=False):
     """`liga` = la Liga cargada por football.py. `comparativa` = football._comparativa (tabla de promedios A vs B).
     `jugador=True` muestra la pantalla de un jugador en vez de la de equipos (ver render_jugador)."""
@@ -1470,67 +1563,29 @@ def render(liga, comparativa, jugador=False):
         st.title("🎯 Líneas de equipos")
         st.caption("Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos 5 a 25 partidos "
                    "o en sus enfrentamientos directos.")
-    t = liga.t
-    nacional = liga.codigo == "INT"   # selecciones nacionales (ver football._cargar_selecciones)
-    nombres = tuple(sorted(t.Equipo.unique()))
-    todos = _equipos_selecciones(nombres) if nacional else _equipos_liga(nombres, ESPN_LIGA.get(st.session_state.get("f_liga")))
+    actual = st.session_state.get("f_liga")
+    with st.spinner("Cargando equipos y selecciones de todas las ligas..."):
+        try:
+            import football as _fb   # aquí dentro: football importa football_lineas
+            unis = _fb.universos(actual, liga)
+        except Exception:  # noqa: BLE001
+            unis = {actual: liga}
+        todos, ctxs = _catalogo(unis, actual)
+    if not todos:
+        st.error("No se pudo cargar ningún equipo.")
+        return
     abbr = {e["nombre"]: e["abbr"] for e in todos}
-    por_todos = {e["id"]: e for e in todos}
-    diag.marca("Lista de equipos")
-    if nacional:
-        # TODAS las selecciones con partidos en el periodo, separadas por confederación (más fuertes primero, por Elo)
-        por_nombre = {e["nombre"]: e for e in todos}
-        region = t.drop_duplicates("Equipo").set_index("Equipo")["Conf"].to_dict() if "Conf" in t.columns else {}
-        region = {n: (region.get(n) if isinstance(region.get(n), str) else confederaciones.OTRAS) for n in por_nombre}
-        elo = lambda n: -liga.rat.get(n, 1500.0)   # noqa: E731
-        cuenta = t.groupby("Equipo").size()
-        por_region = {r: [por_nombre[n] for n in sorted((n for n in por_nombre if region[n] == r), key=elo)] for r in confederaciones.ORDEN}
-        mejores = sorted((n for n in cuenta.index if cuenta[n] >= 3), key=elo)[:TOP_ELO]
-        por_region = {MEJORES: [por_nombre[n] for n in mejores] or todos[:TOP_ELO], **{r: v for r, v in por_region.items() if v}}
-        por_id = por_todos   # el equipo elegido puede estar en otra región distinta de la que se ve
-        equipos = por_region[MEJORES]
-    else:
-        # Escudos: los equipos de la temporada más reciente cargada (los que se pueden querer analizar hoy)
-        ultima = t.loc[t.Date.idxmax(), "Temporada"]
-        actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
-        equipos = [e for e in todos if e["nombre"] in actuales] if len(actuales) >= 4 else todos
-        por_id = {e["id"]: e for e in equipos}
-
-    st.session_state.setdefault("fe_a", equipos[0]["id"])
-    st.session_state.setdefault("fe_b", None)
-    if st.session_state["fe_a"] not in por_id:   # p. ej. quedó guardado un equipo de otra liga o de la NBA
-        st.session_state["fe_a"] = equipos[0]["id"]
-    if st.session_state["fe_b"] not in por_id:
-        st.session_state["fe_b"] = None
-    if nacional:
-        # cada equipo tiene su propia región: se puede comparar, p. ej., Chile (Sudamérica) contra España (Europa)
-        en_mejores = {e["id"] for e in por_region[MEJORES]}
-        for lado in ("a", "b"):
-            clave_r, elegido = f"ff_conf_{lado}", st.session_state.get(f"fe_{lado}")
-            if st.session_state.get(clave_r) not in por_region:   # primera vez, o esa región ya no tiene equipos con los filtros actuales
-                st.session_state[clave_r] = (region.get(por_id[elegido]["nombre"]) if elegido in por_id and elegido not in en_mejores
-                                             else MEJORES)
-        lista = {}
-        for lado, titulo, kw in (("a", "Equipo A", {}),
-                                 ("b", "Equipo B (opcional, para comparar)", {"bloqueado": st.session_state["fe_a"], "con_ninguno": True})):
-            sel = st.radio(f"Región del {titulo.split(' (')[0]}", list(por_region), horizontal=True, key=f"ff_conf_{lado}",
-                           format_func=lambda r: r if r == MEJORES else f"{r} ({len(por_region[r])})")
-            lista[lado] = por_region[sel]
-            fe._fila_escudos(titulo, f"fe_{lado}", lista[lado], por_id, **kw)
-        st.markdown(_css_escudos(lista["a"] + lista["b"]), unsafe_allow_html=True)
-        ids = {e["nombre"]: e["id"] for e in todos}
-        with st.expander("🔎 Buscar un país por nombre"):
-            o1, o2 = st.columns(2)
-            o1.selectbox("Equipo A", ["—"] + list(ids), key="ff_otro_a", on_change=_elegir_otro, args=("fe_a", "ff_otro_a", ids, region))
-            o2.selectbox("Equipo B (opcional)", ["—"] + list(ids), key="ff_otro_b", on_change=_elegir_otro, args=("fe_b", "ff_otro_b", ids, region))
-    else:
-        st.markdown(_css_escudos(equipos), unsafe_allow_html=True)
-        fe._fila_escudos("Equipo A", "fe_a", equipos, por_id)
-        fe._fila_escudos("Equipo B (opcional, para comparar)", "fe_b", equipos, por_id,
-                         bloqueado=st.session_state["fe_a"], con_ninguno=True)
-    diag.marca("Filas de escudos")
+    diag.marca("Lista de equipos (todas las ligas y selecciones)")
+    st.markdown(_css_escudos([]), unsafe_allow_html=True)   # estilos base de las tarjetas
+    por_id = _buscadores(todos, actual)
+    diag.marca("Buscadores de equipos")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
     eq_a, eq_b = por_id[ida], (por_id[idb] if idb else None)
+    ctx_a, ctx_b = ctxs[eq_a["_u"]], (ctxs[eq_b["_u"]] if eq_b else None)
+    nacional = ctx_a["nacional"]                      # los dos son del mismo tipo (clubes o selecciones)
+    misma = eq_b is None or eq_a["_u"] == eq_b["_u"]   # mismo campeonato: solo así hay enfrentamientos directos en la tabla
+    t = ctx_a["t"]
+    t_h2h = t if misma else None
     grupos_f = {k: v for k, v in MERCADOS_F.items() if not nacional or k in GRUPOS_SELECCIONES}
     grupo = st.radio("Tipo de mercado", list(grupos_f), horizontal=True, key="ff_grupo_mercado_sel" if nacional else "ff_grupo_mercado",
                      label_visibility="collapsed")
@@ -1538,7 +1593,7 @@ def render(liga, comparativa, jugador=False):
     if st.session_state.get(f"ff_mercado_{grupo}") not in opciones_m:
         st.session_state.pop(f"ff_mercado_{grupo}", None)
     mercado = st.selectbox("Mercado", opciones_m, key=f"ff_mercado_{grupo}")
-    ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb else [])
+    ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb and misma else [])
     ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="ff_ventana",
                        format_func=lambda v: "⚔️ Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
     h2h = ventana == "h2h"
@@ -1553,14 +1608,14 @@ def render(liga, comparativa, jugador=False):
 
     diag.marca("Mercado, ventana y sede")
     n = 25 if h2h else ventana
-    liga_espn = None if nacional else ESPN_LIGA.get(st.session_state.get("f_liga"))
     espn_ok = False
 
     def recientes(eq, k, sede=None):
         nonlocal espn_ok
-        if nacional:
-            return _ventana(t, eq["nombre"], k, sede=sede)
-        d, ok = _recientes(t, eq, k, liga_espn, sede)
+        cx = ctxs[eq["_u"]]   # cada equipo usa los datos y la liga de ESPN de SU campeonato
+        if cx["nacional"]:
+            return _ventana(cx["t"], eq["nombre"], k, sede=sede)
+        d, ok = _recientes(cx["t"], eq, k, cx["liga_espn"], sede)
         espn_ok = espn_ok or ok
         return d
 
@@ -1573,16 +1628,16 @@ def render(liga, comparativa, jugador=False):
             da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
             db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
     diag.marca("Partidos recientes (ESPN o caché)")
-    diag.nota("Ajustes", f"liga ESPN = {liga_espn} · ventana = {ventana} · sede A = {sede_a} · ESPN respondió = {espn_ok}")
+    diag.nota("Ajustes", f"liga ESPN = {ctx_a['liga_espn']} · ventana = {ventana} · sede A = {sede_a} · ESPN respondió = {espn_ok}")
     diag.nota(f"Equipo A ({eq_a['nombre']})", diag.resumen(da))
     if idb:
         diag.nota(f"Equipo B ({eq_b['nombre']})", diag.resumen(db))
-    if liga_espn and not nacional:
-        _precargar_liga(equipos, liga_espn)   # todos los equipos de la liga, en segundo plano: elegir otro escudo es instantáneo
-    if liga_espn and not nacional and not h2h:   # con la pantalla ya servida, se adelanta el resto de ventanas (5…25) en segundo plano
-        for eq_ in (eq_a, eq_b):
-            if eq_:
-                fr.precalentar(eq_.get("espn_id"), eq_["nombre"], liga_espn)
+    for eq_ in (eq_a, eq_b):   # con la pantalla ya servida, se adelanta en segundo plano lo que se pedirá después
+        cx = ctxs[eq_["_u"]] if eq_ else None
+        if cx and cx["liga_espn"]:
+            _precargar_liga(cx["equipos"], cx["liga_espn"])   # todos los equipos de esa liga: elegir otro equipo es instantáneo
+            if not h2h:
+                fr.precalentar(eq_.get("espn_id"), eq_["nombre"], cx["liga_espn"])   # y el resto de ventanas (5…25)
     sa, sb = _serie(da, abbr), (_serie(db, abbr) if idb else [])
     diag.marca("Preparar series")
     if not sa:
@@ -1637,21 +1692,24 @@ def render(liga, comparativa, jugador=False):
     linea_b = -linea if modo == "handicap" else linea   # solo el hándicap se invierte para el Equipo B
     cards = [(eq_a, sa, linea, sede_a, (eq_b, sb) if idb else None)] + ([(eq_b, sb, linea_b, sede_b, (eq_a, sa))] if idb else [])
     st.markdown(football_tarjeta.CSS, unsafe_allow_html=True)   # estilo de la tarjeta (una sola vez por pantalla)
-    proximos = {} if h2h else _proximos_de(liga_espn, [eq_a, eq_b])
+    proximos = {}
+    if not h2h:
+        for u in dict.fromkeys(e["_u"] for e in (eq_a, eq_b) if e):
+            proximos.update(_proximos_de(ctxs[u]["liga_espn"], [e for e in (eq_a, eq_b) if e and e["_u"] == u]))
     for col, (eq, serie, ln, sede, rival) in zip(st.columns(len(cards)), cards):
         umbral = -ln if modo == "handicap" else abs(ln)
         # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
         etiqueta = mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
         try:
             html = football_tarjeta.tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h, rival=None if h2h else rival,
-                                            bajas=_bajas_de(liga_espn, eq), proximo=proximos.get(eq["id"]))
+                                            bajas=_bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximo=proximos.get(eq["id"]))
         except Exception as e:  # noqa: BLE001  (un dato raro no debe dejar la pantalla sin análisis)
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
             col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)
             continue
         col.markdown(html, unsafe_allow_html=True)
 
-    _boton_auto(eq_a, eq_b, grupos_f, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t, abbr)
+    _boton_auto(eq_a, eq_b, grupos_f, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t_h2h, abbr)
 
     if idb:
         st.markdown("#### Comparativa")
@@ -1662,8 +1720,8 @@ def render(liga, comparativa, jugador=False):
             n_rec = ventana if isinstance(ventana, int) else 10
             ra = sa if not h2h else _serie(recientes(eq_a, n_rec, sede_a), abbr)
             rb = sb if not h2h else _serie(recientes(eq_b, n_rec, sede_b), abbr)
-            ha = sa if h2h else _serie(_ventana(t, eq_a["nombre"], 25, eq_b["nombre"]), abbr)
-            hb = sb if h2h else _serie(_ventana(t, eq_b["nombre"], 25, eq_a["nombre"]), abbr)
+            ha = sa if h2h else _serie(_ventana(t_h2h, eq_a["nombre"], 25, eq_b["nombre"]), abbr)
+            hb = sb if h2h else _serie(_ventana(t_h2h, eq_b["nombre"], 25, eq_a["nombre"]), abbr)
         if ra and rb:
             _seccion_racha(eq_a, eq_b, ra, rb, ha, hb)
     st.caption("La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "

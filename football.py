@@ -499,6 +499,44 @@ def _liga_america(liga_n, temps):
     return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
 
 
+def _liga_defecto(clave):
+    """La liga (o las selecciones) con la configuración por defecto de la pantalla: temporada actual y anterior / últimos 3 años.
+    Es la misma que arma _cargar_liga, así comparten memoria. None si no se puede cargar."""
+    try:
+        if clave == SELECCIONES:
+            completo = _memo(("sel_raw",), 3600, lambda: (_bajar_selecciones(), True), viejo=False)
+            if completo.empty:
+                return None
+            anios = sorted(completo["Temporada"].unique(), reverse=True)
+            hoy = pd.Timestamp.today().year
+            temps = [a for a in (str(hoy), str(hoy - 1), str(hoy - 2)) if a in anios] or anios[:3]
+            df = completo[completo["Temporada"].isin(temps)].reset_index(drop=True)
+            if df.empty:
+                return None
+            rat, hist = _memo(("sel_elo",), 3600, lambda: (_elo(completo, 30.0, 100.0, 0.0), True))
+            return _memo(("sel", tuple(temps), "Todos"), 3600, lambda: (Liga(df, partidos_por_equipo(df), rat, hist, "INT"), True))
+        if clave in LIGAS_AMERICA:
+            base = _america_df(LIGAS_AMERICA[clave])
+            if base is None or base.empty:
+                return None
+            return _liga_america(clave, tuple(sorted(base["Temporada"].unique(), reverse=True)[:2]))[0]
+        return _liga_europa(clave, tuple(_temporadas_por_defecto()))[0]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def universos(actual_clave=None, actual_liga=None):
+    """{nombre de liga: Liga} de TODAS las ligas y de las selecciones que se puedan cargar, en el orden del selector.
+    Se cargan a la vez y quedan en memoria; la liga que el usuario tiene elegida entra con sus propios filtros."""
+    claves = list(LIGAS) + list(LIGAS_AMERICA) + [SELECCIONES]
+
+    def cargar(c):
+        return actual_liga if (c == actual_clave and actual_liga is not None) else _liga_defecto(c)
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(cargar, claves))
+    return {c: lg for c, lg in zip(claves, res) if lg is not None}
+
+
 def _cargar_liga():
     """Selector de liga y temporadas dentro de la página (ya no en el menú lateral) + carga de datos.
     Devuelve Liga o None si falla."""
@@ -595,6 +633,11 @@ def _calentar_una(liga_n, a_fondo):
 def _calentar_arranque():
     time.sleep(3)   # deja que termine de cargar la primera pantalla
     primera = True
+    try:   # catálogo de TODOS los equipos y selecciones (lo usan los buscadores de Líneas)
+        import football_lineas as fl
+        fl._catalogo(universos(next(iter(LIGAS)), None), next(iter(LIGAS)))
+    except Exception:  # noqa: BLE001
+        pass
     while True:
         for i, liga_n in enumerate(LIGAS):
             if i and not primera:
