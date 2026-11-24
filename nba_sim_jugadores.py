@@ -521,7 +521,7 @@ def _celda(e, top, linea=None) -> str:
     rango = f"{lo:.0f}–{hi:.0f}" if round(lo) != round(hi) else f"{lo:.0f}"
     ln = ""
     if linea is not None:
-        ln = f'<i class="sj-ln {"si" if mu > linea else "no"}">🎯 línea {linea:.1f} {"✓" if mu > linea else "✗"}</i>'
+        ln = f'<i class="sj-ln {"si" if mu > linea else "no"}">🎯 {linea:.1f} {"✓" if mu > linea else "✗"}</i>'
     return f'<td class="sj-v{" top" if top else ""}{" sj-pkc" if linea is not None else ""}"><b>{mu:.0f}</b><small>{rango}</small>{ln}</td>'
 
 
@@ -530,12 +530,12 @@ def _celda_tiro(t, linea=None, ini=False) -> str:
     cls = "sj-sh" + (" ini" if ini else "") + (" sj-pkc" if linea is not None else "")
     if not t or not t[1]:
         if t and linea is not None:
-            return f'<td class="{cls}"><b>{t[0]}<i>/</i>{t[1]}</b><small>—</small><i class="sj-ln no">🎯 línea {linea:.1f} ✗</i></td>'
+            return f'<td class="{cls}"><b>{t[0]}<i>/</i>{t[1]}</b><small>—</small><i class="sj-ln no">🎯 {linea:.1f} ✗</i></td>'
         return f'<td class="{cls} vac"><b>{t[0]}<i>/</i>{t[1]}</b><small>—</small></td>' if t else f'<td class="{cls} vac">—</td>'
     m, a = t
     ln = ""
     if linea is not None:
-        ln = f'<i class="sj-ln {"si" if m > linea else "no"}">🎯 línea {linea:.1f} {"✓" if m > linea else "✗"}</i>'
+        ln = f'<i class="sj-ln {"si" if m > linea else "no"}">🎯 {linea:.1f} {"✓" if m > linea else "✗"}</i>'
     return f'<td class="{cls}"><b>{m}<i>/</i>{a}</b><small>{m / a:.0%}</small>{ln}</td>'
 
 
@@ -690,16 +690,16 @@ CSS = """
 .sj-fu em{font-style:normal;opacity:.8}
 .sj-fu.sj-ok{color:#1e3a8a;background:#eff6ff;border-color:#bfdbfe}
 .sj-w{overflow-x:auto;border-top:1px solid #e2e8f0}
-.sj-t{width:100%;min-width:1000px;border-collapse:separate;border-spacing:0;font-size:.74rem;font-variant-numeric:tabular-nums;color:#334155}
-.sj-t th{padding:8px 6px;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:.6rem;font-weight:800;letter-spacing:.07em;
+.sj-t{width:100%;min-width:0;table-layout:auto;border-collapse:separate;border-spacing:0;font-size:.72rem;font-variant-numeric:tabular-nums;color:#334155}
+.sj-t th{padding:8px 3px;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:.6rem;font-weight:800;letter-spacing:.07em;
   text-transform:uppercase;color:#475569;text-align:center;white-space:nowrap}
-.sj-t th.n,.sj-t td.n{text-align:left;padding-left:16px;min-width:230px;position:sticky;left:0;z-index:2;box-shadow:1px 0 0 #e2e8f0}
+.sj-t th.n,.sj-t td.n{text-align:left;padding-left:12px;padding-right:6px;width:26%;min-width:170px}
 .sj-t th.n{background:#f1f5f9}
 .sj-t td.n{background:#fff}
 .sj-t th.g{background:#e0e7ff;color:#3730a3;border-bottom:1px solid #c7d2fe}
 .sj-t th.g2{background:#fff1e0;color:#9a3412;border-bottom:1px solid #fed7aa}
 .sj-t th.ini,.sj-t td.ini{border-left:1px solid #cbd5e1}
-.sj-t td{padding:7px 6px;border-top:1px solid #eef2f7;text-align:center;vertical-align:middle;background:#fff}
+.sj-t td{padding:7px 3px;border-top:1px solid #eef2f7;text-align:center;vertical-align:middle;background:#fff}
 .sj-t tr.ban td,.sj-t tr.ban td.n{background:#fbfcfe}
 .sj-t tbody tr:hover td{background:#f5f7ff}
 .sj-t tbody tr:hover td.n{background:#f5f7ff}
@@ -726,8 +726,8 @@ CSS = """
 .sj-sh.vac,.sj-sh.vac b{color:#cbd5e1}
 .sj-t td.sj-v.top{background:#eef2ff}
 .sj-t td.sj-v.top b{color:#3730a3}
-.sj-qc span{display:inline-block;min-width:28px;padding:3px 0;border-radius:6px;font-size:.68rem;font-weight:700;color:#1e1b4b}
-.sj-pk{align-self:flex-start;padding:1px 8px;border-radius:8px;font-size:.62rem;font-weight:700;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;white-space:nowrap}
+.sj-qc span{display:inline-block;min-width:24px;padding:3px 0;border-radius:6px;font-size:.68rem;font-weight:700;color:#1e1b4b}
+.sj-pk{align-self:flex-start;padding:1px 8px;border-radius:8px;font-size:.62rem;font-weight:700;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;white-space:normal;line-height:1.35}
 .sj-pk em{font-style:normal;font-weight:600;opacity:.75}
 .sj-pk.g{background:#ecfdf5;border-color:#86efac;color:#047857}
 .sj-pk.a{background:#fffbeb;border-color:#fde68a;color:#b45309}
