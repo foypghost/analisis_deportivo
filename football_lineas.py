@@ -22,6 +22,7 @@ from statistics import mean, median
 import pandas as pd
 import streamlit as st
 
+import diag
 import estilos
 import confederaciones
 import ficha_equipos as fe
@@ -1475,6 +1476,7 @@ def render(liga, comparativa, jugador=False):
     todos = _equipos_selecciones(nombres) if nacional else _equipos_liga(nombres, ESPN_LIGA.get(st.session_state.get("f_liga")))
     abbr = {e["nombre"]: e["abbr"] for e in todos}
     por_todos = {e["id"]: e for e in todos}
+    diag.marca("Lista de equipos")
     if nacional:
         # TODAS las selecciones con partidos en el periodo, separadas por confederación (más fuertes primero, por Elo)
         por_nombre = {e["nombre"]: e for e in todos}
@@ -1526,6 +1528,7 @@ def render(liga, comparativa, jugador=False):
         fe._fila_escudos("Equipo A", "fe_a", equipos, por_id)
         fe._fila_escudos("Equipo B (opcional, para comparar)", "fe_b", equipos, por_id,
                          bloqueado=st.session_state["fe_a"], con_ninguno=True)
+    diag.marca("Filas de escudos")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
     eq_a, eq_b = por_id[ida], (por_id[idb] if idb else None)
     grupos_f = {k: v for k, v in MERCADOS_F.items() if not nacional or k in GRUPOS_SELECCIONES}
@@ -1548,6 +1551,7 @@ def render(liga, comparativa, jugador=False):
                                     help="Filtra los partidos analizados: por ejemplo, cómo rinde un equipo solo cuando juega en casa. "
                                          "Se toman los últimos N de esa sede (sin los de cancha neutral).")]
 
+    diag.marca("Mercado, ventana y sede")
     n = 25 if h2h else ventana
     liga_espn = None if nacional else ESPN_LIGA.get(st.session_state.get("f_liga"))
     espn_ok = False
@@ -1568,6 +1572,11 @@ def render(liga, comparativa, jugador=False):
         else:
             da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
             db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
+    diag.marca("Partidos recientes (ESPN o caché)")
+    diag.nota("Ajustes", f"liga ESPN = {liga_espn} · ventana = {ventana} · sede A = {sede_a} · ESPN respondió = {espn_ok}")
+    diag.nota(f"Equipo A ({eq_a['nombre']})", diag.resumen(da))
+    if idb:
+        diag.nota(f"Equipo B ({eq_b['nombre']})", diag.resumen(db))
     if liga_espn and not nacional:
         _precargar_liga(equipos, liga_espn)   # todos los equipos de la liga, en segundo plano: elegir otro escudo es instantáneo
     if liga_espn and not nacional and not h2h:   # con la pantalla ya servida, se adelanta el resto de ventanas (5…25) en segundo plano
@@ -1575,6 +1584,7 @@ def render(liga, comparativa, jugador=False):
             if eq_:
                 fr.precalentar(eq_.get("espn_id"), eq_["nombre"], liga_espn)
     sa, sb = _serie(da, abbr), (_serie(db, abbr) if idb else [])
+    diag.marca("Preparar series")
     if not sa:
         if h2h:
             st.info("Estos equipos no se enfrentan en el periodo cargado. Amplía las temporadas o los años arriba.")

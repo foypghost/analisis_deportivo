@@ -508,7 +508,9 @@ def _cargar_liga():
 
 
 def render():
+    import diag
     import football_lineas  # aquí dentro para no crear una importación circular
+    diag.iniciar()
     football_lineas.fondo_futbol()   # fondo de cancha animado y botones sólidos
     pulido.cabecera("Fútbol", "Ligas y selecciones")
     if st.session_state.pop("f_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
@@ -523,9 +525,15 @@ def render():
         st.session_state.pop(f"f_vista_{grupo}", None)
     nombre = st.radio("Vista", list(VISTAS[grupo]), horizontal=True, label_visibility="collapsed", key=f"f_vista_{grupo}")
     st.divider()
+    diag.marca("Cabecera, fondo y selector de vista")
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas
         VISTAS[grupo][nombre](None)
+        diag.marca("Buscador de jugadores")
+        diag.panel()
         return
     liga = _cargar_liga()
+    diag.marca("Cargar liga y temporadas (datos + Elo)")
     if liga is not None:
         VISTAS[grupo][nombre](liga)
+        diag.marca("Tarjetas, líneas y gráficos")
+    diag.panel()
