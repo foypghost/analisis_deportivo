@@ -2795,8 +2795,7 @@ def _html_pron(j, pr, logos=None) -> str:
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
         tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{esc(lec["pick"])} {lec["pick_v"]:+g}',
-                      f'{lec["p"]:.0%} de probabilidad<br>'
-                      f'{esc(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'
+                      f'{lec["p"]:.0%} de probabilidad'
                       + _txt_cuota((cu.get("sp") or {}).get("local" if lec["pick"] == rl else "visita"), lec["p"])))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
