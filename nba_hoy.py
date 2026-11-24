@@ -2868,7 +2868,7 @@ def _linea_prox(j, pr=None) -> str:
         if m:
             ab, v = m.group(1), float(m.group(2))
             if v < 0:
-                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>(favorito)</em>")
+                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>(favorito de las casas)</em>")
             elif v > 0:
                 filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b>")
             else:
@@ -2877,6 +2877,15 @@ def _linea_prox(j, pr=None) -> str:
             filas.append("🎯 Hándicap <b>parejo</b> <em>(sin favorito)</em>")
         else:
             filas.append(f"🎯 Hándicap <b>{_e(txt)}</b>")
+    if pr:        # lo que proyecta el modelo, aparte de lo que piensan las casas (pueden no coincidir)
+        rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
+        gana_l = pr["margen"] >= 0
+        pl_, pv_ = round(pr["pts_l"]), round(pr["pts_v"])
+        if pl_ == pv_:
+            pl_, pv_ = (pl_ + 1, pv_) if gana_l else (pl_, pv_ + 1)
+        gan, per = (rl_, rv_) if gana_l else (rv_, rl_)
+        pg, pp = (pl_, pv_) if gana_l else (pv_, pl_)
+        filas.append(f'📊 Nuestro pronóstico: gana <b>{_e(gan)}</b> <em>({_e(gan)} {pg} - {_e(per)} {pp})</em>')
     lec = _lectura_handicap(pr, j) if pr else None
     if lec:       # el pick del hándicap: puede ser el underdog (+) o el favorito (−)
         filas.append(f'Pick <b class="{"px-mas" if lec["dog_pick"] else ""}">{_e(lec["pick"])} {lec["pick_v"]:+g}</b> '
@@ -2894,7 +2903,7 @@ def _linea_prox(j, pr=None) -> str:
         rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
         filas.append(f'💵 Cuota para ganar <b>{_e(rl_)} {ml["local"]:.2f}</b> · <b>{_e(rv_)} {ml["visita"]:.2f}</b>')
     if pr and (pr.get("p_sorpresa") or 0) >= _P_SORPRESA_ALERTA:
-        filas.append(f'<b class="px-menos">⚠ Sorpresa posible:</b> {_e(pr["dog_ab"])} gana {pr["p_sorpresa"]:.0%}')
+        filas.append(f'<b class="px-menos">⚠ Sorpresa posible:</b> {_e(pr["dog_ab"])} gana {pr["p_sorpresa"]:.0%} <em>(contra las casas)</em>')
     return "".join(f"<span>{f}</span>" for f in filas) or "<span><em>sin línea aún</em></span>"
 
 
