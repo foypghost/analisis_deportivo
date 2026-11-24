@@ -291,7 +291,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 [class*="st-key-nba_prox_fila_"] button{min-height:1.9rem !important;padding:0 .5rem !important;font-size:.78rem !important;
   border-radius:9px !important;box-shadow:none !important}
 .px{display:flex;align-items:center;gap:14px;min-height:58px;color:#1e1b4b}
-.px-hora{flex:none;text-align:center;padding:7px 13px;margin-right:6px;border-radius:12px;background:linear-gradient(180deg,#f5f7ff,#e8ecff);
+.px-hora{flex:none;text-align:center;padding:7px 13px;margin-right:auto;border-radius:12px;background:linear-gradient(180deg,#f5f7ff,#e8ecff);
   border:1px solid #dde3ff;color:#3730a3;font-weight:800;font-size:.9rem;letter-spacing:.02em;font-variant-numeric:tabular-nums;
   box-shadow:0 1px 2px rgba(67,56,202,.10)}
 .px-eq{display:flex;align-items:center;gap:12px;flex:none;min-width:0}
@@ -304,7 +304,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px-eq b{font-size:1.08rem;font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .px-eq small{font-size:.6rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#7c8798}
 .px-eq.loc b{color:#312e81}
-.px-at{flex:none;margin:0 -4px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
+.px-at{flex:none;margin:0 6px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
   color:#94a3b8;font-weight:700;font-size:.66rem;letter-spacing:.12em;text-transform:uppercase}
 .px-lin{flex:none;margin-left:auto;display:flex;flex-direction:column;gap:3px;padding-left:18px;border-left:1px solid #e2e8f0;font-size:.74rem;line-height:1.3;color:#4b5563;text-align:right}
 .px-lin b{color:#111827}
@@ -3460,7 +3460,7 @@ def _css_fondos_juegos(juegos, logos) -> str:
 
 
 _CSS_VIVO = """
-.vv-est{flex:none;text-align:center;padding:7px 12px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:.72rem;
+.vv-est{flex:none;margin-right:auto;text-align:center;padding:7px 12px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-weight:800;font-size:.72rem;
   letter-spacing:.08em;line-height:1.35}
 .vv-est small{display:block;font-weight:600;letter-spacing:.02em;color:#7f1d1d;font-size:.72rem}
 .vv-pts{font-family:'Oswald',sans-serif;font-size:1.9rem;font-weight:600;color:#1e1b4b;min-width:2.2ch;text-align:center}
