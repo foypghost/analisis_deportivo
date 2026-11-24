@@ -663,6 +663,18 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fc-s .pf-sp{margin:0}
 .fc-nota{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9}
 @media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 62px 42px 58px}.fc-s,.fc-sp-h{display:none}}
+.vs-r{padding:10px 0;border-bottom:1px solid #f1f5f9}
+.vs-r:last-of-type{border-bottom:0}
+.vs-t{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.vs-c{padding:2px 9px;border-radius:999px;font-size:.64rem;letter-spacing:.02em;text-transform:none}
+.vs-c.ok{background:#dcfce7;color:#047857}.vs-c.med{background:#fef3c7;color:#b45309}
+.vs-g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vs-g>div{padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;flex-direction:column;gap:3px}
+.vs-g>div:last-child{background:#eef2ff;border-color:#c7d2fe}
+.vs-g small{font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.vs-e{display:inline-flex;align-items:center;gap:6px;margin-right:6px}
+.vs-v{font-size:.95rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.vs-l{margin-top:8px;padding:9px 12px;border-radius:10px;background:#f8fafc;font-size:.74rem;line-height:1.5;color:#475569}
 .pf-r{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto;gap:2px 10px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}
 .pf-r:last-child{border-bottom:0}
 .pf-n{font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2676,49 +2688,53 @@ def _perfil(serie, jug):
             "renidos": sum(abs(m) <= 5 for m in marg) / len(marg), "palizas": sum(abs(m) >= 15 for m in marg) / len(marg), "n": len(marg)}
 
 
-def _html_perfil(rl, rv, pl, pv, ids=None, logos=None) -> str:
-    """Tarjeta «Perfil del plantel»: por equipo, sus 3 anotadores (con rostro), cuánto pesan y qué tan regulares son."""
-    cuerpo, dep, irr, reg, prof = [], [], [], [], []
-    for ab, p in ((rl, pl), (rv, pv)):
-        cab = f'<div class="pp-cab">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b></div>'
-        if not p:
-            cuerpo.append(f'<div class="pp-eq">{cab}</div><div class="pf-s"><em>sin datos suficientes</em></div></div>')
-            continue
-        tid = (ids or {}).get(ab)
-        fotos = _fotos_plantel(tid) if tid else {}
-        jug = "".join(
-            f'<div class="pp-j">{_cara(n, fotos.get(normalizar(n)))}<b title="{_e(n)}">{_e(n.split()[-1])}</b><span>{pt:.1f} pts</span></div>'
-            for n, pt in p["top"])
-        tiles = "".join(f'<div><b>{v}</b><small>{t}</small></div>' for t, v in (
-            ("Banca", f'{p["banca"]:.0%}'), ("Margen ±", f'{p["sd"]:.1f}'), ("Reñidos", f'{p["renidos"]:.0%}'), ("Palizas", f'{p["palizas"]:.0%}')))
-        cuerpo.append(f'<div class="pp-eq">{cab}<span class="pp-pc"><b>{p["top3"]:.0%}</b> de los puntos en 3 jugadores</span></div>'
-                      f'<div class="pp-bar"><i style="width:{p["top3"] * 100:.0f}%"></i></div>'
-                      f'<div class="pp-js">{jug}</div><div class="pp-t">{tiles}</div></div>')
-        if p["top3"] >= 0.60:
-            dep.append(ab)
-        if p["sd"] >= 13:
-            irr.append(ab)
-        elif p["sd"] <= 9:
-            reg.append(ab)
-        if p["banca"] >= 0.36:
-            prof.append(ab)
-    nb = lambda l: " y ".join(f"<b>{_e(x)}</b>" for x in l)
-    lecturas = []
-    if dep:
-        lecturas.append(f"{nb(dep)} depende{'n' if len(dep) > 1 else ''} mucho de sus 3 anotadores")
-    if prof:
-        lecturas.append(f"{nb(prof)} tiene{'n' if len(prof) > 1 else ''} una banca que pesa")
-    if irr:
-        lecturas.append(f"{'Ambos son irregulares' if len(irr) == 2 else nb(irr) + ' es irregular'}: el hándicap es más arriesgado")
-    elif reg:
-        lecturas.append(f"{'Ambos son muy regulares' if len(reg) == 2 else nb(reg) + ' es muy regular'}")
-    lec = ('<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F9EC</span><div>' + ". ".join(lecturas) + ".</div></div>") if lecturas else ""
-    return ('<div class="cx-b pp"><div class="cx-h">\U0001F9EC Perfil del plantel <span class="h2-sub">dependencia y regularidad</span></div>'
-            + '<div class="pp-sec">'.join(["", *cuerpo]) + lec
-            + '<div class="h2-nota">Banca = jugadores de menos de 24 min · Margen ± = variación del resultado · Reñidos = decididos por 5 o menos · Palizas = 15 o más</div></div>')
+def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
+    """Casas de apuestas frente a nuestro pronóstico: quién gana, por cuánto y el total. Vacío si no hay líneas."""
+    def eq(ab):
+        return f'<span class="vs-e">{_img_escudo(ab, ids, logos, "s")}<b>{_e(ab)}</b></span>'
+
+    def fila(titulo, cas, nos, chip, tono):
+        return (f'<div class="vs-r"><div class="vs-t"><span>{titulo}</span><span class="vs-c {tono}">{chip}</span></div>'
+                f'<div class="vs-g"><div><small>Casas</small>{cas}</div><div><small>Nosotros</small>{nos}</div></div></div>')
+
+    filas, distinto, dif_m = [], None, None
+    ml = (j.get("cuotas") or {}).get("ml") or {}
+    if ml.get("local") and ml.get("visita"):
+        il, iv = 1 / ml["local"], 1 / ml["visita"]
+        p_cas_l = il / (il + iv)                       # probabilidad implícita sin el margen de la casa
+        p_nos_l = pr["p_local"]
+        w_cas, w_nos = (rl if p_cas_l >= .5 else rv), (rl if p_nos_l >= .5 else rv)
+        distinto = w_cas != w_nos
+        c = lambda w, p: f'{eq(w)}<span class="vs-v">{max(p, 1 - p):.0%}</span>'      # noqa: E731
+        filas.append(fila("Quién gana", c(w_cas, p_cas_l), c(w_nos, p_nos_l),
+                          "No coinciden" if distinto else "Coinciden", "med" if distinto else "ok"))
+    m = _RE_HANDICAP.match(str(j.get("linea_txt") or "").strip())
+    if m and m.group(1) in (rl, rv):
+        v = float(m.group(2))
+        mm = (-v if m.group(1) == rl else v)           # margen de las casas desde el punto de vista del local
+        dif_m = abs(pr["margen"] - mm)
+        por = lambda x: (f'{eq(rl if x >= 0 else rv)}<span class="vs-v">por {abs(x):.1f}</span>' if abs(x) >= .05   # noqa: E731
+                         else '<span class="vs-v">parejo</span>')
+        filas.append(fila("Ventaja", por(mm), por(pr["margen"]), f"{dif_m:.1f} pts de diferencia",
+                          "med" if dif_m >= 3 else "ok"))
+    lt = j.get("linea_total")
+    if lt:
+        d = pr["total"] - float(lt)
+        filas.append(fila("Total de puntos", f'<span class="vs-v">{float(lt):.1f}</span>',
+                          f'<span class="vs-v">{pr["total"]:.1f}</span>', _sg(d) + " pts", "med" if abs(d) >= 3 else "ok"))
+    if not filas:
+        return ""
+    if distinto:
+        lectura = "Las casas y nuestro pronóstico no eligen al mismo ganador: es la diferencia más importante para revisar."
+    elif dif_m is not None and dif_m >= 3:
+        lectura = "Coinciden en el ganador, pero ven la ventaja distinta. Cuanto mayor la diferencia, más riesgo hay."
+    else:
+        lectura = "Nuestro pronóstico está cerca de las casas: no hay una diferencia grande que aprovechar."
+    return ('<div class="cx-b"><div class="cx-h">\u2696\uFE0F Casas vs. nuestro pronóstico</div>'
+            + "".join(filas) + f'<div class="vs-l">{lectura}</div></div>')
 
 
-def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
+def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
 
@@ -2795,8 +2811,9 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
                       + filas)
         bloques.append(f'<div class="cx-b"><div class="cx-h">⚔️ Cara a cara</div>{cuerpo}</div>')
 
-    if pr.get("perfil_l") or pr.get("perfil_v"):
-        bloques.append(_html_perfil(rl, rv, pr.get("perfil_l"), pr.get("perfil_v"), ids, logos))
+    vs = _html_vs_casas(j, pr, rl, rv, ids, logos) if j else ""
+    if vs:
+        bloques.append(vs)
 
     bloques += _bloques_profundos(rl, rv, pr, ids, logos)
     if not bloques:
@@ -2879,7 +2896,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
-            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
 
