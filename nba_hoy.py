@@ -556,12 +556,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pp-t b{display:block;font-size:.76rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
 .pp-t small{display:block;margin-top:2px;font-size:.5rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#94a3b8}
 .h2x{margin-top:6px}
-.h2x-g{position:relative;display:flex;align-items:flex-end;gap:4px;height:62px;margin:4px 0 8px;padding:0 2px}
-.h2x-g i{flex:1;min-width:0;border-radius:4px 4px 0 0;background:#cbd5e1}.h2x-g i.alta{background:#818cf8}
-.h2x-l{position:absolute;left:0;right:0;border-top:1px dashed #64748b;pointer-events:none}
 .h2x-s{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .h2x-s div{padding:6px 4px;border-radius:9px;background:#f8fafc;border:1px solid #e8edf4;text-align:center;line-height:1.15}
 .h2x-s b{display:block;font-size:.95rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.h2x-s em{display:block;margin-top:2px;font-style:normal;font-size:.58rem;color:#94a3b8}
 .h2x-s small{display:block;margin-bottom:2px;font-size:.54rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -2305,36 +2303,34 @@ def _html_h2h(h2h, rl, rv, ids=None, logos=None):
 
 
 def _html_h2h_extra(h2h, rl, rv) -> str:
-    """Resumen bajo la lista del cara a cara: récord según la sede, racha actual y cómo fueron los totales de puntos."""
+    """Resumen bajo la lista del cara a cara, en cuatro recuadros: ventaja de local, racha, mayor victoria y partido más reñido."""
     n = len(h2h)
     if n < 3:
         return ""
-    # récord de cada equipo cuando juega en casa dentro de este cruce
-    en_casa_l = [x for x in h2h if x["sede"] == "home"]          # rl local
-    en_casa_v = [x for x in h2h if x["sede"] != "home"]          # rv local
-    gl_l = sum(x["pl"] > x["pv"] for x in en_casa_l)
-    gv_v = sum(x["pv"] > x["pl"] for x in en_casa_v)
-    sedes = ('<div class="h2x-s">'
-             f'<div><small>{_e(rl)} de local</small><b>{gl_l}–{len(en_casa_l) - gl_l}</b></div>'
-             f'<div><small>{_e(rv)} de local</small><b>{gv_v}–{len(en_casa_v) - gv_v}</b></div></div>')
-    # racha actual (el más reciente primero)
+
+    def fecha(x):
+        try:
+            d = date.fromisoformat(x["fecha"])
+            return f"{d.day} {_MESES[d.month - 1]} {str(d.year)[2:]}"
+        except Exception:  # noqa: BLE001
+            return x["fecha"]
+
+    local_gana = sum((x["pl"] > x["pv"]) == (x["sede"] == "home") for x in h2h)
     quien = rl if h2h[0]["pl"] > h2h[0]["pv"] else rv
     k = 0
     for x in h2h:
         if (rl if x["pl"] > x["pv"] else rv) != quien:
             break
         k += 1
-    racha = f'<span>Racha: <b>{_e(quien)}</b> gana {k} seguido{"s" if k != 1 else ""}</span>' if k >= 2 else ""
-    # totales de puntos de cada cruce, del más antiguo al más reciente
-    tots = [x["pl"] + x["pv"] for x in reversed(h2h)][-14:]
-    prom, mx, mn = sum(tots) / len(tots), max(tots), min(tots)
-    lo, hi = min(tots) - 10, max(tots)
-    barras = "".join(f'<i class="{"alta" if t >= prom else ""}" title="{t} pts" style="height:{max(10, (t - lo) / max(hi - lo, 1) * 100):.0f}%"></i>' for t in tots)
-    corte = (prom - lo) / max(hi - lo, 1) * 100
-    return (f'<div class="h2x"><div class="h2-temp"><span>Totales del cruce</span></div>'
-            f'<div class="h2x-g"><div class="h2x-l" style="bottom:{corte:.0f}%"></div>{barras}</div>'
-            f'<div class="h2-chips"><span>Promedio <b>{prom:.0f}</b></span><span>Máx <b>{mx}</b></span><span>Mín <b>{mn}</b></span>{racha}</div>'
-            f'<div class="h2-temp"><span>Por sede</span></div>{sedes}</div>')
+    grande = max(h2h, key=lambda x: abs(x["pl"] - x["pv"]))
+    cerrado = min(h2h, key=lambda x: abs(x["pl"] - x["pv"]))
+    nom = lambda x: rl if x["pl"] > x["pv"] else rv
+    tiles = (
+        f'<div><small>El local gana</small><b>{local_gana} de {n}</b><em>{local_gana / n:.0%} de los cruces</em></div>'
+        f'<div><small>Racha actual</small><b>{_e(quien)} \u00d7{k}</b><em>{"victorias seguidas" if k > 1 else "última victoria"}</em></div>'
+        f'<div><small>Mayor victoria</small><b>{_e(nom(grande))} +{abs(grande["pl"] - grande["pv"])}</b><em>{fecha(grande)}</em></div>'
+        f'<div><small>Más reñido</small><b>{_e(nom(cerrado))} +{abs(cerrado["pl"] - cerrado["pv"])}</b><em>{fecha(cerrado)}</em></div>')
+    return f'<div class="h2x"><div class="h2-temp"><span>Resumen del cruce</span></div><div class="h2x-s">{tiles}</div></div>'
 
 
 def _fmt_fecha(iso):
