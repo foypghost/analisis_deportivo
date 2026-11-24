@@ -2450,7 +2450,7 @@ def _flecha(d, umbral, dec=1) -> str:
     return f' <span class="{clase}">{simbolo} {_sg(d, dec)}</span>'
 
 
-def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
+def _html_foco(rl, rv, prof, ids=None, logos=None, pts_eq=None) -> str:
     """Los jugadores más usados, en tabla: rostro, nombre, puntos de los últimos 5 frente a su promedio, cambio y forma."""
     def cambio(d, umbral):
         if d is None or abs(d) < umbral:
@@ -2466,13 +2466,15 @@ def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
         if not lista:
             filas.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
         else:
-            filas.append('<div class="fc-r fc-h"><span>Jugador</span><span>Últ. 5</span><span>Prom.</span>'
-                         '<span>Cambio</span><span class="fc-sp-h"></span></div>')
+            filas.append('<div class="fc-r fc-h"><span>Jugador</span><span title="Parte de los puntos del equipo que anota">% pts</span>'
+                         '<span>Prom.</span><span>Cambio</span><span class="fc-sp-h"></span></div>')
         for j in lista or []:
             est = str(j["estado"] or "")
             fuera = "out" in est.lower()
             pill = _pill("Fuera" if fuera else "Duda", "mal" if fuera else "med") if est else ""
-            ult5 = f'{j["ppg5"]:.1f}' if j["g5"] else "—"
+            tot_eq = (pts_eq or {}).get(ab)
+            base = j["ppg5"] if j["g5"] else j["ppg"]
+            ult5 = f'{100 * base / tot_eq:.0f}%' if tot_eq else "—"
             mins = f'{(j["mpg5"] if j["g5"] else j["mpg"]):.0f}'
             dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
             filas.append(f'<div class="fc-r{" fuera" if fuera else ""}">'
@@ -2484,9 +2486,9 @@ def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
         cols.append(f'<div>{"".join(filas)}</div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>'
-            '<div class="pf-s fc-nota"><em>Puntos por partido en los últimos 5 comparados con su promedio. '
+            '<div class="pf-s fc-nota"><em>% pts: qué parte de los puntos de su equipo anota (sus últimos 5 partidos sobre los puntos que se proyectan al equipo hoy). Prom.: sus puntos por partido. '
             '<span class="pf-up">Verde</span>: rinde por encima · <span class="pf-dn">rojo</span>: por debajo. '
-            'Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
+            'Cambio: sus puntos de los últimos 5 frente a su promedio. Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
 
 
 def _clase_estado(estado) -> str:
@@ -2606,7 +2608,7 @@ def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
     prof = pr.get("prof")
     if not prof:
         return []
-    bloques = [_html_foco(rl, rv, prof, ids, logos)]
+    bloques = [_html_foco(rl, rv, prof, ids, logos, {rl: pr.get("pts_l"), rv: pr.get("pts_v")})]
     bloques.append(_html_bajas_regresos(rl, rv, prof))
     emp = _html_emparejamientos(rl, rv, prof)
     if emp:
