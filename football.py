@@ -63,35 +63,55 @@ _MEMO_LOCK = threading.Lock()
 _CERROJOS: dict = {}
 
 
-def _memo(clave, ttl, fn):
+VIEJO_MEMO = 1800   # segundos extra en que un dato vencido aún se sirve al instante mientras se renueva por detrás
+
+
+def _renovar_memo(clave, ttl, fn):
+    """Recalcula `clave` en segundo plano (una sola vez a la vez); si falla, se queda el dato anterior."""
+    with _MEMO_LOCK:
+        cerrojo = _CERROJOS.setdefault(clave, threading.Lock())
+    if not cerrojo.acquire(blocking=False):
+        return
+
+    def tarea():
+        try:
+            valor, guardar = fn()
+            if guardar:
+                with _MEMO_LOCK:
+                    _MEMO[clave] = (time.time() + ttl, valor)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            cerrojo.release()
+    threading.Thread(target=tarea, daemon=True).start()
+
+
+def _memo(clave, ttl, fn, viejo=True):
     """Recuerda en memoria lo que devuelve fn() = (valor, guardar). Se comparte entre sesiones y NO se copia en cada clic
-    (st.cache_data copia y vuelve a «hashear» los DataFrame grandes en cada interacción: eso era lo que hacía lenta la pantalla).
-    Solo se guarda si guardar=True (un fallo pasajero no se queda una hora). Una sola sesión arma cada clave a la vez."""
+    (st.cache_data copia y vuelve a «hashear» los DataFrame grandes en cada interacción: eso hacía lenta la pantalla).
+    Solo se guarda si guardar=True (un fallo pasajero no se queda una hora). Una sola sesión arma cada clave a la vez.
+    viejo=True: si el dato venció hace poco se devuelve igual AL INSTANTE y se renueva por detrás (nadie espera)."""
+    ahora = time.time()
     with _MEMO_LOCK:
         hit = _MEMO.get(clave)
-        if hit and time.time() < hit[0]:
+    if hit:
+        if ahora < hit[0]:
             return hit[1]
+        if viejo and ahora < hit[0] + VIEJO_MEMO:
+            _renovar_memo(clave, ttl, fn)
+            return hit[1]
+    with _MEMO_LOCK:
         cerrojo = _CERROJOS.setdefault(clave, threading.Lock())
     with cerrojo:
         with _MEMO_LOCK:
             hit = _MEMO.get(clave)
-            if hit and time.time() < hit[0]:
-                return hit[1]
+        if hit and time.time() < hit[0]:
+            return hit[1]
         valor, guardar = fn()
         if guardar:
             with _MEMO_LOCK:
                 _MEMO[clave] = (time.time() + ttl, valor)
         return valor
-
-
-def limpiar(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).copy()
-    df["Date"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
-    for c in NUM:
-        if c not in df.columns:
-            df[c] = np.nan
-        df[c] = pd.to_numeric(df[c], errors="coerce")
-    return df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
 
 
 def _bajar_temporada(season: str, league: str) -> pd.DataFrame:
@@ -388,7 +408,7 @@ def _cargar_selecciones(columna):
     """Selecciones nacionales: años y tipo de partido en la página. El Elo se calcula con todo el historial descargado
     (desde 2010), así el ranking es el de hoy aunque analices solo un año. Devuelve Liga o None si falla."""
     try:
-        completo = _memo(("sel_raw",), 3600, lambda: (_bajar_selecciones(), True))
+        completo = _memo(("sel_raw",), 3600, lambda: (_bajar_selecciones(), True), viejo=False)
     except Exception as e:  # noqa: BLE001
         _barra_datos()
         st.error(f"No se pudieron descargar los resultados de selecciones: {e}")
@@ -430,7 +450,7 @@ def _liga_europa(liga_n, temps):
         def bajar(tn):
             try:
                 d = _memo(("temp", TEMPORADAS[tn], LIGAS[liga_n]), 3600,
-                          lambda: (_bajar_temporada(TEMPORADAS[tn], LIGAS[liga_n]), True))
+                          lambda: (_bajar_temporada(TEMPORADAS[tn], LIGAS[liga_n]), True), viejo=False)
                 return tn, d, None
             except Exception as e:  # noqa: BLE001
                 return tn, None, e
@@ -453,7 +473,7 @@ def _liga_europa(liga_n, temps):
 
 
 def _america_df(codigo):
-    return _memo(("am", codigo), 3600, lambda: (_bajar_america(codigo), True))
+    return _memo(("am", codigo), 3600, lambda: (_bajar_america(codigo), True), viejo=False)
 
 
 def _liga_america(liga_n, temps):
@@ -537,3 +557,50 @@ def render():
         VISTAS[grupo][nombre](liga)
         diag.marca("Tarjetas, líneas y gráficos")
     diag.panel()
+
+
+
+# ================================================================ calentamiento al arrancar
+# Al arrancar el servidor (y luego cada 20 min) se cargan en segundo plano los datos de las ligas, para que al abrir
+# Fútbol todo esté ya en memoria. La primera liga del selector se prepara a fondo (también los partidos recientes y las
+# bajas de todos sus equipos); las demás solo con sus datos, escudos y marcadores.
+def _calentar_una(liga_n, a_fondo):
+    import football_lineas as fl
+    import football_recientes as fr
+    liga, _avisos = _liga_europa(liga_n, tuple(_temporadas_por_defecto()))
+    if liga is None:
+        return
+    t = liga.t
+    liga_espn = fl.ESPN_LIGA.get(liga_n)
+    todos = fl._equipos_liga(tuple(sorted(t.Equipo.unique())), liga_espn)   # misma llamada que hace la pantalla
+    if not liga_espn:
+        return
+    fr.calentar_eventos(liga_espn)
+    if a_fondo:
+        actuales = set(t.loc[t.Temporada == t.loc[t.Date.idxmax(), "Temporada"], "Equipo"])
+        equipos = [e for e in todos if e["nombre"] in actuales] if len(actuales) >= 4 else todos
+        fl._precargar_liga(equipos, liga_espn)
+
+
+def _calentar_arranque():
+    time.sleep(3)   # deja que termine de cargar la primera pantalla
+    primera = True
+    while True:
+        for i, liga_n in enumerate(LIGAS):
+            if i and not primera:
+                break   # en las vueltas siguientes solo se mantiene fresca la liga principal
+            try:
+                _calentar_una(liga_n, a_fondo=(i == 0))
+            except Exception:  # noqa: BLE001
+                pass
+        primera = False
+        time.sleep(1200)
+
+
+def _lanzar_calentamiento():
+    if any(h.name == "calentamiento-futbol" for h in threading.enumerate()):
+        return   # ya hay uno (p. ej. tras recargar el módulo)
+    threading.Thread(target=_calentar_arranque, daemon=True, name="calentamiento-futbol").start()
+
+
+_lanzar_calentamiento()
