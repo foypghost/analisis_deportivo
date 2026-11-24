@@ -457,7 +457,8 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 /* Contexto del partido: panel gris azulado + tarjetas blancas con borde y sombra, así cada bloque se distingue del fondo y de los demás */
 .cx{margin-top:14px;padding:12px 14px 14px;border-radius:16px;background:#eaeff6;border:1px solid #d3dbe8}
 .cx-tit{display:flex;align-items:center;gap:6px;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#1e293b;margin-bottom:10px}
-.cx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.cx-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+@media (max-width:1100px){.cx-grid{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}}
 .cx-b{padding:11px 14px 12px;border-radius:12px;background:#fff;border:1px solid #cbd5e1;border-top:3px solid #6366f1;
   box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 14px -8px rgba(15,23,42,.22);font-size:.74rem;line-height:1.55;color:#334155}
 .cx-b.ancho{grid-column:1 / -1}
@@ -1506,7 +1507,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "corr_l": corr_l, "corr_v": corr_v,
             "ab_l": ab_l, "ab_v": ab_v, "fat_l": fat_l, "fat_v": fat_v, "ritmo": rit,
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
-            "duelo": _duelo(sl, sv), "duelo_tiro": _duelo(sl, sv, _TIRO_FILAS), "perfil_l": _perfil(sl, jug_l), "perfil_v": _perfil(sv, jug_v),
+            "duelo": _duelo(sl, sv), "perfil_l": _perfil(sl, jug_l), "perfil_v": _perfil(sv, jug_v),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
             "h2h_hist": _enfrentamientos(local_id, visita_id, dia, actual),
@@ -2226,7 +2227,7 @@ def _html_lectura_fatiga(rl, rv, fl, fv, ids=None, logos=None, hay_ajuste=False)
 
 
 _MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-_H2H_MAX = 6   # partidos que se listan; el resumen usa todos los encontrados
+_H2H_MAX = 5   # partidos que se listan; el resumen usa todos los encontrados
 
 
 def _temporada_de(iso):
@@ -2511,10 +2512,6 @@ _DUELO_FILAS = (("Triples", "tri", True), ("Rebotes", "reb", True), ("Asistencia
                 ("Puntos en la pintura", "paint", True), ("Puntos de contraataque", "fast", True), ("Tiros libres anotados", "ftm", True))
 
 
-_TIRO_FILAS = (("% de tiros de campo", "fgp", True), ("% de triples", "tpp", True), ("% de tiros libres", "ftp", True),
-               ("Tiros de 2 puntos anotados", "dos", True), ("Robos", "stl", True), ("Tapones", "blk", True), ("Faltas", "fal", False))
-
-
 def _duelo(sl, sv, filas_def=None):
     """Cifras esperadas de cada equipo cruzando su ataque con lo que concede el rival: [(nombre, esperado local, esperado visita, ¿más es mejor?)]."""
     filas = []
@@ -2672,10 +2669,6 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     # 9. duelo de estadísticas: dónde está la ventaja del cruce
     if pr.get("duelo"):
         bloques.append(_html_duelo(rl, rv, pr["duelo"], ids, logos))
-    if pr.get("duelo_tiro"):
-        bloques.append(_html_duelo(rl, rv, pr["duelo_tiro"], ids, logos, "\U0001F3AF Tiro y defensa", "acierto esperado y juego defensivo"))
-    if pr.get("perfil_l") or pr.get("perfil_v"):
-        bloques.append(_html_perfil(rl, rv, pr.get("perfil_l"), pr.get("perfil_v"), ids, logos))
 
     # 12. cara a cara: enfrentamientos oficiales de las últimas temporadas
     hist = pr.get("h2h_hist")
@@ -2695,6 +2688,9 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
             cuerpo = (f'<div><b>{_e(rl)} {gl}–{len(h2h) - gl} {_e(rv)}</b> esta temporada · total promedio <b>{tot:.0f}</b></div>'
                       + filas)
         bloques.append(f'<div class="cx-b"><div class="cx-h">⚔️ Cara a cara</div>{cuerpo}</div>')
+
+    if pr.get("perfil_l") or pr.get("perfil_v"):
+        bloques.append(_html_perfil(rl, rv, pr.get("perfil_l"), pr.get("perfil_v"), ids, logos))
 
     bloques += _bloques_profundos(rl, rv, pr)
     if not bloques:
