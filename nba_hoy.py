@@ -706,7 +706,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .em-j.der .em-t{align-self:flex-end}
 .em-t.ok{background:#dcfce7;color:#047857}.em-t.mal{background:#fee2e2;color:#b91c1c}
 .em-c{display:flex;flex-direction:column;align-items:center;gap:5px}
-.em-vs{font-size:.6rem;font-weight:800;letter-spacing:.12em;color:#cbd5e1}
+.em-vs{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe;box-shadow:0 1px 3px rgba(79,70,229,.15);font-size:.68rem;font-weight:800;letter-spacing:.04em;color:#4338ca}
 .em-h{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:.62rem;font-weight:800;white-space:nowrap}
 .em-h .h2-lg.s{width:14px !important;height:14px !important;min-width:14px !important}
 @media (max-width:640px){.em-f{grid-template-columns:1fr;gap:8px}.em-c{flex-direction:row;justify-content:center}.em-j.der{flex-direction:row;text-align:left}.em-j.der .em-n small{justify-content:flex-start}.em-j.der .em-t{align-self:flex-start}}
@@ -2750,7 +2750,7 @@ def _html_emparejamientos(rl, rv, prof, ids=None, logos=None) -> str:
         d = x - y
         txt = f'{ab_def} concede {x:.1f} pts a {grupo.lower()} ({_sg(d)} vs {ab_otro})'
         return (f'<span class="em-t {"ok" if d > 0 else "mal"}" title="{_e(txt)}">'
-                f'{"Defensa rival permisiva" if d > 0 else "Defensa rival cerrada"} {_sg(d)}</span>')
+                f'{"Defensa rival permisiva" if d > 0 else "Defensa rival cerrada"} {_sg(d)} pts</span>')
 
     def lado(j, tag, der):
         alt = f'{j["alt"]} cm · ' if j.get("alt") else ""
@@ -2771,8 +2771,8 @@ def _html_emparejamientos(rl, rv, prof, ids=None, logos=None) -> str:
     cab = (f'<div class="em-cab"><span>{_img_escudo(rl, ids, logos, "s")}{_e(rl)}</span><span>{_e(rv)}{_img_escudo(rv, ids, logos, "s")}</span></div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001F6E1\uFE0F Emparejamientos probables</div>' + cab + "".join(filas)
             + '<div class="pf-s fc-nota"><em>Quinteto probable cara a cara por posición y altura (orientativo: ESPN no publica quién defiende a quién). '
-              '<span class="pf-up">Verde</span>: la defensa rival suele permitir más puntos a esa posición que la del otro equipo; '
-              '<span class="pf-dn">rojo</span>: menos.</em></div></div>')
+              'Las etiquetas indican, en puntos por partido, cuánto más (<span class="pf-up">verde, +</span>) o cuánto menos (<span class="pf-dn">rojo, −</span>) '
+              'permite la defensa rival a esa posición, comparada con la defensa del otro equipo.</em></div></div>')
 
 
 def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
