@@ -644,7 +644,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pf-eq:first-of-type{margin-top:0}
 .pf-2.fc{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:8px 32px}
 .fc-eq{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:0 0 8px}
-.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
+.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 66px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
 .fc-r:last-child{border-bottom:0}
 .fc-r.fuera{opacity:.55}
 .fc-h{padding:0 2px 6px;border-bottom:1px solid #e2e8f0 !important;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
@@ -662,7 +662,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fc-s{display:flex;justify-content:flex-end}
 .fc-s .pf-sp{margin:0}
 .fc-nota{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9}
-@media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 42px 42px 58px}.fc-s,.fc-sp-h{display:none}}
+@media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 62px 42px 58px}.fc-s,.fc-sp-h{display:none}}
 .pf-r{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto;gap:2px 10px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}
 .pf-r:last-child{border-bottom:0}
 .pf-n{font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2450,7 +2450,7 @@ def _flecha(d, umbral, dec=1) -> str:
     return f' <span class="{clase}">{simbolo} {_sg(d, dec)}</span>'
 
 
-def _html_foco(rl, rv, prof, ids=None, logos=None, pts_eq=None) -> str:
+def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
     """Los jugadores más usados, en tabla: rostro, nombre, puntos de los últimos 5 frente a su promedio, cambio y forma."""
     def cambio(d, umbral):
         if d is None or abs(d) < umbral:
@@ -2466,15 +2466,13 @@ def _html_foco(rl, rv, prof, ids=None, logos=None, pts_eq=None) -> str:
         if not lista:
             filas.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
         else:
-            filas.append('<div class="fc-r fc-h"><span>Jugador</span><span title="Parte de los puntos del equipo que anota">% pts</span>'
-                         '<span>Prom.</span><span>Cambio</span><span class="fc-sp-h"></span></div>')
+            filas.append('<div class="fc-r fc-h"><span>Jugador</span><span>Prom. actual</span>'
+                         '<span>Antes</span><span>Cambio</span><span class="fc-sp-h"></span></div>')
         for j in lista or []:
             est = str(j["estado"] or "")
             fuera = "out" in est.lower()
             pill = _pill("Fuera" if fuera else "Duda", "mal" if fuera else "med") if est else ""
-            tot_eq = (pts_eq or {}).get(ab)
-            base = j["ppg5"] if j["g5"] else j["ppg"]
-            ult5 = f'{100 * base / tot_eq:.0f}%' if tot_eq else "—"
+            ult5 = f'{j["ppg5"]:.1f}' if j["g5"] else "—"
             mins = f'{(j["mpg5"] if j["g5"] else j["mpg"]):.0f}'
             dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
             filas.append(f'<div class="fc-r{" fuera" if fuera else ""}">'
@@ -2486,9 +2484,9 @@ def _html_foco(rl, rv, prof, ids=None, logos=None, pts_eq=None) -> str:
         cols.append(f'<div>{"".join(filas)}</div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>'
-            '<div class="pf-s fc-nota"><em>% pts: qué parte de los puntos de su equipo anota (sus últimos 5 partidos sobre los puntos que se proyectan al equipo hoy). Prom.: sus puntos por partido. '
+            '<div class="pf-s fc-nota"><em>Prom. actual: puntos por partido en sus últimos 5. Antes: su promedio anterior. '
             '<span class="pf-up">Verde</span>: rinde por encima · <span class="pf-dn">rojo</span>: por debajo. '
-            'Cambio: sus puntos de los últimos 5 frente a su promedio. Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
+            'Cambio: cuánto sube o baja ahora. Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
 
 
 def _clase_estado(estado) -> str:
@@ -2608,7 +2606,7 @@ def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
     prof = pr.get("prof")
     if not prof:
         return []
-    bloques = [_html_foco(rl, rv, prof, ids, logos, {rl: pr.get("pts_l"), rv: pr.get("pts_v")})]
+    bloques = [_html_foco(rl, rv, prof, ids, logos)]
     bloques.append(_html_bajas_regresos(rl, rv, prof))
     emp = _html_emparejamientos(rl, rv, prof)
     if emp:
