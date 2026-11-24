@@ -30,6 +30,7 @@ import zlib
 from functools import lru_cache
 from pathlib import Path
 
+import pandas as pd
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 try:  # Streamlit solo hace falta para la pantalla; el render funciona sin él
@@ -548,7 +549,7 @@ class _Pagina:
         for p in puntos:
             ls = _wrap(p, 400, self.FS, self.tw, max_l)
             self.items.append((p, ls, len(ls) * self.LH + 56))
-        self.pesos = [max(1.7, len(p.split()) / 2.6) for p in puntos]
+        self.pesos = [max(2.0, len(p.split()) / 3.4 + 0.8) for p in puntos]
         self.t_rev = []
         self.ajustar(self.dur_min())
 
@@ -852,6 +853,14 @@ def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def duracion_estimada(datos):
+    """Segundos que durará el video sin voz (con voz depende del audio)."""
+    try:
+        return sum(e.min for e in _armar_escenas(_Ctx(datos)))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def fotogramas(datos):
     """Tres o cuatro fotogramas clave en PNG, para revisar el diseño sin generar el video."""
     c = _Ctx(datos)
@@ -944,9 +953,28 @@ def render():
         cuota = d.text_input("Cuota", key=f"vid_c{i}", placeholder="opcional")
         picks.append({"mercado": m, "seleccion": sel, "linea": linea, "cuota": cuota})
 
-    expl = st.text_area("Explicación", key="vid_expl", height=190,
+    fa, fb = st.columns([2.2, 1])
+    hoy_et = pd.Timestamp.now(tz="America/New_York").date()
+    fecha = fb.date_input("Fecha del partido", value=hoy_et, key="vid_fecha", help="Sirve para calcular el descanso de cada equipo.")
+    listo = bool(vis and loc and vis != loc and vis in por_nombre and loc in por_nombre)
+    if fa.button("🧠 Analizar el partido con datos reales", key="vid_auto", disabled=not listo,
+                 help="Lee rendimiento reciente, bajas, rotaciones, descanso y mide tu handicap y total contra una proyección."):
+        with st.spinner("Leyendo rendimiento reciente, lesiones y rotaciones…"):
+            try:
+                import analisis_auto
+                r = analisis_auto.generar(por_nombre[vis], por_nombre[loc], picks, fecha)
+                st.session_state["vid_expl"] = r["texto"]
+                st.session_state["vid_avisos_auto"] = r["avisos"]
+            except Exception as e:  # noqa: BLE001
+                st.session_state["vid_avisos_auto"] = [f"No se pudo generar el análisis: {e}"]
+    if not listo:
+        fa.caption("Elige visita y local (equipos distintos) para activar el análisis automático.")
+
+    expl = st.text_area("Explicación", key="vid_expl", height=260,
                         placeholder="Un punto por línea. Ej.:\nEl equipo viene 7-3 contra el handicap en sus últimos 10.\n"
                                     "El rival juega el segundo día de un back-to-back.\nLas dos defensas están en el top 10, por eso el total.")
+    for av in st.session_state.get("vid_avisos_auto", []):
+        st.info(av)
     st.caption("Cada línea se vuelve un punto que aparece en pantalla. Si escribes un párrafo, se parte por oraciones.")
 
     c5, c6, c7 = st.columns([2.2, 1.4, 1.6])
@@ -967,6 +995,10 @@ def render():
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
 
+    est = duracion_estimada(datos)
+    if est:
+        st.caption(f"Duración estimada: ~{est:.0f} s" + (" · para Reels, TikTok o estados conviene menos de 60 s: acorta o quita puntos."
+                                                         if est > 60 else ""))
     b1, b2, _ = st.columns([1.3, 1.3, 3])
     if b2.button("👁️ Vista previa", key="vid_prev", use_container_width=True, help="Muestra fotogramas clave sin generar el video."):
         try:
