@@ -179,6 +179,15 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-ch.duda { color: #fef08a; background: rgba(250, 204, 21, .18); } .pl-ch.probable, .pl-ch.ok { color: #bbf7d0; background: rgba(74, 222, 128, .18); }
 .pl-v2 .pl-tx { margin-top: .45rem; font-size: .8rem; line-height: 1.4; color: rgba(255, 255, 255, .74); }
 .pl-v2 .pl-mv:first-of-type { margin-top: .2rem; }
+.pl-bars { margin-top: .7rem; padding-top: 14px; }
+.pl-barea { position: relative; display: flex; align-items: flex-end; gap: 5px; height: 54px; }
+.pl-bar { position: relative; flex: 1; max-width: 40px; }
+.pl-bar i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(255, 255, 255, .22); }
+.pl-bar.ok i { background: linear-gradient(180deg, #86efac, #4ade80); }
+.pl-bar span { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 2px; text-align: center; font-size: .66rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .85); }
+.pl-bl { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed rgba(250, 204, 21, .9); pointer-events: none; }
+.pl-blt { position: absolute; right: 0; transform: translateY(-115%); font-size: .62rem; font-weight: 700; color: #fde047; }
 
 .pl-toast.pl-rica { position: relative; overflow: hidden; align-items: flex-start; gap: .75rem; width: min(86vw, 360px); padding: .8rem .95rem .95rem 1.05rem;
   font-weight: 500; background: linear-gradient(145deg, #12102f, #1e1b4b 72%); --acr: 165, 180, 252; }
@@ -235,7 +244,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 8;
+  const P = window.parent, D = P && P.document, V = 9;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -517,6 +526,21 @@ _JS = r"""
       const f = mk('div', 'pl-chs');
       a.chips.forEach(x => { const s = mk('span', 'pl-ch' + (x.c ? ' ' + x.c : '')); if (x.k) s.append(mk('i', '', x.k)); s.append(D.createTextNode(x.t)); f.append(s); });
       c.append(f);
+    }
+    if (a.barras && a.barras.items && a.barras.items.length) {          // un partido por barra (verde = cumplió) y la línea punteada
+      const its = a.barras.items, lr = a.barras.linea, ln = (lr === null || lr === undefined || lr === '') ? NaN : Number(lr), hayLn = isFinite(ln);
+      const tope = Math.max(hayLn ? ln : 0, ...its.map(x => Number(x.v) || 0), 1) * 1.08;
+      const b = mk('div', 'pl-bars'), ar = mk('div', 'pl-barea');
+      its.forEach(x => {
+        const v = Number(x.v) || 0, w = mk('div', 'pl-bar' + (x.ok ? ' ok' : '')), i = mk('i');
+        w.title = x.t || ''; i.style.height = Math.max(6, Math.round(100 * v / tope)) + '%';
+        w.append(mk('span', '', String(x.v)), i); ar.append(w);
+      });
+      if (hayLn) {
+        const l = mk('em', 'pl-bl'), t = mk('small', 'pl-blt', String(ln)), pos = Math.round(100 * ln / tope) + '%';
+        l.style.bottom = pos; t.style.bottom = pos; ar.append(l, t);
+      }
+      b.append(ar); c.append(b);
     }
     (a.movs || []).forEach(m => c.append(filaMovV2(m)));
     (a.lineas || []).forEach(s => c.append(mk('div', 'pl-tx', s)));

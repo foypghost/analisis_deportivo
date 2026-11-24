@@ -9,6 +9,7 @@ Cómo funciona
     (con el resultado frente al handicap y el total) · la proyección en vivo supera o queda bajo el total de la línea · medio tiempo.
   · MÁS ALERTAS NBA: línea publicada · baja importante en tu equipo o en el rival (por promedio de puntos) · lesión de última hora
     · rachas de tu equipo · hitos de tus jugadores en vivo (20/30/40/50 pts, doble y triple-doble, 5 triples) · back-to-back.
+  · MIS REGLAS (reglas.py): condiciones que creas tú, p. ej. «Curry supera 4.5 triples en 4 de sus últimos 5». Avisan al cambiar de estado.
   · Qué cuenta como favorito: tus equipos, y los jugadores (y sus equipos para los avisos de partido y de línea).
   · Los avisos nuevos viajan al navegador, donde movimiento.py los muestra como aviso en pantalla + sonido + notificación del
     sistema (si diste permiso). El navegador recuerda cuáles ya mostró, así que nunca se repiten.
@@ -28,6 +29,7 @@ import streamlit.components.v1 as components
 import favoritos
 import favoritos_datos as fd
 import nba
+import reglas
 
 _CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_CONFIG = os.path.join(_CARPETA, "alertas_config.json")
@@ -35,9 +37,9 @@ ARCHIVO_ESTADO = os.path.join(_CARPETA, "alertas_estado.json")
 CONFIG_BASE = {"partido": True, "lesion": True, "linea": True, "minutos": 30, "umbral": 1.0,
                "v_inicio": True, "v_parejo": True, "v_ot": True, "v_final": True, "v_proy": True,
                "parejo_dif": 5, "proy_margen": 6.0,
-               "x_publicada": True, "x_bajas": True, "x_racha": True, "x_hitos": True, "x_medio": False, "bajas_pts": 12.0}
+               "x_publicada": True, "x_bajas": True, "x_racha": True, "x_hitos": True, "x_medio": False, "bajas_pts": 12.0, "x_reglas": True}
 LIVE_KEYS = ("v_inicio", "v_parejo", "v_ot", "v_final", "v_proy", "x_medio")
-EXTRA_KEYS = ("x_publicada", "x_bajas", "x_racha", "x_hitos")
+EXTRA_KEYS = ("x_publicada", "x_bajas", "x_racha", "x_hitos", "x_reglas")
 RACHA_G, RACHA_P = (5, 7, 10, 15), (4, 6, 8, 10)   # victorias / derrotas seguidas que merecen aviso
 BAJAS_HORIZONTE_MIN = 36 * 60          # se vigilan las bajas del rival desde 36 h antes del partido
 ULTIMA_HORA_MIN = 120                  # una lesión a <= 2 h del partido se marca como «de última hora»
@@ -608,6 +610,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
     est_les, est_lin = estado.get("lesiones", {}), estado.get("lineas", {})
     est_vivo = estado.get("vivo") if isinstance(estado.get("vivo"), dict) else {}
     est_sin, est_baj, est_rach = (estado.get(k) if isinstance(estado.get(k), dict) else {} for k in ("sin_linea", "bajas", "rachas"))
+    est_reglas = estado.get("reglas") if isinstance(estado.get("reglas"), dict) else {}
     rivales = {}                                                       # {id del rival: contexto} para vigilar sus bajas
     avisos, mapa = [], fd.mapa_equipos()
     objetivos = _objetivos()
@@ -706,6 +709,13 @@ def revisar(cfg, ahora=None) -> list[dict]:
         except Exception:  # noqa: BLE001
             pass
 
+    # --- reglas propias del usuario (no dependen de tus favoritos)
+    if cfg["x_reglas"]:
+        try:
+            avisos += reglas.avisos_reglas(est_reglas, ahora)
+        except Exception:  # noqa: BLE001 - una regla con problemas no debe frenar las demás alertas
+            pass
+
     # --- durante el partido (marcador, hitos de jugadores)
     if objetivos and (any(cfg[k] for k in LIVE_KEYS) or cfg["x_hitos"]):
         try:
@@ -767,7 +777,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
         est_sin = dict(sorted(est_sin.items(), key=lambda kv: kv[1])[-60:])
     if len(est_baj) > 500:
         est_baj = dict(sorted(est_baj.items(), key=lambda kv: kv[1].get("ts", 0))[-400:])
-    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin, "vivo": est_vivo, "sin_linea": est_sin, "bajas": est_baj, "rachas": est_rach})
+    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin, "vivo": est_vivo, "sin_linea": est_sin, "bajas": est_baj, "rachas": est_rach, "reglas": est_reglas})
     return avisos
 
 
@@ -812,7 +822,8 @@ def _guardar_config():
            "proy_margen": float(st.session_state.get("al_proy_margen", 6.0)),
            "x_publicada": st.session_state.get("al_x_publicada", True), "x_bajas": st.session_state.get("al_x_bajas", True),
            "x_racha": st.session_state.get("al_x_racha", True), "x_hitos": st.session_state.get("al_x_hitos", True),
-           "x_medio": st.session_state.get("al_x_medio", False), "bajas_pts": float(st.session_state.get("al_bajas_pts", 12))}
+           "x_medio": st.session_state.get("al_x_medio", False), "bajas_pts": float(st.session_state.get("al_bajas_pts", 12)),
+           "x_reglas": st.session_state.get("al_x_reglas", True)}
     _escribir_json(ARCHIVO_CONFIG, cfg)
 
 
@@ -834,7 +845,7 @@ def _vigilar():
     # La primera pasada de la sesión no revisa: así no frena el arranque de la página. Revisa desde el minuto siguiente.
     primera = not st.session_state.get("al_listo")
     st.session_state["al_listo"] = True
-    if hay_alertas(cfg) and favoritos.hay_favoritos() and not primera:
+    if hay_alertas(cfg) and (favoritos.hay_favoritos() or reglas.hay_activas()) and not primera:
         try:
             nuevos += revisar(cfg)
         except Exception:  # noqa: BLE001 - una falla de red no debe romper el menú
@@ -849,10 +860,10 @@ def _vigilar():
         for a in hist[:6]:
             st.markdown(f'<div style="font-size:.8rem;line-height:1.35;margin:.15rem 0">{a["emoji"]} <b>{a["hora"]}</b> · {_esc(a["texto"])}</div>',
                         unsafe_allow_html=True)
-    elif favoritos.hay_favoritos():
-        st.caption("Vigilando tus favoritos… aquí aparecerán los avisos.")
+    elif favoritos.hay_favoritos() or reglas.hay_activas():
+        st.caption("Vigilando tus favoritos y reglas… aquí aparecerán los avisos.")
     else:
-        st.caption("Agrega favoritos en Inicio para recibir avisos.")
+        st.caption("Agrega favoritos en Inicio o crea reglas en NBA → Jugadores → 🔔 Reglas para recibir avisos.")
 
 
 def _esc(t):
@@ -895,6 +906,8 @@ def panel():
         st.toggle("Hitos de tus jugadores en vivo", cfg["x_hitos"], key="al_x_hitos", on_change=_guardar_config,
                   help="20, 30, 40 y 50 puntos, doble-doble, triple-doble y 5 triples.")
         st.toggle("Medio tiempo", cfg["x_medio"], key="al_x_medio", on_change=_guardar_config)
+        st.toggle("Mis reglas", cfg["x_reglas"], key="al_x_reglas", on_change=_guardar_config,
+                  help="Las condiciones que creas en NBA → Jugadores → 🔔 Reglas (p. ej. «Curry supera 4.5 triples en 4 de sus últimos 5»).")
         components.html(_BOTON_NOTIF, height=44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
         st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")

@@ -17,12 +17,11 @@ import nba_extra as nx
 import nba_hoy
 import nba_jugadores
 import pulido
-import video_analisis
+import reglas
 
 # Etiquetas de las vistas (un solo lugar para editar nombres)
 LINEAS, PLANTELES, PROXIMOS = "🎯 Líneas", "🛡️ Planteles", "📅 Próximos"
-JUG_STATS = "📈 Estadísticas"
-VIDEO = "🎬 Video"
+JUG_STATS, JUG_REGLAS = "📈 Estadísticas", "🔔 Reglas"
 
 G_EQUIPOS, G_JUGADORES = "🛡️ Equipos", "👤 Jugadores"
 
@@ -72,10 +71,10 @@ VISTAS = {
         LINEAS:     Vista(_lineas),
         PLANTELES:  Vista(nba_equipos.render),
         PROXIMOS:   Vista(_proximos),
-        VIDEO:      Vista(video_analisis.render),
     },
     G_JUGADORES: {
         JUG_STATS:  Vista(nba_jugadores.render),
+        JUG_REGLAS: Vista(reglas.render),
     },
 }
 GRUPOS = {grupo: list(vistas) for grupo, vistas in VISTAS.items()}   # la app lo usa para contar herramientas
