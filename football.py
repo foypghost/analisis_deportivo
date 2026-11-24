@@ -114,6 +114,16 @@ def _memo(clave, ttl, fn, viejo=True):
         return valor
 
 
+def limpiar(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).copy()
+    df["Date"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
+    for c in NUM:
+        if c not in df.columns:
+            df[c] = np.nan
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
+
+
 def _bajar_temporada(season: str, league: str) -> pd.DataFrame:
     status, contenido = get_bytes(BASE_URL.format(season=season, league=league))
     if status == 404:
