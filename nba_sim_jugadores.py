@@ -90,6 +90,19 @@ def _tiros_caja(x):
 
 
 # --- Datos por jugador (se guardan junto al pronóstico) ------------------------------------------------------------
+def _pf(x):
+    """Faltas personales de un jugador en un partido; None si el box score no las trae."""
+    for k in ("PF", "FOULS", "FLS", "Faltas"):
+        v = x.get(k)
+        if v is None or v == "":
+            continue
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def plantel(serie, team_id, cajas) -> dict:
     """{nombre normalizado: {nombre, id, n, juegos: [...]}} con lo que hizo cada jugador del equipo en la ventana.
 
@@ -106,10 +119,11 @@ def plantel(serie, team_id, cajas) -> dict:
             a = out.setdefault(normalizar(x.get("Jugador", "")),
                                {"nombre": x.get("Jugador", ""), "id": str(x.get("id") or ""), "juegos": []})
             tj = _tiros_caja(x)
+            pf = _pf(x)
             g = {"ev": idx, "MIN": _num(x.get("MIN")), "PTS": _num(x.get("PTS")),
                  "REB": _num(x.get("REB")), "AST": _num(x.get("AST")), "3PM": _num(x.get("3PM")),
                  "STL": _num(x.get("STL")), "BLK": _num(x.get("BLK")), "tit": bool(x.get("Titular")),
-                 "tiros": tj is not None}
+                 "tiros": tj is not None, "PF": pf or 0.0, "faltas": pf is not None}
             if tj:
                 g.update(tj)
                 g["3PM"] = tj["3PM"]
@@ -154,7 +168,13 @@ def _resumen(a) -> dict | None:
         pct = lambda m, a_, k: (suma(m) + _PRIOR_TIRO[k][0] * _PRIOR_TIRO[k][1]) / (suma(a_) + _PRIOR_TIRO[k][1])
         tiro = {"r2A": suma("2PA") / wmt, "r3A": suma("3PA") / wmt, "rFTA": suma("FTA") / wmt,
                 "p2": pct("2PM", "2PA", "2"), "p3": pct("3PM", "3PA", "3"), "pFT": pct("FTM", "FTA", "FT")}
-    return {"mpg": mpg, "id": str(a.get("id") or ""), "forma": forma, "tiro": tiro,
+    tasa_pf = None                                    # faltas por minuto, mezcladas con el promedio de la liga (≈0.066)
+    fj = [g for g in js if g.get("faltas")]
+    if len(fj) >= 3:
+        wf = np.array([_DECAY ** (n - 1 - g["ev"]) for g in fj])
+        tasa_pf = float((0.066 * 100 + (wf * np.array([g["PF"] for g in fj])).sum())
+                        / (100 + (wf * np.array([g["MIN"] for g in fj])).sum()))
+    return {"mpg": mpg, "id": str(a.get("id") or ""), "forma": forma, "tiro": tiro, "tasa_pf": tasa_pf,
             "tit": float((w * np.array([1.0 if g["tit"] else 0.0 for g in js])).sum() / sw),
             "pres": len(js) / n,
             "reciente": any(g["ev"] >= n - 5 for g in js),
@@ -456,6 +476,13 @@ def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, c
             tiros = _tiros(int(pts_int[i]), stats["3PM"][0], float(tot[r, i]), tj, f_rit * f_fat, rng)
             t3 = tiros["3P"][0]
             stats["3PM"] = (t3, min(stats["3PM"][1], t3), max(stats["3PM"][2], t3))
+        # faltas personales: su ritmo habitual por minuto × los minutos que juega (a las 6 se sale del partido)
+        faltas = None
+        tpf = info[k].get("tasa_pf")
+        if tpf is not None and juega[r, i] > 0:
+            sim_pf = np.minimum(rng.poisson(tpf * tot[disp, i]), 6)
+            v_pf = int(min(round(tpf * float(tot[r, i])), 6))
+            faltas = (v_pf, min(float(np.percentile(sim_pf, 10)), v_pf), max(float(np.percentile(sim_pf, 90)), v_pf))
         if k in ini:
             rol = "Titular"
         elif mu_min >= 18:
@@ -473,7 +500,7 @@ def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, c
                            f"(promedio {fm[1]:.1f})" if fm else None) if x]
         filas.append({"nombre": info[k]["nombre"], "k": k, "tit": k in ini, "rol": rol, "p_juega": pj,
                       "min": mu_min, "min_t": int(qi.sum()), "q": [int(x) for x in qi], "est": stats, "dd": dd, "picks": pk, "why": why,
-                      "tiros": tiros,
+                      "tiros": tiros, "faltas": faltas,
                       "forma": None if not fm else ("alza" if fm[0] > fm[1] else "baja")})
     if len(filas) < 8:
         return None
@@ -485,7 +512,8 @@ def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, c
                 if len(con_tiros) >= 5 else None)
     return {"filas": filas, "ini": [info[k]["nombre"] for k in ini], "confirmado": confirmado, "nota_riv": nota_riv,
             "tot": {**{s: float(sum(f["est"][s][0] for f in filas)) for s in ESTADS},
-                    "MIN": float(sum(f["min_t"] for f in filas))},
+                    "MIN": float(sum(f["min_t"] for f in filas)),
+                    "FAL": float(sum(f["faltas"][0] for f in filas if f.get("faltas")))},
             "tiros": tiros_eq,
             "rot": sum(1 for f in activos if f["min"] >= 10),
             "fuera": sorted(fuera, key=lambda x: -x[2])[:4],
@@ -539,12 +567,21 @@ def _celda_tiro(t, linea=None, ini=False) -> str:
     return f'<td class="{cls}"><b>{m}<i>/</i>{a}</b><small>{m / a:.0%}</small>{ln}</td>'
 
 
+def _celda_falta(e) -> str:
+    """Celda de faltas personales: cifra del partido típico y su rango; en rojo desde 5 (cerca de la eliminación)."""
+    if not e:
+        return '<td class="sj-v vac">—</td>'
+    mu, lo, hi = e
+    rango = f"{lo:.0f}–{hi:.0f}" if round(lo) != round(hi) else f"{lo:.0f}"
+    return f'<td class="sj-v{" sj-f5" if mu >= 5 else ""}"><b>{mu}</b><small>{rango}</small></td>'
+
+
 def _celda_q(m, ini=False) -> str:
     a = min(m / 12.0, 1.0) * 0.5 + 0.04            # más minutos en el cuarto, más intenso
     return f'<td class="sj-qc{" ini" if ini else ""}"><span style="background:rgba(79,70,229,{a:.2f})">{m:.0f}</span></td>'
 
 
-def _fila(f, fotos, tops, H, hay) -> str:
+def _fila(f, fotos, tops, H, hay, hf=False) -> str:
     cara = H._cara(f["nombre"], fotos.get(f["k"]))
     pill = f'<span class="sj-r {f["rol"][:3].lower()}">{f["rol"]}</span>'
     forma = ""
@@ -562,6 +599,8 @@ def _fila(f, fotos, tops, H, hay) -> str:
     why = "".join(f'<span class="sj-why">{_e(x)}</span>' for x in f.get("why") or [])
     cols = _COLS if hay else ESTADS
     celdas = "".join(_celda(f["est"][s], tops.get(s) == f["nombre"], lineas.get(s)) for s in cols)
+    if hf:
+        celdas += _celda_falta(f.get("faltas"))
     if hay:
         t = f.get("tiros") or {}
         celdas += (_celda_tiro(t.get("FG"), ini=True) + _celda_tiro(t.get("2P"))
@@ -592,6 +631,7 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
     tot = eq["tot"]
     tt = eq.get("tiros")                                     # los partidos guardados antes de esta versión no lo traen
     hay = bool(tt) and any(f.get("tiros") for f in eq["filas"])
+    hf = any(f.get("faltas") for f in eq["filas"])           # columna de faltas (los partidos guardados antes no la traen)
     chips = []
     if hay:
         chips += [("TC", f'{tt["FG"][0]}/{tt["FG"][1]}'), ("3P", f'{tt["3P"][0]}/{tt["3P"][1]}'), ("TL", f'{tt["FT"][0]}/{tt["FT"][1]}')]
@@ -602,16 +642,18 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
     lid = "".join(f'<span class="sj-ld"><small>{ETQ[s]}</small>{_e(nom.split()[-1])} <b>{v:.0f}</b></span>'
                   for s, (nom, v) in eq["lid"].items())
     esc = H._escudo_hist(ab, tid, logos) if logos else ""
-    ncol = 2 + (len(_COLS) if hay else len(ESTADS)) + (4 if hay else 0) + 4
+    ncol = 2 + (len(_COLS) if hay else len(ESTADS)) + (4 if hay else 0) + (1 if hf else 0) + 4
     filas, sep = [], None
     for f in eq["filas"]:
         grupo = "Titulares" + (" · confirmados por ESPN" if eq.get("confirmado") else " · quinteto probable") if f["tit"] else "Banco y rotación"
         if grupo != sep:
             filas.append(f'<tr class="sep"><td colspan="{ncol}">{grupo}</td></tr>')
             sep = grupo
-        filas.append(_fila(f, fotos, tops, H, hay))
+        filas.append(_fila(f, fotos, tops, H, hay, hf))
     cols = _COLS if hay else ESTADS
     pie = "".join(f'<td class="sj-v"><b>{(eq["pts"] if s == "PTS" else tot[s]):.0f}</b></td>' for s in cols)
+    if hf:
+        pie += f'<td class="sj-v"><b>{tot.get("FAL", 0):.0f}</b></td>'
     if hay:
         pie += _tot_tiro(tt["FG"], True) + _tot_tiro(tt["2P"]) + _tot_tiro(tt["3P"]) + _tot_tiro(tt["FT"])
     avisos = ""
@@ -625,6 +667,8 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
     if hay:
         cab2 = ('<th colspan="4" class="g2">Tiros · metidos / intentados</th>')
     cab_main = "".join(f'<th rowspan="2">{ETQ[s]}</th>' for s in cols)
+    if hf:
+        cab_main += '<th rowspan="2" title="Faltas personales (a las 6 el jugador sale del partido)">FAL</th>'
     sub_tiros = ('<th class="g2 ini">TC</th><th class="g2">2P</th><th class="g2">3P</th><th class="g2">TL</th>' if hay else "")
     return (f'<div class="sj-eq" style="--c:{color}"><div class="sj-h">{esc}<div class="sj-ht"><b>{_e(ab)}</b>'
             f'<span>{"Quinteto confirmado" if eq.get("confirmado") else "Quinteto probable"}: {ini}</span>'
@@ -656,7 +700,7 @@ def html(rl, rv, pr, ids=None, logos=None, abierto=True) -> str:
             f'ventaja grande manda a los titulares al banco. Los puntos suman el pronóstico de cada equipo. '
             f'Los tiros salen del volumen y el % de acierto reciente de cada jugador (TC = tiros de campo, 2P = dobles, 3P = triples, '
             f'TL = tiros libres) y siempre cuadran con sus puntos: 2 × 2P + 3 × 3P + TL = PTS. '
-            f'🎯 = tu pick: la simulación recalcula su probabilidad y la compara con la del pick. ROB = robos, TAP = tapones, DD = doble-doble. '
+            f'🎯 = tu pick: la simulación recalcula su probabilidad y la compara con la del pick. ROB = robos, TAP = tapones, FAL = faltas personales (a las 6 se sale), DD = doble-doble. '
             f'Es una estimación, no una certeza.')
     return (f'<details class="sj"{" open" if abierto else ""}><summary><span>🎲 Simulación de jugadores y rotaciones</span>'
             f'<em>{sim["n"]:,} simulaciones</em></summary><div class="sj-body">{cuerpo}{leyenda}<div class="sj-f">{nota}</div></div></details>')
@@ -726,6 +770,9 @@ CSS = """
 .sj-sh.vac,.sj-sh.vac b{color:#cbd5e1}
 .sj-t td.sj-v.top{background:#eef2ff}
 .sj-t td.sj-v.top b{color:#3730a3}
+.sj-t td.sj-f5{background:#fef2f2}
+.sj-t td.sj-f5 b{color:#b91c1c}
+.sj-t td.vac{color:#cbd5e1}
 .sj-qc span{display:inline-block;min-width:24px;padding:3px 0;border-radius:6px;font-size:.68rem;font-weight:700;color:#1e1b4b}
 .sj-pk{align-self:flex-start;padding:1px 8px;border-radius:8px;font-size:.62rem;font-weight:700;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;white-space:normal;line-height:1.35}
 .sj-pk em{font-style:normal;font-weight:600;opacity:.75}
