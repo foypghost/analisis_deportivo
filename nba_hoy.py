@@ -3180,6 +3180,14 @@ def _eq_prox(eq, logos, rol, clase=""):
     return f'<div class="px-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(ab)}</b><small>{rol}</small></span></div>'
 
 
+def _html_cab_prox(j, logos, pr, hora) -> str:
+    """Fila de arriba de la tarjeta: hora, equipos y líneas (hándicap, total, cuotas, sorpresa)."""
+    L, V = j["local"], j["visita"]
+    return (f'<div class="px"><span class="px-hora">{hora}</span>{_eq_prox(L, logos, "Local", "loc")}'
+            f'<span class="px-at">vs</span>{_eq_prox(V, logos, "Visita")}'
+            f'<div class="px-lin">{_linea_prox(j, pr)}</div></div>')
+
+
 def _linea_prox(j, pr=None) -> str:
     """Dos renglones: hándicap (con el equipo al que corresponde) y total de puntos de ambos equipos."""
     import re
@@ -3286,8 +3294,9 @@ def _registro_partido(j, pr, dia) -> dict:
             "sim": pr.get("sim_jug")}      # simulación de jugadores de antes del partido, para verla en el historial
 
 
-def _registrar(juegos, pron, dia):
-    """Guarda (o actualiza, mientras el partido no termine) los picks de los partidos que se están mostrando."""
+def _registrar(juegos, pron, dia, vistas=None):
+    """Guarda (o actualiza, mientras el partido no termine) los picks de los partidos que se están mostrando.
+    `vistas` = {id del partido: {"cab", "pron", "css"}}: el HTML de la tarjeta tal como se vio, para mostrarla igual en el Historial."""
     reg, cambio = _cargar_registro(), False
     for j in juegos:
         pr = pron.get(j["id"])
@@ -3295,6 +3304,11 @@ def _registrar(juegos, pron, dia):
         if not pr or reg.get(gid, {}).get("cerrado") or reg.get(gid, {}).get("final"):
             continue
         nuevo = json.loads(json.dumps(_registro_partido(j, pr, dia), default=_json_def))   # mismo formato que el guardado
+        v = (vistas or {}).get(j["id"])
+        if v:
+            nuevo["vista"] = v
+        elif reg.get(gid, {}).get("vista"):
+            nuevo["vista"] = reg[gid]["vista"]       # si ahora no hay tarjeta, se conserva la que ya estaba guardada
         if reg.get(gid) != nuevo:
             reg[gid], cambio = nuevo, True
     if cambio:
@@ -3753,6 +3767,54 @@ def _filtrar_registro(reg, vista):
     return reg
 
 
+def _html_resultado_guardado(r, logos, abr_id) -> str:
+    """Franja bajo la tarjeta guardada: marcador final y qué se dio (ganador, hándicap, total) cuando el partido ya terminó."""
+    fin = r.get("final")
+    if not fin:
+        return '<div class="hx-r" style="margin:6px 4px 14px">⏳ Partido sin resultado todavía</div>'
+    ab_l, ab_v = r["ab_l"], r["ab_v"]
+    id_l = r.get("id_l") or abr_id.get(_ALIAS_AB.get(ab_l, ab_l).upper()) or abr_id.get(ab_l.upper())
+    id_v = r.get("id_v") or abr_id.get(_ALIAS_AB.get(ab_v, ab_v).upper()) or abr_id.get(ab_v.upper())
+    ids = {ab_l: id_l, ab_v: id_v}
+    valid = [p for p in r.get("picks", []) if p.get("res") in ("ok", "no")]
+    aciertos = sum(1 for p in valid if p["res"] == "ok")
+    marc = (f'<div class="hx-sc"><div class="hx-sr res"><span class="hx-et">🏁 Resultado</span>'
+            f'{_marcador_hist(ab_l, id_l, int(fin[0]), ab_v, id_v, int(fin[1]), logos)}<span class="hx-ch pr-chip">Final</span></div></div>')
+    chips = "".join(f'<div class="hx-vc {c}"><span class="hx-vi">{"✓" if c == "ok" else "=" if c == "med" else "✕"}</span>'
+                    f'<span class="hx-vt"><small>{_e(et)}</small>'
+                    f'<b>{_escudo_hist(eq, ids.get(eq), logos) if eq else ""}{_e(val)}</b><em>{_e(det)}</em></span></div>'
+                    for c, et, val, det, eq in _veredictos(r))
+    pie = f'<div class="hx-r">Picks de jugadores: {aciertos} de {len(valid)} se dieron</div>' if valid else ""
+    return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>'
+
+
+def _pronosticos_guardados(reg_total, con_sim):
+    """Todas las tarjetas de pronóstico guardadas, tal como se vieron antes del partido (las más nuevas primero)."""
+    con_vista = sorted(((g, r) for g, r in reg_total.items() if r.get("vista")), key=lambda kv: kv[1]["fecha"], reverse=True)
+    sin_vista = {g: r for g, r in reg_total.items() if not r.get("vista") and not r.get("cerrado") and r.get("picks")}
+    if not con_vista and not sin_vista:
+        return
+    logos, abr_id = _mapa_escudos()
+    st.markdown('<div class="hp-tit">📌 Pronósticos guardados</div>', unsafe_allow_html=True)
+    st.caption(f"{len(con_vista)} tarjetas guardadas tal como se vieron antes del partido. Se actualizan solas mientras el partido no empieza.")
+    todos = st.toggle("Ver todas", key="nba_hist_ver_todas", value=len(con_vista) <= 10)
+    for g, r in (con_vista if todos else con_vista[:10]):
+        v = r["vista"]
+        try:
+            d = date(int(r["fecha"][:4]), int(r["fecha"][4:6]), int(r["fecha"][6:8]))
+            st.caption(f"{_DIAS[d.weekday()]} {d.day} {_MESES[d.month - 1]} {d.year}")
+        except ValueError:
+            st.caption(r["fecha"])
+        st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
+        with st.container(key=f"nba_prox_fila_{g}"):
+            st.markdown(v.get("cab", ""), unsafe_allow_html=True)
+            st.markdown(v.get("pron", ""), unsafe_allow_html=True)
+        st.markdown(_html_resultado_guardado(r, logos, abr_id), unsafe_allow_html=True)
+    if sin_vista:
+        st.markdown('<div class="hp-tit">Guardados antes (solo los picks)</div>', unsafe_allow_html=True)
+        st.markdown(_html_pendientes(sin_vista, con_sim), unsafe_allow_html=True)
+
+
 def _panel_historial():
     """Desplegable con cuánto aciertan los picks y el pronóstico, comparado con la confianza que prometían."""
     _resolver_registro(forzar=bool(st.session_state.pop("nba_hist_forzar", False)))
@@ -3780,6 +3842,7 @@ def _panel_historial():
         vista = "Todos"
         con_sim = st.toggle("🎲 Simulación de jugadores", value=True, key="nba_hist_sim",
                             help="Muestra, en cada partido ya jugado, la simulación de jugadores y rotaciones que se hizo antes del partido.")
+        _pronosticos_guardados(reg_total, con_sim)
         reg = _filtrar_registro(reg_total, vista)
         if not reg:
             st.info({"Hoy": "No hay partidos guardados de hoy.", "Mañana": "No hay partidos guardados de mañana.",
@@ -3796,7 +3859,7 @@ def _panel_historial():
                                   "Pick": f'Más de {p["linea"]:.1f} {_NOM_STAT[p["stat"]]}', "Real": p["real"], "ok": p["res"] == "ok"})
         n = len(filas)
         if not n and not any(juegos.values()):
-            st.info("Todavía no hay resultados de estos partidos. Los picks se guardan solos al verlos y se corrigen cuando termina el partido.")
+            st.caption("Todavía no hay resultados de estos partidos: las estadísticas aparecen cuando termine alguno. Los pronósticos de arriba ya están guardados.")
             return
         if n:
             df = pd.DataFrame(filas)
@@ -4075,7 +4138,14 @@ def _proximos_cuerpo():
                 pron[g] = _con_mercado(p, por_id[g], sesgo)
         if not en_vivo:     # en juego las líneas se mueven: el registro conserva la versión de antes del partido
             try:
-                _registrar(juegos, pron, dia)      # guarda los picks para poder medir después cuánto aciertan
+                vistas = {}
+                for j in juegos:
+                    if pron.get(j["id"]):
+                        hora_j = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
+                        vistas[j["id"]] = {"cab": _html_cab_prox(j, logos, pron[j["id"]], hora_j),
+                                           "pron": _html_pron(j, pron[j["id"]], logos),
+                                           "css": _css_fondos_juegos([j], logos)}
+                _registrar(juegos, pron, dia, vistas)      # guarda la tarjeta tal como se ve y los picks para medir después cuánto aciertan
             except Exception:  # noqa: BLE001
                 pass
 
@@ -4088,11 +4158,7 @@ def _proximos_cuerpo():
                 with c1:
                     st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pron.get(j["id"]), j)
             else:
-                c1.markdown(
-                    f'<div class="px"><span class="px-hora">{hora}</span>{_eq_prox(L, logos, "Local", "loc")}'
-                    f'<span class="px-at">vs</span>{_eq_prox(V, logos, "Visita")}'
-                    f'<div class="px-lin">{_linea_prox(j, pron.get(j["id"]))}</div></div>',
-                    unsafe_allow_html=True)
+                c1.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
             c2.button("🎯 Analizar", key=f"nba_prox_lin_{j['id']}", use_container_width=True, type="primary",
                       on_click=_a_lineas, args=(L["id"], V["id"], j.get("linea_total")),
                       help="Carga estos dos equipos (A = local, B = visita) y la línea de total de ESPN en el análisis de abajo.")
