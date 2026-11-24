@@ -561,6 +561,21 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2x-s b{display:block;font-size:.95rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
 .h2x-s em{display:block;margin-top:2px;font-style:normal;font-size:.58rem;color:#94a3b8}
 .h2x-s small{display:block;margin-bottom:2px;font-size:.54rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.pr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:2px}
+.pr-t{padding:9px 12px 10px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #cbd5e1;line-height:1.2}
+.pr-t.ok{background:#f2fdf7;border-color:#bbf7d0;border-left-color:#22c55e}.pr-t.med{background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b}
+.pr-t small{display:block;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.pr-t b{display:block;margin:3px 0 2px;font-size:1.05rem;font-weight:800;color:#0f172a}
+.pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
+.pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.35;color:#64748b}
+.bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
+.bz{padding:9px 12px 8px;border-radius:12px;background:#fff;border:1px solid #e2e8f0}
+.bz-h{display:flex;align-items:center;gap:7px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #eef2f7;font-size:.74rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
+.bz-h img.pr-esc{margin:0 !important}
+.bz-r{display:flex;align-items:center;gap:9px;padding:4px 0}
+.bz-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.76rem;font-weight:700;color:#1e293b}
+.bz-p{flex:none;min-width:3.6rem;text-align:right;font-size:.74rem;font-weight:800;color:#b91c1c;font-variant-numeric:tabular-nums}
+.bz-v{font-size:.72rem;color:#94a3b8;padding:4px 0}.bz-v.ok{color:#047857;font-weight:600}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -2747,26 +2762,25 @@ def _html_pron(j, pr, logos=None) -> str:
         pl, pv = (pl + 1, pv) if gana_l else (pl, pv + 1)
     m = abs(ml)
     fuerza = "Muy parejo" if m < 2 else "Ligera ventaja" if m < 5 else "Ventaja clara" if m < 9 else "Amplia ventaja"
-    chips = [f'<span class="pr-chip">Margen <b>{_e(rl if gana_l else rv)} +{m:.1f}</b></span>']
+    tiles = [("", "Margen proyectado", f'{_e(rl if gana_l else rv)} +{m:.1f}', fuerza)]
 
     lec = _lectura_handicap(pr, j)
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
-        chips.append(f'<span class="pr-chip {"med" if lec["p"] < 0.58 else "ok"}">Hándicap: '
-                     f'<b>{_e(lec["pick"])} {lec["pick_v"]:+g}</b>{" (underdog)" if lec["dog_pick"] else " (favorito)"} · '
-                     f'{lec["p"]:.0%} <span style="opacity:.7">({_e(lec["ab"])} {lec["v"]:+g}: '
-                     f'{"cubre" if lec["borde"] > 0 else "no cubre"} {lec["borde"]:+.1f})</span></span>')
+        tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{_e(lec["pick"])} {lec["pick_v"]:+g}',
+                      f'{"underdog" if lec["dog_pick"] else "favorito"} · {lec["p"]:.0%}<br>'
+                      f'{_e(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
-        chips.append(f'<span class="pr-chip {"med" if alerta else ""}">{"⚠ " if alerta else ""}Sorpresa: '
-                     f'<b>{_e(pr["dog_ab"])}</b> gana {p_up:.0%}</span>')
+        tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{_e(pr["dog_ab"])} gana {p_up:.0%}',
+                      "el underdog tiene opción real" if alerta else "poco probable"))
     lt = j.get("linea_total")
     if lt:
         mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
-        lado = f'▲ Más +{float(lt):.1f}' if mas else f'▼ Menos −{float(lt):.1f}'
-        chips.append(f'<span class="pr-chip {"med" if ajustado else "ok"}">Total: <b>{lado} pts</b> · proyectado '
-                     f'<b>{pr["total"]:.0f}</b> ({dif:+.1f}) · {p_lado:.0%}{" · ajustado" if ajustado else ""}</span>')
+        tiles.append(("med" if ajustado else "ok", "Total de puntos", f'{"▲ Más" if mas else "▼ Menos"} {float(lt):.1f}',
+                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · {p_lado:.0%}' + (" · ajustado" if ajustado else "")))
+    chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
         """Escudo pequeño + sigla del equipo (si no hay escudo válido, solo la sigla)."""
@@ -2777,34 +2791,28 @@ def _html_pron(j, pr, logos=None) -> str:
         return f"{img}<b>{_e(ab)}</b>"
 
     def bajas(ab, det, tid=None):
-        eq = nombre_eq(ab, tid)
+        """Columna de un equipo: escudo, sigla y una fila por lesionado con su rostro, estado y puntos que resta."""
+        cab = f'<div class="bz-h">{nombre_eq(ab, tid)}</div>'
         if det is None:
-            return f"{eq} <em>sin datos de lesiones</em>"
+            return f'<div class="bz">{cab}<div class="bz-v">sin datos de lesiones ahora</div></div>'
         if not det:
-            return f"{eq} <em>sin bajas que muevan el marcador</em>"
-        # Se separan los que están fuera (Out) de los dudosos (Day-To-Day, Questionable...): cada grupo con su etiqueta
-        fuera = [x for x in det if "out" in str(x[1]).lower()]
-        dudas = [x for x in det if "out" not in str(x[1]).lower()]
-
-        def lista(items, mostrar_estado):
-            return ", ".join(
-                f"{_e(n)}" + (f" <em>({_e(est)})</em>" if mostrar_estado and str(est).lower() != "day-to-day" else "") + f" −{pts:.1f}"
-                for n, est, pts in items)
-
-        grupos = []
-        if fuera:
-            grupos.append(f'<span class="pr-bj out">Out</span> {lista(fuera, False)}')
-        if dudas:
-            grupos.append(f'<span class="pr-bj dtd">Day-To-Day</span> {lista(dudas, True)}')
-        return f"{eq} " + " &nbsp;|&nbsp; ".join(grupos)
+            return f'<div class="bz">{cab}<div class="bz-v ok">✔ sin bajas que muevan el marcador</div></div>'
+        fotos = _fotos_plantel(tid) if tid else {}
+        filas = []
+        for n, est, pts in sorted(det, key=lambda x: ("out" not in str(x[1]).lower(), -x[2])):
+            fuera = "out" in str(est).lower()
+            filas.append(f'<div class="bz-r">{_cara(n, fotos.get(normalizar(n)))}<span class="bz-n">{_e(n)}</span>'
+                         f'<span class="pr-bj {"out" if fuera else "dtd"}">{"Out" if fuera else _e(str(est))}</span>'
+                         f'<span class="bz-p">−{pts:.1f} pts</span></div>')
+        return f'<div class="bz">{cab}{"".join(filas)}</div>'
 
     return (f'<div class="pr"><div class="pr-marc">'
             f'<div class="pr-eq{" gana" if gana_l else ""}"><b>{_e(rl)}</b><span class="pr-pts">{pl}</span></div>'
             f'<div class="pr-mid">Pronóstico<strong>Gana {_e(rl if gana_l else rv)} · {p_gan:.0%}</strong>{fuerza}</div>'
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span><b>{_e(rv)}</b></div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
-            f'<div class="pr-chips">{"".join(chips)}</div>'
-            f'<div class="pr-bajas">🩹 {bajas(rl, pr["bajas_l"], L["id"])}<br>🩹 {bajas(rv, pr["bajas_v"], V["id"])}</div>'
+            f'<div class="pr-tiles">{"".join(chips)}</div>'
+            f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
