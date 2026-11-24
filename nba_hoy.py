@@ -693,6 +693,23 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .bx-ab{display:inline-flex;align-items:center;gap:6px}.bx-ab b{color:#047857;font-variant-numeric:tabular-nums}
 .bx-lgs{display:flex;flex-wrap:wrap;gap:6px}
 .bx-lg{display:inline-flex;align-items:center;gap:7px;padding:3px 11px 3px 4px;border-radius:999px;background:#f8fafc;border:1px solid #e2e8f0;font-size:.7rem;font-weight:600;color:#475569}
+.em-cab{display:flex;justify-content:space-between;margin:0 0 4px;padding:0 2px 8px;border-bottom:1px solid #e2e8f0}
+.em-cab span{display:inline-flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800;letter-spacing:.06em;color:#0f172a}
+.em-f{display:grid;grid-template-columns:minmax(0,1fr) 84px minmax(0,1fr);gap:0 10px;align-items:center;padding:11px 2px;border-bottom:1px solid #f1f5f9}
+.em-f:last-of-type{border-bottom:0}
+.em-j{display:flex;align-items:center;gap:10px;min-width:0}.em-j.der{flex-direction:row-reverse;text-align:right}
+.em-n{display:flex;flex-direction:column;gap:3px;min-width:0}
+.em-n b{font-size:.82rem;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.em-n small{display:flex;align-items:center;gap:6px;font-size:.68rem;color:#64748b}.em-j.der .em-n small{justify-content:flex-end}
+.em-n small .pf-pos{margin:0}
+.em-t{align-self:flex-start;padding:1px 8px;border-radius:999px;font-size:.62rem;font-weight:700;white-space:nowrap}
+.em-j.der .em-t{align-self:flex-end}
+.em-t.ok{background:#dcfce7;color:#047857}.em-t.mal{background:#fee2e2;color:#b91c1c}
+.em-c{display:flex;flex-direction:column;align-items:center;gap:5px}
+.em-vs{font-size:.6rem;font-weight:800;letter-spacing:.12em;color:#cbd5e1}
+.em-h{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:.62rem;font-weight:800;white-space:nowrap}
+.em-h .h2-lg.s{width:14px !important;height:14px !important;min-width:14px !important}
+@media (max-width:640px){.em-f{grid-template-columns:1fr;gap:8px}.em-c{flex-direction:row;justify-content:center}.em-j.der{flex-direction:row;text-align:left}.em-j.der .em-n small{justify-content:flex-start}.em-j.der .em-t{align-self:flex-start}}
 .vs-r{padding:10px 0;border-bottom:1px solid #f1f5f9}
 .vs-r:last-of-type{border-bottom:0}
 .vs-t{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
@@ -2714,34 +2731,48 @@ def _chip_concede(ab_def, grupo, x, y, ab_otro) -> str:
     return _pill(f'{ab_def} concede {x:.1f} pts a {grupo.lower()}{extra}', clase)
 
 
-def _html_emparejamientos(rl, rv, prof) -> str:
-    """Quinteto probable emparejado por posición y altura, con lo que cada defensa permite a esa posición."""
+def _html_emparejamientos(rl, rv, prof, ids=None, logos=None) -> str:
+    """Quinteto probable cara a cara por posición y altura: rostro, nombre, posición y una pista de cómo defiende el rival."""
     pares = prof.get("emparejamientos")
     if not pares:
         return ""
     conc = prof.get("concede") or {}
     cl, cv = conc.get("l") or {}, conc.get("v") or {}
+    fotos = {}
+    for ab in (rl, rv):
+        if (ids or {}).get(ab):
+            fotos.update(_fotos_plantel(ids[ab]))
 
-    def jug(j):
+    def pista(ab_def, grupo, x, y, ab_otro):
+        """Etiqueta corta solo si la defensa rival se aparta claramente de la del otro equipo."""
+        if x is None or y is None or abs(x - y) < 2:
+            return ""
+        d = x - y
+        txt = f'{ab_def} concede {x:.1f} pts a {grupo.lower()} ({_sg(d)} vs {ab_otro})'
+        return (f'<span class="em-t {"ok" if d > 0 else "mal"}" title="{_e(txt)}">'
+                f'{"Defensa rival permisiva" if d > 0 else "Defensa rival cerrada"} {_sg(d)}</span>')
+
+    def lado(j, tag, der):
         alt = f'{j["alt"]} cm · ' if j.get("alt") else ""
         pts = j["ppg5"] if j.get("ppg5") is not None else j["ppg"]
-        return f'<span class="pf-pos">{_e(j["pos"])}</span><b>{_e(j["nombre"])}</b> <em>{alt}{pts:.1f} pts</em>'
+        return (f'<div class="em-j{" der" if der else ""}">{_cara(j["nombre"], fotos.get(normalizar(j["nombre"])))}'
+                f'<div class="em-n"><b>{_e(j["nombre"])}</b><small><span class="pf-pos">{_e(j["pos"])}</span>{alt}{pts:.1f} pts</small>{tag}</div></div>')
 
     filas = []
     for p in pares:
         a, b = p["l"], p["v"]
-        alt = ""
+        centro = '<span class="em-vs">VS</span>'
         if p["dalt"] is not None and abs(p["dalt"]) >= 5:
             quien = rl if p["dalt"] > 0 else rv
-            alt = _pill(f'{quien} +{abs(p["dalt"])} cm', "med")
-        chips = _chip_concede(rv, a["grupo"], cv.get(a["grupo"]), cl.get(a["grupo"]), rl) + _chip_concede(rl, b["grupo"], cl.get(b["grupo"]), cv.get(b["grupo"]), rv)
-        filas.append(f'<div class="pf-m"><div class="pf-par"><span>{jug(a)}</span><span class="pf-vs">VS</span><span class="d">{jug(b)}</span></div>'
-                     f'<div class="pf-chips">{alt}{chips}</div></div>')
-    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F6E1\uFE0F Emparejamientos probables (por posición y tamaño)</div>'
-            f'<div class="pf-s"><em>{_e(rl)} (izquierda) vs {_e(rv)} (derecha). Quinteto probable = los más titulares de los últimos 5 partidos, sin bajas seguras.</em></div>'
-            + "".join(filas)
-            + '<div class="pf-s"><em>ESPN no publica quién defiende a quién: el cruce es orientativo (por posición y altura). «Concede» = puntos por partido que esa '
-              'defensa permitió a rivales de esa posición en sus últimos partidos (verde = permisiva frente al otro equipo).</em></div></div>')
+            centro += f'<span class="em-h" title="{_e(quien)} es más alto en este cruce">{_img_escudo(quien, ids, logos, "s")}+{abs(p["dalt"])} cm</span>'
+        ta = pista(rv, a["grupo"], cv.get(a["grupo"]), cl.get(a["grupo"]), rl)       # la defensa de la visita frente al atacante local
+        tb = pista(rl, b["grupo"], cl.get(b["grupo"]), cv.get(b["grupo"]), rv)
+        filas.append(f'<div class="em-f">{lado(a, ta, False)}<div class="em-c">{centro}</div>{lado(b, tb, True)}</div>')
+    cab = (f'<div class="em-cab"><span>{_img_escudo(rl, ids, logos, "s")}{_e(rl)}</span><span>{_e(rv)}{_img_escudo(rv, ids, logos, "s")}</span></div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F6E1\uFE0F Emparejamientos probables</div>' + cab + "".join(filas)
+            + '<div class="pf-s fc-nota"><em>Quinteto probable cara a cara por posición y altura (orientativo: ESPN no publica quién defiende a quién). '
+              '<span class="pf-up">Verde</span>: la defensa rival suele permitir más puntos a esa posición que la del otro equipo; '
+              '<span class="pf-dn">rojo</span>: menos.</em></div></div>')
 
 
 def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
@@ -2751,7 +2782,7 @@ def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
         return []
     bloques = [_html_foco(rl, rv, prof, ids, logos)]
     bloques.append(_html_bajas_regresos(rl, rv, prof, ids, logos))
-    emp = _html_emparejamientos(rl, rv, prof)
+    emp = _html_emparejamientos(rl, rv, prof, ids, logos)
     if emp:
         bloques.append(emp)
     return bloques
