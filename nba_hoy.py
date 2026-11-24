@@ -1894,17 +1894,17 @@ def _cuota_pick(conf):
 
 
 def _txt_cuota(cuota, p, que=""):
-    """Línea corta con la cuota del mercado, la cuota justa del modelo y si hay valor (misma vara que el evaluador)."""
+    """Una línea simple: lo que paga la casa y si la apuesta conviene (misma vara de 6 % que el evaluador de cuotas)."""
     if not cuota or not p:
         return ""
     ev = p * cuota - 1
     if ev >= _MARGEN_VALOR:
-        veredicto = f'<b style="color:#047857">✅ valor {ev:+.0%}</b>'
+        veredicto = "✅ Buena apuesta"
     elif ev >= 0:
-        veredicto = f"➖ marginal {ev:+.0%}"
+        veredicto = "➖ Apuesta justa"
     else:
-        veredicto = f"❌ sin valor {ev:+.0%}"
-    return f'<br>💰 {que}cuota <b>{cuota:.2f}</b> · justa {1 / p:.2f} · {veredicto}'
+        veredicto = "❌ No conviene"
+    return f"<br><span>💰 {que}Paga {cuota:.2f} · {veredicto}</span>"
 
 
 def _grado_pick(c):
@@ -2792,7 +2792,7 @@ def _html_pron(j, pr, logos=None) -> str:
         alerta = p_up >= _P_SORPRESA_ALERTA
         tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{_e(pr["dog_ab"])} gana {p_up:.0%}',
                       ("el underdog tiene opción real" if alerta else "poco probable")
-                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up, "ML ")))
+                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up, "Ganar: ")))
     lt = j.get("linea_total")
     if lt:
         mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
@@ -2881,7 +2881,7 @@ def _linea_prox(j, pr=None) -> str:
     ml = (j.get("cuotas") or {}).get("ml") or {}
     if ml.get("local") and ml.get("visita"):
         rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
-        filas.append(f'💵 Moneyline <b>{_e(rl_)} {ml["local"]:.2f}</b> · <b>{_e(rv_)} {ml["visita"]:.2f}</b>')
+        filas.append(f'💵 Cuota para ganar <b>{_e(rl_)} {ml["local"]:.2f}</b> · <b>{_e(rv_)} {ml["visita"]:.2f}</b>')
     if pr and (pr.get("p_sorpresa") or 0) >= _P_SORPRESA_ALERTA:
         filas.append(f'<b class="px-menos">⚠ Sorpresa posible:</b> {_e(pr["dog_ab"])} gana {pr["p_sorpresa"]:.0%}')
     return "".join(f"<span>{f}</span>" for f in filas) or "<span><em>sin línea aún</em></span>"
