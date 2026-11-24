@@ -541,6 +541,13 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .dl-v b:first-child{text-align:right}.dl-v b.g{color:#15803d;font-weight:800}
 .dl-b{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;gap:2px}
 .dl-b i{display:block;height:100%;background:#cbd5e1}.dl-b i.g{background:#22c55e}
+.pp-eq{display:flex;align-items:center;gap:7px;margin:10px 0 5px;font-size:.74rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
+.pp-eq:first-of-type{margin-top:0}
+.pp-eq span{margin-left:auto;font-size:.66rem;font-weight:600;letter-spacing:0;color:#64748b}
+.pp-lab{display:flex;justify-content:space-between;font-size:.66rem;color:#64748b;margin-bottom:3px}.pp-lab b{color:#0f172a}
+.pp-bar{height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}.pp-bar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#818cf8)}
+.pp-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px}
+.pp-chips span{padding:2px 9px;border-radius:99px;font-size:.64rem;font-weight:600;background:#f1f5f9;color:#64748b}.pp-chips b{color:#334155}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -1493,7 +1500,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "corr_l": corr_l, "corr_v": corr_v,
             "ab_l": ab_l, "ab_v": ab_v, "fat_l": fat_l, "fat_v": fat_v, "ritmo": rit,
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
-            "duelo": _duelo(sl, sv),
+            "duelo": _duelo(sl, sv), "duelo_tiro": _duelo(sl, sv, _TIRO_FILAS), "perfil_l": _perfil(sl, jug_l), "perfil_v": _perfil(sv, jug_v),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
             "h2h_hist": _enfrentamientos(local_id, visita_id, dia, actual),
@@ -2486,7 +2493,7 @@ def _bloques_profundos(rl, rv, pr) -> list:
     prof = pr.get("prof")
     if not prof:
         return []
-    bloques = [_html_forma(rl, rv, prof), _html_foco(rl, rv, prof)]
+    bloques = [_html_foco(rl, rv, prof)]
     bloques.append(_html_bajas_regresos(rl, rv, prof))
     emp = _html_emparejamientos(rl, rv, prof)
     if emp:
@@ -2498,13 +2505,17 @@ _DUELO_FILAS = (("Triples", "tri", True), ("Rebotes", "reb", True), ("Asistencia
                 ("Puntos en la pintura", "paint", True), ("Puntos de contraataque", "fast", True), ("Tiros libres anotados", "ftm", True))
 
 
-def _duelo(sl, sv):
+_TIRO_FILAS = (("% de tiros de campo", "fgp", True), ("% de triples", "tpp", True), ("% de tiros libres", "ftp", True),
+               ("Tiros de 2 puntos anotados", "dos", True), ("Robos", "stl", True), ("Tapones", "blk", True), ("Faltas", "fal", False))
+
+
+def _duelo(sl, sv, filas_def=None):
     """Cifras esperadas de cada equipo cruzando su ataque con lo que concede el rival: [(nombre, esperado local, esperado visita, ¿más es mejor?)]."""
     filas = []
     a_l, d_l, a_v, d_v = _pond(sl, "ortg"), _pond(sl, "drtg"), _pond(sv, "ortg"), _pond(sv, "drtg")
-    if None not in (a_l, d_l, a_v, d_v):
+    if filas_def is None and None not in (a_l, d_l, a_v, d_v):
         filas.append(("Puntos por 100 posesiones", (a_l + d_v) / 2, (a_v + d_l) / 2, True))
-    for nombre, k, mejor in _DUELO_FILAS:
+    for nombre, k, mejor in (filas_def or _DUELO_FILAS):
         x1, x2, y1, y2 = _pond(sl, k), _pond(sv, "r_" + k), _pond(sv, k), _pond(sl, "r_" + k)
         if None in (x1, x2, y1, y2):
             continue
@@ -2512,9 +2523,9 @@ def _duelo(sl, sv):
     return filas
 
 
-def _html_duelo(rl, rv, filas, ids=None, logos=None) -> str:
+def _html_duelo(rl, rv, filas, ids=None, logos=None, titulo="\u2694\uFE0F Duelo de estadísticas", sub="ataque propio + lo que concede el rival", nota="") -> str:
     """Tarjeta «Duelo de estadísticas»: para cada rubro, lo esperado de cada equipo y quién tiene la ventaja."""
-    cab = '<div class="cx-b dl"><div class="cx-h">\u2694\uFE0F Duelo de estadísticas <span class="h2-sub">ataque propio + lo que concede el rival</span></div>'
+    cab = f'<div class="cx-b dl"><div class="cx-h">{titulo} <span class="h2-sub">{sub}</span></div>'
     cab += (f'<div class="dl-cab"><span>{_img_escudo(rl, ids, logos)}<b>{_e(rl)}</b></span><span>esperado por partido</span>'
             f'<span><b>{_e(rv)}</b>{_img_escudo(rv, ids, logos)}</span></div>')
     gl = gv = 0
@@ -2539,8 +2550,51 @@ def _html_duelo(rl, rv, filas, ids=None, logos=None) -> str:
         fav, n, tot = (rl, gl, gl + gv) if gl > gv else (rv, gv, gl + gv)
         lec = f"<b>{_e(fav)}</b> tiene ventaja en {n} de {tot} rubros con diferencia clara."
     return (cab + "".join(cuerpo) + f'<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F4A1</span><div>{lec}</div></div>'
-            '<div class="h2-nota">Verde = ventaja (en pérdidas, menos es mejor) · se marca si la diferencia es de 3 % o más</div></div>')
+            f'<div class="h2-nota">{nota}Verde = ventaja (en pérdidas y faltas, menos es mejor) · se marca si la diferencia es de 3 % o más</div></div>')
 
+
+
+def _perfil(serie, jug):
+    """Perfil del plantel y estabilidad de un equipo: dependencia de sus anotadores, peso de la banca y regularidad de sus marcadores."""
+    rot = sorted(((d["ppg"], d["nombre"], d["mpg"]) for d in jug.values() if d["pres"] >= 0.4 and d["mpg"] >= 8), reverse=True)
+    tot = sum(p for p, _, _ in rot)
+    marg = [g["margen"] for g in serie if g.get("margen") is not None]
+    if tot <= 0 or len(rot) < 6 or len(marg) < 8:
+        return None
+    top = rot[:3]
+    return {"top": [(n, p) for p, n, _ in top], "top3": sum(p for p, _, _ in top) / tot,
+            "banca": sum(p for p, _, m in rot if m < 24) / tot, "sd": statistics.pstdev(marg),
+            "renidos": sum(abs(m) <= 5 for m in marg) / len(marg), "palizas": sum(abs(m) >= 15 for m in marg) / len(marg), "n": len(marg)}
+
+
+def _html_perfil(rl, rv, pl, pv, ids=None, logos=None) -> str:
+    """Tarjeta «Perfil del plantel»: de quién depende cada equipo y qué tan regulares son sus partidos."""
+    cuerpo, lecturas = [], []
+    for ab, p in ((rl, pl), (rv, pv)):
+        if not p:
+            cuerpo.append(f'<div class="pp-eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b></div><div class="pf-s"><em>sin datos suficientes</em></div>')
+            continue
+        top = ", ".join(f'{_e(n.split()[-1])} {pt:.1f}' for n, pt in p["top"])
+        cuerpo.append(
+            f'<div class="pp-eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b><span>{top} pts</span></div>'
+            f'<div class="pp-lab"><span>3 máximos anotadores <b>{p["top3"]:.0%}</b> de los puntos</span><span>resto <b>{1 - p["top3"]:.0%}</b></span></div>'
+            f'<div class="pp-bar"><i style="width:{p["top3"] * 100:.0f}%"></i></div>'
+            f'<div class="pp-chips"><span>Banca <b>{p["banca"]:.0%}</b></span><span>Margen ±<b>{p["sd"]:.1f}</b></span>'
+            f'<span>Reñidos <b>{p["renidos"]:.0%}</b></span><span>Palizas <b>{p["palizas"]:.0%}</b></span></div>')
+        if p["top3"] >= 0.60:
+            lecturas.append(f'<b>{_e(ab)}</b> depende mucho de sus 3 anotadores: una baja o una mala noche pesa más')
+        elif p["banca"] >= 0.36:
+            lecturas.append(f'<b>{_e(ab)}</b> reparte el peso: su banca aporta {p["banca"]:.0%} de los puntos')
+        if p["sd"] >= 13:
+            lecturas.append(f'<b>{_e(ab)}</b> es irregular (marcadores muy variables): el hándicap es más arriesgado')
+        elif p["sd"] <= 9:
+            lecturas.append(f'<b>{_e(ab)}</b> es muy regular: sus resultados se parecen entre sí')
+    lec = ""
+    if lecturas:
+        lec = ('<div class="fv-lec" style="margin-top:10px"><span class="fv-bal">\U0001F9EC</span><div>' + ". ".join(lecturas[:3]) + ".</div></div>")
+    return ('<div class="cx-b pp"><div class="cx-h">\U0001F9EC Perfil del plantel <span class="h2-sub">dependencia y regularidad</span></div>'
+            + "".join(cuerpo) + lec
+            + '<div class="h2-nota">Banca = jugadores de menos de 24 min · Margen ± = variación del resultado · Reñidos = decididos por 5 o menos · Palizas = 15 o más</div></div>')
 
 
 def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
@@ -2600,6 +2654,10 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     # 9. duelo de estadísticas: dónde está la ventaja del cruce
     if pr.get("duelo"):
         bloques.append(_html_duelo(rl, rv, pr["duelo"], ids, logos))
+    if pr.get("duelo_tiro"):
+        bloques.append(_html_duelo(rl, rv, pr["duelo_tiro"], ids, logos, "\U0001F3AF Tiro y defensa", "acierto esperado y juego defensivo"))
+    if pr.get("perfil_l") or pr.get("perfil_v"):
+        bloques.append(_html_perfil(rl, rv, pr.get("perfil_l"), pr.get("perfil_v"), ids, logos))
 
     # 12. cara a cara: enfrentamientos oficiales de las últimas temporadas
     hist = pr.get("h2h_hist")
