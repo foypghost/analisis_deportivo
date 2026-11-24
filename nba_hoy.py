@@ -642,6 +642,26 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 /* Análisis profundo: forma, jugadores en foco, bajas y regresos, emparejamientos */
 .pf-eq{font-size:.7rem;font-weight:800;color:#0f172a;margin:6px 0 2px;letter-spacing:.04em}
 .pf-eq:first-of-type{margin-top:0}
+.pf-2.fc{grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:6px 30px}
+.fc-eq{font-size:.74rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:2px 0 6px}
+.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 46px 46px 62px 34px 66px;gap:0 10px;align-items:center;padding:8px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
+.fc-r:last-child{border-bottom:0}
+.fc-r.fuera{opacity:.55}
+.fc-h{padding:0 2px 6px;border-bottom:1px solid #e2e8f0 !important;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.fc-h span:not(:first-child){text-align:right}
+.fc-n{display:flex;align-items:center;gap:7px;min-width:0;font-weight:700;color:#0f172a}
+.fc-n>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-n .cx-pill{flex:none;margin:0}
+.fc-p{text-align:right;font-weight:800;font-size:.9rem;color:#0f172a;font-variant-numeric:tabular-nums}
+.fc-a{text-align:right;color:#94a3b8;font-variant-numeric:tabular-nums}
+.fc-c{justify-self:end;min-width:48px;text-align:center;padding:2px 7px;border-radius:999px;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
+.fc-c.up{background:#dcfce7;color:#047857}.fc-c.dn{background:#fee2e2;color:#b91c1c}
+.fc-s{display:flex;justify-content:flex-end}
+.fc-s .pf-sp{margin:0}
+.fc-m{text-align:right;color:#475569;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fc-m .pf-up,.fc-m .pf-dn{font-size:.62rem;margin-left:3px}
+.fc-nota{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9}
+@media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 42px 42px 58px 62px}.fc-s,.fc-sp-h{display:none}}
 .pf-r{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto;gap:2px 10px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}
 .pf-r:last-child{border-bottom:0}
 .pf-n{font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2430,26 +2450,39 @@ def _flecha(d, umbral, dec=1) -> str:
 
 
 def _html_foco(rl, rv, prof) -> str:
-    """Los jugadores más usados: puntos de los últimos 5 frente a su promedio, minutos y señales de racha (un equipo por columna)."""
+    """Los jugadores más usados, en tabla: puntos de los últimos 5 frente a su promedio, cambio, forma y minutos."""
+    def cambio(d, umbral):
+        if d is None or abs(d) < umbral:
+            return '<span class="fc-c"></span>'
+        return f'<span class="fc-c {"up" if d > 0 else "dn"}">{"\u25B2" if d > 0 else "\u25BC"} {_sg(abs(d))[1:]}</span>'
+
     cols = []
     for ab, lado in ((rl, "l"), (rv, "v")):
         lista = (prof.get(lado) or {}).get("foco")
-        partes = [f'<div class="pf-eq">{_e(ab)}</div>']
+        filas = [f'<div class="fc-eq">{_e(ab)}</div>']
         if not lista:
-            partes.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
+            filas.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
+        else:
+            filas.append('<div class="fc-r fc-h"><span>Jugador</span><span>Últ. 5</span><span>Prom.</span>'
+                         '<span>Cambio</span><span class="fc-sp-h"></span><span>Minutos</span></div>')
         for j in lista or []:
-            marca = {"caliente": " \U0001F525", "frio": " \U0001F9CA"}.get(j["etiqueta"], "")
-            estado = f' {_pill(j["estado"], "mal" if "out" in j["estado"].lower() else "med")}' if j["estado"] else ""
-            pts = f'<b>{j["ppg5"]:.1f}</b> pts <em>(prom. {j["ppg"]:.1f})</em>' if j["g5"] else f'<em>prom. {j["ppg"]:.1f} pts</em>'
-            mins = f'{j["mpg5"]:.0f} min' if j["g5"] else f'{j["mpg"]:.0f} min'
-            partes.append(f'<div class="pf-r"><span class="pf-n" title="{_e(j["nombre"])}">{_e(j["nombre"])}{marca}{estado}</span>'
-                          f'<span>{pts}{_flecha(j["d_pts"], 2.0)}{_spark(j["ult"])}</span>'
-                          f'<span class="pf-s">{mins}{_flecha(j["d_min"], 3.0, 0)}</span></div>')
-        cols.append(f'<div>{"".join(partes)}</div>')
-    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco (últimos 5 vs su ventana)</div>'
-            f'<div class="pf-2">{"".join(cols)}</div>'
-            '<div class="pf-s"><em>\U0001F525 / \U0001F9CA = muy por encima / por debajo de su promedio. Las barras son sus puntos en los últimos partidos; '
-            'los minutos comparan los últimos 5 con el resto.</em></div></div>')
+            est = str(j["estado"] or "")
+            fuera = "out" in est.lower()
+            pill = _pill("Fuera" if fuera else "Duda", "mal" if fuera else "med") if est else ""
+            ult5 = f'{j["ppg5"]:.1f}' if j["g5"] else "—"
+            mins = f'{(j["mpg5"] if j["g5"] else j["mpg"]):.0f}'
+            dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
+            filas.append(f'<div class="fc-r{" fuera" if fuera else ""}">'
+                         f'<span class="fc-n" title="{_e(j["nombre"])}"><span>{_e(j["nombre"])}</span>{pill}</span>'
+                         f'<span class="fc-p">{ult5}</span><span class="fc-a">{j["ppg"]:.1f}</span>'
+                         f'{cambio(j["d_pts"], 2.0)}<span class="fc-s">{_spark(j["ult"])}</span>'
+                         f'<span class="fc-m">{mins} min{dm}</span></div>')
+        cols.append(f'<div>{"".join(filas)}</div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco</div>'
+            f'<div class="pf-2 fc">{"".join(cols)}</div>'
+            '<div class="pf-s fc-nota"><em>Puntos por partido en los últimos 5 comparados con su promedio. '
+            '<span class="pf-up">Verde</span>: rinde por encima · <span class="pf-dn">rojo</span>: por debajo. '
+            'Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
 
 
 def _clase_estado(estado) -> str:
