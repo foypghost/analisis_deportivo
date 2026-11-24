@@ -6,7 +6,9 @@ Uso (en app.py, dentro del menú lateral):
 Cómo funciona
   · Un fragmento revisa los favoritos cada 30 s en TODAS las secciones (no hace falta estar en Inicio).
   · DURANTE EL PARTIDO (solo partidos de tus favoritos): empezó · final apretado en el último cuarto · tiempo extra · terminó
-    (con el resultado frente al handicap y el total) · la proyección en vivo supera o queda bajo el total de la línea.
+    (con el resultado frente al handicap y el total) · la proyección en vivo supera o queda bajo el total de la línea · medio tiempo.
+  · MÁS ALERTAS NBA: línea publicada · baja importante en tu equipo o en el rival (por promedio de puntos) · lesión de última hora
+    · rachas de tu equipo · hitos de tus jugadores en vivo (20/30/40/50 pts, doble y triple-doble, 5 triples) · back-to-back.
   · Qué cuenta como favorito: tus equipos, y los jugadores (y sus equipos para los avisos de partido y de línea).
   · Los avisos nuevos viajan al navegador, donde movimiento.py los muestra como aviso en pantalla + sonido + notificación del
     sistema (si diste permiso). El navegador recuerda cuáles ya mostró, así que nunca se repiten.
@@ -16,6 +18,7 @@ Cómo funciona
 """
 import json
 import os
+import re
 import time
 
 import pandas as pd
@@ -31,8 +34,15 @@ ARCHIVO_CONFIG = os.path.join(_CARPETA, "alertas_config.json")
 ARCHIVO_ESTADO = os.path.join(_CARPETA, "alertas_estado.json")
 CONFIG_BASE = {"partido": True, "lesion": True, "linea": True, "minutos": 30, "umbral": 1.0,
                "v_inicio": True, "v_parejo": True, "v_ot": True, "v_final": True, "v_proy": True,
-               "parejo_dif": 5, "proy_margen": 6.0}
-LIVE_KEYS = ("v_inicio", "v_parejo", "v_ot", "v_final", "v_proy")
+               "parejo_dif": 5, "proy_margen": 6.0,
+               "x_publicada": True, "x_bajas": True, "x_racha": True, "x_hitos": True, "x_medio": False, "bajas_pts": 12.0}
+LIVE_KEYS = ("v_inicio", "v_parejo", "v_ot", "v_final", "v_proy", "x_medio")
+EXTRA_KEYS = ("x_publicada", "x_bajas", "x_racha", "x_hitos")
+RACHA_G, RACHA_P = (5, 7, 10, 15), (4, 6, 8, 10)   # victorias / derrotas seguidas que merecen aviso
+BAJAS_HORIZONTE_MIN = 36 * 60          # se vigilan las bajas del rival desde 36 h antes del partido
+ULTIMA_HORA_MIN = 120                  # una lesión a <= 2 h del partido se marca como «de última hora»
+HITOS_PTS = ((20, 1), (30, 3), (40, 5), (50, 7))   # (puntos, prioridad)
+HITO_TRIPLES = 5
 ET = "America/New_York"                # ESPN agrupa el marcador por día en hora del este
 INICIO_MAX_MIN = 4                     # «empezó» solo si van <= 4 min jugados (no avisa de un partido que ya va por la mitad)
 RECIENTE_MIN = 270                     # un final solo se avisa si el partido empezó hace <= 4,5 h (o si lo vimos en vivo)
@@ -67,11 +77,12 @@ def cargar_config() -> dict:
     cfg["umbral"] = float(min(10.0, max(0.5, cfg["umbral"])))
     cfg["parejo_dif"] = int(min(15, max(1, cfg["parejo_dif"])))
     cfg["proy_margen"] = float(min(20.0, max(3.0, cfg["proy_margen"])))
+    cfg["bajas_pts"] = float(min(30.0, max(3.0, cfg["bajas_pts"])))
     return cfg
 
 
 def hay_alertas(cfg) -> bool:
-    return any(cfg[k] for k in ("partido", "lesion", "linea") + LIVE_KEYS)
+    return any(cfg[k] for k in ("partido", "lesion", "linea") + LIVE_KEYS + EXTRA_KEYS)
 
 
 # ---------------------------------------------------------------- lógica (funciones puras: fáciles de probar)
@@ -317,6 +328,21 @@ def avisos_vivo(juegos, cfg, objetivos, est_vivo, ahora) -> list[dict]:
                 avisos.append(_aviso_vivo(j, objetivos, f"ot{n}", emoji="⏱️", kicker="Tiempo extra", nivel="marcador",
                                           titulo2=("Se fue a tiempo extra" if n == 1 else f"{n}.º tiempo extra"), lineas=frases))
 
+            # medio tiempo
+            medio = per == 2 and ((j.get("reloj") is not None and j["reloj"] <= 0) or "half" in str(j.get("detalle", "")).lower())
+            if cfg["x_medio"] and medio and "medio" not in vistos:
+                vistos.append("medio")
+                lider = L if pl > pv else V if pv > pl else None
+                frases = [f'{lider["nombre"]} gana por {_pts(dif)} al descanso.' if lider else "Están empatados al descanso."]
+                chips = []
+                if lt:
+                    proy = nba.analisis_vivo(j).get("proy_total")
+                    if proy is not None:
+                        frases.append(f"Con el ritmo de la primera mitad, el total terminaría cerca de {proy:.0f} (línea {lt:g}).")
+                        chips = [{"k": "Línea", "t": f"{lt:g}"}, {"k": "Proyección", "t": f"{proy:.0f}"}]
+                avisos.append(_aviso_vivo(j, objetivos, "medio", emoji="⏸️", kicker="Medio tiempo", titulo2="Llegó el descanso", lineas=frases, chips=chips,
+                                          reloj=False, sonido="click"))
+
             # 5) proyección vs total (con histéresis: avisa al cruzar el margen y no vuelve a avisar hasta volver a la zona neutra)
             if cfg["v_proy"] and lt:
                 an = nba.analisis_vivo(j)
@@ -372,12 +398,217 @@ def avisos_vivo(juegos, cfg, objetivos, est_vivo, ahora) -> list[dict]:
     return avisos
 
 
+# ---------------------------------------------------------------- más alertas NBA
+def _ent(x) -> int:
+    """Entero inicial de un valor de ESPN: '12' -> 12, '3-7' -> 3, '--' -> 0."""
+    m = re.match(r"\s*(\d+)", str(x))
+    return int(m.group(1)) if m else 0
+
+
+def dias_descanso(fecha_ultimo, fecha_prox):
+    """Días SIN partido entre el último juego y el próximo (0 = back-to-back), por fecha en hora del este; None si falta dato."""
+    try:
+        a = pd.to_datetime(fecha_ultimo, utc=True).tz_convert(ET).date()
+        b = pd.to_datetime(fecha_prox, utc=True).tz_convert(ET).date()
+        return (b - a).days - 1
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _num(x) -> str:
+    return "–" if x is None else f"{x:g}"
+
+
+def texto_descanso(n) -> str:
+    return "Back-to-back" if n == 0 else f"{n} día" + ("" if n == 1 else "s")
+
+
+def stats_boxscore(resumen) -> dict:
+    """{id_jugador: {nombre, equipo_id, PTS, REB, AST, STL, BLK, 3PM, MIN}} del resumen de ESPN (quien no jugó no aparece)."""
+    out = {}
+    for blk in ((resumen or {}).get("boxscore") or {}).get("players", []):
+        tid = str((blk.get("team") or {}).get("id", ""))
+        for tabla in blk.get("statistics") or []:
+            etq = [str(e).upper() for e in (tabla.get("labels") or tabla.get("names") or [])]
+            for at in tabla.get("athletes", []):
+                if at.get("didNotPlay"):
+                    continue
+                a_ = at.get("athlete") or {}
+                pid = str(a_.get("id", ""))
+                fila = dict(zip(etq, at.get("stats", [])))
+                if pid:
+                    out[pid] = {"nombre": a_.get("displayName", "?"), "equipo_id": tid, "PTS": _ent(fila.get("PTS")), "REB": _ent(fila.get("REB")),
+                                "AST": _ent(fila.get("AST")), "STL": _ent(fila.get("STL")), "BLK": _ent(fila.get("BLK")),
+                                "3PM": _ent(fila.get("3PT")), "MIN": str(fila.get("MIN", "--"))}
+    return out
+
+
+def hitos_alcanzados(s) -> list[tuple]:
+    """[(clave, texto, prioridad)] de lo que ya logró el jugador: 20/30/40/50 pts, doble-doble, triple-doble, 5 triples."""
+    h = [(f"pts{n}", f"{n} puntos", p) for n, p in HITOS_PTS if s["PTS"] >= n]
+    cats = sum(1 for k in ("PTS", "REB", "AST", "STL", "BLK") if s[k] >= 10)
+    if cats >= 3:
+        h.append(("td", "un triple-doble", 8))
+    if cats >= 2:
+        h.append(("dd", "un doble-doble", 4))
+    if s["3PM"] >= HITO_TRIPLES:
+        h.append(("3pm", f"{HITO_TRIPLES} triples", 2))
+    return h
+
+
+def _aviso_racha(eq, cal, racha, quienes):
+    res, n = racha[0], int(racha[1:] or 0)
+    if not ((res == "G" and n in RACHA_G) or (res == "P" and n in RACHA_P)):
+        return None
+    gana = res == "G"
+    d = equipo_datos(eq.get("abrev"), eq.get("nombre"), fav=True)
+    titulo2 = f'{d["nombre"]} suma {n} victorias seguidas' if gana else f'{d["nombre"]} acumula {n} derrotas seguidas'
+    ult = (cal.get("forma") or [None])[0]
+    lineas = []
+    if ult:
+        lineas.append(f'Último resultado: {"ganó" if ult["res"] == "G" else "perdió"} {ult["pf"]}–{ult["pc"]} {"vs" if ult["local"] else "@"} {ult["rival"]}.')
+    lineas.append(f'Lo ves porque sigues a {", ".join(dict.fromkeys(quienes))}.')
+    return alerta("racha", "🔥" if gana else "🧊", "Racha de tu equipo", f"{titulo2}.", f'racha:{eq.get("id")}:{racha}',
+                  kicker="Racha de tu equipo", titulo2=titulo2, nivel="sube" if gana else "baja", equipos=[d], chips=[{"k": "Racha", "t": racha}],
+                  lineas=lineas, icono=d["url"], sonido="ok", cuerpo=f"{titulo2}. " + " ".join(lineas))
+
+
+def _aviso_publicada(prox, lin, local, visita, vis_d, loc_d, mio, hora, duelo):
+    frases = []
+    fav = explicar_favorito(lin.get("spread_local"), local, visita)
+    if fav:
+        frases.append(fav)
+    if lin.get("total") is not None:
+        frases.append(f'Se esperan unos {lin["total"]:g} puntos entre los dos equipos.')
+    frases.append("Te lo avisamos porque antes no estaba publicada.")
+    chips = ([{"k": "Handicap", "t": str(lin["txt"])}] if lin.get("txt") else []) + ([{"k": "Total", "t": f'{lin["total"]:g}'}] if lin.get("total") is not None else [])
+    return alerta("linea", "📋", "Línea publicada", f"{duelo}: ya salió la línea" + (f" ({lin['txt']})" if lin.get("txt") else ""), f'pub:{prox["evento"]}',
+                  kicker="Línea publicada", titulo2="Ya salió la línea del partido", nivel="info", equipos=[vis_d, loc_d], sede="@",
+                  sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', chips=chips, lineas=frases, icono=mio["url"],
+                  cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ya salió la línea. ' + " ".join(frases))
+
+
+def _tablero_ok(fecha_iso) -> bool:
+    """¿Se pudo leer el marcador del día? Así «sin línea» significa que ESPN no la ha publicado, no que falló la consulta."""
+    try:
+        nba.scoreboard(pd.to_datetime(fecha_iso, utc=True).tz_convert(ET).strftime("%Y%m%d"))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def avisos_bajas(cfg, objetivos, rivales, est_baj, ahora) -> list[dict]:
+    """Cambios de estado de lesión de jugadores IMPORTANTES (promedian >= bajas_pts) de tus equipos y de sus próximos rivales.
+    Los jugadores favoritos ya tienen su propio aviso. La primera vez que se ve un jugador solo se toma como punto de partida."""
+    les = fd.lesiones()
+    if les is None:
+        return []
+    favs = set(favoritos.jugadores())
+    interes = {tid: ("tuyo", None) for tid in objetivos}
+    for rid, ctx in rivales.items():
+        interes.setdefault(rid, ("rival", ctx))
+    mapa = fd.mapa_equipos()
+    cand = {pid: (x["estado"], x["equipo_id"], x) for pid, x in les.items() if x["equipo_id"] in interes and pid not in favs}
+    for pid, reg in est_baj.items():                                  # estaba en el reporte y ya no: quedó disponible
+        if pid not in cand and reg.get("t") in interes and pid not in favs:
+            cand[pid] = ("", reg["t"], None)
+    avisos = []
+    for pid, (actual, tid, x) in cand.items():
+        reg = est_baj.get(pid)
+        nombre = (x or {}).get("nombre") or (reg or {}).get("n", "?")
+        est_baj[pid] = {"e": actual, "t": tid, "n": nombre, "ts": ahora}
+        if reg is None:
+            continue
+        texto = cambio_lesion(reg["e"], actual)
+        if not texto:
+            continue
+        forma = fd.forma_jugador_segura(pid)
+        pts = (forma or {}).get("pts")
+        if pts is None or pts < cfg["bajas_pts"]:
+            continue
+        rol, ctx = interes[tid]
+        eq = mapa.get(tid, {})
+        eq_d = equipo_datos(eq.get("abrev"), eq.get("nombre"), fav=(rol == "tuyo"))
+        et_n, frase = explicar_estado(actual)
+        et_p = explicar_estado(reg["e"])[0] if reg["e"] else "Sin reporte"
+        nivel_n = fd.nivel_lesion(actual) if actual else "ok"
+        chips = [{"k": "Antes", "t": et_p, "c": fd.nivel_lesion(reg["e"]) if reg["e"] else "ok"}, {"k": "Ahora", "t": et_n, "c": nivel_n}]
+        if x and x.get("lesion"):
+            chips.append({"k": "Lesión", "t": x["lesion"]})
+        if x and x.get("regreso"):
+            chips.append({"k": "Regreso est.", "t": x["regreso"]})
+        lineas = [frase, f'Promedia {pts:.1f} pts, {_num(forma["reb"])} reb y {_num(forma["ast"])} ast en sus últimos {forma["n"]} partidos.']
+        if rol == "rival":
+            lineas.append(f'{ctx["mio"]} juega contra {eq.get("nombre", "este equipo")} {ctx["hora"]}.')
+        lineas.append("Una baja así puede mover la línea.")
+        kicker = "Lesión en tu equipo" if rol == "tuyo" else "Lesión en el rival"
+        avisos.append(alerta("lesion", "🩹", kicker, f'{nombre} ({eq.get("abrev", "?")}): {texto}', f"baja:{pid}:{ahora}",
+                             kicker=kicker, nivel=nivel_n, titulo2=f"{et_p} → {et_n}", chips=chips, lineas=lineas, icono=fd.foto(pid),
+                             jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": eq_d, "sub": f'{eq.get("nombre", "")} · {pts:.1f} pts por partido'},
+                             cuerpo=f"{nombre} ({eq.get('nombre', '')}): {et_p} → {et_n}. " + " ".join(lineas)))
+    for pid in [p for p, r in est_baj.items() if ahora - r.get("ts", 0) > 7 * 86400]:   # olvida lo que no se ve hace una semana
+        est_baj.pop(pid, None)
+    return avisos
+
+
+def avisos_hitos(juegos, cfg, est_vivo, ahora) -> list[dict]:
+    """Hitos de tus jugadores favoritos MIENTRAS juegan. Avisa una vez por hito; si ya van por encima de varios, un solo aviso con el mayor."""
+    favs = favoritos.jugadores()
+    if not favs:
+        return []
+    info = fd.jugadores_info()
+    equipo_de = {pid: (fd.equipo_de_jugador(pid) or {}).get("id") for pid in favs}
+    avisos = []
+    for j in juegos:
+        if j["estado"] != "in":
+            continue
+        ids = (j["local"]["id"], j["visita"]["id"])
+        mios = [pid for pid in favs if equipo_de.get(pid) in ids]
+        if not mios:
+            continue
+        try:
+            box = stats_boxscore(nba.resumen(j["id"]))
+        except Exception:  # noqa: BLE001
+            continue
+        g = est_vivo.setdefault(j["id"], {"vistos": [], "live": False, "proy_lado": None, "proy_n": 0})
+        g["t"], g["live"] = ahora, True
+        hechos = g.setdefault("hitos", {})
+        for pid in mios:
+            s = box.get(pid)
+            if not s:
+                continue
+            vistos = hechos.setdefault(pid, [])
+            nuevos = [h for h in hitos_alcanzados(s) if h[0] not in vistos]
+            if not nuevos:
+                continue
+            vistos.extend(h[0] for h in nuevos)
+            top = max(nuevos, key=lambda h: h[2])
+            L, V = j["local"], j["visita"]
+            nombre = info.get(pid, {}).get("nombre") or s["nombre"]
+            propio = L if L["id"] == s["equipo_id"] else V
+            marcador = f'{V["abrev"]} {V["puntos"]:.0f} – {L["puntos"]:.0f} {L["abrev"]}'
+            chips = [{"k": "PTS", "t": str(s["PTS"])}, {"k": "REB", "t": str(s["REB"])}, {"k": "AST", "t": str(s["AST"])}]
+            if s["3PM"]:
+                chips.append({"k": "Triples", "t": str(s["3PM"])})
+            lineas = [f'Va {s["PTS"]} pts, {s["REB"]} reb y {s["AST"]} ast en {s["MIN"]} min.', f"Marcador: {marcador}."]
+            grande = top[2] >= 5
+            avisos.append(alerta("hito", "⭐", "Hito de tu jugador", f'{nombre} ya lleva {top[1]}. {marcador}.', f'hito:{j["id"]}:{pid}:{top[0]}',
+                                 kicker="Hito de tu jugador", titulo2=f"{nombre} ya lleva {top[1]}", nivel="marcador", chips=chips, lineas=lineas,
+                                 jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": equipo_datos(propio["abrev"], propio["nombre"], fav=True),
+                                          "sub": f'{V["abrev"]} @ {L["abrev"]}' + (f' · {j["detalle"]}' if j.get("detalle") else "")},
+                                 icono=fd.foto(pid), sonido="gol" if grande else "ok", confeti=grande,
+                                 cuerpo=f'{nombre} ya lleva {top[1]} ({s["PTS"]} pts, {s["REB"]} reb, {s["AST"]} ast). {marcador}.'))
+    return avisos
+
+
 def revisar(cfg, ahora=None) -> list[dict]:
     """Calcula los avisos NUEVOS y actualiza el estado en disco. No toca la interfaz."""
     ahora = ahora or int(time.time())
     estado = _leer_json(ARCHIVO_ESTADO, {})
     est_les, est_lin = estado.get("lesiones", {}), estado.get("lineas", {})
     est_vivo = estado.get("vivo") if isinstance(estado.get("vivo"), dict) else {}
+    est_sin, est_baj, est_rach = (estado.get(k) if isinstance(estado.get(k), dict) else {} for k in ("sin_linea", "bajas", "rachas"))
+    rivales = {}                                                       # {id del rival: contexto} para vigilar sus bajas
     avisos, mapa = [], fd.mapa_equipos()
     objetivos = _objetivos()
     fd.precargar(list(objetivos), favoritos.jugadores())   # pide todo a la vez; el resto sale de la caché
@@ -385,7 +616,16 @@ def revisar(cfg, ahora=None) -> list[dict]:
     # --- partido por empezar y movimiento de línea (por equipo; un partido entre dos favoritos avisa una sola vez)
     vistos_evento = set()
     for tid, quienes in objetivos.items():
-        prox = fd.calendario_seguro(tid).get("proximo")
+        cal = fd.calendario_seguro(tid)
+        racha = cal.get("racha") or ""
+        if racha:                                                      # rachas: avisa al llegar a 5/7/10/15 victorias o 4/6/8/10 derrotas
+            antes = est_rach.get(tid)
+            est_rach[tid] = racha
+            if antes is not None and antes != racha and cfg["x_racha"]:
+                av = _aviso_racha(mapa.get(tid, {}), cal, racha, quienes)
+                if av:
+                    avisos.append(av)
+        prox = cal.get("proximo")
         if not prox or prox["evento"] in vistos_evento:
             continue
         vistos_evento.add(prox["evento"])
@@ -400,6 +640,18 @@ def revisar(cfg, ahora=None) -> list[dict]:
         loc_d, vis_d = (mio, rival) if prox["local"] else (rival, mio)
         hora = fd.cuando(prox["fecha"])[0]
         lin = fd.linea(prox["evento"], prox["fecha"]) if -5 <= mins <= HORIZONTE_LINEA_MIN else None
+        if prox.get("estado") == "pre" and 0 <= mins <= BAJAS_HORIZONTE_MIN and prox.get("rival_id"):
+            rivales.setdefault(prox["rival_id"], {"mio": eq.get("nombre", "Tu equipo"), "hora": hora})
+
+        # línea publicada: solo si la vimos SIN línea antes (y la consulta funcionó), así no avisa de líneas que ya estaban
+        if prox.get("estado") == "pre" and -5 <= mins <= HORIZONTE_LINEA_MIN:
+            if lin is None:
+                if _tablero_ok(prox["fecha"]):
+                    est_sin[prox["evento"]] = ahora
+            elif prox["evento"] in est_sin:
+                est_sin.pop(prox["evento"], None)
+                if cfg["x_publicada"]:
+                    avisos.append(_aviso_publicada(prox, lin, local, visita, vis_d, loc_d, mio, hora, duelo))
 
         if cfg["partido"] and prox.get("estado") == "pre" and 0 <= mins <= cfg["minutos"]:
             extra = ""
@@ -416,6 +668,12 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     frases.append(f'Se esperan unos {lin["total"]:g} puntos entre los dos equipos.')
             chips = ([{"k": "Handicap", "t": str(lin["txt"])}] if lin and lin.get("txt") else []) + \
                     ([{"k": "Total", "t": f'{lin["total"]:g}'}] if lin and lin.get("total") is not None else [])
+            if cal.get("forma"):
+                desc = dias_descanso(cal["forma"][0].get("fecha"), prox["fecha"])
+                if desc is not None:
+                    chips.append({"k": "Descanso", "t": texto_descanso(desc)})
+                    if desc == 0:
+                        frases.append(f'Es el segundo partido de {mio["nombre"]} en dos noches (back-to-back).')
             cuenta = fd.cuenta_regresiva(mins)
             avisos.append(alerta("partido", "🏀", "Tu favorito juega pronto",
                                  f'{duelo} {cuenta} ({siguiendo}){extra}', f'ini:{prox["evento"]}',
@@ -441,10 +699,21 @@ def revisar(cfg, ahora=None) -> list[dict]:
                                          cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí
 
-    # --- durante el partido
-    if objetivos and any(cfg[k] for k in LIVE_KEYS):
+    # --- bajas importantes de tus equipos y de sus rivales
+    if objetivos and cfg["x_bajas"]:
         try:
-            avisos += avisos_vivo(_juegos_favoritos(objetivos), cfg, objetivos, est_vivo, ahora)
+            avisos += avisos_bajas(cfg, objetivos, rivales, est_baj, ahora)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # --- durante el partido (marcador, hitos de jugadores)
+    if objetivos and (any(cfg[k] for k in LIVE_KEYS) or cfg["x_hitos"]):
+        try:
+            juegos_fav = _juegos_favoritos(objetivos)
+            if any(cfg[k] for k in LIVE_KEYS):
+                avisos += avisos_vivo(juegos_fav, cfg, objetivos, est_vivo, ahora)
+            if cfg["x_hitos"]:
+                avisos += avisos_hitos(juegos_fav, cfg, est_vivo, ahora)
         except Exception:  # noqa: BLE001 - un fallo aquí no debe impedir los avisos de lesiones y líneas
             pass
 
@@ -470,15 +739,22 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     eqj = fd.equipo_de_jugador(pid)
                     eq_d = equipo_datos(eqj["abrev"], eqj["nombre"], fav=True) if eqj else None
                     chips = [{"k": "Antes", "t": et_p, "c": nivel_p}, {"k": "Ahora", "t": et_n, "c": nivel_n}]
+                    frases_les, kicker_les, sonido_les = [frase], "Estado de lesión", "alerta"
+                    px = fd.calendario_seguro(eqj["id"]).get("proximo") if eqj else None
+                    if px and px.get("estado") == "pre":                  # ¿el partido de su equipo es inminente?
+                        m2 = fd.cuando(px["fecha"])[1]
+                        if m2 is not None and 0 <= m2 <= ULTIMA_HORA_MIN:
+                            kicker_les = "Lesión de última hora"
+                            frases_les.append(f'El partido de {eqj["nombre"]} empieza {fd.cuenta_regresiva(m2)}.')
                     if x.get("lesion"):
                         chips.append({"k": "Lesión", "t": x["lesion"]})
                     if x.get("regreso"):
                         chips.append({"k": "Regreso est.", "t": x["regreso"]})
                     avisos.append(alerta("lesion", "🩹", "Cambió el estado de lesión", f'{nombre}: {texto}' + (f" ({det})" if det else ""),
-                                         f"les:{pid}:{ahora}", kicker="Estado de lesión", nivel=nivel_n, titulo2=f"{et_p} → {et_n}",
+                                         f"les:{pid}:{ahora}", kicker=kicker_les, nivel=nivel_n, titulo2=f"{et_p} → {et_n}", sonido=sonido_les,
                                          jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": eq_d, "sub": eqj["nombre"] if eqj else ""},
-                                         chips=chips, lineas=[frase], icono=fd.foto(pid),
-                                         cuerpo=f"{nombre}: {et_p} → {et_n}. {frase}" + (f" {det}." if det else "")))
+                                         chips=chips, lineas=frases_les, icono=fd.foto(pid),
+                                         cuerpo=f"{nombre}: {et_p} → {et_n}. " + " ".join(frases_les) + (f" {det}." if det else "")))
                     est_les[pid] = actual
 
     # limpiar referencias de partidos que ya pasaron (el diccionario no crece sin límite)
@@ -487,7 +763,11 @@ def revisar(cfg, ahora=None) -> list[dict]:
     est_vivo = {k: v for k, v in est_vivo.items() if ahora - v.get("t", 0) < VIVO_GUARDAR_DIAS * 86400}
     if len(est_vivo) > 60:
         est_vivo = dict(sorted(est_vivo.items(), key=lambda kv: kv[1].get("t", 0))[-60:])
-    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin, "vivo": est_vivo})
+    if len(est_sin) > 60:
+        est_sin = dict(sorted(est_sin.items(), key=lambda kv: kv[1])[-60:])
+    if len(est_baj) > 500:
+        est_baj = dict(sorted(est_baj.items(), key=lambda kv: kv[1].get("ts", 0))[-400:])
+    _escribir_json(ARCHIVO_ESTADO, {"lesiones": est_les, "lineas": est_lin, "vivo": est_vivo, "sin_linea": est_sin, "bajas": est_baj, "rachas": est_rach})
     return avisos
 
 
@@ -529,7 +809,10 @@ def _guardar_config():
            "v_inicio": st.session_state.get("al_v_inicio", True), "v_parejo": st.session_state.get("al_v_parejo", True),
            "v_ot": st.session_state.get("al_v_ot", True), "v_final": st.session_state.get("al_v_final", True),
            "v_proy": st.session_state.get("al_v_proy", True), "parejo_dif": int(st.session_state.get("al_parejo_dif", 5)),
-           "proy_margen": float(st.session_state.get("al_proy_margen", 6.0))}
+           "proy_margen": float(st.session_state.get("al_proy_margen", 6.0)),
+           "x_publicada": st.session_state.get("al_x_publicada", True), "x_bajas": st.session_state.get("al_x_bajas", True),
+           "x_racha": st.session_state.get("al_x_racha", True), "x_hitos": st.session_state.get("al_x_hitos", True),
+           "x_medio": st.session_state.get("al_x_medio", False), "bajas_pts": float(st.session_state.get("al_bajas_pts", 12))}
     _escribir_json(ARCHIVO_CONFIG, cfg)
 
 
@@ -600,6 +883,18 @@ def panel():
                   help="Estimación según el ritmo del partido. Avisa entre el minuto 12 y el 42 de juego, máximo 3 veces por partido.")
         st.slider("Avisar si la proyección difiere … pts de la línea", 3, 20, int(cfg["proy_margen"]), key="al_proy_margen", on_change=_guardar_config,
                   disabled=not st.session_state.get("al_v_proy", cfg["v_proy"]))
+        st.caption("Más alertas NBA")
+        st.toggle("Línea publicada", cfg["x_publicada"], key="al_x_publicada", on_change=_guardar_config,
+                  help="Avisa cuando ESPN publica la línea de un partido de tus favoritos que antes no la tenía.")
+        st.toggle("Baja importante (tu equipo o el rival)", cfg["x_bajas"], key="al_x_bajas", on_change=_guardar_config,
+                  help="Cambios de lesión de jugadores que promedian muchos puntos, en tus equipos y en sus próximos rivales (desde 36 h antes).")
+        st.slider("Importante = promedia … pts o más", 5, 25, int(cfg["bajas_pts"]), key="al_bajas_pts", on_change=_guardar_config,
+                  disabled=not st.session_state.get("al_x_bajas", cfg["x_bajas"]))
+        st.toggle("Rachas de tu equipo", cfg["x_racha"], key="al_x_racha", on_change=_guardar_config,
+                  help="Avisa al llegar a 5, 7, 10 o 15 victorias seguidas, o a 4, 6, 8 o 10 derrotas seguidas.")
+        st.toggle("Hitos de tus jugadores en vivo", cfg["x_hitos"], key="al_x_hitos", on_change=_guardar_config,
+                  help="20, 30, 40 y 50 puntos, doble-doble, triple-doble y 5 triples.")
+        st.toggle("Medio tiempo", cfg["x_medio"], key="al_x_medio", on_change=_guardar_config)
         components.html(_BOTON_NOTIF, height=44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
         st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")
