@@ -520,7 +520,13 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-lec b{color:#1e293b}
 .fv-bal{font-size:1rem;line-height:1}
 .fv-ref{margin-top:10px;display:grid;gap:5px;font-size:.62rem;color:#64748b}
-.fv-ref>div:not(.fv-ref-t):not(.fv-ref-n){display:flex;align-items:center;gap:7px}
+.fv-rf{padding:7px 9px;border-radius:10px;background:#fafbfd;border:1px solid #eef2f7;opacity:.62}
+.fv-rf.on{opacity:1;background:#fffaf5;border-color:#fde2c4}
+.fv-rf-a{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.fv-rf-q{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.fv-q{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 5px;border-radius:99px;background:#fff;border:1px solid #e2e8f0;font-size:.66rem;font-weight:800;letter-spacing:.04em;color:#0f172a}
+.fv-q em{font-style:normal;font-weight:700;letter-spacing:0;color:#b45309}
+.fv-q.no{padding:2px 9px;font-weight:600;letter-spacing:0;color:#94a3b8;background:transparent;border-style:dashed}
 .fv-ref-t{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
 .fv-ref-n{margin-top:2px;padding-top:6px;border-top:1px dashed #e2e8f0;color:#94a3b8}
 /* Ritmo esperado */
@@ -2168,10 +2174,24 @@ def _html_lectura_fatiga(rl, rv, fl, fv, ids=None, logos=None, hay_ajuste=False)
         fav, texto = lec
         marca = _img_escudo(fav, ids, logos) if fav else '<span class="fv-bal">⚖️</span>'
         out += f'<div class="fv-lec">{marca}<div>{texto}</div></div>'
-    out += ('<div class="fv-ref"><div class="fv-ref-t">Cómo lo mide la app</div>'
-            f'<div>{_pill("Back-to-back", "mal")}<span>juega dos noches seguidas: resta {abs(_AJ_B2B):.1f} pts</span></div>'
-            f'<div>{_pill("3 en 4 noches", "mal")}<span>tercer partido en cuatro noches: resta {abs(_AJ_3EN4):.1f} pts</span></div>'
-            f'<div>{_pill("Viaje largo", "med")}<span>{_KM_VIAJE_LARGO:,.0f} km o más con poco descanso: resta {abs(_AJ_VIAJE):.1f} pts</span></div>'.replace(",", ".")
+    def quienes(cond, pts):
+        """Chips con el escudo de cada equipo al que le aplica hoy este ajuste; «ninguno» si no le toca a nadie."""
+        eq = [ab for ab, f in ((rl, fl), (rv, fv)) if f and cond(f)]
+        if not eq:
+            return '<span class="fv-q no">hoy no le toca a ninguno</span>', False
+        chips = "".join(f'<span class="fv-q">{_img_escudo(ab, ids, logos)}{_e(ab)} <em>' + f'{pts:+.1f} pts'.replace("-", "−") + '</em></span>' for ab in eq)
+        return chips, True
+
+    filas = []
+    for pill, txt, cond, pts in (
+            (_pill("Back-to-back", "mal"), "juega dos noches seguidas", lambda f: f["b2b"], _AJ_B2B),
+            (_pill("3 en 4 noches", "mal"), "tercer partido en cuatro noches", lambda f: f["tres4"], _AJ_3EN4),
+            (_pill("Viaje largo", "med"), f'{_KM_VIAJE_LARGO:,.0f} km o más con poco descanso'.replace(",", "."),
+             lambda f: f["km"] >= _KM_VIAJE_LARGO and f["desc"] is not None and f["desc"] <= 1, _AJ_VIAJE)):
+        quien, aplica = quienes(cond, pts)
+        filas.append(f'<div class="fv-rf{" on" if aplica else ""}"><div class="fv-rf-a">{pill}<span>{txt}</span></div>'
+                     f'<div class="fv-rf-q">{quien}</div></div>')
+    out += ('<div class="fv-ref"><div class="fv-ref-t">Ajustes por cansancio · a quién le toca hoy</div>' + "".join(filas)
             + ('<div class="fv-ref-n">El marcador y los picks del equipo cansado ya incluyen este ajuste.</div>' if hay_ajuste else "")
             + '</div>')
     return out
