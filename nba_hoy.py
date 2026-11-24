@@ -3790,13 +3790,14 @@ def _html_resultado_guardado(r, logos, abr_id) -> str:
 
 def _pronosticos_guardados(reg_total, con_sim):
     """Todas las tarjetas de pronóstico guardadas, tal como se vieron antes del partido (las más nuevas primero)."""
-    con_vista = sorted(((g, r) for g, r in reg_total.items() if r.get("vista")), key=lambda kv: kv[1]["fecha"], reverse=True)
-    sin_vista = {g: r for g, r in reg_total.items() if not r.get("vista") and not r.get("cerrado") and r.get("picks")}
-    if not con_vista and not sin_vista:
+    # solo partidos ya terminados (con marcador final): los de hoy y mañana se ven en sus pestañas
+    con_vista = sorted(((g, r) for g, r in reg_total.items() if r.get("vista") and r.get("final")),
+                       key=lambda kv: kv[1]["fecha"], reverse=True)
+    if not con_vista:
         return
     logos, abr_id = _mapa_escudos()
-    st.markdown('<div class="hp-tit">📌 Pronósticos guardados</div>', unsafe_allow_html=True)
-    st.caption(f"{len(con_vista)} tarjetas guardadas tal como se vieron antes del partido. Se actualizan solas mientras el partido no empieza.")
+    st.markdown('<div class="hp-tit">📌 Partidos resueltos</div>', unsafe_allow_html=True)
+    st.caption(f"{len(con_vista)} partidos terminados, con el pronóstico tal como lo creó la app antes del partido y el resultado debajo.")
     todos = st.toggle("Ver todas", key="nba_hist_ver_todas", value=len(con_vista) <= 10)
     for g, r in (con_vista if todos else con_vista[:10]):
         v = r["vista"]
@@ -3810,9 +3811,6 @@ def _pronosticos_guardados(reg_total, con_sim):
             st.markdown(v.get("cab", ""), unsafe_allow_html=True)
             st.markdown(v.get("pron", ""), unsafe_allow_html=True)
         st.markdown(_html_resultado_guardado(r, logos, abr_id), unsafe_allow_html=True)
-    if sin_vista:
-        st.markdown('<div class="hp-tit">Guardados antes (solo los picks)</div>', unsafe_allow_html=True)
-        st.markdown(_html_pendientes(sin_vista, con_sim), unsafe_allow_html=True)
 
 
 def _panel_historial():
@@ -3859,7 +3857,7 @@ def _panel_historial():
                                   "Pick": f'Más de {p["linea"]:.1f} {_NOM_STAT[p["stat"]]}', "Real": p["real"], "ok": p["res"] == "ok"})
         n = len(filas)
         if not n and not any(juegos.values()):
-            st.caption("Todavía no hay resultados de estos partidos: las estadísticas aparecen cuando termine alguno. Los pronósticos de arriba ya están guardados.")
+            st.caption("Todavía no hay partidos terminados. Los pronósticos guardados pasan aquí con su resultado cuando termina el partido.")
             return
         if n:
             df = pd.DataFrame(filas)
@@ -3886,7 +3884,7 @@ def _panel_historial():
             limite = 10_000 if (todos or vista != "Todos") else 8
             if con_sim:
                 _completar_sim(reg_total, limite)
-            st.markdown(_html_historial(reg, limite, con_sim), unsafe_allow_html=True)
+            st.markdown(_html_historial({g: r for g, r in reg.items() if not (r.get('vista') and r.get('final'))}, limite, con_sim), unsafe_allow_html=True)
         if any(juegos.values()):
             st.markdown('<div class="hp-tit">Pronóstico del partido</div>', unsafe_allow_html=True)
             nombres = {"ok_gana": "Ganador", "ok_hand": "Hándicap (cubre o no)", "ok_total": "Total de puntos (más / menos)"}
