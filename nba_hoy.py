@@ -516,6 +516,31 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-m.med{background:#fffdf5;border-color:#fde68a}.fv-m.med b{color:#b45309}
 .fv-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
 .fv-nd{margin-top:6px}
+/* Ritmo esperado */
+.rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
+.rt-num small{display:block;margin-top:2px;font-size:.58rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.rt-ap{display:block;margin-top:5px;font-size:.64rem;color:#64748b}
+.rt-esc{margin:12px 2px 4px}
+.rt-pista{position:relative;display:flex;height:8px;border-radius:99px;background:#e2e8f0;overflow:visible}
+.rt-pista .z{display:block;height:100%}
+.rt-pista .z.l{width:33.3%;background:#fde7c8;border-radius:99px 0 0 99px}.rt-pista .z.n{width:25%;background:#e2e8f0}
+.rt-pista .z.r{flex:1;background:#d5f0e0;border-radius:0 99px 99px 0}
+.rt-pista .liga{position:absolute;top:-3px;width:1px;height:14px;background:#94a3b8;transform:translateX(-50%)}
+.rt-pista .punto{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:#6366f1;border:3px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.35);transform:translate(-50%,-50%)}
+.rt-pista .punto.bien{background:#16a34a}.rt-pista .punto.mal{background:#d97706}
+.rt-eje{display:flex;justify-content:space-between;margin-top:6px;font-size:.54rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#94a3b8}
+.rt-eqs{margin-top:10px;display:grid;gap:5px}
+.rt-eq{display:grid;grid-template-columns:20px 2.4rem 2.6rem 1fr;align-items:center;gap:7px;padding:5px 8px;border-radius:9px;background:#f8fafc;border:1px solid #eef2f7}
+.rt-eq b{font-size:.72rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
+.rt-eq .rt-v{font-size:.82rem;font-weight:800;color:#334155;font-variant-numeric:tabular-nums}
+.rt-eq em{font-style:normal;font-size:.62rem;font-weight:600;color:#94a3b8;text-align:right}
+.rt-eq em.bien{color:#15803d}.rt-eq em.mal{color:#b45309}
+.rt-txt{margin-top:10px;padding:8px 10px;border-radius:9px;background:#f5f7ff;border:1px solid #e3e8fb;font-size:.7rem;line-height:1.5;color:#475569}
+.rt-txt b{color:#1e293b}
+.rt-ajs{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;margin-top:8px;font-size:.62rem;color:#94a3b8}
+.rt-aj{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 5px;border-radius:99px;background:#f1f5f9;font-size:.64rem;font-weight:700;color:#334155}
+.rt-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.56rem;color:#94a3b8;text-align:center}
 .h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
 .h2-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.58rem;color:#94a3b8;text-align:center}
 .cx-pill.med{background:#fef3c7;color:#92400e;border-color:#fcd34d}
@@ -1986,6 +2011,62 @@ def _html_fatiga(ab, f, aj, ids=None, logos=None) -> str:
             + (f'<div class="fv-tags">{"".join(tags)}</div>' if tags else "") + '</div>')
 
 
+_RT_MIN, _RT_MAX = 94.0, 106.0   # extremos de la escala del ritmo (posesiones por partido)
+_RT_RAPIDO, _RT_LENTO = _RITMO_LIGA + 1.5, _RITMO_LIGA - 1.5
+
+
+def _cat_ritmo(v):
+    return "rápido" if v >= _RT_RAPIDO else "lento" if v <= _RT_LENTO else "normal"
+
+
+def _html_ritmo(rit, rl, rv, ids=None, logos=None):
+    """Tarjeta «Ritmo esperado»: posesiones del partido en una escala lento–normal–rápido, el ritmo habitual de cada equipo con su
+    escudo, qué significa en juego (ataques rápidos o de media cancha, tiros, puntos) y el ajuste que recibe cada equipo."""
+    pos, cat = rit["pos"], rit["cat"]
+    pct = lambda v: max(2.0, min(98.0, (v - _RT_MIN) / (_RT_MAX - _RT_MIN) * 100))
+    clase = {"rápido": "bien", "lento": "mal"}.get(cat, "")
+    dif_total = (pos - _RITMO_LIGA) * 2 * 1.15          # ~1.15 puntos por posesión y dos equipos
+    aprox = (f'<span class="rt-ap">{"+" if dif_total > 0 else "−"}{abs(dif_total):.0f} pts en el total frente a un ritmo normal (aprox.)</span>'
+             if abs(dif_total) >= 1 else "")
+    top = (f'<div class="rt-top"><div class="rt-num"><b>{pos:.1f}</b><small>posesiones por equipo</small></div>'
+           f'<span class="cx-pill {clase}">{cat.capitalize()}</span></div>{aprox}')
+    escala = (f'<div class="rt-esc"><div class="rt-pista"><i class="z l"></i><i class="z n"></i><i class="z r"></i>'
+              f'<i class="liga" style="left:{pct(_RITMO_LIGA):.1f}%"></i><i class="punto {clase}" style="left:{pct(pos):.1f}%"></i></div>'
+              '<div class="rt-eje"><span>Lento</span><span>Normal</span><span>Rápido</span></div></div>')
+
+    def fila(ab, m):
+        c = _cat_ritmo(m)
+        txt = {"rápido": "juega rápido", "lento": "juega lento", "normal": "ritmo normal"}[c]
+        return (f'<div class="rt-eq">{_img_escudo(ab, ids, logos)}<b>{_e(ab)}</b><span class="rt-v">{m:.1f}</span>'
+                f'<em class="{ {"rápido": "bien", "lento": "mal"}.get(c, "") }">{txt}</em></div>')
+    equipos = fila(rl, rit["m_l"]) + fila(rv, rit["m_v"])
+
+    if cat == "rápido":
+        expl = ("Se esperan <b>muchas posesiones</b>: más contraataques y ataques rápidos, más tiros y más puntos por equipo. "
+                "Suele favorecer los «más de» de puntos, triples, rebotes y asistencias.")
+    elif cat == "lento":
+        expl = ("Se esperan <b>pocas posesiones</b>: más ataques en media cancha y juego pausado, menos tiros y menos puntos. "
+                "Suele favorecer los «menos de» y castiga las líneas altas.")
+    else:
+        expl = ("Ritmo <b>cercano al promedio de la liga</b>: no se espera un partido especialmente veloz ni lento, "
+                "así que el ritmo no inclina las líneas hacia ningún lado.")
+    if abs(rit["m_l"] - rit["m_v"]) >= 3:
+        rapido, lento = (rl, rv) if rit["m_l"] > rit["m_v"] else (rv, rl)
+        expl += (f' <b>{_e(rapido)}</b> prefiere correr y <b>{_e(lento)}</b> frenar el juego: lo normal es que se juegue en un punto medio, '
+                 'y quien imponga su estilo gana ventaja.')
+
+    ajustes = []
+    for ab, f in ((rl, rit["f_l"]), (rv, rit["f_v"])):
+        if abs(f - 1) >= 0.02:
+            ajustes.append(f'<span class="rt-aj">{_img_escudo(ab, ids, logos)}{_e(ab)} ' + f'{f - 1:+.0%}'.replace("-", "−") + '</span>')
+    aj = ('<div class="rt-ajs"><span>Ajuste en las cifras esperadas</span>' + "".join(ajustes) + '</div>' if ajustes
+          else '<div class="rt-ajs"><span>Sin ajuste notable en las cifras esperadas</span></div>')
+    return ('<div class="cx-b rt"><div class="cx-h">⏱ Ritmo esperado</div>' + top + escala
+            + f'<div class="rt-eqs">{equipos}</div><div class="rt-txt">{expl}</div>{aj}'
+            + '<div class="rt-nota">Posesión = cada vez que un equipo ataca. Promedio de la liga: '
+              f'{_RITMO_LIGA:.1f} por 48 min.</div></div>')
+
+
 _MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 _H2H_MAX = 6   # partidos que se listan; el resumen usa todos los encontrados
 
@@ -2284,16 +2365,7 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     # 6. ritmo esperado
     rit = pr.get("ritmo")
     if rit:
-        clase = "mal" if rit["cat"] == "lento" else "bien" if rit["cat"] == "rápido" else ""
-        efecto = []
-        for ab, f in ((rl, rit["f_l"]), (rv, rit["f_v"])):
-            if abs(f - 1) >= 0.02:
-                efecto.append(f'{_e(ab)} {f - 1:+.0%}'.replace("-", "−"))
-        bloques.append(
-            f'<div class="cx-b"><div class="cx-h">⏱ Ritmo esperado</div>'
-            f'<div class="cx-f"><b>{rit["pos"]:.1f}</b> posesiones {_pill(rit["cat"], clase)}</div>'
-            f'<div>{_e(rl)} suele jugar a <b>{rit["m_l"]:.1f}</b> · {_e(rv)} a <b>{rit["m_v"]:.1f}</b>.'
-            + (f' Efecto en los picks: {" · ".join(efecto)}.' if efecto else " Sin efecto notable en los picks.") + '</div></div>')
+        bloques.append(_html_ritmo(rit, rl, rv, ids, logos))
 
     # 8. cuartos
     cq = pr.get("cuartos")
