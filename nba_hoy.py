@@ -470,25 +470,36 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .cx-pill.bien{background:#dcfce7;color:#166534;border-color:#86efac}
 /* Cara a cara */
 .h2 .h2-sub{margin-left:6px;font-size:.58rem;font-weight:700;letter-spacing:.04em;text-transform:none;color:#94a3b8}
-.h2-marc{display:flex;align-items:baseline;justify-content:center;gap:12px;margin:2px 0 8px;font-size:.78rem;font-weight:700;color:#64748b}
-.h2-marc b{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;color:#334155;margin:0 2px}
-.h2-marc i{font-style:normal;color:#cbd5e1}
-.h2-marc .gana,.h2-marc .gana b{color:#4338ca}
+.h2-marc{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:4px 0 10px}
+.h2-eq{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.7rem;font-weight:800;letter-spacing:.06em;color:#475569}
+.h2-num{display:flex;align-items:center;gap:10px}
+.h2-num b{font-size:2.1rem;font-weight:800;line-height:1;letter-spacing:-.03em}
+.h2-num b.l{color:#4f46e5}.h2-num b.v{color:#64748b}
+.h2-num i{font-style:normal;color:#cbd5e1;font-size:1.1rem}
+.h2-sin{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#eef2f7;color:#64748b;font-size:.5rem;font-weight:800}
 .h2-bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;margin-bottom:9px}
 .h2-bar i{display:block}.h2-bar .l{background:#6366f1}.h2-bar .v{background:#94a3b8}
-.h2-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:6px}
+.h2-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:4px}
 .h2-chips span{padding:2px 9px;border-radius:99px;font-size:.62rem;font-weight:600;background:#f1f5f9;color:#64748b}
 .h2-chips span b{color:#334155}
-.h2-temp{margin:9px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
-.h2-fila{display:grid;grid-template-columns:3.7rem 1fr auto;align-items:center;gap:8px;padding:5px 0 5px 8px;border-top:1px solid #eef2f7;border-left:3px solid #cbd5e1}
+.h2-temp{display:flex;align-items:center;gap:8px;margin:10px 0 3px;font-size:.58rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
+.h2-temp::after{content:"";flex:1;height:1px;background:#e2e8f0}
+.h2-fila{display:grid;grid-template-columns:2.6rem 1fr 2.2rem;align-items:center;gap:8px;padding:6px 0 6px 9px;border-top:1px solid #eef2f7;border-left:3px solid #cbd5e1}
 .h2-fila.l{border-left-color:#6366f1}.h2-fila.v{border-left-color:#94a3b8}
-.h2-fecha{display:flex;flex-direction:column;line-height:1.15;font-size:.7rem;font-weight:700;color:#334155}
-.h2-fecha small{font-size:.56rem;font-weight:600;color:#94a3b8}
-.h2-score{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
-.h2-score i{font-style:normal;color:#cbd5e1}
-.h2-score .g{font-weight:800;color:#0f172a}.h2-score .p{color:#94a3b8}
-.h2-tot{font-size:.62rem;color:#94a3b8;font-variant-numeric:tabular-nums}
+.h2-fecha{font-size:.68rem;font-weight:700;color:#475569;white-space:nowrap}
+.h2-m{display:flex;align-items:center;justify-content:center;gap:7px;font-variant-numeric:tabular-nums}
+.h2-m>i{font-style:normal;color:#cbd5e1}
+.h2-lado{display:flex;align-items:center;gap:5px;min-width:0}
+.h2-lado.izq{justify-content:flex-end}.h2-lado.der{justify-content:flex-start}
+.h2-lado em{font-style:normal;font-size:.64rem;font-weight:700;letter-spacing:.04em;color:#94a3b8}
+.h2-lado b{min-width:1.7rem;font-size:.95rem;font-weight:800;color:#94a3b8}
+.h2-lado.izq b{text-align:right}.h2-lado.der b{text-align:left}
+.h2-lado.g b{color:#0f172a}.h2-lado.g em{color:#334155}
+.h2-lado.p .h2-lg{opacity:.55}
+.h2-tot{font-size:.7rem;font-weight:700;color:#64748b;text-align:right;line-height:1.1}
+.h2-tot small{display:block;font-size:.5rem;font-weight:600;color:#94a3b8}
 .h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
+.h2-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.58rem;color:#94a3b8;text-align:center}
 .cx-pill.med{background:#fef3c7;color:#92400e;border-color:#fcd34d}
 .cx-q{display:grid;grid-template-columns:38px repeat(5,1fr);gap:0;text-align:center;font-variant-numeric:tabular-nums;margin:2px 0 8px;
   border:1px solid #e2e8f0;border-radius:10px;overflow:hidden}
@@ -1961,9 +1972,19 @@ def _temporada_de(iso):
     return f"{ini}-{str(ini + 1)[2:]}"
 
 
-def _html_h2h(h2h, rl, rv):
-    """Tarjeta «Cara a cara»: marcador de victorias, barra de reparto, promedios y los últimos enfrentamientos por temporada.
-    `h2h` viene del más reciente al más antiguo, desde la mirada del local (rl) contra la visita (rv)."""
+def _img_escudo(ab, ids, logos, px):
+    """Escudo del equipo (`ab` = abreviatura) de `px` píxeles; si no hay URL segura, la abreviatura en un círculo."""
+    logo = str((logos or {}).get(str((ids or {}).get(ab)), ""))
+    if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\"):
+        return (f'<img class="h2-lg" src="{_e(logo)}" alt="" style="width:{px}px !important;height:{px}px !important;'
+                f'max-width:none !important;margin:0;border-radius:0;object-fit:contain">')
+    return f'<span class="h2-lg h2-sin" style="width:{px}px;height:{px}px">{_e(ab[:3])}</span>'
+
+
+def _html_h2h(h2h, rl, rv, ids=None, logos=None):
+    """Tarjeta «Cara a cara»: victorias de cada equipo con sus escudos, barra de reparto, promedios y los últimos
+    enfrentamientos por temporada. En cada partido el equipo de la IZQUIERDA es el local y el de la DERECHA la visita.
+    `h2h` viene del más reciente al más antiguo, desde la mirada del local de hoy (rl) contra la visita de hoy (rv)."""
     cab = '<div class="cx-b h2"><div class="cx-h">⚔️ Cara a cara <span class="h2-sub">enfrentamientos oficiales</span></div>'
     if not h2h:
         return cab + f'<div><em>{_e(rl)} y {_e(rv)} no se han enfrentado en las últimas {_TEMP_H2H} temporadas.</em></div></div>'
@@ -1973,9 +1994,9 @@ def _html_h2h(h2h, rl, rv):
     tot = sum(x["pl"] + x["pv"] for x in h2h) / n
     marg = sum(x["pl"] - x["pv"] for x in h2h) / n
     marg_txt = (f'{_e(rl)} +{marg:.1f}' if marg > 0 else f'{_e(rv)} +{-marg:.1f}' if marg < 0 else "parejos")
-    actual = _temporada_de(h2h[0]["fecha"])
-    cab += (f'<div class="h2-marc"><span class="{"gana" if gl > gv else ""}">{_e(rl)} <b>{gl}</b></span><i>–</i>'
-            f'<span class="{"gana" if gv > gl else ""}"><b>{gv}</b> {_e(rv)}</span></div>'
+    cab += (f'<div class="h2-marc"><div class="h2-eq">{_img_escudo(rl, ids, logos, 34)}<span>{_e(rl)}</span></div>'
+            f'<div class="h2-num"><b class="l">{gl}</b><i>–</i><b class="v">{gv}</b></div>'
+            f'<div class="h2-eq">{_img_escudo(rv, ids, logos, 34)}<span>{_e(rv)}</span></div></div>'
             f'<div class="h2-bar"><i class="l" style="width:{gl / n * 100:.0f}%"></i><i class="v" style="width:{gv / n * 100:.0f}%"></i></div>'
             f'<div class="h2-chips"><span>{n} partido{"s" if n != 1 else ""} · últimas {_TEMP_H2H} temporadas</span>'
             f'<span>Total promedio <b>{tot:.0f}</b></span><span>Margen medio <b>{marg_txt}</b></span></div>')
@@ -1983,21 +2004,26 @@ def _html_h2h(h2h, rl, rv):
     for x in h2h[:_H2H_MAX]:
         t = _temporada_de(x["fecha"])
         if t != temp_ant:
-            filas.append(f'<div class="h2-temp">{t}</div>')
+            filas.append(f'<div class="h2-temp"><span>{t}</span></div>')
             temp_ant = t
-        gana_l = x["pl"] > x["pv"]
+        local_hoy_en_casa = x["sede"] == "home"                 # ¿jugó de local el equipo que hoy es local?
+        izq, der = (rl, rv) if local_hoy_en_casa else (rv, rl)    # izquierda = local de ESE partido
+        p_izq, p_der = (x["pl"], x["pv"]) if local_hoy_en_casa else (x["pv"], x["pl"])
+        gana_izq = p_izq > p_der
+        gana_rl = x["pl"] > x["pv"]
         try:
             d = date.fromisoformat(x["fecha"]); fecha = f"{d.day} {_MESES[d.month - 1]}"
         except Exception:  # noqa: BLE001
             fecha = x["fecha"]
-        sede = rl if x["sede"] == "home" else rv
         filas.append(
-            f'<div class="h2-fila {"l" if gana_l else "v"}"><span class="h2-fecha">{fecha}<small>en {_e(sede)}</small></span>'
-            f'<span class="h2-score"><span class="{"g" if gana_l else "p"}">{_e(rl)} {x["pl"]}</span><i>–</i>'
-            f'<span class="{"p" if gana_l else "g"}">{x["pv"]} {_e(rv)}</span></span>'
-            f'<span class="h2-tot">{x["pl"] + x["pv"]} pts</span></div>')
+            f'<div class="h2-fila {"l" if gana_rl else "v"}"><span class="h2-fecha">{fecha}</span>'
+            f'<span class="h2-m"><span class="h2-lado izq {"g" if gana_izq else "p"}">{_img_escudo(izq, ids, logos, 22)}'
+            f'<em>{_e(izq)}</em><b>{p_izq}</b></span><i>–</i>'
+            f'<span class="h2-lado der {"p" if gana_izq else "g"}"><b>{p_der}</b><em>{_e(der)}</em>{_img_escudo(der, ids, logos, 22)}</span></span>'
+            f'<span class="h2-tot">{p_izq + p_der}<small>pts</small></span></div>')
     extra = f'<div class="h2-mas">y {n - _H2H_MAX} más en el resumen</div>' if n > _H2H_MAX else ""
-    return cab + "".join(filas) + extra + "</div>"
+    return (cab + "".join(filas) + extra
+            + '<div class="h2-nota">Izquierda: local del partido · derecha: visita</div></div>')
 
 
 def _fmt_fecha(iso):
@@ -2212,7 +2238,7 @@ def _bloques_profundos(rl, rv, pr) -> list:
     return bloques
 
 
-def _html_contexto(rl, rv, pr) -> str:
+def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
 
@@ -2287,7 +2313,7 @@ def _html_contexto(rl, rv, pr) -> str:
     # 12. cara a cara: enfrentamientos oficiales de las últimas temporadas
     hist = pr.get("h2h_hist")
     if hist is not None:
-        bloques.append(_html_h2h(hist, rl, rv))
+        bloques.append(_html_h2h(hist, rl, rv, ids, logos))
     elif pr.get("h2h") is not None:   # sin el historial largo: el cara a cara de la temporada, como antes
         h2h = pr["h2h"]
         if not h2h:
@@ -2379,7 +2405,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-chips">{"".join(chips)}</div>'
             f'<div class="pr-bajas">🩹 {bajas(rl, pr["bajas_l"], L["id"])}<br>🩹 {bajas(rv, pr["bajas_v"], V["id"])}</div>'
-            f'{_html_contexto(rl, rv, pr)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
 
