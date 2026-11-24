@@ -3245,15 +3245,17 @@ def _cargar_registro() -> dict:
         return {}
 
 
-def _guardar_registro(reg: dict):
+def _guardar_registro(reg: dict) -> bool:
     try:
-        _RUTA_REGISTRO.parent.mkdir(exist_ok=True)
+        _RUTA_REGISTRO.parent.mkdir(parents=True, exist_ok=True)
         tmp = _RUTA_REGISTRO.with_suffix(".tmp")
         tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def),
                         encoding="utf-8")
         os.replace(tmp, _RUTA_REGISTRO)
-    except Exception:  # noqa: BLE001
-        pass
+        return True
+    except Exception as e:  # noqa: BLE001
+        st.session_state["nba_pk_err_guardar"] = f"{type(e).__name__}: {e}"     # se muestra en el Historial
+        return False
 
 
 def _json_def(o):
@@ -3290,7 +3292,7 @@ def _registrar(juegos, pron, dia):
     for j in juegos:
         pr = pron.get(j["id"])
         gid = str(j["id"])
-        if not pr or reg.get(gid, {}).get("cerrado"):
+        if not pr or reg.get(gid, {}).get("cerrado") or reg.get(gid, {}).get("final"):
             continue
         nuevo = json.loads(json.dumps(_registro_partido(j, pr, dia), default=_json_def))   # mismo formato que el guardado
         if reg.get(gid) != nuevo:
@@ -3300,62 +3302,108 @@ def _registrar(juegos, pron, dia):
 
 
 def _resolver_partido(gid, r, x) -> bool:
-    """Completa el resultado de un partido terminado (x = el partido del marcador). True si quedó cerrado."""
+    """Completa el resultado de un partido terminado (x = el partido del marcador).
+    True si algo cambió y hay que guardar. El marcador (ganador/total/hándicap) se anota en cuanto el partido termina;
+    los picks de jugadores se resuelven cuando el box score ya está completo (si no, se reintenta la próxima vez)."""
     import ficha_equipos as fe
     pl, pv = x["local"]["puntos"], x["visita"]["puntos"]
     if pl is None or pv is None:
         return False
-    r["final"] = [int(pl), int(pv)]
-    for k, lado in (("id_l", "local"), ("id_v", "visita")):
-        if x[lado].get("id") is not None:
-            r[k] = str(x[lado]["id"])
-    r["ok_gana"] = (pl > pv) == (r["margen"] >= 0)
-    if r.get("fav"):
-        r["sorpresa"] = (pl > pv) != (r["fav"] == "l")       # ganó el underdog
-    lt = r.get("linea_total")
-    if lt and pl + pv != lt:
-        r["ok_total"] = ((pl + pv) > lt) == (r["total"] >= lt)
-    m = _RE_HANDICAP.match(str(r.get("linea_txt") or "").strip())
-    if m and m.group(1) in (r["ab_l"], r["ab_v"]) and float(m.group(2)) != 0:
-        ab, v = m.group(1), float(m.group(2))
-        real = ((pl - pv) if ab == r["ab_l"] else (pv - pl)) + v          # >0: ese equipo cubrió
-        pred = (r["margen"] if ab == r["ab_l"] else -r["margen"]) + v
-        if real != 0:
-            r["ok_hand"] = (real > 0) == (pred > 0)
+    cambio = False
+    if not r.get("final"):
+        r["final"] = [int(pl), int(pv)]
+        for k, lado in (("id_l", "local"), ("id_v", "visita")):
+            if x[lado].get("id") is not None:
+                r[k] = str(x[lado]["id"])
+        r["ok_gana"] = (pl > pv) == (r["margen"] >= 0)
+        if r.get("fav"):
+            r["sorpresa"] = (pl > pv) != (r["fav"] == "l")       # ganó el underdog
+        lt = r.get("linea_total")
+        if lt and pl + pv != lt:
+            r["ok_total"] = ((pl + pv) > lt) == (r["total"] >= lt)
+        m = _RE_HANDICAP.match(str(r.get("linea_txt") or "").strip())
+        if m and m.group(1) in (r["ab_l"], r["ab_v"]) and float(m.group(2)) != 0:
+            ab, v = m.group(1), float(m.group(2))
+            real = ((pl - pv) if ab == r["ab_l"] else (pv - pl)) + v          # >0: ese equipo cubrió
+            pred = (r["margen"] if ab == r["ab_l"] else -r["margen"]) + v
+            if real != 0:
+                r["ok_hand"] = (real > 0) == (pred > 0)
+        cambio = True
     caja = fe._caja(gid)     # el partido ya terminó: es seguro bajar y guardar su box score
-    if not caja:
-        return False
-    por = {(jg.get("team_id"), normalizar(jg.get("Jugador", ""))): jg for jg in caja.get("jugadores", [])}
+    jugs = (caja or {}).get("jugadores") or []
+    if not jugs:
+        # _caja se traga los errores y devuelve None: se repite la llamada para mostrar el motivo real en el Historial
+        try:
+            c2 = nba_extra.box_compacto(gid)
+            motivo = "ESPN no devolvió equipos/jugadores" if not (c2 and c2.get("equipos")) else "el box score no trae la lista de jugadores"
+        except Exception as e:  # noqa: BLE001
+            motivo = f"{type(e).__name__}: {e}"
+        st.session_state.setdefault("nba_pk_err_res", []).append(f"box score del partido {gid} ({r['ab_l']}-{r['ab_v']}): {motivo}")
+        return cambio            # box score todavía vacío: se reintenta, sin cerrar el partido
+    por = {(str(jg.get("team_id")), normalizar(jg.get("Jugador", ""))): jg for jg in jugs}
+    equipos_caja = {str(jg.get("team_id")) for jg in jugs}
+    completo = True
     for p in r["picks"]:
-        jg = por.get((p["tid"], p["k"]))
+        if p.get("res") in ("ok", "no", "dnp"):
+            continue
+        if str(p["tid"]) not in equipos_caja:
+            completo = False       # ese equipo aún no viene en el box score: no es "no jugó", es que falta el dato
+            continue
+        jg = por.get((str(p["tid"]), p["k"]))
         if not jg or not (jg.get("MIN") or 0) > 0:
             p["res"] = "dnp"                   # no jugó: el pick no cuenta
+            cambio = True
             continue
         v = _valor(jg, p["stat"])
         if v is not None:
             p["real"], p["res"] = v, ("ok" if v > p["linea"] else "no")
-    r["cerrado"] = True
-    return True
+            cambio = True
+        else:
+            completo = False
+    if completo:
+        r["cerrado"] = True
+        cambio = True
+    return cambio
 
 
-def _resolver_registro():
+def _resolver_registro(forzar: bool = False):
     """Busca los partidos guardados que ya terminaron y anota sus resultados (a lo más cada _ESPERA_RESOLVER_S)."""
+    from datetime import datetime, timedelta
     ss = st.session_state
-    if time.time() - ss.get(_CLAVE_RES_TS, 0) < _ESPERA_RESOLVER_S:
+    if not forzar and time.time() - ss.get(_CLAVE_RES_TS, 0) < _ESPERA_RESOLVER_S:
         return
     ss[_CLAVE_RES_TS] = time.time()
+    ss["nba_pk_err_res"] = []
     reg = _cargar_registro()
     pend = [g for g, r in reg.items() if not r.get("cerrado")]
     hoy, cambio = f"{_hoy_et():%Y%m%d}", False
-    for fecha in sorted({reg[g]["fecha"] for g in pend if reg[g]["fecha"] <= hoy}):
-        try:
-            marcador = {str(x["id"]): x for x in nba.scoreboard(fecha)}
-        except Exception:  # noqa: BLE001
+    cache_sb = {}
+
+    def marcador(fecha):
+        if fecha not in cache_sb:
+            try:
+                cache_sb[fecha] = {str(x["id"]): x for x in nba.scoreboard(fecha)}
+            except Exception as e:  # noqa: BLE001
+                ss["nba_pk_err_res"].append(f"marcador {fecha}: {type(e).__name__}: {e}")
+                cache_sb[fecha] = {}
+        return cache_sb[fecha]
+
+    for gid in pend:
+        r = reg[gid]
+        if r["fecha"] > hoy:
             continue
-        for gid in pend:
-            x = marcador.get(gid)
-            if reg[gid]["fecha"] == fecha and x and x["estado"] == "post":
-                cambio = _resolver_partido(gid, reg[gid], x) or cambio
+        f0 = datetime.strptime(r["fecha"], "%Y%m%d")
+        x = None
+        for f in (r["fecha"], f"{f0 + timedelta(days=1):%Y%m%d}", f"{f0 - timedelta(days=1):%Y%m%d}"):   # por si ESPN lo pasó de día
+            x = marcador(f).get(str(gid))
+            if x:
+                break
+        if not x or x["estado"] != "post":
+            continue
+        try:
+            cambio = _resolver_partido(gid, r, x) or cambio
+        except Exception as e:  # noqa: BLE001
+            ss["nba_pk_err_res"].append(f"partido {gid}: {type(e).__name__}: {e}")
     if cambio:
         _guardar_registro(reg)
 
@@ -3696,11 +3744,19 @@ def _filtrar_registro(reg, vista):
 
 def _panel_historial():
     """Desplegable con cuánto aciertan los picks y el pronóstico, comparado con la confianza que prometían."""
-    _resolver_registro()
+    _resolver_registro(forzar=bool(st.session_state.pop("nba_hist_forzar", False)))
     reg_total = _cargar_registro()
     res_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") in ("ok", "no"))
     pen_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") is None)
-    st.caption(f"{res_t} picks resueltos")
+    pend_j = sum(1 for r in reg_total.values() if not r.get("cerrado"))
+    c_cap, c_btn = st.columns([5, 2], vertical_alignment="center")
+    c_cap.caption(f"{res_t} picks resueltos" + (f" · {pend_j} partidos guardados sin cerrar ({pen_t} picks pendientes)" if pend_j else ""))
+    c_btn.button("🔄 Buscar resultados", key="nba_hist_btn", use_container_width=True,
+                 on_click=lambda: st.session_state.__setitem__("nba_hist_forzar", True))
+    for _m in (st.session_state.get("nba_pk_err_res") or [])[:3]:
+        st.caption(f"⚠ No se pudo resolver: {_m}")
+    if st.session_state.get("nba_pk_err_guardar"):
+        st.caption(f"⚠ No se pudo guardar el historial en {_RUTA_REGISTRO}: {st.session_state['nba_pk_err_guardar']}")
     if True:
         st.markdown(f"<style>{sj.CSS}</style>", unsafe_allow_html=True)
         vista = "Todos"

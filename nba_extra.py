@@ -158,8 +158,8 @@ def box_compacto(event_id: str) -> dict:
     try:
         if ruta.exists():
             guardado = json.loads(ruta.read_text(encoding="utf-8"))
-            if guardado.get("v") == VERSION_CAJA:
-                return guardado
+            if guardado.get("v") == VERSION_CAJA and guardado.get("jugadores"):
+                return guardado     # sin jugadores = se guardó antes de que ESPN publicara el box score completo: se vuelve a bajar
             viejo = guardado   # formato anterior (sin cuartos): se vuelve a descargar una vez
     except Exception:  # noqa: BLE001
         pass
@@ -171,7 +171,9 @@ def box_compacto(event_id: str) -> dict:
         raise
     if not c["equipos"] and viejo:
         return viejo
-    if c["equipos"]:
+    if not c["jugadores"] and viejo and viejo.get("jugadores"):
+        return viejo
+    if c["equipos"] and c["jugadores"]:      # solo se guarda completo (con jugadores)
         try:
             CACHE.mkdir(exist_ok=True)
             ruta.write_text(json.dumps(c), encoding="utf-8")
