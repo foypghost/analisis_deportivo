@@ -22,6 +22,7 @@ import streamlit as st
 
 import estilos
 import nba
+import nba_cuotas
 import nba_extra
 import nba_profundo as npf
 import nba_sim_jugadores as sj
@@ -1892,6 +1893,20 @@ def _cuota_pick(conf):
     return 1 / p, (1 + _MARGEN_VALOR) / p
 
 
+def _txt_cuota(cuota, p, que=""):
+    """Línea corta con la cuota del mercado, la cuota justa del modelo y si hay valor (misma vara que el evaluador)."""
+    if not cuota or not p:
+        return ""
+    ev = p * cuota - 1
+    if ev >= _MARGEN_VALOR:
+        veredicto = f'<b style="color:#047857">✅ valor {ev:+.0%}</b>'
+    elif ev >= 0:
+        veredicto = f"➖ marginal {ev:+.0%}"
+    else:
+        veredicto = f"❌ sin valor {ev:+.0%}"
+    return f'<br>💰 {que}cuota <b>{cuota:.2f}</b> · justa {1 / p:.2f} · {veredicto}'
+
+
 def _grado_pick(c):
     a = c.get("ana") or {}
     z = (a.get("mu", 0) - c["linea"]) / max(a.get("sd", 1), 0.1)
@@ -2764,22 +2779,26 @@ def _html_pron(j, pr, logos=None) -> str:
     fuerza = "Muy parejo" if m < 2 else "Ligera ventaja" if m < 5 else "Ventaja clara" if m < 9 else "Amplia ventaja"
     tiles = [("", "Margen proyectado", f'{_e(rl if gana_l else rv)} +{m:.1f}', fuerza)]
 
+    cu = j.get("cuotas") or {}
     lec = _lectura_handicap(pr, j)
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
         tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{_e(lec["pick"])} {lec["pick_v"]:+g}',
                       f'{"underdog" if lec["dog_pick"] else "favorito"} · {lec["p"]:.0%}<br>'
-                      f'{_e(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'))
+                      f'{_e(lec["ab"])} {lec["v"]:+g}: {"cubre" if lec["borde"] > 0 else "no cubre"} ({lec["borde"]:+.1f})'
+                      + _txt_cuota((cu.get("sp") or {}).get("local" if lec["pick"] == rl else "visita"), lec["p"])))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
         tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{_e(pr["dog_ab"])} gana {p_up:.0%}',
-                      "el underdog tiene opción real" if alerta else "poco probable"))
+                      ("el underdog tiene opción real" if alerta else "poco probable")
+                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up, "ML ")))
     lt = j.get("linea_total")
     if lt:
         mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
         tiles.append(("med" if ajustado else "ok", "Total de puntos", f'{"▲ Más" if mas else "▼ Menos"} {float(lt):.1f}',
-                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · {p_lado:.0%}' + (" · ajustado" if ajustado else "")))
+                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · {p_lado:.0%}' + (" · ajustado" if ajustado else "")
+                      + _txt_cuota(cu.get("over" if mas else "under"), p_lado)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
@@ -2859,6 +2878,10 @@ def _linea_prox(j, pr=None) -> str:
                                                                else f'<b class="px-menos">▼ Menos −{t:.1f} pts</b>'))
         else:
             filas.append(f'Total de puntos <em>(ambos)</em> <b>{t:.1f}</b> <em>pts</em>')
+    ml = (j.get("cuotas") or {}).get("ml") or {}
+    if ml.get("local") and ml.get("visita"):
+        rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
+        filas.append(f'💵 Moneyline <b>{_e(rl_)} {ml["local"]:.2f}</b> · <b>{_e(rv_)} {ml["visita"]:.2f}</b>')
     if pr and (pr.get("p_sorpresa") or 0) >= _P_SORPRESA_ALERTA:
         filas.append(f'<b class="px-menos">⚠ Sorpresa posible:</b> {_e(pr["dog_ab"])} gana {pr["p_sorpresa"]:.0%}')
     return "".join(f"<span>{f}</span>" for f in filas) or "<span><em>sin línea aún</em></span>"
@@ -3601,6 +3624,10 @@ def _proximos_cuerpo():
         st.info("No hay partidos en vivo ahora mismo." if en_vivo else "No hay partidos por jugar ese día.")
         return
     st.markdown(f"<style>{_css_fondos_juegos(juegos, logos)}</style>", unsafe_allow_html=True)
+
+    cuotas = nba_cuotas.del_dia(f"{dia:%Y%m%d}")      # cuotas del mercado (ESPN); {} si no hay
+    for j in juegos:
+        j["cuotas"] = cuotas.get(str(j["id"]))
 
     pron = {}
     if mostrar:
