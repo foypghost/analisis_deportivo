@@ -12,6 +12,7 @@ La lectura es estadística y referencial: ESPN puede tardar en actualizar una ba
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 
@@ -304,13 +305,13 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
             if les is not None:
                 pts.append(f"Los {nombre} no tienen bajas reportadas por ESPN.")
             continue
-        rel = [j for j in bajas if (j["mpg"] or 0) >= 15 or (j["ppg"] or 0) >= 8 or j["ppg"] is None][:2]
+        rel = [j for j in bajas if (j["mpg"] or 0) >= 15 or (j["ppg"] or 0) >= 8 or j["ppg"] is None][:1]
         if rel:
             partes = []
             for j in rel:
                 st_ = "sin" if j["prob"] >= 0.75 else "con duda de"
                 partes.append(f"{st_} {_jug(j['nombre'])}" + (f" ({j['ppg']:.1f} pts)" if j["ppg"] is not None else ""))
-            cortos.setdefault("_bajas", []).append(f"los {nombre} " + " y ".join(partes))
+            cortos.setdefault("_bajas", []).append(f"{nombre} " + " y ".join(partes))
         top = "; ".join(_tag(j) for j in bajas[:4])
         extra = f" y {len(bajas) - 4} más" if len(bajas) > 4 else ""
         imp = f" En juego: unos {_f(perdidos, 0)} pts por partido de su ataque." if perdidos >= 8 else ""
@@ -336,16 +337,18 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
     if fv and fl:
         elo_m = None
         if rat and vis["id"] in rat and loc["id"] in rat:
-            dif = rat[loc["id"]] - rat[vis["id"]] + 100.0
-            elo_m = dif / 28.0
-            p_loc = 1 / (1 + 10 ** (-dif / 400))
+            elo_m = (rat[loc["id"]] - rat[vis["id"]] + 100.0) / 28.0
         pr = proyectar(fl, fv, elo_m)
+        # probabilidad de ganar a partir del margen proyectado (desviación típica de un partido NBA ≈ 12 puntos);
+        # así el favorito, el marcador y el porcentaje siempre cuentan la misma historia
+        p_loc = 0.5 * (1 + math.erf((pr["margen"] / 12.0) / math.sqrt(2)))
+        cortos["_proy"] = {"pts_v": round(pr["pv"]), "pts_l": round(pr["pl"]), "prob_l": round(p_loc * 100, 1),
+                           "margen": round(pr["margen"], 1), "total": round(pr["total"], 1)}
         gana_l = pr["margen"] > 0
         fav, dog = (nl, nv) if gana_l else (nv, nl)
         txt = f"Proyección: {fav} por {_f(abs(pr['margen']))} (≈ {_f(pr['pl'], 0)}-{_f(pr['pv'], 0)}), total cerca de {_f(pr['total'])}"
-        if elo_m is not None:
-            pg = p_loc if gana_l else 1 - p_loc
-            txt += f"; Elo da {_f(pg * 100, 0)} % a {fav}"
+        pg = p_loc if gana_l else 1 - p_loc
+        txt += f"; probabilidad de {fav}: {_f(pg * 100, 0)} %"
         pts.append(txt + ".")
         cortos["proy"] = f"Proyección: {fav} por {_f(abs(pr['margen']))}, total cerca de {_f(pr['total'])}."
 
@@ -380,11 +383,11 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                 lecturas.append(("total", ventaja))
             elif m == "Moneyline":
                 lado = _equipo_de(sel, vis, loc)
-                if lado and elo_m is not None:
+                if lado:
                     pg = p_loc if lado == "l" else 1 - p_loc
                     lecturas.append(("moneyline", (pg - 0.5) * 20))
-                    cortos["moneyline"] = f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad (Elo)."
-                    pts.append(f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad según Elo y localía.")
+                    cortos["moneyline"] = f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad."
+                    pts.append(f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad según la proyección.")
         if lecturas:
             def juicio(v):
                 return ("con respaldo claro" if v >= 3 else "con respaldo moderado" if v >= 1 else
@@ -393,6 +396,11 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
             if any(v <= -1 for _, v in lecturas):
                 avisos.append("Alguna jugada queda en contra de la proyección: revisa o quita ese punto antes de publicar.")
     return pts
+
+
+def elegir_claves(cortos: dict, n: int = 5) -> list[str]:
+    """Puntos para el video dinámico: bajas, forma, cansancio y luego tus jugadas (el marcador y la probabilidad van aparte)."""
+    return [cortos[k] for k in ("bajas", "forma", "descanso", "handicap", "moneyline", "total") if cortos.get(k)][:n]
 
 
 def elegir_cortos(cortos: dict, n: int = 4) -> list[str]:
@@ -446,4 +454,5 @@ def generar(vis: dict, loc: dict, picks: list[dict], fecha=None) -> dict:
     pts = construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos, cortos)
     avisos.append("La proyección usa el rendimiento reciente; ESPN puede tardar en reflejar una baja de último minuto. "
                   "Confirma las bajas antes de publicar.")
-    return {"texto": "\n".join(pts[:12]), "texto_corto": "\n".join(elegir_cortos(cortos)), "avisos": avisos}
+    return {"texto": "\n".join(pts[:12]), "texto_corto": "\n".join(elegir_cortos(cortos)),
+            "texto_claves": "\n".join(elegir_claves(cortos)), "proyeccion": cortos.get("_proy"), "avisos": avisos}

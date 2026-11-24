@@ -544,13 +544,18 @@ def _intro(c, im, t):
 
 def _picks(c, im, t):
     W, H, P = c.W, c.H, c.P
-    _cabecera(c, im, t, "LA JUGADA", "Selecciones")
+    dyn = getattr(c, "dyn", False)       # estilo dinámico: más compacto, deja libre la zona de subtítulos
+    if dyn:
+        kh = _out(_ent(t, 0.0, 0.4))
+        _pega(im, _txt("LA JUGADA", 800, int(W * 0.085), C["texto"]), W / 2, H * 0.125 - 14 * (1 - kh), kh, "m", "m")
+    else:
+        _cabecera(c, im, t, "LA JUGADA", "Selecciones")
     n = len(c.picks)
     combo = bool(c.cuota_total)
-    h_combo = int(H * 0.095)
-    y0, gap = int(H * 0.19), 26
-    y1 = int(H * (0.70 if combo else 0.80))
-    ch = int(min(400, (y1 - y0 - (n - 1) * gap) / n))
+    h_combo = int(H * (0.085 if dyn else 0.095))
+    y0, gap = int(H * (0.175 if dyn else 0.19)), (22 if dyn else 26)
+    y1 = int(H * 0.665) - ((h_combo + 28) if combo else 0) if dyn else int(H * (0.70 if combo else 0.80))
+    ch = int(min(330 if dyn else 400, (y1 - y0 - (n - 1) * gap) / n))
     w = W - 2 * P
     for i, p in enumerate(c.picks):
         t0 = 0.3 + 0.3 * i
@@ -606,7 +611,7 @@ def _picks(c, im, t):
     t_c = 0.3 + 0.3 * n + 0.1
     if combo:
         _combo(c, im, y_fin + 28, h_combo, t, t_c)
-    if c.confianza:
+    if c.confianza and not (dyn and H < 1800):   # en 4:5 dinámico no hay sitio: quedaría pegada a los subtítulos
         yb = y_fin + (28 + h_combo if combo else 0) + 50
         t_e = t_c + (0.45 if combo else 0.0)
         kc = _out(_ent(t, t_e, 0.5))
@@ -929,6 +934,9 @@ def _acelerar(ff, ruta, factor, destino):
 def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
     """Genera el MP4. Devuelve {bytes, duracion, narracion (motor o None), avisos [texto]}.
     `datos["max_s"]` fija la duración máxima (30 s por defecto). `progreso(fracción, texto)` es opcional."""
+    if datos.get("estilo", "dinamico") == "dinamico":
+        import video_pro
+        return video_pro.crear_video(datos, narrar, voz, progreso)
     ff = buscar_ffmpeg()
     if not ff:
         raise RuntimeError("No se encontró ffmpeg. Instálalo en el sistema o ejecuta:  pip install imageio-ffmpeg")
@@ -1018,6 +1026,9 @@ def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
 def duracion_estimada(datos):
     """{dur, usados, total}: segundos del video sin voz y cuántos puntos de la explicación entran."""
     try:
+        if datos.get("estilo", "dinamico") == "dinamico":
+            import video_pro
+            return video_pro.duracion_estimada(datos)
         c = _Ctx(datos)
         esc = _armar_escenas(c)
         return {"dur": sum(e.min for e in esc), "usados": len(c.puntos) - c.recortados, "total": len(c.puntos)}
@@ -1027,6 +1038,9 @@ def duracion_estimada(datos):
 
 def fotogramas(datos):
     """Tres o cuatro fotogramas clave en PNG, para revisar el diseño sin generar el video."""
+    if datos.get("estilo", "dinamico") == "dinamico":
+        import video_pro
+        return video_pro.fotogramas(datos)
     c = _Ctx(datos)
     esc = _armar_escenas(c)
     for e in esc:
@@ -1074,6 +1088,24 @@ def _equipos_lista():
         return []
 
 
+def _jugadores_lista(tid):
+    """Jugadores del plantel con promedios [{id, nombre, ppg, mpg}], de más a menos minutos. Vacío si ESPN no responde."""
+    try:
+        import nba_equipos
+        pl, pr = nba_equipos._plantel(tid), nba_equipos._promedios_plantel(tid)
+        out = []
+        for j in pl.get("jugadores", []):
+            p = pr.get(j["id"], {}) or {}
+            out.append({"id": j["id"], "nombre": j["nombre"], "ppg": p.get("PTS"), "mpg": p.get("MIN")})
+        return sorted(out, key=lambda x: -(x["mpg"] or 0))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+if st is not None:
+    _jugadores_lista = st.cache_data(ttl=3600, show_spinner=False)(_jugadores_lista)
+
+
 def _info_equipo(eq):
     return {"nombre": eq["nombre"], "abbr": eq.get("abbr", ""), "color": eq.get("color"), "logo": _bajar_logo(eq["escudo"])}
 
@@ -1081,6 +1113,9 @@ def _info_equipo(eq):
 def render():
     st.title("Video de análisis")
     st.caption("Escribe la jugada y la explicación: la app arma un video vertical listo para compartir.")
+    estilo_txt = st.radio("Estilo del video", ["Dinámico · tipo TikTok (música y efectos)", "Clásico · sobrio"], horizontal=True,
+                          key="vid_estilo")
+    estilo = "dinamico" if estilo_txt.startswith("Din") else "clasico"
     ff = buscar_ffmpeg()
     if not ff:
         st.error("Falta ffmpeg para armar el video. Instálalo con  `pip install imageio-ffmpeg`  (o instala ffmpeg en el sistema) "
@@ -1102,20 +1137,38 @@ def render():
     n = st.slider("Cuántas selecciones mostrar", 1, 4, 2, key="vid_n")
     por_defecto = ["Handicap", "Total", "Moneyline", "Jugador"]
     picks = []
+    jugador_datos = None
     ops_eq = [x for x in (vis, loc) if x]
     for i in range(n):
         a, b, cc, d = st.columns([1.3, 2.3, 1, 1])
+        jug_sel, elegido, manual = None, None, None
         m = a.selectbox("Mercado", list(MERCADOS), index=list(MERCADOS).index(por_defecto[i]), key=f"vid_m{i}")
         if m in ("Handicap", "Moneyline") and ops_eq:
             sel = b.selectbox("Equipo", ops_eq, key=f"vid_s{i}_{m}_{zlib.crc32('|'.join(ops_eq).encode())}")
         elif m == "Total":
             sel = b.selectbox("Lado", ["Más de", "Menos de"], key=f"vid_s{i}_{m}")
+        elif m == "Jugador" and ops_eq:
+            lista = [dict(j, equipo=eq_n) for eq_n in ops_eq for j in _jugadores_lista(por_nombre[eq_n]["id"])]
+            manual = "— Escribir a mano —"
+            nombres = [manual] + [f"{j['nombre']} · {por_nombre[j['equipo']].get('abbr', '')}" for j in lista]
+            elegido = b.selectbox("Jugador", nombres, key=f"vid_s{i}_{m}_pl_{zlib.crc32('|'.join(ops_eq).encode())}")
+            if elegido != manual:
+                jug_sel = lista[nombres.index(elegido) - 1]
+                sel = jug_sel["nombre"]
+            else:
+                sel = b.text_input("Nombre del jugador", key=f"vid_s{i}_{m}", placeholder="Ej.: Jayson Tatum")
         else:
             sel = b.text_input("Selección", key=f"vid_s{i}_{m}", placeholder="Ej.: Equipo o jugador")
         ph = {"Handicap": "-4.5", "Total": "215.5", "Jugador": "27.5 pts"}.get(m, "")
         linea = cc.text_input("Línea", key=f"vid_l{i}", placeholder=ph, help="Escríbela como quieras verla: +215.5, -4.5, 27.5 pts…")
         cuota = d.text_input("Cuota", key=f"vid_c{i}", placeholder="opcional")
         picks.append({"mercado": m, "seleccion": sel, "linea": linea, "cuota": cuota})
+        if m == "Jugador" and sel and jugador_datos is None:
+            js = jug_sel if (ops_eq and elegido != manual) else None
+            col_eq = por_nombre[js["equipo"]].get("color") if js else None
+            jugador_datos = {"nombre": sel, "linea": linea, "color": _vivo(_hex(col_eq)) if col_eq else C["lila"],
+                             "foto": _bajar_logo(f"https://a.espncdn.com/i/headshots/nba/players/full/{js['id']}.png") if js else None,
+                             "ppg": js["ppg"] if js else None, "mpg": js["mpg"] if js else None}
     cc = cuota_combinada(picks)
     if cc:
         st.success(f"Cuota total de la combinada: **{cc:.2f}** (sale en el video)")
@@ -1134,13 +1187,27 @@ def render():
             try:
                 import analisis_auto
                 r = analisis_auto.generar(por_nombre[vis], por_nombre[loc], picks, fecha)
-                st.session_state["vid_expl"] = r["texto"] if completo else r["texto_corto"]
+                if completo:
+                    st.session_state["vid_expl"] = r["texto"]
+                else:
+                    st.session_state["vid_expl"] = r["texto_claves"] if estilo == "dinamico" else r["texto_corto"]
+                if r.get("proyeccion"):
+                    pr_ = r["proyeccion"]
+                    st.session_state["vid_pv"], st.session_state["vid_pl"] = int(pr_["pts_v"]), int(pr_["pts_l"])
+                    st.session_state["vid_prob"] = float(pr_["prob_l"])
                 st.session_state["vid_avisos_auto"] = r["avisos"]
             except Exception as e:  # noqa: BLE001
                 st.session_state["vid_avisos_auto"] = [f"No se pudo generar el análisis: {e}"]
     if not listo:
         fa.caption("Elige visita y local (equipos distintos) para activar el análisis automático.")
 
+    with st.expander("📊 Marcador esperado y probabilidad (para las animaciones)", expanded=False):
+        st.caption("El análisis automático los rellena. Si los dejas en 0, el video no muestra el marcador ni el medidor de probabilidad.")
+        q1, q2, q3 = st.columns(3)
+        pts_v = q1.number_input("Puntos esperados · visita", 0, 250, key="vid_pv")
+        pts_l = q2.number_input("Puntos esperados · local", 0, 250, key="vid_pl")
+        prob_l = q3.number_input("Probabilidad de ganar del local (%)", 0.0, 100.0, step=1.0, key="vid_prob",
+                                 help="0 = se calcula con la diferencia de puntos.")
     expl = st.text_area("Explicación", key="vid_expl", height=260,
                         placeholder="Un punto por línea. Ej.:\nEl equipo viene 7-3 contra el handicap en sus últimos 10.\n"
                                     "El rival juega el segundo día de un back-to-back.\nLas dos defensas están en el top 10, por eso el total.")
@@ -1163,7 +1230,8 @@ def render():
             st.warning("Para la voz instala un paquete:  `pip install edge-tts`  (recomendado) o  `pip install gTTS`.  "
                        "Sin él, el video sale mudo.")
 
-    datos = {"max_s": dur_max, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
+    proyeccion = {"pts_v": pts_v, "pts_l": pts_l, "prob_l": prob_l or None} if pts_v > 0 and pts_l > 0 else None
+    datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
              "confianza": confianza, "firma": firma,
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
@@ -1178,8 +1246,10 @@ def render():
     if b2.button("👁️ Vista previa", key="vid_prev", use_container_width=True, help="Muestra fotogramas clave sin generar el video."):
         try:
             imgs = fotogramas(datos)
-            for col, (nombre, png) in zip(st.columns(len(imgs)), imgs):
-                col.image(png, use_container_width=True)
+            for k in range(0, len(imgs), 4):
+                fila = imgs[k:k + 4]
+                for col, (nombre, png) in zip(st.columns(4), fila):
+                    col.image(png, use_container_width=True)
         except Exception as e:  # noqa: BLE001
             st.error(f"No se pudo dibujar la vista previa: {e}")
     if b1.button("🎬 Generar video", type="primary", key="vid_go", use_container_width=True, disabled=not ff):
