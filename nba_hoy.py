@@ -646,10 +646,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fc-eq{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:0 0 8px}
 .fc-w{border-bottom:1px solid #f1f5f9}.fc-w:last-child{border-bottom:0}
 .fc-r{display:grid;grid-template-columns:minmax(0,1fr) 66px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;font-size:.78rem}
-.fc-rep{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:-2px 2px 9px 40px;padding:7px 10px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:.7rem;color:#475569}
-.fc-rt{font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
-.fc-ri{display:inline-flex;align-items:center;gap:6px}.fc-ri>span:nth-child(2){font-weight:700;color:#0f172a}
-.fc-ri em{font-style:normal;color:#64748b}.fc-rp{color:#047857;font-weight:800;font-variant-numeric:tabular-nums}
+.fc-sub{padding:3px 2px 7px;font-size:.72rem}
+.fc-sub .fc-j{position:relative;padding-left:28px;gap:8px}
+.fc-sub .fc-j::before{content:"";position:absolute;left:14px;top:-14px;width:11px;height:26px;border-left:1.5px solid #cbd5e1;border-bottom:1.5px solid #cbd5e1;border-bottom-left-radius:8px}
+.fc-sub .fc-t b{font-size:.76rem}
+.fc-sub .fc-t small{font-size:.62rem}
 
 .fc-r.fuera{opacity:.55}
 .fc-h{padding:0 2px 6px;border-bottom:1px solid #e2e8f0 !important;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
@@ -2506,15 +2507,16 @@ def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
             dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
             rep_html = ""
             if est:
-                quien = []
-                for a in (absorben.get(normalizar(j["nombre"])) or [])[:2]:
-                    dp = f'<b class="fc-rp">{_sg(a["d_pts"])} pts</b>' if a.get("d_pts") is not None else ""
+                for k, a in enumerate((absorben.get(normalizar(j["nombre"])) or [])[:2]):
+                    dp = (f'<span class="fc-c up">{_sg(a["d_pts"])} pts</span>' if a.get("d_pts") is not None
+                          else '<span class="fc-c"></span>')
                     dmn = f' · {_sg(a["d_min"], 0)} min' if a.get("d_min") is not None else ""
-                    quien.append(f'<span class="fc-ri">{_cara_mini(a["nombre"], fotos.get(normalizar(a["nombre"])))}'
-                                 f'<span>{_e(a["nombre"])}</span>{dp}<em>{dmn}</em></span>')
-                if quien:
-                    rep_html = (f'<div class="fc-rep"><span class="fc-rt">{"Lo reemplaza" if fuera else "Si no juega, lo reemplaza"}</span>'
-                                f'{"".join(quien)}</div>')
+                    rol = ("Lo reemplaza" if fuera else "Si no juega, lo reemplaza") if k == 0 else "También absorbe"
+                    rep_html += (f'<div class="fc-r fc-sub"><span class="fc-j">'
+                                 f'{_cara_mini(a["nombre"], fotos.get(normalizar(a["nombre"])))}'
+                                 f'<span class="fc-t"><b title="{_e(a["nombre"])}">{_e(a["nombre"])}</b>'
+                                 f'<small>{rol}{dmn}</small></span></span>'
+                                 f'<span></span><span></span>{dp}<span class="fc-s"></span></div>')
             filas.append(f'<div class="fc-w"><div class="fc-r{" fuera" if fuera else ""}">'
                          f'<span class="fc-j">{_cara(j["nombre"], fotos.get(normalizar(j["nombre"])))}'
                          f'<span class="fc-t"><b title="{_e(j["nombre"])}">{_e(j["nombre"])}</b>'
