@@ -663,6 +663,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fc-s .pf-sp{margin:0}
 .fc-nota{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9}
 @media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 62px 42px 58px}.fc-s,.fc-sp-h{display:none}}
+.vs-cap{font-size:.62rem;line-height:1.35;color:#64748b}
+.vs-n{margin-top:6px;font-size:.62rem;color:#94a3b8;line-height:1.4}
+.vs-why{margin-top:10px;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;font-size:.74rem;line-height:1.55;color:#475569}
+.vs-why p{margin:6px 0 0}
+.vs-wt{font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#3730a3}
+.vs-wt.sub{margin-top:12px;color:#64748b}
+.vs-why ul{list-style:none;margin:6px 0 0;padding:0}
+.vs-why li{display:grid;grid-template-columns:20px 1fr auto;gap:8px;align-items:start;padding:6px 0;border-top:1px solid #eef2f7}
+.vs-why li b{color:#047857;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vs-ojo{padding-top:8px;border-top:1px solid #eef2f7;color:#64748b}
 .vs-r{padding:10px 0;border-bottom:1px solid #f1f5f9}
 .vs-r:last-of-type{border-bottom:0}
 .vs-t{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
@@ -2688,6 +2698,40 @@ def _perfil(serie, jug):
             "renidos": sum(abs(m) <= 5 for m in marg) / len(marg), "palizas": sum(abs(m) >= 15 for m in marg) / len(marg), "n": len(marg)}
 
 
+def _html_por_que(pr, rl, rv, distinto) -> str:
+    """Explica en palabras simples por qué nuestro pronóstico se separa de las casas, con lo que de verdad usó el modelo."""
+    mod, mkt = pr.get("margen_modelo"), pr.get("mkt_margen")
+    if mod is None or mkt is None:
+        return '<div class="vs-l">Las casas y nuestro pronóstico ven el partido distinto.</div>'
+    fin = pr["margen"]
+    quien = lambda x: rl if x >= 0 else rv                                   # noqa: E731
+    # piezas del margen del modelo, siempre desde el punto de vista del local (positivo = favorece al local)
+    baj = (pr.get("perd_v") or 0) - (pr.get("perd_l") or 0)
+    can = ((pr.get("fat_l") or {}).get("aj", 0.0)) - ((pr.get("fat_v") or {}).get("aj", 0.0))
+    reci = mod - 2 * _VENTAJA_LOCAL - baj - can
+    gana = rl if pr["p_local"] >= .5 else rv
+    signo = 1 if gana == rl else -1
+    motivos = []
+    for v, ico, txt in ((reci, "\U0001F4C8", f"Por cómo vienen anotando y defendiendo en sus últimos partidos, {gana} está mejor"),
+                        (baj, "\U0001FA7A", f'Las bajas le restan más puntos a {rv if gana == rl else rl} ({_sg(-(pr.get("perd_v") if gana == rl else pr.get("perd_l")) or 0)} frente a '
+                                             f'{_sg(-(pr.get("perd_l") if gana == rl else pr.get("perd_v")) or 0)} de {gana})'),
+                        (can, "\U0001F634", f"{rv if gana == rl else rl} llega más cansado (descanso o viaje)")):
+        if v * signo >= 0.8:
+            motivos.append((v * signo, ico, txt))
+    motivos.sort(reverse=True)
+    lis = "".join(f'<li><span>{ico}</span><span>{_e(txt)}</span><b>+{v:.1f}</b></li>' for v, ico, txt in motivos[:3])
+    if not lis:
+        lis = '<li><span>\U0001F4CA</span><span>El modelo ve una diferencia pequeña en varios detalles, ninguno decisivo por sí solo</span><b></b></li>'
+    w = int(round(_PESO_MERCADO * 100))
+    res = (f'Solo con el modelo: <b>{_e(quien(mod))} por {abs(mod):.1f}</b>. Las casas: <b>{_e(quien(mkt))} por {abs(mkt):.1f}</b>. '
+           f'Mezclamos las dos ({100 - w} % modelo, {w} % casas) y queda <b>{_e(quien(fin))} por {abs(fin):.1f}</b>.')
+    titulo = "¿Por qué no coinciden?" if distinto else "¿Por qué ven la ventaja distinta?"
+    return (f'<div class="vs-why"><div class="vs-wt">{titulo}</div><p>{res}</p>'
+            f'<div class="vs-wt sub">Lo que empuja al modelo hacia {_e(gana)} (puntos a su favor)</div><ul>{lis}</ul>'
+            '<p class="vs-ojo">Ojo: las casas suelen saber lo último (lesiones de última hora, quién arranca, dónde está el dinero). '
+            'Que el modelo piense distinto no significa que tenga razón.</p></div>')
+
+
 def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
     """Casas de apuestas frente a nuestro pronóstico: quién gana, por cuánto y el total. Vacío si no hay líneas."""
     def eq(ab):
@@ -2713,9 +2757,13 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
         v = float(m.group(2))
         mm = (-v if m.group(1) == rl else v)           # margen de las casas desde el punto de vista del local
         dif_m = abs(pr["margen"] - mm)
-        por = lambda x: (f'{eq(rl if x >= 0 else rv)}<span class="vs-v">por {abs(x):.1f}</span>' if abs(x) >= .05   # noqa: E731
-                         else '<span class="vs-v">parejo</span>')
-        filas.append(fila("Ventaja", por(mm), por(pr["margen"]), f"{dif_m:.1f} pts de diferencia",
+        def por(x, futuro):
+            """Línea del favorito con signo (−): es lo que debe ganar para «cubrir», como en las casas de apuestas."""
+            if abs(x) < .05:
+                return '<span class="vs-v">parejo</span><span class="vs-cap">sin favorito</span>'
+            cap = f'favorito: {"ganaría" if futuro else "debe ganar"} por {"" if futuro else "más de "}{abs(x):.1f}'
+            return f'{eq(rl if x >= 0 else rv)}<span class="vs-v">\u2212{abs(x):.1f}</span><span class="vs-cap">{cap}</span>'
+        filas.append(fila("Ventaja (hándicap)", por(mm, False), por(pr["margen"], True), f"{dif_m:.1f} pts de diferencia",
                           "med" if dif_m >= 3 else "ok"))
     lt = j.get("linea_total")
     if lt:
@@ -2724,14 +2772,12 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
                           f'<span class="vs-v">{pr["total"]:.1f}</span>', _sg(d) + " pts", "med" if abs(d) >= 3 else "ok"))
     if not filas:
         return ""
-    if distinto:
-        lectura = "Las casas y nuestro pronóstico no eligen al mismo ganador: es la diferencia más importante para revisar."
-    elif dif_m is not None and dif_m >= 3:
-        lectura = "Coinciden en el ganador, pero ven la ventaja distinta. Cuanto mayor la diferencia, más riesgo hay."
-    else:
-        lectura = "Nuestro pronóstico está cerca de las casas: no hay una diferencia grande que aprovechar."
+    hay_dif = bool(distinto) or (dif_m is not None and dif_m >= 3)
+    lectura = ('<div class="vs-l">Nuestro pronóstico está cerca de las casas: no hay una diferencia grande que aprovechar.</div>'
+               if not hay_dif else _html_por_que(pr, rl, rv, bool(distinto)))
     return ('<div class="cx-b"><div class="cx-h">\u2696\uFE0F Casas vs. nuestro pronóstico</div>'
-            + "".join(filas) + f'<div class="vs-l">{lectura}</div></div>')
+            + "".join(filas) + '<div class="vs-n">\u2212 = favorito (debe ganar por más de esos puntos) · + = el otro equipo, que parte con esa ventaja</div>'
+            + lectura + '</div>')
 
 
 def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
