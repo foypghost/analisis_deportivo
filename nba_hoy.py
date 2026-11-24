@@ -468,6 +468,27 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .cx-pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.66rem;font-weight:700;background:#eef2f7;color:#334155;border:1px solid #cbd5e1}
 .cx-pill.mal{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
 .cx-pill.bien{background:#dcfce7;color:#166534;border-color:#86efac}
+/* Cara a cara */
+.h2 .h2-sub{margin-left:6px;font-size:.58rem;font-weight:700;letter-spacing:.04em;text-transform:none;color:#94a3b8}
+.h2-marc{display:flex;align-items:baseline;justify-content:center;gap:12px;margin:2px 0 8px;font-size:.78rem;font-weight:700;color:#64748b}
+.h2-marc b{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;color:#334155;margin:0 2px}
+.h2-marc i{font-style:normal;color:#cbd5e1}
+.h2-marc .gana,.h2-marc .gana b{color:#4338ca}
+.h2-bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;margin-bottom:9px}
+.h2-bar i{display:block}.h2-bar .l{background:#6366f1}.h2-bar .v{background:#94a3b8}
+.h2-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:6px}
+.h2-chips span{padding:2px 9px;border-radius:99px;font-size:.62rem;font-weight:600;background:#f1f5f9;color:#64748b}
+.h2-chips span b{color:#334155}
+.h2-temp{margin:9px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
+.h2-fila{display:grid;grid-template-columns:3.7rem 1fr auto;align-items:center;gap:8px;padding:5px 0 5px 8px;border-top:1px solid #eef2f7;border-left:3px solid #cbd5e1}
+.h2-fila.l{border-left-color:#6366f1}.h2-fila.v{border-left-color:#94a3b8}
+.h2-fecha{display:flex;flex-direction:column;line-height:1.15;font-size:.7rem;font-weight:700;color:#334155}
+.h2-fecha small{font-size:.56rem;font-weight:600;color:#94a3b8}
+.h2-score{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.h2-score i{font-style:normal;color:#cbd5e1}
+.h2-score .g{font-weight:800;color:#0f172a}.h2-score .p{color:#94a3b8}
+.h2-tot{font-size:.62rem;color:#94a3b8;font-variant-numeric:tabular-nums}
+.h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
 .cx-pill.med{background:#fef3c7;color:#92400e;border-color:#fcd34d}
 .cx-q{display:grid;grid-template-columns:38px repeat(5,1fr);gap:0;text-align:center;font-variant-numeric:tabular-nums;margin:2px 0 8px;
   border:1px solid #e2e8f0;border-radius:10px;overflow:hidden}
@@ -828,6 +849,27 @@ def _cara_a_cara(completos_local, visita_id, dia):
         if g.get("rival_id") == str(visita_id) and f and inicio <= f < dia:
             out.append({"fecha": f.isoformat(), "sede": g.get("sede"), "pl": g["pf"], "pv": g["pc"]})
     return sorted(out, key=lambda x: x["fecha"])
+
+
+_TEMP_H2H = 3   # temporadas hacia atrás (la actual incluida) que mira el cara a cara
+
+
+def _enfrentamientos(local_id, visita_id, dia, actual):
+    """Enfrentamientos oficiales (temporada regular y playoffs; sin pretemporada) entre los dos equipos en las últimas
+    _TEMP_H2H temporadas, del más reciente al más antiguo y desde la mirada del local: [{fecha, sede, pl, pv}].
+    None si ESPN no responde (para que la tarjeta use el cara a cara de la temporada)."""
+    import ficha_equipos as fe
+    try:
+        juegos = fe._partidos(local_id, tuple(actual - k for k in range(_TEMP_H2H)))
+    except Exception:  # noqa: BLE001
+        return None
+    out, vistos = [], set()
+    for g in juegos:
+        f = fe._fecha_et(g["fecha"])
+        if g.get("rival_id") == str(visita_id) and f and f < dia and g.get("evento") not in vistos:
+            vistos.add(g.get("evento"))
+            out.append({"fecha": f.isoformat(), "sede": g.get("sede"), "pl": g["pf"], "pv": g["pc"]})
+    return sorted(out, key=lambda x: x["fecha"], reverse=True)
 
 
 def _prob_paliza(margen):
@@ -1351,6 +1393,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
+            "h2h_hist": _enfrentamientos(local_id, visita_id, dia, actual),
             "prof": _prof_seguro(sl, sv, caj_l, caj_v, bajas_l, bajas_v, local_id, visita_id, _posiciones_liga())}
 
 
@@ -1904,6 +1947,59 @@ def _html_fatiga(ab, f, aj) -> str:
     return f'<div class="cx-f"><b>{_e(ab)}</b>{"".join(p)}{efecto}</div>'
 
 
+_MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+_H2H_MAX = 6   # partidos que se listan; el resumen usa todos los encontrados
+
+
+def _temporada_de(iso):
+    """'2026-03-12' -> '2025-26' (las temporadas empiezan en septiembre)."""
+    try:
+        d = date.fromisoformat(iso)
+    except Exception:  # noqa: BLE001
+        return "—"
+    ini = d.year if d.month >= 9 else d.year - 1
+    return f"{ini}-{str(ini + 1)[2:]}"
+
+
+def _html_h2h(h2h, rl, rv):
+    """Tarjeta «Cara a cara»: marcador de victorias, barra de reparto, promedios y los últimos enfrentamientos por temporada.
+    `h2h` viene del más reciente al más antiguo, desde la mirada del local (rl) contra la visita (rv)."""
+    cab = '<div class="cx-b h2"><div class="cx-h">⚔️ Cara a cara <span class="h2-sub">enfrentamientos oficiales</span></div>'
+    if not h2h:
+        return cab + f'<div><em>{_e(rl)} y {_e(rv)} no se han enfrentado en las últimas {_TEMP_H2H} temporadas.</em></div></div>'
+    n = len(h2h)
+    gl = sum(1 for x in h2h if x["pl"] > x["pv"])
+    gv = n - gl
+    tot = sum(x["pl"] + x["pv"] for x in h2h) / n
+    marg = sum(x["pl"] - x["pv"] for x in h2h) / n
+    marg_txt = (f'{_e(rl)} +{marg:.1f}' if marg > 0 else f'{_e(rv)} +{-marg:.1f}' if marg < 0 else "parejos")
+    actual = _temporada_de(h2h[0]["fecha"])
+    cab += (f'<div class="h2-marc"><span class="{"gana" if gl > gv else ""}">{_e(rl)} <b>{gl}</b></span><i>–</i>'
+            f'<span class="{"gana" if gv > gl else ""}"><b>{gv}</b> {_e(rv)}</span></div>'
+            f'<div class="h2-bar"><i class="l" style="width:{gl / n * 100:.0f}%"></i><i class="v" style="width:{gv / n * 100:.0f}%"></i></div>'
+            f'<div class="h2-chips"><span>{n} partido{"s" if n != 1 else ""} · últimas {_TEMP_H2H} temporadas</span>'
+            f'<span>Total promedio <b>{tot:.0f}</b></span><span>Margen medio <b>{marg_txt}</b></span></div>')
+    filas, temp_ant = [], None
+    for x in h2h[:_H2H_MAX]:
+        t = _temporada_de(x["fecha"])
+        if t != temp_ant:
+            filas.append(f'<div class="h2-temp">{t}</div>')
+            temp_ant = t
+        gana_l = x["pl"] > x["pv"]
+        try:
+            d = date.fromisoformat(x["fecha"]); fecha = f"{d.day} {_MESES[d.month - 1]}"
+        except Exception:  # noqa: BLE001
+            fecha = x["fecha"]
+        sede = rl if x["sede"] == "home" else rv
+        filas.append(
+            f'<div class="h2-fila {"l" if gana_l else "v"}"><span class="h2-fecha">{fecha}<small>en {_e(sede)}</small></span>'
+            f'<span class="h2-score"><span class="{"g" if gana_l else "p"}">{_e(rl)} {x["pl"]}</span><i>–</i>'
+            f'<span class="{"p" if gana_l else "g"}">{x["pv"]} {_e(rv)}</span></span>'
+            f'<span class="h2-tot">{x["pl"] + x["pv"]} pts</span></div>')
+    extra = f'<div class="h2-mas">y {n - _H2H_MAX} más en el resumen</div>' if n > _H2H_MAX else ""
+    return cab + "".join(filas) + extra + "</div>"
+
+
 def _fmt_fecha(iso):
     try:
         return date.fromisoformat(iso).strftime("%d/%m")
@@ -2188,9 +2284,12 @@ def _html_contexto(rl, rv, pr) -> str:
                        + lado(rl, hl) + lado(rv, hv)
                        + '<div><em>«cubrió» = hándicap · «Más» = total sobre la línea</em></div></div>')
 
-    # 12. cara a cara de la temporada
-    h2h = pr.get("h2h")
-    if h2h is not None:
+    # 12. cara a cara: enfrentamientos oficiales de las últimas temporadas
+    hist = pr.get("h2h_hist")
+    if hist is not None:
+        bloques.append(_html_h2h(hist, rl, rv))
+    elif pr.get("h2h") is not None:   # sin el historial largo: el cara a cara de la temporada, como antes
+        h2h = pr["h2h"]
         if not h2h:
             cuerpo = '<div><em>Aún no se enfrentan esta temporada.</em></div>'
         else:
