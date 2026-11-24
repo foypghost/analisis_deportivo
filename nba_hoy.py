@@ -642,26 +642,27 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 /* Análisis profundo: forma, jugadores en foco, bajas y regresos, emparejamientos */
 .pf-eq{font-size:.7rem;font-weight:800;color:#0f172a;margin:6px 0 2px;letter-spacing:.04em}
 .pf-eq:first-of-type{margin-top:0}
-.pf-2.fc{grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:6px 30px}
-.fc-eq{font-size:.74rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:2px 0 6px}
-.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 46px 46px 62px 34px 66px;gap:0 10px;align-items:center;padding:8px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
+.pf-2.fc{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:8px 32px}
+.fc-eq{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800;letter-spacing:.06em;color:#0f172a;margin:0 0 8px}
+.fc-r{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px 64px 38px;gap:0 10px;align-items:center;padding:7px 2px;border-bottom:1px solid #f1f5f9;font-size:.78rem}
 .fc-r:last-child{border-bottom:0}
 .fc-r.fuera{opacity:.55}
 .fc-h{padding:0 2px 6px;border-bottom:1px solid #e2e8f0 !important;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
 .fc-h span:not(:first-child){text-align:right}
-.fc-n{display:flex;align-items:center;gap:7px;min-width:0;font-weight:700;color:#0f172a}
-.fc-n>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fc-n .cx-pill{flex:none;margin:0}
-.fc-p{text-align:right;font-weight:800;font-size:.9rem;color:#0f172a;font-variant-numeric:tabular-nums}
+.fc-j{display:flex;align-items:center;gap:10px;min-width:0}
+.fc-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fc-t b{display:block;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-t small{display:flex;align-items:center;gap:6px;font-size:.66rem;color:#64748b;white-space:nowrap}
+.fc-t small .cx-pill{margin:0}
+.fc-t small .pf-up,.fc-t small .pf-dn{font-size:.62rem;margin-left:3px}
+.fc-p{text-align:right;font-weight:800;font-size:.95rem;color:#0f172a;font-variant-numeric:tabular-nums}
 .fc-a{text-align:right;color:#94a3b8;font-variant-numeric:tabular-nums}
-.fc-c{justify-self:end;min-width:48px;text-align:center;padding:2px 7px;border-radius:999px;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
+.fc-c{justify-self:end;min-width:50px;text-align:center;padding:2px 7px;border-radius:999px;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
 .fc-c.up{background:#dcfce7;color:#047857}.fc-c.dn{background:#fee2e2;color:#b91c1c}
 .fc-s{display:flex;justify-content:flex-end}
 .fc-s .pf-sp{margin:0}
-.fc-m{text-align:right;color:#475569;font-variant-numeric:tabular-nums;white-space:nowrap}
-.fc-m .pf-up,.fc-m .pf-dn{font-size:.62rem;margin-left:3px}
 .fc-nota{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9}
-@media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 42px 42px 58px 62px}.fc-s,.fc-sp-h{display:none}}
+@media (max-width:640px){.fc-r{grid-template-columns:minmax(0,1fr) 42px 42px 58px}.fc-s,.fc-sp-h{display:none}}
 .pf-r{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto;gap:2px 10px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}
 .pf-r:last-child{border-bottom:0}
 .pf-n{font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2449,8 +2450,8 @@ def _flecha(d, umbral, dec=1) -> str:
     return f' <span class="{clase}">{simbolo} {_sg(d, dec)}</span>'
 
 
-def _html_foco(rl, rv, prof) -> str:
-    """Los jugadores más usados, en tabla: puntos de los últimos 5 frente a su promedio, cambio, forma y minutos."""
+def _html_foco(rl, rv, prof, ids=None, logos=None) -> str:
+    """Los jugadores más usados, en tabla: rostro, nombre, puntos de los últimos 5 frente a su promedio, cambio y forma."""
     def cambio(d, umbral):
         if d is None or abs(d) < umbral:
             return '<span class="fc-c"></span>'
@@ -2459,12 +2460,14 @@ def _html_foco(rl, rv, prof) -> str:
     cols = []
     for ab, lado in ((rl, "l"), (rv, "v")):
         lista = (prof.get(lado) or {}).get("foco")
-        filas = [f'<div class="fc-eq">{_e(ab)}</div>']
+        tid = (ids or {}).get(ab)
+        fotos = _fotos_plantel(tid) if tid and lista else {}
+        filas = [f'<div class="fc-eq">{_img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>']
         if not lista:
             filas.append('<div class="pf-s"><em>sin partidos suficientes</em></div>')
         else:
             filas.append('<div class="fc-r fc-h"><span>Jugador</span><span>Últ. 5</span><span>Prom.</span>'
-                         '<span>Cambio</span><span class="fc-sp-h"></span><span>Minutos</span></div>')
+                         '<span>Cambio</span><span class="fc-sp-h"></span></div>')
         for j in lista or []:
             est = str(j["estado"] or "")
             fuera = "out" in est.lower()
@@ -2473,16 +2476,17 @@ def _html_foco(rl, rv, prof) -> str:
             mins = f'{(j["mpg5"] if j["g5"] else j["mpg"]):.0f}'
             dm = _flecha(j["d_min"], 3.0, 0) if j["g5"] else ""
             filas.append(f'<div class="fc-r{" fuera" if fuera else ""}">'
-                         f'<span class="fc-n" title="{_e(j["nombre"])}"><span>{_e(j["nombre"])}</span>{pill}</span>'
+                         f'<span class="fc-j">{_cara(j["nombre"], fotos.get(normalizar(j["nombre"])))}'
+                         f'<span class="fc-t"><b title="{_e(j["nombre"])}">{_e(j["nombre"])}</b>'
+                         f'<small>{pill}<span>{mins} min{dm}</span></small></span></span>'
                          f'<span class="fc-p">{ult5}</span><span class="fc-a">{j["ppg"]:.1f}</span>'
-                         f'{cambio(j["d_pts"], 2.0)}<span class="fc-s">{_spark(j["ult"])}</span>'
-                         f'<span class="fc-m">{mins} min{dm}</span></div>')
+                         f'{cambio(j["d_pts"], 2.0)}<span class="fc-s">{_spark(j["ult"])}</span></div>')
         cols.append(f'<div>{"".join(filas)}</div>')
     return ('<div class="cx-b ancho"><div class="cx-h">\U0001F525 Jugadores en foco</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>'
             '<div class="pf-s fc-nota"><em>Puntos por partido en los últimos 5 comparados con su promedio. '
             '<span class="pf-up">Verde</span>: rinde por encima · <span class="pf-dn">rojo</span>: por debajo. '
-            'Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
+            'Bajo el nombre, los minutos que juega ahora. Las barras muestran sus últimos partidos (la más oscura es el más reciente).</em></div></div>')
 
 
 def _clase_estado(estado) -> str:
@@ -2597,12 +2601,12 @@ def _html_emparejamientos(rl, rv, prof) -> str:
               'defensa permitió a rivales de esa posición en sus últimos partidos (verde = permisiva frente al otro equipo).</em></div></div>')
 
 
-def _bloques_profundos(rl, rv, pr) -> list:
+def _bloques_profundos(rl, rv, pr, ids=None, logos=None) -> list:
     """Bloques del análisis profundo para añadir al contexto del partido; lista vacía si no hubo datos."""
     prof = pr.get("prof")
     if not prof:
         return []
-    bloques = [_html_foco(rl, rv, prof)]
+    bloques = [_html_foco(rl, rv, prof, ids, logos)]
     bloques.append(_html_bajas_regresos(rl, rv, prof))
     emp = _html_emparejamientos(rl, rv, prof)
     if emp:
@@ -2794,7 +2798,7 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     if pr.get("perfil_l") or pr.get("perfil_v"):
         bloques.append(_html_perfil(rl, rv, pr.get("perfil_l"), pr.get("perfil_v"), ids, logos))
 
-    bloques += _bloques_profundos(rl, rv, pr)
+    bloques += _bloques_profundos(rl, rv, pr, ids, logos)
     if not bloques:
         return ""
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
