@@ -519,17 +519,18 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .fv-lec{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:11px;background:#f5f7ff;border:1px solid #e3e8fb;font-size:.7rem;line-height:1.5;color:#475569}
 .fv-lec b{color:#1e293b}
 .fv-bal{font-size:1rem;line-height:1}
-.fv-ref{margin-top:8px;display:grid;gap:4px;font-size:.62rem;color:#64748b}
-.fv-rf{padding:4px 8px;border-radius:10px;background:#fafbfd;border:1px solid #eef2f7;opacity:.62}
+.fv-ref{margin-top:8px;display:grid;gap:4px;font-size:.66rem;color:#334155}
+.fv-rf{padding:4px 8px;border-radius:10px;background:#f1f5f9;border:1px solid #cbd5e1}
 .fv-rf .cx-pill{font-size:.6rem;padding:1px 8px}
-.fv-rf.on{opacity:1;background:#fffaf5;border-color:#fde2c4}
-.fv-rf-a{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.fv-rf-q{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-.fv-q{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 5px;border-radius:99px;background:#fff;border:1px solid #e2e8f0;font-size:.66rem;font-weight:800;letter-spacing:.04em;color:#0f172a}
+.fv-rf.on{background:#fff7ed;border-color:#fdba74}
+.fv-rf-a{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;white-space:nowrap}
+.fv-rf-a>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;color:#334155;font-weight:600}
+.fv-rf-q{display:flex;gap:4px;margin:0 0 0 auto;flex:none}
+.fv-q{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 4px;border-radius:99px;background:#fff;border:1px solid #fdba74;font-size:.64rem;font-weight:800;letter-spacing:.04em;color:#0f172a}
 .fv-q em{font-style:normal;font-weight:700;letter-spacing:0;color:#b45309}
-.fv-q.no{padding:2px 9px;font-weight:600;letter-spacing:0;color:#94a3b8;background:transparent;border-style:dashed}
-.fv-ref-t{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
-.fv-ref-n{margin-top:2px;padding-top:6px;border-top:1px dashed #e2e8f0;color:#94a3b8}
+.fv-q.no{padding:1px 8px;font-weight:700;letter-spacing:0;color:#475569;background:#e2e8f0;border:1px solid #cbd5e1}
+.fv-ref-t{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.fv-ref-n{margin-top:2px;padding-top:6px;border-top:1px dashed #cbd5e1;color:#64748b}
 /* Ritmo esperado */
 .rt-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .rt-num b{font-size:1.9rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:#0f172a}
@@ -2179,20 +2180,21 @@ def _html_lectura_fatiga(rl, rv, fl, fv, ids=None, logos=None, hay_ajuste=False)
         """Chips con el escudo de cada equipo al que le aplica hoy este ajuste; «ninguno» si no le toca a nadie."""
         eq = [ab for ab, f in ((rl, fl), (rv, fv)) if f and cond(f)]
         if not eq:
-            return '<span class="fv-q no">hoy no le toca a ninguno</span>', False
+            return '<span class="fv-q no">Ninguno</span>', False
         chips = "".join(f'<span class="fv-q">{_img_escudo(ab, ids, logos)}{_e(ab)} <em>' + f'{pts:+.1f} pts'.replace("-", "−") + '</em></span>' for ab in eq)
         return chips, True
 
     filas = []
     for pill, txt, cond, pts in (
-            (_pill("Back-to-back", "mal"), "juega dos noches seguidas", lambda f: f["b2b"], _AJ_B2B),
-            (_pill("3 en 4 noches", "mal"), "tercer partido en cuatro noches", lambda f: f["tres4"], _AJ_3EN4),
-            (_pill("Viaje largo", "med"), f'{_KM_VIAJE_LARGO:,.0f} km o más con poco descanso'.replace(",", "."),
+            (_pill("Back-to-back", "mal"), "2 noches seguidas", lambda f: f["b2b"], _AJ_B2B),
+            (_pill("3 en 4 noches", "mal"), "3.º partido en 4 noches", lambda f: f["tres4"], _AJ_3EN4),
+            (_pill("Viaje largo", "med"), f'{_KM_VIAJE_LARGO:,.0f}+ km, poco descanso'.replace(",", "."),
              lambda f: f["km"] >= _KM_VIAJE_LARGO and f["desc"] is not None and f["desc"] <= 1, _AJ_VIAJE)):
         quien, aplica = quienes(cond, pts)
         # si no le toca a nadie, la fila queda en una sola línea (atenuada); solo si aplica se agregan los equipos afectados
-        filas.append(f'<div class="fv-rf{" on" if aplica else ""}"><div class="fv-rf-a">{pill}<span>{txt}</span></div>'
-                     + (f'<div class="fv-rf-q">{quien}</div>' if aplica else "") + '</div>')
+        # una sola línea: etiqueta + texto + a quién le toca hoy (equipos con escudo, o «Ninguno»)
+        filas.append(f'<div class="fv-rf{" on" if aplica else ""}"><div class="fv-rf-a">{pill}<span>{txt}</span>'
+                     f'<span class="fv-rf-q">{quien}</span></div></div>')
     out += ('<div class="fv-ref"><div class="fv-ref-t">Ajustes por cansancio · a quién le toca hoy</div>' + "".join(filas)
             + ('<div class="fv-ref-n">El marcador y los picks del equipo cansado ya incluyen este ajuste.</div>' if hay_ajuste else "")
             + '</div>')
