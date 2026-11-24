@@ -679,32 +679,20 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .vs-why li{display:grid;grid-template-columns:20px 1fr auto;gap:8px;align-items:start;padding:6px 0;border-top:1px solid #eef2f7}
 .vs-why li b{color:#047857;font-variant-numeric:tabular-nums;white-space:nowrap}
 .vs-ojo{padding-top:8px;border-top:1px solid #eef2f7;color:#64748b}
-.fc-eq .bj-n{margin-left:auto;padding:2px 9px;border-radius:999px;background:#f1f5f9;font-size:.62rem;font-weight:700;letter-spacing:0;color:#64748b}
-.fc-eq .bj-n+.bj-n{margin-left:0}
-.bj-tit{margin:14px 0 6px;font-size:.6rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
-.bj-tit em{margin-left:6px;font-style:normal;font-weight:600;letter-spacing:0;text-transform:none;color:#94a3b8}
-.bj{margin-bottom:8px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid #e2e8f0;border-left:3px solid #cbd5e1}
-.bj.mal{border-left-color:#ef4444}.bj.med{border-left-color:#f59e0b}.bj.ret{border-left-color:#6366f1}
-.bj-top{display:flex;align-items:center;gap:10px}
-.bj-id{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.bj-id b{font-size:.82rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bj-id small{font-size:.68rem;color:#64748b;display:flex;flex-wrap:wrap;gap:4px}
-.bj-st{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.bj-ch{padding:2px 8px;border-radius:999px;background:#f1f5f9;font-size:.66rem;color:#475569}.bj-ch b{color:#0f172a}
-.bj-cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
-.bj-cmp>div{display:flex;flex-direction:column;gap:1px;padding:7px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
-.bj-cmp>div:last-child{background:#eef2ff;border-color:#c7d2fe}
-.bj-cmp small{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
-.bj-cmp b{font-size:.92rem;color:#0f172a;font-variant-numeric:tabular-nums}
-.bj-cmp em{font-style:normal;font-size:.62rem;color:#64748b}
-.bj-v{margin-top:8px;padding:4px 10px;border-radius:8px;font-size:.7rem;font-weight:700}
-.bj-v.ok{background:#dcfce7;color:#047857}.bj-v.mal{background:#fee2e2;color:#b91c1c}.bj-v.neu{background:#f1f5f9;color:#64748b}
-.bj-abs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:9px;padding-top:9px;border-top:1px solid #f1f5f9}
-.bj-abs small{font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
-.bj-ab{display:inline-flex;align-items:center;gap:6px;font-size:.7rem;color:#334155}
-.bj-ab>span:nth-child(2){font-weight:700;color:#0f172a}.bj-ab b{color:#047857}.bj-ab em{font-style:normal;color:#94a3b8}
-.bj-lgs{display:flex;flex-wrap:wrap;gap:6px}
-.bj-lg{display:inline-flex;align-items:center;gap:7px;padding:3px 10px 3px 4px;border-radius:999px;background:#f8fafc;border:1px solid #e2e8f0;font-size:.7rem;font-weight:600;color:#475569}
+.bx-c{padding:2px 0}
+.bx-t{margin:14px 0 4px;font-size:.6rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
+.bx-w{border-bottom:1px solid #f1f5f9}.bx-w:last-of-type{border-bottom:0}
+.bx-r{display:flex;align-items:center;gap:10px;padding:8px 2px}
+.bx-n{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.bx-n b{font-size:.8rem;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bx-n small{font-size:.66rem;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bx-i{padding:2px 9px;border-radius:999px;font-size:.64rem;font-weight:700;white-space:nowrap}
+.bx-i.mal{background:#fee2e2;color:#b91c1c}.bx-i.ok{background:#dcfce7;color:#047857}
+.bx-abs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:-2px 2px 9px 40px;font-size:.68rem;color:#64748b}
+.bx-ar{color:#cbd5e1;font-size:.8rem}
+.bx-ab{display:inline-flex;align-items:center;gap:6px}.bx-ab b{color:#047857;font-variant-numeric:tabular-nums}
+.bx-lgs{display:flex;flex-wrap:wrap;gap:6px}
+.bx-lg{display:inline-flex;align-items:center;gap:7px;padding:3px 11px 3px 4px;border-radius:999px;background:#f8fafc;border:1px solid #e2e8f0;font-size:.7rem;font-weight:600;color:#475569}
 .vs-r{padding:10px 0;border-bottom:1px solid #f1f5f9}
 .vs-r:last-of-type{border-bottom:0}
 .vs-t{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
@@ -2660,61 +2648,33 @@ def _estado_es(estado) -> tuple:
 
 
 def _html_bajas_regresos(rl, rv, prof, ids=None, logos=None) -> str:
-    """Bajas, impacto y regresos: una columna por equipo (escudo y contadores) con tarjetas que llevan el rostro del jugador."""
-    def chip(txt):
-        return f'<span class="bj-ch">{txt}</span>'
-
-    def comparar(t1, x1, t2, x2):
-        def caja(t, x):
-            return (f'<div><small>{t}</small><b>{_rec(x)}</b><em>dif. {_sg(x["dif"])} · {x["n"]} partido{"s" if x["n"] != 1 else ""}</em></div>')
-        return f'<div class="bj-cmp">{caja(t1, x1)}{caja(t2, x2)}</div>'
-
-    def tarjeta_baja(b, fotos):
+    """Bajas y regresos en limpio: una lista por equipo, una fila por jugador (rostro, nombre, estado) y solo lo esencial."""
+    def fila_baja(b, fotos):
         txt, clase = _estado_es(b["estado"])
-        k = b["fuera_n"]
-        stats = []
-        if not b["larga"]:
-            stats += [chip(f'<b>{b["ppg"]:.1f}</b> pts'), chip(f'<b>{b["mpg"]:.0f}</b> min'),
-                      chip(f'lleva <b>{k}</b> sin jugar' if k else "jugó el último partido")]
-        if b["puede_volver"]:
-            stats.append(chip("podría volver hoy"))
-        if b["regreso"]:
-            stats.append(chip(f'regreso estimado: {_e(b["regreso"])}'))
-        cuerpo = ""
+        chip = ""
         con, sin = b["con"], b["sin"]
-        if con and sin:
+        if con and sin and sin["n"] >= npf.MIN_MUESTRA_VEREDICTO:
             cae = con["dif"] - sin["dif"]
-            if sin["n"] < npf.MIN_MUESTRA_VEREDICTO:
-                ver = ("neu", f'Muestra pequeña ({sin["n"]} partidos sin él): sin conclusión')
-            elif cae >= 3:
-                ver = ("mal", f"Sin él el equipo cae {cae:.1f} pts de diferencia")
+            if cae >= 3:
+                chip = f'<span class="bx-i mal" title="Diferencia de puntos del equipo sin él">\u2212{cae:.1f} sin él</span>'
             elif cae <= -3:
-                ver = ("ok", f"Sin él el equipo rinde {abs(cae):.1f} pts mejor")
-            else:
-                ver = ("neu", "Casi no cambia sin él")
-            cuerpo += comparar("Sin él", sin, "Con él", con) + f'<div class="bj-v {ver[0]}">{ver[1]}</div>'
+                chip = f'<span class="bx-i ok" title="Diferencia de puntos del equipo sin él">+{abs(cae):.1f} sin él</span>'
+        sub = _lesion_es(b["lesion"]) if b["lesion"] else ""
+        sub = (sub + " · " if sub else "") + f'{b["ppg"]:.1f} pts' if not b["larga"] else sub
+        abs_ = ""
         if b["absorben"]:
-            quienes = "".join(
-                f'<span class="bj-ab">{_cara_mini(a["nombre"], fotos.get(normalizar(a["nombre"])))}<span>{_e(a["nombre"])}</span>'
-                f'<b>{_sg(a["d_pts"])} pts</b><em>{_sg(a["d_min"], 0)} min</em></span>' for a in b["absorben"])
-            cuerpo += f'<div class="bj-abs"><small>Lo absorben</small>{quienes}</div>'
-        return (f'<div class="bj {clase}"><div class="bj-top">{_cara(b["nombre"], fotos.get(normalizar(b["nombre"])))}'
-                f'<div class="bj-id"><b>{_e(b["nombre"])}</b><small>{_e(_lesion_es(b["lesion"]))}</small></div>'
-                f'{_pill(txt, clase)}</div>' + (f'<div class="bj-st">{"".join(stats)}</div>' if stats else "") + cuerpo + '</div>')
+            quienes = "".join(f'<span class="bx-ab">{_cara_mini(a["nombre"], fotos.get(normalizar(a["nombre"])))}'
+                              f'{_e(a["nombre"])} <b>{_sg(a["d_pts"])}</b></span>' for a in b["absorben"][:2])
+            abs_ = f'<div class="bx-abs"><span class="bx-ar">\u21B3</span>{quienes}</div>'
+        return (f'<div class="bx-w"><div class="bx-r">{_cara(b["nombre"], fotos.get(normalizar(b["nombre"])))}'
+                f'<div class="bx-n"><b>{_e(b["nombre"])}</b><small>{_e(sub)}</small></div>{chip}{_pill(txt, clase)}</div>{abs_}</div>')
 
-    def tarjeta_regreso(r, fotos):
-        pills = [_pill(f'Regresó hace {r["desde"]} partido{"s" if r["desde"] != 1 else ""}', "med")]
-        if r["limitado"]:
-            pills.append(_pill("Minutos limitados", "mal"))
-        perdidos = f'al menos {r["perdidos"]}' if r["desde_antes_ventana"] else f'{r["perdidos"]}'
-        mins = f'<b>{r["min_desde"]:.0f}</b> min' + (f' (antes {r["min_antes"]:.0f})' if r["min_antes"] else "")
-        stats = [chip(mins), chip(f'<b>{r["ppg_desde"]:.1f}</b> pts'), chip(f"se perdió {perdidos} partidos")]
-        cuerpo = ""
-        if r["equipo_sin"] and r["equipo_desde"]:
-            cuerpo = comparar("Desde su vuelta", r["equipo_desde"], "Sin él antes", r["equipo_sin"])
-        return (f'<div class="bj ret"><div class="bj-top">{_cara(r["nombre"], fotos.get(normalizar(r["nombre"])))}'
-                f'<div class="bj-id"><b>{_e(r["nombre"])}</b><small>{" ".join(pills)}</small></div></div>'
-                f'<div class="bj-st">{"".join(stats)}</div>{cuerpo}</div>')
+    def fila_regreso(r, fotos):
+        mins = f'{r["min_desde"]:.0f} min' + (f' (antes {r["min_antes"]:.0f})' if r["min_antes"] else "")
+        lim = '<span class="bx-i mal">minutos limitados</span>' if r["limitado"] else ""
+        return (f'<div class="bx-w"><div class="bx-r">{_cara(r["nombre"], fotos.get(normalizar(r["nombre"])))}'
+                f'<div class="bx-n"><b>{_e(r["nombre"])}</b><small>{mins}</small></div>{lim}'
+                f'{_pill("Volvió hace " + str(r["desde"]) + (" partido" if r["desde"] == 1 else " partidos"), "med")}</div></div>')
 
     cols = []
     for ab, lado in ((rl, "l"), (rv, "v")):
@@ -2724,28 +2684,24 @@ def _html_bajas_regresos(rl, rv, prof, ids=None, logos=None) -> str:
         bajas, regresos = d.get("bajas") or [], d.get("regresos") or []
         largas = [b for b in bajas if b["larga"]]
         activas = [b for b in bajas if not b["larga"]]
-        cont = (f'<span class="bj-n">{len(bajas)} baja{"s" if len(bajas) != 1 else ""}</span>'
-                f'<span class="bj-n">{len(regresos)} regreso{"s" if len(regresos) != 1 else ""}</span>')
-        cuerpo = [f'<div class="fc-eq">{_img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span>{cont}</div>']
+        cuerpo = [f'<div class="fc-eq">{_img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>']
         if d.get("bajas_conocidas") is False:
             cuerpo.append('<div class="pf-s"><em>ESPN no entregó el parte de lesiones ahora.</em></div>')
         if activas:
-            cuerpo.append('<div class="bj-tit">Bajas que cuentan</div>' + "".join(tarjeta_baja(b, fotos) for b in activas))
-        if largas:
-            quienes = "".join(f'<span class="bj-lg" title="{_e(_lesion_es(b["lesion"]))}">'
-                              f'{_cara_mini(b["nombre"], fotos.get(normalizar(b["nombre"])))}<span>{_e(b["nombre"])}</span></span>'
-                              for b in largas)
-            cuerpo.append(f'<div class="bj-tit">Fuera de larga duración <em>no están en sus últimos partidos</em></div>'
-                          f'<div class="bj-lgs">{quienes}</div>')
+            cuerpo.append('<div class="bx-t">Bajas</div>' + "".join(fila_baja(b, fotos) for b in activas))
         if regresos:
-            cuerpo.append('<div class="bj-tit">Regresos recientes</div>' + "".join(tarjeta_regreso(r, fotos) for r in regresos))
+            cuerpo.append('<div class="bx-t">Regresos</div>' + "".join(fila_regreso(r, fotos) for r in regresos))
+        if largas:
+            quienes = "".join(f'<span class="bx-lg" title="{_e(_lesion_es(b["lesion"]))}">'
+                              f'{_cara_mini(b["nombre"], fotos.get(normalizar(b["nombre"])))}{_e(b["nombre"])}</span>' for b in largas)
+            cuerpo.append(f'<div class="bx-t">Larga duración</div><div class="bx-lgs">{quienes}</div>')
         if not bajas and not regresos:
-            cuerpo.append('<div class="pf-s"><em>Sin bajas reportadas ni regresos recientes.</em></div>')
-        cols.append(f'<div>{"".join(cuerpo)}</div>')
-    return ('<div class="cx-b ancho"><div class="cx-h">\U0001FA7A Bajas, impacto y regresos de lesión</div>'
+            cuerpo.append('<div class="pf-s"><em>Sin bajas ni regresos recientes.</em></div>')
+        cols.append(f'<div class="bx-c">{"".join(cuerpo)}</div>')
+    return ('<div class="cx-b ancho"><div class="cx-h">\U0001FA7A Bajas y regresos</div>'
             f'<div class="pf-2 fc">{"".join(cols)}</div>'
-            '<div class="pf-s fc-nota"><em>«Sin él / con él» compara los partidos de la ventana en que faltó y en que jugó '
-            '(récord y diferencia de puntos por partido). Con pocos partidos es solo orientativo.</em></div></div>')
+            '<div class="pf-s fc-nota"><em>Etiqueta roja o verde: cómo le va al equipo sin ese jugador (diferencia de puntos por partido). '
+            'Con \u21B3, quién absorbe sus puntos.</em></div></div>')
 
 
 def _chip_concede(ab_def, grupo, x, y, ab_otro) -> str:
