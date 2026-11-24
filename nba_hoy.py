@@ -476,12 +476,12 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2-num b{font-size:2.1rem;font-weight:800;line-height:1;letter-spacing:-.03em}
 .h2-num b.l{color:#4f46e5}.h2-num b.v{color:#64748b}
 .h2-num i{font-style:normal;color:#cbd5e1;font-size:1.1rem}
-.h2 .h2-lg{display:inline-flex !important;flex:none !important;align-items:center;justify-content:center;overflow:hidden !important;position:relative}
-.h2 .h2-lg.s{width:20px !important;height:20px !important;min-width:20px !important}
-.h2 .h2-lg.g{width:30px !important;height:30px !important;min-width:30px !important}
-.h2 .h2-lg img{display:block !important;width:100% !important;height:100% !important;max-width:100% !important;max-height:100% !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain !important;position:static !important;transform:none !important;filter:none}
-.h2 .h2-sin{border-radius:50%;background:#eef2f7;color:#64748b;font-size:.46rem;font-weight:800}
-.h2 .h2-lg.g.h2-sin{font-size:.58rem}
+.cx-b .h2-lg{display:inline-flex !important;flex:none !important;align-items:center;justify-content:center;overflow:hidden !important;position:relative}
+.cx-b .h2-lg.s{width:20px !important;height:20px !important;min-width:20px !important}
+.cx-b .h2-lg.g{width:30px !important;height:30px !important;min-width:30px !important}
+.cx-b .h2-lg img{display:block !important;width:100% !important;height:100% !important;max-width:100% !important;max-height:100% !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain !important;position:static !important;transform:none !important;filter:none}
+.cx-b .h2-sin{border-radius:50%;background:#eef2f7;color:#64748b;font-size:.46rem;font-weight:800}
+.cx-b .h2-lg.g.h2-sin{font-size:.58rem}
 .h2-bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#e2e8f0;margin-bottom:9px}
 .h2-bar i{display:block}.h2-bar .l{background:#6366f1}.h2-bar .v{background:#94a3b8}
 .h2-chips{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:4px}
@@ -503,6 +503,19 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2-lado.p .h2-lg{opacity:.5}
 .h2-tot{font-size:.7rem;font-weight:700;color:#64748b;text-align:right;line-height:1.1}
 .h2-tot small{display:block;font-size:.5rem;font-weight:600;color:#94a3b8}
+/* Descanso y viaje */
+.fv-eq{padding:9px 10px 10px;margin-bottom:8px;border-radius:11px;background:#f8fafc;border:1px solid #e8edf4}
+.fv-id{display:flex;align-items:center;gap:7px;font-size:.74rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
+.fv-aj{margin-left:auto;padding:1px 9px;border-radius:99px;font-size:.58rem;font-weight:700;letter-spacing:.02em;background:#fef3c7;color:#92400e}
+.fv-met{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.fv-m{padding:6px 4px 5px;border-radius:9px;background:#fff;border:1px solid #eaeff5;text-align:center;line-height:1.15}
+.fv-m b{display:block;font-size:.8rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.fv-m small{display:block;margin-top:3px;font-size:.5rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.fv-m.bien{background:#f6fef9;border-color:#bbf7d0}.fv-m.bien b{color:#15803d}
+.fv-m.mal{background:#fffafa;border-color:#fecaca}.fv-m.mal b{color:#b91c1c}
+.fv-m.med{background:#fffdf5;border-color:#fde68a}.fv-m.med b{color:#b45309}
+.fv-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.fv-nd{margin-top:6px}
 .h2-mas{margin-top:4px;font-size:.62rem;color:#94a3b8;text-align:right}
 .h2-nota{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:.58rem;color:#94a3b8;text-align:center}
 .cx-pill.med{background:#fef3c7;color:#92400e;border-color:#fcd34d}
@@ -1940,27 +1953,37 @@ def _pill(txt, clase=""):
     return f'<span class="cx-pill {clase}">{_e(txt)}</span>'
 
 
-def _html_fatiga(ab, f, aj) -> str:
-    """Una línea por equipo: descanso, carga de partidos y viaje."""
+def _html_fatiga(ab, f, aj, ids=None, logos=None) -> str:
+    """Una tarjetita por equipo: escudo chico, tres datos (descanso, partidos en 7 días, viaje) y avisos si hay cansancio."""
+    escudo = _img_escudo(ab, ids, logos)
     if not f:
-        return f'<div class="cx-f"><b>{_e(ab)}</b> <em>sin datos de calendario</em></div>'
-    p = []
+        return (f'<div class="fv-eq"><div class="fv-id">{escudo}<span>{_e(ab)}</span></div>'
+                '<div class="fv-nd"><em>sin datos de calendario</em></div></div>')
     d = f["desc"]
-    if f["b2b"]:
-        p.append(_pill("Back-to-back", "mal"))
-    elif d is not None:
-        p.append(_pill(f'{d} {"día" if d == 1 else "días"} de descanso', "bien" if d >= 2 else ""))
-    if f["tres4"]:
-        p.append(_pill("3.º partido en 4 noches", "mal"))
-    p.append(_pill(f'{f["g7"]} partidos en 7 días', "med" if f["g7"] >= 4 else ""))
+    ajuste = '<span class="fv-aj">' + f"ajuste {aj:+.1f} pts".replace("-", "−") + "</span>" if aj else ""
+    mets = []
+    if d is None:
+        mets.append('<div class="fv-m"><b>—</b><small>descanso</small></div>')
+    else:
+        cl = "mal" if f["b2b"] else "bien" if d >= 2 else ""
+        mets.append(f'<div class="fv-m {cl}"><b>{d} {"día" if d == 1 else "días"}</b><small>descanso</small></div>')
+    mets.append(f'<div class="fv-m {"med" if f["g7"] >= 4 else ""}"><b>{f["g7"]}</b><small>partidos en 7 días</small></div>')
     if f["km"] >= 300:
         km = f'{f["km"]:,.0f}'.replace(",", ".")
-        dh = f' · {f["dh"]:+d} h de huso'.replace("-", "−") if f["dh"] else ""
-        p.append(_pill(f'viaje {km} km{dh}', "med" if f["km"] >= _KM_VIAJE_LARGO else ""))
+        dh = f' · {f["dh"]:+d} h'.replace("-", "−") if f["dh"] else ""
+        mets.append(f'<div class="fv-m {"med" if f["km"] >= _KM_VIAJE_LARGO else ""}"><b>{km} km</b><small>viaje{dh}</small></div>')
+    else:
+        mets.append('<div class="fv-m"><b>—</b><small>sin viaje largo</small></div>')
+    tags = []
+    if f["b2b"]:
+        tags.append(_pill("Back-to-back", "mal"))
+    if f["tres4"]:
+        tags.append(_pill("3.º partido en 4 noches", "mal"))
     if f["gira"] >= 3:
-        p.append(_pill(f'{f["gira"]}.º partido de gira', "med"))
-    efecto = f' <em>({aj:+.1f} pts)</em>'.replace("-", "−") if aj else ""
-    return f'<div class="cx-f"><b>{_e(ab)}</b>{"".join(p)}{efecto}</div>'
+        tags.append(_pill(f'{f["gira"]}.º partido de gira', "med"))
+    return (f'<div class="fv-eq"><div class="fv-id">{escudo}<span>{_e(ab)}</span>{ajuste}</div>'
+            f'<div class="fv-met">{"".join(mets)}</div>'
+            + (f'<div class="fv-tags">{"".join(tags)}</div>' if tags else "") + '</div>')
 
 
 _MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -2253,8 +2276,8 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None) -> str:
     if pr.get("fat_l") or pr.get("fat_v"):
         cansado = any((pr.get(k) or {}).get("aj") for k in ("fat_l", "fat_v"))
         bloques.append('<div class="cx-b"><div class="cx-h">😴 Descanso y viaje</div>'
-                       + _html_fatiga(rl, pr.get("fat_l"), (pr.get("fat_l") or {}).get("aj", 0))
-                       + _html_fatiga(rv, pr.get("fat_v"), (pr.get("fat_v") or {}).get("aj", 0))
+                       + _html_fatiga(rl, pr.get("fat_l"), (pr.get("fat_l") or {}).get("aj", 0), ids, logos)
+                       + _html_fatiga(rv, pr.get("fat_v"), (pr.get("fat_v") or {}).get("aj", 0), ids, logos)
                        + ('<div><em>El marcador y los picks del equipo cansado ya incluyen este ajuste.</em></div>' if cansado else "")
                        + '</div>')
 
