@@ -96,7 +96,8 @@ diseno.aplicar_estilos(list(DESCRIPCIONES).index(estilo))
 estilos.cargar("deporte")  # capa global «app deportiva» (css/deporte.css o la copia incluida en estilos.py)
 efectos.aplicar(estilo)  # colores por deporte + animaciones
 pulido.aplicar(estilo)   # identidad visual sobria y unificada (no toca las tablas)
-movimiento.aplicar(estilo, list(SECCIONES).index(seccion))  # animaciones, interacciones y sonido (va al último)
+movimiento.aplicar(estilo, list(SECCIONES).index(seccion))  # animaciones, interacciones y sonido
+marca.estilo()  # panel lateral ScoreLine (va al último para ganar a las capas anteriores)
 
 # Cada sección apunta a la función que la dibuja.
 PAGINAS = {
