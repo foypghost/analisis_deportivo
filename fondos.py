@@ -298,6 +298,11 @@ Q = 1.5                      # escala de dibujo del plano (más alto = líneas m
 PERSPECTIVA = {"nba": (.60, 1.55), "tenis": (.62, 1.45), "futbol": (.66, 1.55), "hockey": (.64, 1.5)}
 
 
+# hasta qué punto del plano (en unidades) se usa: justo antes de la línea de fondo cercana, para que la cancha
+# llegue hasta el borde inferior de la imagen y no sobre una franja vacía
+CORTE = {"nba": 1950, "tenis": 1800, "futbol": 1910, "hockey": 1940}
+
+
 def _coef(salida, entrada):
     A, B = [], []
     for (x, y), (u, v) in zip(salida, entrada):
@@ -311,7 +316,8 @@ def _coef(salida, entrada):
 def _proyectar(plano, W, H, yh, lejos, cerca):
     """Pega el plano en perspectiva: su borde lejano queda en el horizonte y el cercano en el borde inferior."""
     cx = W / 2
-    salida = [(cx - lejos * W, yh), (cx + lejos * W, yh), (cx + cerca * W, H), (cx - cerca * W, H)]
+    yb = H * 1.01                                    # un pelo más allá del borde, para que no quede ninguna fila translúcida
+    salida = [(cx - lejos * W, yh), (cx + lejos * W, yh), (cx + cerca * W, yb), (cx - cerca * W, yb)]
     entrada = [(0, 0), (plano.width, 0), (plano.width, plano.height), (0, plano.height)]
     return plano.convert("RGBA").transform((W, H), Image.PERSPECTIVE, _coef(salida, entrada), Image.BICUBIC)
 
@@ -461,6 +467,7 @@ def _componer(deporte, ca, cb, banner, titulo, fecha, handle, logo, W, H, semill
 
     lejos, cerca = PERSPECTIVA[deporte]
     plano = CANCHAS[deporte](ca, cb, rng)
+    plano = plano.crop((0, 0, plano.width, int(CORTE[deporte] * Q)))
     capa = _proyectar(plano, W2, H2, int(yh), lejos, cerca)
     _pegar(C, np.asarray(capa).astype(np.uint8))
 
