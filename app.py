@@ -16,7 +16,7 @@ Este archivo solo arma el menú y enruta a cada página:
 import streamlit as st
 
 # set_page_config debe ser lo PRIMERO que Streamlit ejecuta, por eso va antes de importar los módulos.
-st.set_page_config(page_title="Análisis deportivo", page_icon="📈", layout="wide")
+st.set_page_config(page_title="ScoreLine", page_icon="⚡", layout="wide")
 
 import alertas  # noqa: E402
 import diagnostico  # noqa: E402
@@ -25,6 +25,7 @@ import efectos  # noqa: E402
 import estilos  # noqa: E402
 import football  # noqa: E402
 import inicio  # noqa: E402
+import marca  # noqa: E402
 import movimiento  # noqa: E402
 import nba  # noqa: E402
 import nba_panel  # noqa: E402
@@ -80,9 +81,7 @@ def pagina_vivo():
 # ---------------------------------------------------------------------------
 # MENÚ LATERAL Y NAVEGACIÓN
 # ---------------------------------------------------------------------------
-st.sidebar.markdown(
-    '<div class="marca"><div class="marca-logo">📈</div><div><div class="marca-nombre">Análisis deportivo</div>'
-    '<div class="marca-sub">NBA · Fútbol · Tenis</div></div></div>', unsafe_allow_html=True)
+marca.sidebar()   # logo y nombre «ScoreLine» (degradado) en el menú lateral
 # Si quedó guardada una sección que ya no existe, se vuelve al inicio.
 if st.session_state.get("seccion") not in SECCIONES:
     st.session_state["seccion"] = INICIO
