@@ -6,6 +6,7 @@ import streamlit as st
 
 import diagnostico
 import football
+import marca
 import nba
 import nba_panel
 from common import _session
@@ -14,7 +15,7 @@ from secciones import FUTBOL, NBA, VIVO
 
 def _ir(seccion_destino):
     """Cambia de sección desde un botón (se ejecuta antes de redibujar, por eso puede tocar el radio del menú)."""
-    st.session_state["seccion"] = seccion_destino
+    st.session_state[marca.CLAVE_SECCION] = seccion_destino
 
 
 # Ligas de fútbol que se cuentan en el resumen de hoy.

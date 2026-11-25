@@ -13,10 +13,10 @@ _SVG = '''<svg viewBox="0 0 264 124" xmlns="http://www.w3.org/2000/svg" role="im
 _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulido.py y diseno.py) ===== */ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child { background: radial-gradient(420px 260px at 10% -4%, rgba(139,92,246,.13), transparent 62%), linear-gradient(180deg, #FFFFFF 0%, #F7F8FE 55%, #EFF1FB 100%) !important; border-right: 1px solid #E3E7F3 !important; box-shadow: 8px 0 30px -22px rgba(30,20,90,.35) !important; } /* Sin espacio libre arriba: el encabezado (botón de colapsar) pasa a flotar sobre la esquina y ya no reserva altura */
 [data-testid="stSidebar"] [data-testid="stSidebarHeader"] { position: absolute !important; top: .55rem !important; right: .55rem !important; z-index: 20 !important;
   height: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; width: auto !important; background: transparent !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { color: rgba(255,255,255,.8) !important; background: rgba(255,255,255,.10) !important;
+[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { color: #475069 !important; background: rgba(79,70,229,.08) !important;
   border-radius: 9px !important; width: 1.9rem !important; height: 1.9rem !important; min-height: 0 !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: rgba(255,255,255,.22) !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] svg, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button * { color: #fff !important; fill: currentColor; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: rgba(79,70,229,.18) !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] svg, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button * { color: #475069 !important; fill: currentColor; }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-top: .8rem !important; }
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding-top: 0 !important; height: 100% !important; max-height: 100vh !important; overflow-y: auto !important; overflow-x: hidden !important; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9CFE6 transparent; }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { height: auto !important; max-height: none !important; overflow: visible !important; padding-bottom: 4rem !important; }
@@ -51,7 +51,8 @@ _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulid
 [class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 2px !important; }
 [class*="st-key-submenu_"] { animation: sl-baja .28s ease both; margin: .15rem 0 .55rem 1.35rem !important; padding: .1rem 0 .1rem .65rem !important; border-left: 2px solid #DDE2F3 !important; width: auto !important; }
 [class*="st-key-submenu_"] [data-testid="stElementContainer"] { margin: 0 !important; }
-[class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] .sl-subh { margin: .45rem 0 .15rem .15rem; }
+[class*="st-key-submenu_"] [data-testid="stMarkdown"], [class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] { height: auto !important; min-height: 1.6rem !important; margin: 0 !important; overflow: visible !important; }
+[class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
 .sl-subh { font-size: .62rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
 [data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button {
   position: relative !important; width: 100% !important; min-height: 0 !important; justify-content: flex-start !important; text-align: left !important;
@@ -111,7 +112,8 @@ def _submenu(prefijo, vistas):
     with st.container(key=f"submenu_{prefijo}"):
         for gi, (g, lista) in enumerate(vistas.items()):
             if len(vistas) > 1:
-                st.markdown(f'<div class="sl-subh">{g}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="sl-subh" style="display:block;line-height:1.5;padding:.6rem 0 .3rem .2rem;margin:0">{g}</div>',
+                            unsafe_allow_html=True)
             for vi, v in enumerate(lista):
                 activo = g == g_act and v == v_act
                 st.button(v, key=f"{'subon' if activo else 'suboff'}_{prefijo}_{gi}_{vi}", on_click=_elegir,
@@ -124,6 +126,40 @@ def _claves(submenus):
         ks.append(f"{prefijo}_grupo")
         ks += [f"{prefijo}_vista_{g}" for g in vistas]
     return ks
+
+
+_URL_LISTA = "sl_url_lista"
+
+
+def _restaurar_url(secciones, submenus):
+    """Primera ejecución de la sesión: recupera sección, grupo y vista desde la URL (así F5 no te manda a Inicio)."""
+    ss, qp = st.session_state, st.query_params
+    sec = qp.get("s")
+    if sec in secciones:
+        ss[CLAVE_SECCION] = sec
+    for prefijo, vistas in submenus.values():
+        g = qp.get(f"{prefijo}_g")
+        if g in vistas:
+            ss[f"{prefijo}_grupo"] = g
+            v = qp.get(f"{prefijo}_v")
+            if v in vistas[g]:
+                ss[f"{prefijo}_vista_{g}"] = v
+
+
+def _guardar_url(actual, submenus):
+    """Deja en la URL solo la sección activa y, si la tiene, su grupo y vista."""
+    qp = st.query_params
+    nuevo = {"s": actual}
+    if actual in submenus:
+        prefijo, vistas = submenus[actual]
+        g, v = _actual(prefijo, vistas)
+        nuevo[f"{prefijo}_g"], nuevo[f"{prefijo}_v"] = g, v
+    for k in list(qp.keys()):
+        if k not in nuevo:
+            del qp[k]
+    for k, val in nuevo.items():
+        if qp.get(k) != val:
+            qp[k] = val
 
 
 def navegacion(secciones, submenus=None, saltos=None):
@@ -139,6 +175,9 @@ def navegacion(secciones, submenus=None, saltos=None):
     submenus = submenus or {}
     ss = st.session_state
     claves = _claves(submenus)
+    if not ss.get(_URL_LISTA):
+        _restaurar_url(secciones, submenus)
+        ss[_URL_LISTA] = True
     copia = ss.setdefault(_COPIA, {})
     for k in claves:                       # si algo borró una clave, se recupera de la copia
         if k not in ss and k in copia:
@@ -157,4 +196,5 @@ def navegacion(secciones, submenus=None, saltos=None):
             if activo and nombre in submenus:
                 _submenu(*submenus[nombre])
     copia.update({k: ss[k] for k in claves if k in ss})
+    _guardar_url(actual, submenus)
     return actual

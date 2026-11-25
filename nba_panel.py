@@ -178,17 +178,17 @@ def render():
     st.markdown(f"<style>{_css_fondo()}</style>", unsafe_allow_html=True)
     pulido.cabecera("NBA", "Equipos y jugadores")
     if st.session_state.pop("nba_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
-        st.session_state["nba_grupo"] = G_EQUIPOS
-        st.session_state[f"nba_vista_{G_EQUIPOS}"] = LINEAS
-    # El grupo y la vista se eligen en el menú lateral (marca.navegacion), que guarda lo elegido en session_state.
-    grupo = st.session_state.get("nba_grupo")
+        st.session_state["sl_nba_grupo"] = G_EQUIPOS
+        st.session_state[f"sl_nba_vista_{G_EQUIPOS}"] = LINEAS
+    # El grupo y la vista se eligen en el menú lateral (marca.navegacion): claves sl_nba_grupo y sl_nba_vista_<grupo>.
+    grupo = st.session_state.get("sl_nba_grupo")
     if grupo not in VISTAS:
         grupo = next(iter(VISTAS))
-        st.session_state["nba_grupo"] = grupo
-    nombre = st.session_state.get(f"nba_vista_{grupo}")
+        st.session_state["sl_nba_grupo"] = grupo
+    nombre = st.session_state.get(f"sl_nba_vista_{grupo}")
     if nombre not in VISTAS[grupo]:
         nombre = next(iter(VISTAS[grupo]))
-        st.session_state[f"nba_vista_{grupo}"] = nombre
+        st.session_state[f"sl_nba_vista_{grupo}"] = nombre
     vista = VISTAS[grupo][nombre]
     _, c_btn = st.columns([4, 1.4], vertical_alignment="center", gap="small")
     _boton_actualizar(c_btn)
