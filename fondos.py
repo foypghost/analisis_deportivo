@@ -584,6 +584,7 @@ def pagina(escudo=None, key="fnd") -> None:
 
     dep = st.radio("Deporte", list(DEPORTES), format_func=lambda d: DEPORTES[d][0], horizontal=True, key=f"{key}_dep")
     _, tit0, ca0, cb0 = DEPORTES[dep]
+    tam = st.radio("Medidas", list(TAMANOS), format_func=NOMBRES_TAM.get, horizontal=True, key=f"{key}_tam")
 
     izq, der = st.columns([3, 2], gap="large")
     with izq:
@@ -645,8 +646,7 @@ def pagina(escudo=None, key="fnd") -> None:
 
         st.markdown("**Salida**")
         c1, c2 = st.columns(2)
-        tam = c1.radio("Medidas", list(TAMANOS), format_func=NOMBRES_TAM.get, key=f"{key}_tam")
-        hd = c2.checkbox("Entregar al doble (más nitidez)", False, key=f"{key}_hd",
+        hd = c1.checkbox("Entregar al doble (más nitidez)", False, key=f"{key}_hd",
                          help="736 × 1298 pasa a 1472 × 2596. Déjalo apagado si necesitas la medida exacta.")
         guias = c2.checkbox("Mostrar zona que tapa TikTok", False, key=f"{key}_gui",
                             help="Solo en la vista previa: lo que queda en rojo lo cubre la interfaz de la app.")
