@@ -23,39 +23,43 @@ _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulid
 [data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar { width: 6px; } [data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb { background: #CBD1E8; border-radius: 6px; }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div:first-child, [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] { padding-top: 0 !important; margin-top: 0 !important; }
 
-.sl-sec { margin: .1rem .35rem .45rem; font-size: .66rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #8A93AB; display: flex; align-items: center; gap: .6rem; } .sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #DDE2F0, transparent); } /* Navegación: sin circulitos; todas las filas miden lo mismo y NO se mueven al seleccionar */
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] *:not(input):not(:has([data-testid="stMarkdownContainer"])):not([data-testid="stMarkdownContainer"]):not([data-testid="stMarkdownContainer"] *) { display: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div { width: 100% !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] { gap: 2px !important; width: 100% !important; display: flex !important; flex-direction: column !important; align-items: stretch !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label { position: relative !important; box-sizing: border-box !important; width: 100% !important;
-  margin: 0 !important; left: 0 !important; transform: none !important; display: flex !important; align-items: center !important;
-  border-radius: 12px !important; padding: .52rem 2rem .52rem 1rem !important; background: transparent !important; background-image: none !important;
-  border: 1px solid transparent !important; box-shadow: none !important; overflow: hidden !important; cursor: pointer;
-  transition: background-color .22s ease, box-shadow .22s ease, border-color .22s ease !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label p { font-size: .95rem !important; font-weight: 600 !important; color: #475069 !important; letter-spacing: 0 !important; margin: 0 !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:hover { background-color: rgba(79,70,229,.075) !important; transform: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:hover p { color: #2E2793 !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label::before { content: none !important; display: none !important; }
-
-/* Seleccionada: píldora de color sólido con brillo, texto blanco y flecha */
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) {
+.sl-sec { margin: .1rem .35rem .45rem; font-size: .66rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #8A93AB; display: flex; align-items: center; gap: .6rem; } .sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #DDE2F0, transparent); } /* ===== Navegación: botones (sin círculos). Secciones arriba; las subsecciones cuelgan del deporte activo ===== */
+.st-key-nav_root, .st-key-nav_root > [data-testid="stVerticalBlock"] { gap: 3px !important; }
+.st-key-nav_root [data-testid="stElementContainer"] { margin: 0 !important; }
+[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"]) button {
+  position: relative !important; width: 100% !important; min-height: 0 !important; justify-content: flex-start !important; text-align: left !important;
+  padding: .56rem 2rem .56rem 1rem !important; border-radius: 12px !important; border: 1px solid transparent !important; box-shadow: none !important;
+  background: transparent !important; background-image: none !important; transform: none !important; filter: none !important; animation: none !important;
+  transition: background-color .22s ease, box-shadow .22s ease !important; }
+[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"]) button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
+[data-testid="stSidebar"] [class*="st-key-navoff_"] button p { font-size: .95rem !important; font-weight: 600 !important; color: #475069 !important; }
+[data-testid="stSidebar"] [class*="st-key-navoff_"] button:hover { background-color: rgba(79,70,229,.075) !important; }
+[data-testid="stSidebar"] [class*="st-key-navoff_"] button:hover p { color: #2E2793 !important; }
+/* Sección activa: píldora de color con brillo, texto blanco y flecha */
+[data-testid="stSidebar"] [class*="st-key-navon_"] button {
   background-color: #4F46E5 !important; background-image: linear-gradient(120deg, #4338CA 0%, #6D4AF0 55%, #A14BE8 100%) !important;
-  border-color: rgba(255,255,255,.18) !important; transform: none !important;
-  box-shadow: 0 12px 24px -12px rgba(79,70,229,.85), inset 0 1px 0 rgba(255,255,255,.32) !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) * { color: #FFFFFF !important; font-weight: 700 !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked)::after { content: "›" !important; display: block !important; position: absolute; right: 14px; top: 50%;
-  transform: translateY(-54%) !important; font-size: 1.35rem; font-weight: 400; line-height: 1; color: rgba(255,255,255,.85); background: none !important; width: auto; height: auto; animation: none !important; }
+  border-color: rgba(255,255,255,.18) !important; box-shadow: 0 12px 24px -12px rgba(79,70,229,.85), inset 0 1px 0 rgba(255,255,255,.32) !important; }
+[data-testid="stSidebar"] [class*="st-key-navon_"] button p { font-size: .95rem !important; font-weight: 700 !important; color: #fff !important; }
+[data-testid="stSidebar"] [class*="st-key-navon_"] button::after { content: "⌄" !important; display: block !important; position: absolute; right: 15px; top: 50%; transform: translateY(-62%) !important;
+  font-size: 1.1rem; line-height: 1; color: rgba(255,255,255,.85); background: none !important; width: auto; height: auto; animation: none !important; }
 
-/* Menú idéntico en TODAS las secciones: se anula cualquier caja, borde, fondo o filtro que otras capas pongan según el deporte */
-[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div, [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"],
-[data-testid="stSidebar"] [data-testid="stElementContainer"]:has([data-testid="stRadio"]) {
-  background: transparent !important; background-image: none !important; border: none !important; outline: none !important; box-shadow: none !important;
-  border-radius: 0 !important; padding: 0 !important; margin-left: 0 !important; margin-right: 0 !important; filter: none !important; backdrop-filter: none !important; animation: none !important; transform: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"]::before, [data-testid="stSidebar"] [data-testid="stRadio"]::after,
-[data-testid="stSidebar"] [data-testid="stRadio"] > div::before, [data-testid="stSidebar"] [data-testid="stRadio"] > div::after,
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"]::before, [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"]::after { display: none !important; content: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label { filter: none !important; animation: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:not(:has(input:checked)):not(:hover) { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+/* Subsecciones: sangría con un riel lateral */
+[class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 2px !important; }
+[class*="st-key-submenu_"] { margin: .15rem 0 .55rem 1.35rem !important; padding: .1rem 0 .1rem .65rem !important; border-left: 2px solid #DDE2F3 !important; width: auto !important; }
+[class*="st-key-submenu_"] [data-testid="stElementContainer"] { margin: 0 !important; }
+[class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] .sl-subh { margin: .45rem 0 .15rem .15rem; }
+.sl-subh { font-size: .62rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
+[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button {
+  position: relative !important; width: 100% !important; min-height: 0 !important; justify-content: flex-start !important; text-align: left !important;
+  padding: .4rem .75rem !important; border-radius: 9px !important; border: none !important; box-shadow: none !important; background: transparent !important; background-image: none !important;
+  transform: none !important; animation: none !important; transition: background-color .2s ease !important; }
+[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button p { font-size: .87rem !important; font-weight: 550 !important; color: #5B6580 !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover { background-color: rgba(79,70,229,.07) !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: #2E2793 !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: rgba(79,70,229,.11) !important; box-shadow: inset 3px 0 0 #6D4AF0 !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-size: .87rem !important; font-weight: 700 !important; color: #3730A3 !important; }
+[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button::after { display: none !important; }
 
 /* Descripción de la sección */ [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .4rem .1rem .1rem; padding: .5rem .75rem; border-radius: 12px; background: rgba(255,255,255,.7); border: 1px solid #E6EAF4; } [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; } /* Separador y alertas */ [data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; } [data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; overflow: visible !important; } [data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; } [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; } </style>'''
 
@@ -68,3 +72,61 @@ def sidebar():
 def estilo():
     """Estilo del panel lateral (fondo, navegación, descripción, alertas)."""
     st.markdown(_CSS, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- navegación
+def _ir(nombre):
+    st.session_state["seccion"] = nombre
+
+
+def _elegir(prefijo, grupo, vista):
+    st.session_state[f"{prefijo}_grupo"] = grupo
+    st.session_state[f"{prefijo}_vista_{grupo}"] = vista
+
+
+def _actual(prefijo, vistas):
+    """(grupo, vista) activos de una sección; si aún no se eligió nada, la primera de cada una."""
+    g = st.session_state.get(f"{prefijo}_grupo")
+    if g not in vistas:
+        g = next(iter(vistas))
+    v = st.session_state.get(f"{prefijo}_vista_{g}")
+    if v not in vistas[g]:
+        v = next(iter(vistas[g]))
+    return g, v
+
+
+def _submenu(prefijo, vistas):
+    g_act, v_act = _actual(prefijo, vistas)
+    with st.container(key=f"submenu_{prefijo}"):
+        for gi, (g, lista) in enumerate(vistas.items()):
+            if len(vistas) > 1:
+                st.markdown(f'<div class="sl-subh">{g}</div>', unsafe_allow_html=True)
+            for vi, v in enumerate(lista):
+                activo = g == g_act and v == v_act
+                st.button(v, key=f"{'subon' if activo else 'suboff'}_{prefijo}_{gi}_{vi}", on_click=_elegir,
+                          args=(prefijo, g, v), use_container_width=True)
+
+
+def navegacion(secciones, submenus=None, saltos=None):
+    """Menú lateral: una fila por sección y, bajo la sección activa, sus subsecciones (grupos y vistas).
+
+    secciones: {nombre: descripción} en el orden del menú.
+    submenus:  {nombre de sección: (prefijo, {grupo: [vistas]})}; el prefijo es el de las claves de session_state
+               («nba» → nba_grupo / nba_vista_<grupo>), las mismas que lee el panel de cada deporte.
+    saltos:    {bandera de session_state: (prefijo, grupo, vista)}; p. ej. el botón «Analizar» de Próximos
+               levanta una bandera y el menú ya marca «Líneas» en esa misma ejecución.
+    Devuelve la sección activa.
+    """
+    submenus = submenus or {}
+    for bandera, (prefijo, grupo, vista) in (saltos or {}).items():
+        if st.session_state.get(bandera):
+            _elegir(prefijo, grupo, vista)
+    actual = st.session_state.get("seccion")
+    with st.sidebar.container(key="nav_root"):
+        for i, nombre in enumerate(secciones):
+            activo = nombre == actual
+            st.button(nombre, key=f"{'navon' if activo else 'navoff'}_{i}", on_click=_ir, args=(nombre,),
+                      use_container_width=True)
+            if activo and nombre in submenus:
+                _submenu(*submenus[nombre])
+    return actual

@@ -376,6 +376,7 @@ VISTAS = {
     G_EQUIPOS: {LINEAS: vista_lineas, PROXIMOS: vista_proximos, JUGADOR: vista_jugador},
 }
 GRUPOS = {grupo: list(vistas) for grupo, vistas in VISTAS.items()}
+GRUPOS_MENU = GRUPOS   # el menú lateral dibuja estas subsecciones
 
 
 def _temporadas_por_defecto():
@@ -584,14 +585,15 @@ def render():
     if st.session_state.pop("f_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
         st.session_state["f_grupo"] = G_EQUIPOS
         st.session_state[f"f_vista_{G_EQUIPOS}"] = LINEAS
-    # Con un solo grupo no hace falta el selector; si vuelves a añadir otro, aparece solo.
-    if len(VISTAS) > 1:
-        grupo = st.radio("Grupo", list(VISTAS), horizontal=True, label_visibility="collapsed", key="f_grupo")
-    else:
+    # El grupo y la vista se eligen en el menú lateral (marca.navegacion), que guarda lo elegido en session_state.
+    grupo = st.session_state.get("f_grupo")
+    if grupo not in VISTAS:
         grupo = next(iter(VISTAS))
-    if st.session_state.get(f"f_vista_{grupo}") not in VISTAS[grupo]:   # p. ej. quedó guardada una vista que ya no existe
-        st.session_state.pop(f"f_vista_{grupo}", None)
-    nombre = st.radio("Vista", list(VISTAS[grupo]), horizontal=True, label_visibility="collapsed", key=f"f_vista_{grupo}")
+        st.session_state["f_grupo"] = grupo
+    nombre = st.session_state.get(f"f_vista_{grupo}")
+    if nombre not in VISTAS[grupo]:
+        nombre = next(iter(VISTAS[grupo]))
+        st.session_state[f"f_vista_{grupo}"] = nombre
     st.divider()
     diag.marca("Cabecera, fondo y selector de vista")
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas

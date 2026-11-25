@@ -78,6 +78,7 @@ VISTAS = {
     },
 }
 GRUPOS = {grupo: list(vistas) for grupo, vistas in VISTAS.items()}   # la app lo usa para contar herramientas
+VISTAS_MENU = GRUPOS                                                  # el menú lateral dibuja estas subsecciones
 
 
 # --- Conservar lo elegido en la vista de Jugadores -------------------------------------------------------------
@@ -177,16 +178,17 @@ def render():
     if st.session_state.pop("nba_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
         st.session_state["nba_grupo"] = G_EQUIPOS
         st.session_state[f"nba_vista_{G_EQUIPOS}"] = LINEAS
-    if st.session_state.get("nba_grupo") not in VISTAS:
-        st.session_state.pop("nba_grupo", None)   # un grupo que ya no existe (p. ej. «Liga», de una sesión anterior)
-    # Una sola fila compacta: grupo, vista y «Actualizar datos»
-    c_grupo, c_vista, _, c_btn = st.columns([2.2, 3.4, 0.2, 1.6], vertical_alignment="center", gap="small")
-    grupo = c_grupo.radio("Grupo", list(VISTAS), horizontal=True, label_visibility="collapsed", key="nba_grupo")
-    if st.session_state.get(f"nba_vista_{grupo}") not in VISTAS[grupo]:
-        st.session_state.pop(f"nba_vista_{grupo}", None)   # una vista que ya no existe (p. ej. de una sesión anterior)
-    nombre = c_vista.radio("Vista", list(VISTAS[grupo]), horizontal=True, label_visibility="collapsed",
-                           key=f"nba_vista_{grupo}")
+    # El grupo y la vista se eligen en el menú lateral (marca.navegacion), que guarda lo elegido en session_state.
+    grupo = st.session_state.get("nba_grupo")
+    if grupo not in VISTAS:
+        grupo = next(iter(VISTAS))
+        st.session_state["nba_grupo"] = grupo
+    nombre = st.session_state.get(f"nba_vista_{grupo}")
+    if nombre not in VISTAS[grupo]:
+        nombre = next(iter(VISTAS[grupo]))
+        st.session_state[f"nba_vista_{grupo}"] = nombre
     vista = VISTAS[grupo][nombre]
+    _, c_btn = st.columns([4, 1.4], vertical_alignment="center", gap="small")
     _boton_actualizar(c_btn)
     if grupo == G_JUGADORES:
         _dibujar_conservando(nombre, vista)

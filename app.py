@@ -85,7 +85,11 @@ marca.sidebar()   # logo y nombre «ScoreLine» (degradado) en el menú lateral
 # Si quedó guardada una sección que ya no existe, se vuelve al inicio.
 if st.session_state.get("seccion") not in SECCIONES:
     st.session_state["seccion"] = INICIO
-seccion = st.sidebar.radio("Sección", list(SECCIONES), key="seccion", label_visibility="collapsed")
+# Menú propio de ScoreLine: bajo NBA y Fútbol cuelgan sus subsecciones (antes eran selectores dentro de la página).
+SUBMENUS = {NBA: ("nba", nba_panel.VISTAS_MENU), FUTBOL: ("f", football.GRUPOS_MENU)}
+SALTOS = {"nba_ir_a_lineas": ("nba", nba_panel.G_EQUIPOS, nba_panel.LINEAS),
+          "f_ir_a_lineas": ("f", football.G_EQUIPOS, football.LINEAS)}
+seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS)
 st.sidebar.caption(SECCIONES[seccion])
 st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones
