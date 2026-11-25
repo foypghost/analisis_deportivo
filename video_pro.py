@@ -818,9 +818,9 @@ def _cuadro(c, e, t, g):
     _hud(c, im)
     _subs(c, im, e, t)
     if e.nombre != "cta":
-        lg = V._logo(int(c.W * 0.22))
+        lg = V._logo(int(c.W * (0.42 if e.nombre == "hook" else 0.26)))
         if lg is not None:
-            _pega(im, lg, c.W / 2, c.H * 0.865, 0.85, "m", "m")
+            _pega(im, lg, c.W / 2, c.H * 0.865, 0.92, "m", "m")
     if getattr(c, "arena", False):
         FX.marco(im, t, c.fx_ca, c.fx_cb)
         if c.cine:
