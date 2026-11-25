@@ -43,9 +43,13 @@ _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulid
 [data-testid="stSidebar"] [class*="st-key-navon_"] button::after { content: "⌄" !important; display: block !important; position: absolute; right: 15px; top: 50%; transform: translateY(-62%) !important;
   font-size: 1.1rem; line-height: 1; color: rgba(255,255,255,.85); background: none !important; width: auto; height: auto; animation: none !important; }
 
+@keyframes sl-baja { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"], [class*="st-key-suboff_"], [class*="st-key-subon_"]) button { overflow: hidden !important; }
+[data-testid="stSidebar"] [class*="st-key-navoff_"] button:focus-visible, [data-testid="stSidebar"] [class*="st-key-suboff_"] button:focus-visible { outline: 2px solid rgba(79,70,229,.5) !important; outline-offset: 1px; }
+
 /* Subsecciones: sangría con un riel lateral */
 [class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 2px !important; }
-[class*="st-key-submenu_"] { margin: .15rem 0 .55rem 1.35rem !important; padding: .1rem 0 .1rem .65rem !important; border-left: 2px solid #DDE2F3 !important; width: auto !important; }
+[class*="st-key-submenu_"] { animation: sl-baja .28s ease both; margin: .15rem 0 .55rem 1.35rem !important; padding: .1rem 0 .1rem .65rem !important; border-left: 2px solid #DDE2F3 !important; width: auto !important; }
 [class*="st-key-submenu_"] [data-testid="stElementContainer"] { margin: 0 !important; }
 [class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] .sl-subh { margin: .45rem 0 .15rem .15rem; }
 .sl-subh { font-size: .62rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
@@ -59,6 +63,7 @@ _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulid
 [data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: #2E2793 !important; }
 [data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: rgba(79,70,229,.11) !important; box-shadow: inset 3px 0 0 #6D4AF0 !important; }
 [data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-size: .87rem !important; font-weight: 700 !important; color: #3730A3 !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button::before { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #6D4AF0; box-shadow: 0 0 0 3px rgba(109,74,240,.2); }
 [data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button::after { display: none !important; }
 
 /* Descripción de la sección */ [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .4rem .1rem .1rem; padding: .5rem .75rem; border-radius: 12px; background: rgba(255,255,255,.7); border: 1px solid #E6EAF4; } [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; } /* Separador y alertas */ [data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; } [data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; overflow: visible !important; } [data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; } [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; } </style>'''
@@ -75,8 +80,14 @@ def estilo():
 
 
 # ---------------------------------------------------------------- navegación
+# Las claves del menú son NUEVAS (sl_*): nunca fueron claves de un widget, así que Streamlit no las borra cuando deja de
+# dibujar un widget (antes eran las de los radios y el menú «olvidaba» dónde estabas). Además se guarda una copia de respaldo.
+CLAVE_SECCION = "sl_seccion"
+_COPIA = "sl_nav_copia"
+
+
 def _ir(nombre):
-    st.session_state["seccion"] = nombre
+    st.session_state[CLAVE_SECCION] = nombre
 
 
 def _elegir(prefijo, grupo, vista):
@@ -85,7 +96,7 @@ def _elegir(prefijo, grupo, vista):
 
 
 def _actual(prefijo, vistas):
-    """(grupo, vista) activos de una sección; si aún no se eligió nada, la primera de cada una."""
+    """(grupo, vista) activos de una sección; si aún no se eligió nada (o ya no existe), la primera de cada una."""
     g = st.session_state.get(f"{prefijo}_grupo")
     if g not in vistas:
         g = next(iter(vistas))
@@ -107,21 +118,37 @@ def _submenu(prefijo, vistas):
                           args=(prefijo, g, v), use_container_width=True)
 
 
+def _claves(submenus):
+    ks = [CLAVE_SECCION]
+    for prefijo, vistas in submenus.values():
+        ks.append(f"{prefijo}_grupo")
+        ks += [f"{prefijo}_vista_{g}" for g in vistas]
+    return ks
+
+
 def navegacion(secciones, submenus=None, saltos=None):
     """Menú lateral: una fila por sección y, bajo la sección activa, sus subsecciones (grupos y vistas).
 
     secciones: {nombre: descripción} en el orden del menú.
     submenus:  {nombre de sección: (prefijo, {grupo: [vistas]})}; el prefijo es el de las claves de session_state
-               («nba» → nba_grupo / nba_vista_<grupo>), las mismas que lee el panel de cada deporte.
+               («sl_nba» → sl_nba_grupo / sl_nba_vista_<grupo>), las mismas que lee el panel de cada deporte.
     saltos:    {bandera de session_state: (prefijo, grupo, vista)}; p. ej. el botón «Analizar» de Próximos
                levanta una bandera y el menú ya marca «Líneas» en esa misma ejecución.
     Devuelve la sección activa.
     """
     submenus = submenus or {}
+    ss = st.session_state
+    claves = _claves(submenus)
+    copia = ss.setdefault(_COPIA, {})
+    for k in claves:                       # si algo borró una clave, se recupera de la copia
+        if k not in ss and k in copia:
+            ss[k] = copia[k]
+    if ss.get(CLAVE_SECCION) not in secciones:
+        ss[CLAVE_SECCION] = next(iter(secciones))
     for bandera, (prefijo, grupo, vista) in (saltos or {}).items():
-        if st.session_state.get(bandera):
+        if ss.get(bandera):
             _elegir(prefijo, grupo, vista)
-    actual = st.session_state.get("seccion")
+    actual = ss[CLAVE_SECCION]
     with st.sidebar.container(key="nav_root"):
         for i, nombre in enumerate(secciones):
             activo = nombre == actual
@@ -129,4 +156,5 @@ def navegacion(secciones, submenus=None, saltos=None):
                       use_container_width=True)
             if activo and nombre in submenus:
                 _submenu(*submenus[nombre])
+    copia.update({k: ss[k] for k in claves if k in ss})
     return actual

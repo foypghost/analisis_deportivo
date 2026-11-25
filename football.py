@@ -581,19 +581,19 @@ def render():
     import football_lineas  # aquí dentro para no crear una importación circular
     diag.iniciar()
     football_lineas.fondo_futbol()   # fondo de cancha animado y botones sólidos
-    pulido.cabecera("Fútbol", "Ligas y selecciones")
     if st.session_state.pop("f_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
-        st.session_state["f_grupo"] = G_EQUIPOS
-        st.session_state[f"f_vista_{G_EQUIPOS}"] = LINEAS
+        st.session_state["sl_f_grupo"] = G_EQUIPOS
+        st.session_state[f"sl_f_vista_{G_EQUIPOS}"] = LINEAS
     # El grupo y la vista se eligen en el menú lateral (marca.navegacion), que guarda lo elegido en session_state.
-    grupo = st.session_state.get("f_grupo")
+    grupo = st.session_state.get("sl_f_grupo")
     if grupo not in VISTAS:
         grupo = next(iter(VISTAS))
-        st.session_state["f_grupo"] = grupo
-    nombre = st.session_state.get(f"f_vista_{grupo}")
+        st.session_state["sl_f_grupo"] = grupo
+    nombre = st.session_state.get(f"sl_f_vista_{grupo}")
     if nombre not in VISTAS[grupo]:
         nombre = next(iter(VISTAS[grupo]))
-        st.session_state[f"f_vista_{grupo}"] = nombre
+        st.session_state[f"sl_f_vista_{grupo}"] = nombre
+    pulido.cabecera("Fútbol", nombre)   # migas de pan: dónde estás
     st.divider()
     diag.marca("Cabecera, fondo y selector de vista")
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas
