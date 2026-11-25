@@ -376,7 +376,7 @@ FORMATOS = {"tiktok": "TikTok / Reels vertical (1080 × 1920)", "cuadrado": "Cua
             "banner": "Banner horizontal (736 × 187, HD 1472 × 374)"}
 
 
-def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd) -> bytes:
+def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd, compacto=False, ancho=None) -> bytes:
     W, H = TAMANOS[formato]
     s = 4 if formato == "banner" else 2
     lz = _Lienzo(W, H, s)
@@ -384,13 +384,15 @@ def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd) -> bytes:
     et, sub = (etiqueta or "").upper(), (subtitulo or "").upper()
 
     if formato == "banner":
-        _brillo(lz, 60, 100, 170, va, 120)
-        _brillo(lz, 676, 100, 170, vb, 125)
+        # compacto: los equipos se acercan al centro (quedan dentro de la zona segura de TikTok/Reels)
+        xa, xb, aw = (205, 531, 160) if compacto else (122, 614, 215)
+        _brillo(lz, xa - 62, 100, 170, va, 120)
+        _brillo(lz, xb + 62, 100, 170, vb, 125)
         _brillo(lz, 368, 0, 150, (90, 80, 200), 70)
         _barra(lz, va, vb, 4)
-        for cx, eq, logo, vivo in ((122, a, logo_a, va), (614, b, logo_b, vb)):
+        for cx, eq, logo, vivo in ((xa, a, logo_a, va), (xb, b, logo_b, vb)):
             _insignia(lz, cx, 80, 36, vivo, logo, eq["sigla"])
-            _equipo_txt(lz, cx, 132, 153, eq, 23, 13, 215, 1.5, 4)
+            _equipo_txt(lz, cx, 132, 153, eq, 23, 13, aw, 1.5, 4)
         if et:
             _pildora(lz, W / 2, 38, et, 12)
         _vs(lz, W / 2, 92, 62)
@@ -427,6 +429,8 @@ def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd) -> bytes:
         _equipo_txt(lz, 540, 1400, 1472, b, 80, 44, 940, 4, 12)
 
     salida = (W * 2, H * 2) if (formato == "banner" and hd) else (W, H)
+    if formato == "banner" and ancho:                     # ancho exacto pedido: se dibuja a 4x y se reduce una sola vez (nítido)
+        salida = (int(ancho), max(1, round(H * int(ancho) / W)))
     final = lz.img.convert("RGB").resize(salida, Image.LANCZOS)
     buf = io.BytesIO()
     final.save(buf, format="PNG", optimize=True)
@@ -443,7 +447,8 @@ def _firma(e: dict):
             lg if isinstance(lg, str) else (len(lg) if isinstance(lg, (bytes, bytearray)) else None))
 
 
-def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None) -> bytes:
+def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None,
+           compacto=False, ancho=None) -> bytes:
     """PNG (bytes) del banner «A vs B».
 
     a, b       sigla, nombre o diccionario (ver arriba). En el vertical, A va arriba y B abajo; en los demás, A a la izquierda.
@@ -451,17 +456,21 @@ def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", 
     subtitulo  texto pequeño bajo/entre el VS (p. ej. «NBA · 9:30 PM»); "" lo quita.
     formato    "tiktok" (1080×1920), "cuadrado" (1080×1080) o "banner" (736×187; con hd=True, 1472×374).
     escudo     función opcional sigla → URL del logo.
+    compacto   solo en «banner»: acerca los equipos al centro (para fondos verticales con la botonera de TikTok).
+    ancho      solo en «banner»: ancho exacto de salida en px (el alto sale proporcional); sustituye a hd.
     Lanza ValueError si un equipo no se reconoce.
     """
     if formato not in TAMANOS:
         raise ValueError(f"Formato desconocido «{formato}». Usa: {', '.join(TAMANOS)}.")
     ea, eb = equipo(a), equipo(b)
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
-    clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None)
+    clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None,
+             bool(compacto), ancho)
     if clave not in _MEMO:
         if len(_MEMO) > 12:
             _MEMO.clear()
-        _MEMO[clave] = _dibujar(ea, eb, etiqueta or "", subtitulo or "", la, lb, formato, bool(hd))
+        _MEMO[clave] = _dibujar(ea, eb, etiqueta or "", subtitulo or "", la, lb, formato, bool(hd),
+                                bool(compacto), ancho)
     return _MEMO[clave]
 
 

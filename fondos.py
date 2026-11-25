@@ -555,6 +555,17 @@ def con_guias(png: bytes) -> bytes:
     return _salida(Image.alpha_composite(im, capa).convert("RGB"))
 
 
+def miniatura(png: bytes, ancho=320) -> tuple:
+    """(9:16, 3:4) en pequeño: así se ve en el feed y recortada al centro como en la cuadrícula del perfil."""
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    w, h = im.size
+    chica = im.resize((ancho, round(ancho * h / w)), Image.LANCZOS)
+    ch = round(w * 4 / 3)                                     # 3:4 es más ancha que 9:16: se recorta arriba y abajo
+    y0 = (h - ch) // 2
+    cuadr = im.crop((0, y0, w, y0 + ch)).resize((ancho, round(ancho * 4 / 3)), Image.LANCZOS)
+    return _salida(chica), _salida(cuadr)
+
+
 def _salida(img):
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -619,7 +630,9 @@ def pagina(escudo=None, key="fnd") -> None:
                 else:
                     ta = dict(nombre=nombres[0].strip() or "A", color="#%02x%02x%02x" % ca, logo=logos[0])
                     tb = dict(nombre=nombres[1].strip() or "B", color="#%02x%02x%02x" % cb, logo=logos[1])
-                banner_png = bv.banner(ta, tb, etq, sub, formato="banner", hd=True, escudo=escudo)
+                # se dibuja al ancho exacto con el que entra en el fondo (sin estirarlo) y con los equipos centrados
+                banner_png = bv.banner(ta, tb, etq, sub, formato="banner", escudo=escudo, compacto=True,
+                                       ancho=TAMANOS[tam][0] * 2)
             except ValueError as e:
                 st.error(str(e))
 
@@ -637,6 +650,8 @@ def pagina(escudo=None, key="fnd") -> None:
                          help="736 × 1298 pasa a 1472 × 2596. Déjalo apagado si necesitas la medida exacta.")
         guias = c2.checkbox("Mostrar zona que tapa TikTok", False, key=f"{key}_gui",
                             help="Solo en la vista previa: lo que queda en rojo lo cubre la interfaz de la app.")
+        mini = c2.checkbox("Ver como miniatura", False, key=f"{key}_mini",
+                           help="Muestra cómo se ve en pequeño: en el feed (9:16) y en la cuadrícula del perfil (3:4, recortada arriba y abajo).")
 
         def _otra():
             ss[f"{key}_seed"] += 1
@@ -647,6 +662,12 @@ def pagina(escudo=None, key="fnd") -> None:
             png = fondo(dep, ca, cb, banner=banner_png, titulo=titulo, fecha=fecha, handle=handle,
                         logo=lg.getvalue() if lg else None, tam=tam, hd=hd, semilla=ss[f"{key}_seed"])
         st.image(con_guias(png) if guias else png, use_container_width=True)
+        if mini:
+            m1, m2 = miniatura(png)
+            st.markdown("**Así se ve en pequeño**")
+            cm1, cm2 = st.columns(2)
+            cm1.image(m1, width=150, caption="Feed (9:16)")
+            cm2.image(m2, width=150, caption="Perfil (3:4)")
         w, h = TAMANOS[tam]
         suf = f"{w * 2}x{h * 2}" if hd else f"{w}x{h}"
         st.download_button(f"⬇️ Descargar PNG ({suf})", png, file_name=f"fondo_{dep}_{tam}.png", mime="image/png",
