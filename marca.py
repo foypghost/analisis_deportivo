@@ -46,6 +46,17 @@ _CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulid
 [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked)::after { content: "›" !important; display: block !important; position: absolute; right: 14px; top: 50%;
   transform: translateY(-54%) !important; font-size: 1.35rem; font-weight: 400; line-height: 1; color: rgba(255,255,255,.85); background: none !important; width: auto; height: auto; animation: none !important; }
 
+/* Menú idéntico en TODAS las secciones: se anula cualquier caja, borde, fondo o filtro que otras capas pongan según el deporte */
+[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div, [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"],
+[data-testid="stSidebar"] [data-testid="stElementContainer"]:has([data-testid="stRadio"]) {
+  background: transparent !important; background-image: none !important; border: none !important; outline: none !important; box-shadow: none !important;
+  border-radius: 0 !important; padding: 0 !important; margin-left: 0 !important; margin-right: 0 !important; filter: none !important; backdrop-filter: none !important; animation: none !important; transform: none !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"]::before, [data-testid="stSidebar"] [data-testid="stRadio"]::after,
+[data-testid="stSidebar"] [data-testid="stRadio"] > div::before, [data-testid="stSidebar"] [data-testid="stRadio"] > div::after,
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"]::before, [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"]::after { display: none !important; content: none !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label { filter: none !important; animation: none !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:not(:has(input:checked)):not(:hover) { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+
 /* Descripción de la sección */ [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .4rem .1rem .1rem; padding: .5rem .75rem; border-radius: 12px; background: rgba(255,255,255,.7); border: 1px solid #E6EAF4; } [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; } /* Separador y alertas */ [data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; } [data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; overflow: visible !important; } [data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; } [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; } </style>'''
 
 
