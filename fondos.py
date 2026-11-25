@@ -10,7 +10,7 @@ Medidas
 Qué resuelve respecto al fondo anterior
     · El deporte se ve: cancha de baloncesto / tenis / fútbol / hockey con su grada y su iluminación.
     · Los colores de los equipos (A a la izquierda, B a la derecha) tiñen el brillo del fondo y la cancha.
-    · El banner VS (opcional) se pega en el centro con los bordes difuminados y sombra, sin cortes secos.
+    · El banner VS (opcional) se pega en el centro tal cual (736 × 187 a escala), con una sombra suave por fuera.
     · Arriba hay título (competición) y fecha/hora; el logo y el @ llevan sombra suave.
     · El @ queda por encima de la botonera de TikTok. Viñeta y grano parejos en toda la imagen.
 
@@ -414,19 +414,21 @@ def _sombra_texto(lz, x, y, txt, f, color, track=0, op=1.0, sombra=.75, radio=5)
     lz.pegar(capa)
 
 
-def _poner_banner(lz, datos, cy, k):
+def _poner_banner(lz, datos, cy, k, difuminar=False):
+    """Pega el banner a todo el ancho, tal cual (736 × 187 a escala). difuminar=True suaviza sus bordes arriba y abajo."""
     ban = Image.open(io.BytesIO(datos)).convert("RGBA")
     W2 = lz.img.size[0]
     bh = max(2, round(ban.height * W2 / ban.width))
     ban = ban.resize((W2, bh), Image.LANCZOS)
-    f = max(2, int(28 * k * lz.s))                                          # franja que se difumina arriba y abajo
-    col = np.ones(bh, np.float32)
-    rampa = _suave(np.linspace(0, 1, f, dtype=np.float32))
-    col[:f], col[-f:] = rampa, rampa[::-1]
-    ban.putalpha(Image.fromarray((np.repeat(col[:, None], W2, 1) * 255).astype(np.uint8)))
-    y0 = int(cy * lz.s - bh / 2)
-    sh = Image.new("RGBA", lz.img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rectangle([0, y0 + f, W2, y0 + bh - f + 14 * k * lz.s], fill=(0, 0, 0, 175))
+    f = max(2, int(28 * k * lz.s)) if difuminar else 0                       # franja que se difumina arriba y abajo
+    if f:
+        col = np.ones(bh, np.float32)
+        rampa = _suave(np.linspace(0, 1, f, dtype=np.float32))
+        col[:f], col[-f:] = rampa, rampa[::-1]
+        ban.putalpha(Image.fromarray((np.repeat(col[:, None], W2, 1) * 255).astype(np.uint8)))
+    y0 = int(round(cy * lz.s - bh / 2))
+    sh = Image.new("RGBA", lz.img.size, (0, 0, 0, 0))                        # sombra suave, solo por fuera del banner
+    ImageDraw.Draw(sh).rectangle([0, y0 + f, W2, y0 + bh - f + 14 * k * lz.s], fill=(0, 0, 0, 150))
     lz.pegar(_blur(sh, 20 * k * lz.s))
     capa = Image.new("RGBA", lz.img.size, (0, 0, 0, 0))
     capa.paste(ban, (0, y0))
@@ -638,9 +640,8 @@ def pagina(escudo=None, key="fnd") -> None:
                 else:
                     ta = dict(nombre=nombres[0].strip() or "A", color="#%02x%02x%02x" % ca, logo=logos[0])
                     tb = dict(nombre=nombres[1].strip() or "B", color="#%02x%02x%02x" % cb, logo=logos[1])
-                # se dibuja al ancho exacto con el que entra en el fondo (sin estirarlo) y con los equipos centrados
-                banner_png = bv.banner(ta, tb, etq, sub, formato="banner", escudo=escudo, compacto=True,
-                                       ancho=TAMANOS[tam][0] * 2)
+                # banner original de 736 × 187, dibujado al ancho exacto con el que entra en el fondo (sin estirarlo)
+                banner_png = bv.banner(ta, tb, etq, sub, formato="banner", escudo=escudo, ancho=TAMANOS[tam][0] * 2)
             except ValueError as e:
                 st.error(str(e))
 
