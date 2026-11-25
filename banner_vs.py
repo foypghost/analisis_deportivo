@@ -386,9 +386,12 @@ def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd, compacto=Fa
     if formato == "banner":
         # compacto: los equipos se acercan al centro (quedan dentro de la zona segura de TikTok/Reels)
         xa, xb, aw = (243, 493, 146) if compacto else (122, 614, 215)   # compacto: cada equipo en el centro de su mitad de la zona segura
-        gx = 30 if compacto else 62                        # el resplandor de cada equipo queda detrás de él
-        _brillo(lz, xa - gx, 100, 190 if compacto else 170, va, 120)
-        _brillo(lz, xb + gx, 100, 190 if compacto else 170, vb, 125)
+        if compacto:                                       # el color de cada equipo se centra exactamente detrás de él
+            _brillo(lz, xa, 100, 165, va, 150)
+            _brillo(lz, xb, 100, 165, vb, 155)
+        else:
+            _brillo(lz, xa - 62, 100, 170, va, 120)
+            _brillo(lz, xb + 62, 100, 170, vb, 125)
         _brillo(lz, 368, 0, 150, (90, 80, 200), 70)
         _barra(lz, va, vb, 4)
         for cx, eq, logo, vivo in ((xa, a, logo_a, va), (xb, b, logo_b, vb)):
