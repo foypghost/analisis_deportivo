@@ -18,9 +18,10 @@ import nba_hoy
 import nba_jugadores
 import pulido
 import reglas
+import video_analisis
 
 # Etiquetas de las vistas (un solo lugar para editar nombres)
-LINEAS, PLANTELES, PROXIMOS = "🎯 Líneas", "🛡️ Planteles", "📅 Próximos"
+LINEAS, PLANTELES, PROXIMOS, VIDEO = "🎯 Líneas", "🛡️ Planteles", "📅 Próximos", "🎬 Video"
 JUG_STATS, JUG_REGLAS = "📈 Estadísticas", "🔔 Reglas"
 
 G_EQUIPOS, G_JUGADORES = "🛡️ Equipos", "👤 Jugadores"
@@ -71,6 +72,7 @@ VISTAS = {
         LINEAS:     Vista(_lineas),
         PLANTELES:  Vista(nba_equipos.render),
         PROXIMOS:   Vista(_proximos),
+        VIDEO:      Vista(video_analisis.render),
     },
     G_JUGADORES: {
         JUG_STATS:  Vista(nba_jugadores.render),
