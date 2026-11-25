@@ -168,6 +168,11 @@ def _card(w, h, r, fill, borde=None, bw=2, barra=None, bar_w=10):
         bm = Image.new("L", (w * S, h * S), 0)
         ImageDraw.Draw(bm).rectangle([0, 0, bar_w * S, h * S], fill=255)
         capa.paste(Image.new("RGBA", (w * S, h * S), tuple(barra) + (255,)), (0, 0), ImageChops.multiply(bm, m))
+    if len(fill) > 3 and fill[3] >= 200 and h >= 70:      # vidrio: brillo suave arriba que se apaga hacia abajo
+        gr = Image.linear_gradient("L").resize((w * S, h * S)).transpose(Image.FLIP_TOP_BOTTOM).point(lambda v: int(v * 0.13))
+        luz = Image.new("RGBA", (w * S, h * S), (255, 255, 255, 0))
+        luz.putalpha(ImageChops.multiply(gr, m))
+        capa.alpha_composite(luz)
     return capa.resize((w, h), Image.LANCZOS)
 
 
@@ -922,7 +927,7 @@ def _render_escena(ff, c, e, g0, ruta, avance):
     log = open(str(ruta) + ".log", "wb")
     cmd = [ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{c.W}x{c.H}", "-r", str(FPS), "-i", "-",
            "-an", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
-           "-crf", "18", "-r", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp)]
+           "-crf", "21", "-maxrate", "9M", "-bufsize", "18M", "-r", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
     try:
         for i in range(n):
@@ -1235,6 +1240,8 @@ def render():
     firma = c7.text_input("Tu canal o firma", key="vid_firma", placeholder="@tucanal")
     dur_max = st.select_slider("Duración máxima del video", options=[15, 20, 30, 45, 60], value=30, key="vid_dur",
                                format_func=lambda v: f"{v} s", help="30 s o menos funciona mejor para enganchar en TikTok y Reels.")
+    cine = st.toggle("🎬 Efectos de cine (resplandor, grano, color)", True, key="vid_cine",
+                     help="Da el acabado de motion graphics. Si lo apagas, el video se genera más rápido pero se ve más plano.")
     narrar = st.toggle("🎙️ Narrar la explicación con voz", False, key="vid_narrar",
                        help="Lee en voz alta cada escena. Necesita el paquete edge-tts (o gTTS) y conexión a internet.")
     voz = list(VOCES)[0]
@@ -1245,7 +1252,7 @@ def render():
                        "Sin él, el video sale mudo.")
 
     proyeccion = {"pts_v": pts_v, "pts_l": pts_l, "prob_l": prob_l or None} if pts_v > 0 and pts_l > 0 else None
-    datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
+    datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "cine": cine, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
              "confianza": confianza, "firma": firma,
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}

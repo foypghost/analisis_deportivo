@@ -26,6 +26,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 import video_analisis as V
+import video_fx as FX
 from video_analisis import C, FPS, _cl, _ent, _out, _back, _pega, _pill, _txt, _wrap
 
 try:
@@ -51,6 +52,7 @@ def _apodo(nombre):
 class _CtxP(V._Ctx):
     def __init__(self, d):
         self.dyn = True
+        self.cine = bool(d.get("cine", True))
         super().__init__(d)
         self.nv = _apodo(self.vis["nombre"]) if self.vis else ""
         self.nl = _apodo(self.loc["nombre"]) if self.loc else ""
@@ -77,6 +79,32 @@ class _CtxP(V._Ctx):
         return dict(pv=int(round(pv)), pl=int(round(pl)), prob_l=prob_l, fav=fav, prob_fav=int(round(pf)), parejo=pf < 55)
 
     def _fondo(self, ca, cb):
+        self.fx_ca, self.fx_cb = tuple(ca), tuple(cb)
+        self.arena = np is not None
+        if not self.arena:
+            return self._fondo_v1(ca, cb)
+        self.pad = 220
+        sv = (self.vis or {}).get("abbr") or "NBA"
+        sl = (self.loc or {}).get("abbr") or "NBA"
+        self.luces = FX.Luces(self.W, self.H, self.fx_ca, self.fx_cb)
+        return FX.fondo_arena(self.W, self.H, self.pad, self.fx_ca, self.fx_cb, sv, sl, lambda px: V._f(800, px))
+
+    def bg(self, g):
+        if not self.arena:
+            return self.bg_v1(g)
+        W, H = self.W, self.H
+        z = 1.0 + 0.085 * (0.5 - 0.5 * math.cos(g * 0.32))               # empuje lento de cámara
+        cw, ch = int(W * z), int(H * z)
+        fx, fy = self.pad + W - cw, self.pad + H - ch
+        ox = int(fx * (0.5 + 0.5 * math.sin(g * 0.21)))
+        oy = int(fy * (0.5 + 0.5 * math.sin(g * 0.17 + 1.0)))
+        im = self.fondo.crop((ox, oy, ox + cw, oy + ch)).resize((W, H), Image.BILINEAR)
+        pulso = max(0.0, math.cos(math.pi * ((g / BEAT) % 1.0))) ** 10
+        if pulso > 0.03:
+            im = ImageChops.add(im, Image.new("RGB", (W, H), (int(16 * pulso),) * 3))
+        return self.luces.aplicar(im, g)
+
+    def _fondo_v1(self, ca, cb):
         bw, bh = self.W + self.pad, self.H + self.pad
         navy = (8, 11, 26)
         a, b = V._mezcla(navy, ca, 0.62), V._mezcla(navy, cb, 0.62)
@@ -100,7 +128,7 @@ class _CtxP(V._Ctx):
         base.paste(Image.new("RGB", (bw, bh), (4, 6, 14)), (0, 0), ImageChops.invert(vm).point(lambda v: int(v * 0.6)))
         return base
 
-    def bg(self, g):
+    def bg_v1(self, g):
         ox = int((1 - math.cos(g * 0.5)) / 2 * self.pad)
         oy = int((1 - math.cos(g * 0.3 + 1.0)) / 2 * self.pad)
         box = (ox, oy, ox + self.W, oy + self.H)
@@ -793,6 +821,10 @@ def _cuadro(c, e, t, g):
         lg = V._logo(int(c.W * 0.22))
         if lg is not None:
             _pega(im, lg, c.W / 2, c.H * 0.865, 0.85, "m", "m")
+    if getattr(c, "arena", False):
+        FX.marco(im, t, c.fx_ca, c.fx_cb)
+        if c.cine:
+            im = FX.post(im, g, amp)
     return im
 
 
@@ -941,7 +973,7 @@ def _render_escena(ff, c, e, g0, ruta, avance):
     log = open(str(ruta) + ".log", "wb")
     cmd = [ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{c.W}x{c.H}", "-r", str(FPS), "-i", "-",
            "-an", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
-           "-crf", "18", "-r", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp)]
+           "-crf", "21", "-maxrate", "9M", "-bufsize", "18M", "-r", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
     try:
         for i in range(n):
