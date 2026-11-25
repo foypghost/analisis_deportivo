@@ -52,20 +52,32 @@ C = dict(fondo=(11, 15, 32), panel=(20, 26, 51), panel2=(27, 34, 68), activo=(34
 
 MERCADOS = {"Handicap": C["lila"], "Total": C["ambar"], "Moneyline": C["verde"], "Jugador": C["azul"], "Otro": C["suave"]}
 
-VOCES = {"Hombre · Chile": "es-CL-LorenzoNeural", "Mujer · Chile": "es-CL-CatalinaNeural",
-         "Hombre · México": "es-MX-JorgeNeural", "Mujer · México": "es-MX-DaliaNeural",
-         "Hombre · España": "es-ES-AlvaroNeural"}
+# Voces neuronales de edge-tts. Las tres primeras van con un ritmo más rápido y tono más alto: el estilo de «locutor» de Reels/TikTok.
+VOCES = {"Locutor deportivo · México (enérgico)": "es-MX-JorgeNeural",
+         "Narradora viral · México (enérgica)": "es-MX-DaliaNeural",
+         "Locutor · Estados Unidos (latino)": "es-US-AlonsoNeural",
+         "Locutor · Argentina": "es-AR-TomasNeural",
+         "Locutor · Colombia": "es-CO-GonzaloNeural",
+         "Hombre · España": "es-ES-AlvaroNeural",
+         "Hombre · Chile": "es-CL-LorenzoNeural", "Mujer · Chile": "es-CL-CatalinaNeural"}
+# (ritmo, tono) que se le pide a edge-tts para cada voz; las que no están aquí hablan normal.
+AJUSTE_VOZ = {"es-MX-JorgeNeural": ("+12%", "+3Hz"), "es-MX-DaliaNeural": ("+12%", "+2Hz"), "es-US-AlonsoNeural": ("+10%", "+2Hz"),
+              "es-AR-TomasNeural": ("+8%", "+0Hz"), "es-CO-GonzaloNeural": ("+8%", "+0Hz")}
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Fuentes y piezas de dibujo (todas con caché: un fotograma solo pega capas ya dibujadas)
 # ----------------------------------------------------------------------------------------------------------------------
 _FUENTES = {
-    400: ["fuentes/Inter-Regular.ttf", "/usr/share/fonts/opentype/inter/Inter-Regular.otf", "segoeui.ttf", "arial.ttf",
-          "DejaVuSans.ttf", "/System/Library/Fonts/Helvetica.ttc"],
-    600: ["fuentes/Inter-SemiBold.ttf", "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf", "seguisb.ttf", "arialbd.ttf",
+    # Anton: títulos y números grandes (condensada, de impacto). Poppins: texto corrido. Van en la carpeta «fuentes» (licencia OFL).
+    400: ["fuentes/Poppins-Regular.ttf", "fuentes/Inter-Regular.ttf", "/usr/share/fonts/truetype/google-fonts/Poppins-Regular.ttf",
+          "/usr/share/fonts/opentype/inter/Inter-Regular.otf", "segoeui.ttf", "arial.ttf", "DejaVuSans.ttf",
+          "/System/Library/Fonts/Helvetica.ttc"],
+    600: ["fuentes/Poppins-Bold.ttf", "fuentes/Inter-SemiBold.ttf", "/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf",
+          "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf", "seguisb.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf",
+          "/System/Library/Fonts/Helvetica.ttc"],
+    800: ["fuentes/Anton-Regular.ttf", "fuentes/Inter-ExtraBold.ttf", "/usr/share/fonts/truetype/google-fonts/ofl/anton/Anton-Regular.ttf",
+          "/usr/share/fonts/opentype/inter/Inter-ExtraBold.otf", "seguibl.ttf", "segoeuib.ttf", "arialbd.ttf",
           "DejaVuSans-Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"],
-    800: ["fuentes/Inter-ExtraBold.ttf", "/usr/share/fonts/opentype/inter/Inter-ExtraBold.otf", "seguibl.ttf", "segoeuib.ttf",
-          "arialbd.ttf", "DejaVuSans-Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"],
 }
 
 
@@ -238,7 +250,8 @@ def _insignia(tam, color, logo, ini):
     return out
 
 
-_LOGO_RUTAS = ("logo_scoreline.png", "assets/logo_scoreline.png", "static/logo_scoreline.png", "logo.png")
+_LOGO_RUTAS = ("logo_scoreline.png", "logo_scoreline.webp", "logo_scoreline.jpg", "assets/logo_scoreline.png", "static/logo_scoreline.png",
+               "logo.png", "assets/logo.png", "static/logo.png", "../logo_scoreline.png", "../logo.png", "../assets/logo.png")
 
 
 @lru_cache(maxsize=8)
@@ -867,7 +880,8 @@ def _tts(texto, ruta, voz):
 
         def envoltura():  # hilo propio: no choca con el bucle de eventos de Streamlit
             try:
-                asyncio.run(edge_tts.Communicate(texto, voz).save(str(ruta)))
+                ritmo, tono = AJUSTE_VOZ.get(voz, ("+0%", "+0Hz"))
+                asyncio.run(edge_tts.Communicate(texto, voz, rate=ritmo, pitch=tono).save(str(ruta)))
             except Exception as e:  # noqa: BLE001
                 errores.append(e)
         hilo = threading.Thread(target=envoltura)
@@ -931,7 +945,7 @@ def _acelerar(ff, ruta, factor, destino):
              str(destino)], "acelerar voz")
 
 
-def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
+def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
     """Genera el MP4. Devuelve {bytes, duracion, narracion (motor o None), avisos [texto]}.
     `datos["max_s"]` fija la duración máxima (30 s por defecto). `progreso(fracción, texto)` es opcional."""
     if datos.get("estilo", "dinamico") == "dinamico":
@@ -1223,7 +1237,7 @@ def render():
                                format_func=lambda v: f"{v} s", help="30 s o menos funciona mejor para enganchar en TikTok y Reels.")
     narrar = st.toggle("🎙️ Narrar la explicación con voz", False, key="vid_narrar",
                        help="Lee en voz alta cada escena. Necesita el paquete edge-tts (o gTTS) y conexión a internet.")
-    voz = "Hombre · Chile"
+    voz = list(VOCES)[0]
     if narrar:
         voz = st.selectbox("Voz", list(VOCES), key="vid_voz")
         if not narracion_disponible():

@@ -392,12 +392,106 @@ def _s_jug(c, im, t, e):
         yy += pl.height + 16
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Íconos grandes para las escenas de claves (dibujados con Pillow, sin archivos): menos texto, más imagen
+# ----------------------------------------------------------------------------------------------------------------------
+def _tipo_icono(titulo):
+    n = V._norm(titulo)
+    for clave, tipo in (("baja", "baja"), ("lesion", "baja"), ("rotacion", "baja"), ("ultimo", "forma"), ("forma", "forma"),
+                        ("racha", "forma"), ("temporada", "forma"), ("cansancio", "descanso"), ("descanso", "descanso"),
+                        ("handicap", "handicap"), ("total", "total"), ("proyec", "objetivo"), ("moneyline", "handicap"),
+                        ("cara", "duelo"), ("h2h", "duelo")):
+        if clave in n:
+            return tipo
+    return "estrella"
+
+
+@lru_cache(maxsize=32)
+def _icono(tipo, d, col):
+    """Insignia circular con un dibujo grande de la clave (cruz, llama, luna, balanza, medidor, diana, duelo, estrella)."""
+    S = 3
+    N = d * S
+    im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    m = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(m).ellipse([N * 0.2, N * 0.2, N * 0.8, N * 0.8], fill=190)
+    m = m.filter(ImageFilter.GaussianBlur(N * 0.06))
+    g = Image.new("RGBA", (N, N), tuple(col) + (0,))
+    g.putalpha(m)
+    im.alpha_composite(g)
+    dr = ImageDraw.Draw(im)
+    pad = int(N * 0.16)
+    dr.ellipse([pad, pad, N - pad, N - pad], fill=(10, 14, 34, 255), outline=tuple(col) + (255,), width=int(N * 0.018))
+    blanco, c = (255, 255, 255, 255), tuple(col) + (255,)
+    cx = cy = N / 2
+    r = N * 0.20
+    w = int(N * 0.05)
+    if tipo == "baja":      # cruz médica con una raya de «fuera»
+        a, b = r * 0.36, r * 1.0
+        dr.polygon([(cx - a, cy - b), (cx + a, cy - b), (cx + a, cy - a), (cx + b, cy - a), (cx + b, cy + a), (cx + a, cy + a),
+                    (cx + a, cy + b), (cx - a, cy + b), (cx - a, cy + a), (cx - b, cy + a), (cx - b, cy - a), (cx - a, cy - a)], fill=c)
+        dr.line([(cx - r * 1.25, cy + r * 1.25), (cx + r * 1.25, cy - r * 1.25)], fill=blanco, width=int(w * 1.1))
+    elif tipo == "forma":   # flecha de racha al alza
+        pts = [(cx - r * 1.2, cy + r * 0.9), (cx - r * 0.35, cy + r * 0.1), (cx + r * 0.1, cy + r * 0.5), (cx + r * 1.15, cy - r * 0.7)]
+        dr.line(pts, fill=c, width=int(w * 1.3), joint="curve")
+        x2, y2 = pts[-1]
+        dr.polygon([(x2 + r * 0.25, y2 - r * 0.25), (x2 - r * 0.55, y2 - r * 0.15), (x2 + r * 0.15, y2 + r * 0.55)], fill=c)
+        for i, h in enumerate((0.45, 0.8, 1.15)):
+            x = cx - r * 1.1 + i * r * 0.55
+            dr.rounded_rectangle([x, cy + r * 1.3 - h * r, x + r * 0.32, cy + r * 1.3], int(r * 0.08), fill=blanco)
+    elif tipo == "descanso":   # luna
+        dr.ellipse([cx - r * 1.05, cy - r * 1.05, cx + r * 1.05, cy + r * 1.05], fill=c)
+        dr.ellipse([cx - r * 0.45, cy - r * 1.3, cx + r * 1.45, cy + r * 0.7], fill=(10, 14, 34, 255))
+        for dx, dy, k in ((0.7, 0.95, 0.12), (1.05, 0.45, 0.08)):
+            dr.ellipse([cx + r * dx - r * k, cy + r * dy - r * k, cx + r * dx + r * k, cy + r * dy + r * k], fill=blanco)
+    elif tipo == "handicap":   # balanza
+        dr.line([(cx, cy - r * 1.1), (cx, cy + r * 1.1)], fill=blanco, width=w)
+        dr.line([(cx - r * 1.2, cy - r * 0.7), (cx + r * 1.2, cy - r * 0.7)], fill=blanco, width=w)
+        for sx in (-1, 1):
+            x = cx + sx * r * 1.2
+            dr.line([(x, cy - r * 0.7), (x - r * 0.5, cy + r * 0.3)], fill=c, width=int(w * 0.5))
+            dr.line([(x, cy - r * 0.7), (x + r * 0.5, cy + r * 0.3)], fill=c, width=int(w * 0.5))
+            dr.pieslice([x - r * 0.55, cy - r * 0.05, x + r * 0.55, cy + r * 0.75], 0, 180, fill=c)
+        dr.rounded_rectangle([cx - r * 0.6, cy + r * 1.05, cx + r * 0.6, cy + r * 1.25], int(r * 0.08), fill=blanco)
+    elif tipo == "total":   # medidor / marcador
+        dr.arc([cx - r * 1.3, cy - r * 1.1, cx + r * 1.3, cy + r * 1.5], 180, 360, fill=blanco, width=int(w * 1.1))
+        dr.arc([cx - r * 1.3, cy - r * 1.1, cx + r * 1.3, cy + r * 1.5], 250, 330, fill=c, width=int(w * 1.1))
+        dr.line([(cx, cy + r * 0.2), (cx + r * 0.7, cy - r * 0.65)], fill=c, width=int(w * 0.9))
+        dr.ellipse([cx - r * 0.2, cy, cx + r * 0.2, cy + r * 0.4], fill=blanco)
+    elif tipo == "objetivo":   # diana
+        for k, f in ((1.25, blanco), (0.9, (10, 14, 34, 255)), (0.6, c), (0.28, blanco)):
+            dr.ellipse([cx - r * k, cy - r * k, cx + r * k, cy + r * k], fill=f)
+        dr.line([(cx, cy), (cx + r * 1.3, cy - r * 1.3)], fill=blanco, width=int(w * 0.6))
+    elif tipo == "duelo":   # dos escudos enfrentados
+        for sx, cc in ((-1, blanco), (1, c)):
+            x = cx + sx * r * 0.62
+            dr.polygon([(x - r * 0.55, cy - r * 0.9), (x + r * 0.55, cy - r * 0.9), (x + r * 0.55, cy + r * 0.1),
+                        (x, cy + r * 1.05), (x - r * 0.55, cy + r * 0.1)], fill=cc)
+    else:   # estrella
+        pts = []
+        for i in range(10):
+            ang = -math.pi / 2 + i * math.pi / 5
+            rr = r * 1.3 if i % 2 == 0 else r * 0.55
+            pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+        dr.polygon(pts, fill=c)
+    return im.resize((d, d), Image.LANCZOS)
+
+
+
 def _s_clave(c, im, t, e):
     W, H, P = c.W, c.H, c.P
     d = e.data
     col = d["color"]
     k = _ent(t, 0.0, 0.4)
+    alto = H >= 1800        # en 4:5 no cabe el ícono grande: se usa el diseño compacto de antes
     _pega(im, _pill(f"CLAVE {d['idx']} / {d['n']}", col, 24), W / 2, H * 0.135 - 10 * (1 - _out(k)), _out(k * 2), "m")
+    y_tit = H * 0.20
+    if alto:
+        di = int(W * 0.36)
+        ki = _out(_ent(t, 0.0, 0.5))
+        ic = _icono(_tipo_icono(d["titulo"]), di, tuple(col))
+        flota = 6 * math.sin(t * 3.2)
+        _pega(im, V._escala(ic, 0.6 + 0.4 * _back(_ent(t, 0.0, 0.5))), W / 2, H * 0.275 + flota, _out(ki * 3), "m", "m")
+        y_tit = H * 0.395
     sz = int(W * 0.105)
     while sz > 54:
         lineas = _wrap(d["titulo"], 800, sz, W - 2 * P, 2)
@@ -406,19 +500,22 @@ def _s_clave(c, im, t, e):
         sz -= 6
     lineas = _wrap(d["titulo"], 800, sz, W - 2 * P, 2)
     for i, ln in enumerate(lineas):
-        _pega(im, V._escala(_txt(ln, 800, sz, C["texto"]), 1.35 - 0.35 * _back(k)), W / 2, H * 0.20 + i * int(sz * 1.12),
+        _pega(im, V._escala(_txt(ln, 800, sz, C["texto"]), 1.35 - 0.35 * _back(k)), W / 2, y_tit + i * int(sz * 1.12),
               _out(k * 3), "m", "m")
-    yb = H * 0.20 + len(lineas) * int(sz * 1.12) + 6
+    yb = y_tit + len(lineas) * int(sz * 1.12) + 6
     kb = _out(_ent(t, 0.2, 0.45))
     _pega(im, Image.new("RGBA", (int(W * 0.2 * kb) + 2, 6), tuple(col) + (255,)), W / 2, yb, kb, "m")
     kc = _out(_ent(t, 0.3, 0.5))
-    px = 52
+    px = 44 if alto else 52
     ancho = W - 2 * P - 100
-    nl = len(_wrap(d["detalle"], 600, px, ancho))
+    detalle = d["detalle"]
+    if alto and len(detalle) > 110:      # menos texto: la idea ya la cuenta el ícono
+        detalle = detalle[:107].rsplit(" ", 1)[0] + "…"
+    nl = len(_wrap(detalle, 600, px, ancho))
     ch = int(nl * px * 1.34 + 90)
-    y = int(H * 0.34 + 40 * (1 - kc))
+    y = int((yb + 40 if alto else H * 0.34) + 40 * (1 - kc))
     V._tarjeta(im, P, y, W - 2 * P, ch, kc, 28, fill=(14, 19, 44), borde=V._mezcla(C["linea"], col, 0.55), barra=col)
-    _texto_color(im, d["detalle"], P + 56, y + 44, ancho, px, kc)
+    _texto_color(im, detalle, P + 56, y + 44, ancho, px, kc)
 
 
 def _s_picks(c, im, t, e):
@@ -925,7 +1022,7 @@ def _mezclar(ff, tmp, video, esc, total, hay_voz, avisos):
     return salida
 
 
-def crear_video(datos, narrar=False, voz="es-CL-LorenzoNeural", progreso=None):
+def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
     ff = V.buscar_ffmpeg()
     if not ff:
         raise RuntimeError("No se encontró ffmpeg. Instálalo en el sistema o ejecuta:  pip install imageio-ffmpeg")
