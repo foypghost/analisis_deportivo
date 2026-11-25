@@ -18,7 +18,7 @@ Uso
     import fondos
     fondos.pagina()                                         # página completa (selectores + vista previa + descarga)
     png = fondos.fondo("nba", "#00788C", "#CE1141", banner=banner_vs.banner("CHA", "CHI", formato="banner"),
-                       titulo="NBA", fecha="MIÉ 26 NOV · 9:30 PM", handle="@L_ELITEEEE", logo=open("logo.png","rb").read())
+                       titulo="NBA", fecha="MIÉ 26 NOV · 9:30 PM", handle="@tu_usuario", logo=open("logo.png","rb").read())
     python fondos.py hockey        # desde la terminal: guarda fondo_hockey.png
 """
 from __future__ import annotations
@@ -518,7 +518,7 @@ def _h(b):
     return hashlib.sha1(b).hexdigest()[:12] if b else None
 
 
-def fondo(deporte="nba", color_a="#00788C", color_b="#CE1141", banner=None, titulo="", fecha="", handle="@L_ELITEEEE",
+def fondo(deporte="nba", color_a="#00788C", color_b="#CE1141", banner=None, titulo="", fecha="", handle="",
           logo=None, tam="plantilla", hd=False, semilla=7) -> bytes:
     """PNG (bytes) del fondo vertical.
 
@@ -646,9 +646,9 @@ def pagina(escudo=None, key="fnd") -> None:
 
         st.markdown("**Textos y marca**")
         c1, c2 = st.columns(2)
-        titulo = c1.text_input("Título (competición)", tit0, max_chars=24, key=f"{key}_tit_{dep}")
+        titulo = c1.text_input("Título (competición)", "", max_chars=24, placeholder=tit0, key=f"{key}_tit_{dep}")
         fecha = c2.text_input("Fecha y hora", "", max_chars=26, placeholder="MIÉ 26 NOV · 9:30 PM", key=f"{key}_fec")
-        handle = c1.text_input("Tu @", "@L_ELITEEEE", max_chars=26, key=f"{key}_hdl")
+        handle = c1.text_input("Tu @", "", max_chars=26, placeholder="@tu_usuario", key=f"{key}_hdl")
         lg = c2.file_uploader("Tu logo (PNG con fondo transparente)", ["png"], key=f"{key}_logo")
 
         st.markdown("**Salida**")

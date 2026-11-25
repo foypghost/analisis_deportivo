@@ -385,9 +385,10 @@ def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd, compacto=Fa
 
     if formato == "banner":
         # compacto: los equipos se acercan al centro (quedan dentro de la zona segura de TikTok/Reels)
-        xa, xb, aw = (205, 531, 160) if compacto else (122, 614, 215)
-        _brillo(lz, xa - 62, 100, 170, va, 120)
-        _brillo(lz, xb + 62, 100, 170, vb, 125)
+        xa, xb, aw = (243, 493, 146) if compacto else (122, 614, 215)   # compacto: cada equipo en el centro de su mitad de la zona segura
+        gx = 30 if compacto else 62                        # el resplandor de cada equipo queda detrás de él
+        _brillo(lz, xa - gx, 100, 190 if compacto else 170, va, 120)
+        _brillo(lz, xb + gx, 100, 190 if compacto else 170, vb, 125)
         _brillo(lz, 368, 0, 150, (90, 80, 200), 70)
         _barra(lz, va, vb, 4)
         for cx, eq, logo, vivo in ((xa, a, logo_a, va), (xb, b, logo_b, vb)):
@@ -395,7 +396,7 @@ def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd, compacto=Fa
             _equipo_txt(lz, cx, 132, 153, eq, 23, 13, aw, 1.5, 4)
         if et:
             _pildora(lz, W / 2, 38, et, 12)
-        _vs(lz, W / 2, 92, 62)
+        _vs(lz, W / 2, 92, 54 if compacto else 62)
         if sub:
             lz.texto(W / 2, 148, sub, lz.fuente("semi", 12), (190, 198, 235), track=5)
         lz.capa(lambda o, s_: o.rectangle([60 * s_, (H - 12) * s_, (W - 60) * s_, (H - 12) * s_ + s_ // 2], fill=(255, 255, 255, 30)))
