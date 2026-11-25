@@ -19,6 +19,7 @@ import streamlit as st
 st.set_page_config(page_title="ScoreLine", page_icon="⚡", layout="wide")
 
 import alertas  # noqa: E402
+import banner_vs  # noqa: E402
 import diagnostico  # noqa: E402
 import diseno  # noqa: E402
 import efectos  # noqa: E402
@@ -38,11 +39,13 @@ diseno.instalar_estilo_tablas()
 
 # Sección de Tenis: se agrega aquí, justo después de Fútbol, sin tocar secciones.py.
 TENIS = "🎾 Tenis"
+BANNERS = "🎬 Banners"
 SECCIONES = {}
 for _nombre, _desc in DESCRIPCIONES.items():
     SECCIONES[_nombre] = _desc
     if _nombre == FUTBOL:
         SECCIONES[TENIS] = "Líneas de jugadores ATP y WTA: games, sets, tie-breaks, rachas y cara a cara."
+        SECCIONES[BANNERS] = "Genera banners VS con logos oficiales para TikTok, Reels e Instagram."
 
 
 def pagina_inicio():
@@ -92,7 +95,7 @@ st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones
 
 # Tenis usa los colores de Fútbol (verde), porque diseno.py y efectos.py solo conocen las secciones de secciones.py.
-estilo = FUTBOL if seccion == TENIS else seccion
+estilo = FUTBOL if seccion == TENIS else (NBA if seccion == BANNERS else seccion)
 diseno.aplicar_estilos(list(DESCRIPCIONES).index(estilo))
 estilos.cargar("deporte")  # capa global «app deportiva» (css/deporte.css o la copia incluida en estilos.py)
 efectos.aplicar(estilo)  # colores por deporte + animaciones
@@ -107,6 +110,7 @@ PAGINAS = {
     NBA: nba_panel.render,
     FUTBOL: football.render,
     TENIS: tennis_lineas.render,
+    BANNERS: banner_vs.pagina,
     DIAGNOSTICO: diagnostico.pagina_diagnostico,
 }
 PAGINAS[seccion]()

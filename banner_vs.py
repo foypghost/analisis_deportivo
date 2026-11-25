@@ -1,29 +1,24 @@
-"""Banner «VS»: genera la imagen de un partido (736 × 187 px, y al doble para HD) con solo indicar los dos equipos.
+"""Generador de banners «VS» para publicar (TikTok, Instagram, X…): eliges los dos equipos y descargas la imagen.
 
-Archivo independiente: solo usa Pillow (Streamlit ya lo instala) y requests. No toca ninguno de tus módulos.
+Archivo independiente: solo usa Pillow y requests (Streamlit ya los trae). Los logos oficiales se bajan al generar desde el
+mismo servidor de escudos de ESPN que usa tu app y se guardan en logos_cache/. Si un logo no baja, ese equipo sale con una
+insignia con sus iniciales: la imagen nunca falla.
 
-Los logos NO vienen incluidos en el archivo: se descargan al generar la imagen desde el mismo servidor de escudos de ESPN
-que ya usa tu app (https://a.espncdn.com/i/teamlogos/nba/500/<sigla>.png) y se guardan en la carpeta logos_cache/ junto a
-este archivo para no repetir la descarga. Si un logo no se puede bajar, ese equipo se dibuja con una insignia de color con
-sus iniciales: la imagen nunca falla.
+Formatos (parámetro formato):
+    "tiktok"    1080 × 1920  vertical, con el contenido dentro de la zona segura de TikTok/Reels
+    "cuadrado"  1080 × 1080  para Instagram / X
+    "banner"    736 × 187    horizontal (hd=True lo entrega al doble: 1472 × 374)
 
-Uso rápido
+Uso
     import banner_vs
+    banner_vs.pagina()                                   # página completa del generador (selectores + vista previa + descarga)
+    png = banner_vs.banner("CHA", "CHI", formato="tiktok")   # bytes PNG
+    python banner_vs.py CHA CHI tiktok                   # desde la terminal
 
-    png = banner_vs.banner("CHA", "CHI")                    # bytes PNG de 1472 × 374 (HD)
-    png = banner_vs.banner("Lakers", "Celtics", hd=False)   # 736 × 187 exacto
-    banner_vs.render("CHA", "CHI")                          # la muestra en la página
-    banner_vs.panel()                                       # panel con selectores de equipo y botones de descarga
-
-    python banner_vs.py CHA CHI                             # desde la terminal: guarda los dos PNG en la carpeta actual
-
-Los equipos se pueden escribir como sigla («CHA», «GSW»), ciudad o apodo («Hornets») o nombre completo («Chicago Bulls»).
-Para otras ligas (fútbol, etc.) pasa un diccionario en vez de un texto:
+Equipos: sigla («CHA»), apodo («Lakers») o nombre completo («Chicago Bulls»). Para otras ligas, un diccionario:
     {"nombre": "Colo-Colo", "logo": "https://…/escudo.png", "color": "#111111", "color2": "#ffffff"}
-(«logo» puede ser una URL o los bytes de la imagen). Si tu app ya tiene una función sigla → URL de escudo, pásala con
-escudo=favoritos_datos.escudo y se usará en lugar de la dirección de ESPN.
-
-Fuentes: usa Poppins si está en la carpeta fuentes/ (o instalada); si no, Montserrat, Segoe UI, Arial o DejaVu, lo que haya.
+Si tu app ya tiene una función sigla → URL de escudo, pásala con escudo=… y se usará en lugar de la de ESPN.
+Fuentes: Poppins si está en la carpeta fuentes/; si no, Montserrat, Segoe UI, Arial o DejaVu.
 """
 from __future__ import annotations
 
@@ -221,7 +216,7 @@ _FAMILIAS = {
 }
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=96)
 def _fuente(familia: str, px: int):
     nombres = _FAMILIAS[familia]
     for n in nombres:                                   # 1) carpeta fuentes/ junto a este archivo
@@ -240,12 +235,12 @@ def _fuente(familia: str, px: int):
 
 
 class _Lienzo:
-    def __init__(self, w: int, h: int):
-        self.img = ImageOps.colorize(Image.linear_gradient("L").resize((w, h)), (20, 26, 54), (11, 16, 32)).convert("RGBA")
+    """Lienzo de W × H px dibujado a escala s (supersampling). Todas las coordenadas que se pasan están en px de SALIDA."""
 
-    @property
-    def d(self):
-        return ImageDraw.Draw(self.img)
+    def __init__(self, w: int, h: int, s: int):
+        self.w, self.h, self.s = w, h, s
+        grad = Image.linear_gradient("L").resize((w * s, h * s))
+        self.img = ImageOps.colorize(grad, (20, 26, 54), (11, 16, 32)).convert("RGBA")
 
     def pegar(self, capa):
         self.img = Image.alpha_composite(self.img, capa)
@@ -253,128 +248,189 @@ class _Lienzo:
     def capa(self, fn):
         """Dibuja con transparencia real: las formas van en una capa aparte que luego se mezcla."""
         o = Image.new("RGBA", self.img.size, (0, 0, 0, 0))
-        fn(ImageDraw.Draw(o))
+        fn(ImageDraw.Draw(o), self.s)
         self.pegar(o)
 
+    def vacia(self, modo="RGBA", color=(0, 0, 0, 0)):
+        return Image.new(modo, self.img.size, color)
 
-def _brillo(size, cx, cy, r, color, alpha):
-    capa = Image.new("RGBA", size, (0, 0, 0, 0))
-    ImageDraw.Draw(capa).ellipse([cx - r, cy - r, cx + r, cy + r], fill=tuple(color) + (alpha,))
-    return capa.filter(ImageFilter.GaussianBlur(70))
+    def fuente(self, familia, px):
+        return _fuente(familia, max(1, int(round(px * self.s))))
+
+    def ancho(self, txt, f, track=0):
+        d = ImageDraw.Draw(self.img)
+        return sum(d.textlength(ch, font=f) for ch in txt) + track * self.s * max(len(txt) - 1, 0)
+
+    def texto(self, x, y, txt, f, fill, track=0):
+        d, s = ImageDraw.Draw(self.img), self.s
+        if not track:
+            d.text((x * s, y * s), txt, font=f, fill=fill, anchor="mm")
+            return
+        cx = x * s - self.ancho(txt, f, track) / 2
+        for ch in txt:
+            d.text((cx, y * s), ch, font=f, fill=fill, anchor="lm")
+            cx += d.textlength(ch, font=f) + track * s
+
+    def ajustado(self, txt, familia, px, ancho_max, track=0):
+        """Fuente más grande (hasta px) con la que el texto cabe en ancho_max."""
+        while px > 8:
+            f = self.fuente(familia, px)
+            if self.ancho(txt, f, track) <= ancho_max * self.s:
+                return f
+            px *= 0.94
+        return self.fuente(familia, 8)
 
 
-def _ancho(d, txt, f, track):
-    return sum(d.textlength(ch, font=f) for ch in txt) + track * S * max(len(txt) - 1, 0)
-
-
-def _texto(lz, x, y, txt, f, fill, track=0):
-    d = lz.d
-    if not track:
-        d.text((x * S, y * S), txt, font=f, fill=fill, anchor="mm")
-        return
-    cx = x * S - _ancho(d, txt, f, track) / 2
-    for ch in txt:
-        d.text((cx, y * S), ch, font=f, fill=fill, anchor="lm")
-        cx += d.textlength(ch, font=f) + track * S
-
-
-def _ajustado(lz, txt, familia, px, ancho_max, track):
-    """Fuente más grande (hasta px) con la que el texto cabe en ancho_max."""
-    while px > 9:
-        f = _fuente(familia, int(px * S))
-        if _ancho(lz.d, txt, f, track) <= ancho_max * S:
-            return f
-        px -= 1
-    return _fuente(familia, 9 * S)
+def _brillo(lz, cx, cy, r, color, alpha):
+    capa = lz.vacia()
+    s = lz.s
+    ImageDraw.Draw(capa).ellipse([(cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s], fill=tuple(color) + (alpha,))
+    lz.pegar(capa.filter(ImageFilter.GaussianBlur(r * s * 0.42)))
 
 
 def _insignia(lz, cx, cy, r, color, logo, sigla):
-    size = lz.img.size
-    x0, y0, x1, y1 = int((cx - r) * S), int((cy - r) * S), int((cx + r) * S), int((cy + r) * S)
-    sh = Image.new("RGBA", size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).ellipse([x0, y0 + 6 * S, x1, y1 + 6 * S], fill=tuple(color) + (170,))
-    lz.pegar(sh.filter(ImageFilter.GaussianBlur(10 * S)))
-    mascara = Image.new("L", size, 0)
+    s = lz.s
+    x0, y0, x1, y1 = (cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s
+    sh = lz.vacia()
+    ImageDraw.Draw(sh).ellipse([x0, y0 + r * .17 * s, x1, y1 + r * .17 * s], fill=tuple(color) + (170,))
+    lz.pegar(sh.filter(ImageFilter.GaussianBlur(r * .28 * s)))
+    mascara = lz.vacia("L", 0)
     ImageDraw.Draw(mascara).ellipse([x0, y0, x1, y1], fill=255)
     if logo is not None:
-        placa = Image.new("RGBA", size, (0, 0, 0, 0))
-        placa.paste(Image.new("RGBA", size, (240, 243, 251, 255)), (0, 0), mascara)
+        placa = lz.vacia()
+        placa.paste(Image.new("RGBA", lz.img.size, (240, 243, 251, 255)), (0, 0), mascara)
         lz.pegar(placa)
         caja = logo.split()[3].getbbox()                 # recorta el margen transparente para aprovechar el círculo
         if caja:
             logo = logo.crop(caja)
-        lado = 2 * r * 0.70 * S
+        lado = 2 * r * 0.70 * s
         k = min(lado / logo.width, lado / logo.height)
         lg = logo.resize((max(1, int(logo.width * k)), max(1, int(logo.height * k))), Image.LANCZOS)
-        capa = Image.new("RGBA", size, (0, 0, 0, 0))
-        capa.paste(lg, (int(cx * S - lg.width / 2), int(cy * S - lg.height / 2)), lg)
+        capa = lz.vacia()
+        capa.paste(lg, (int(cx * s - lg.width / 2), int(cy * s - lg.height / 2)), lg)
         lz.pegar(capa)
     else:                                                # sin logo: círculo con degradado y las iniciales
         oscuro = _mezcla(color, (0, 0, 0), 0.55)
-        grad = Image.new("RGBA", size, (0, 0, 0, 0))
-        gp, tot = grad.load(), (x1 - x0) + (y1 - y0)
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                gp[x, y] = _mezcla(color, oscuro, ((x - x0) + (y - y0)) / tot) + (255,)
-        cir = Image.new("RGBA", size, (0, 0, 0, 0))
-        cir.paste(grad, (0, 0), mascara)
-        lz.pegar(cir)
-        _texto(lz, cx, cy + 1, sigla[:4], _ajustado(lz, sigla[:4], "fuerte", 25, 2 * r * 0.8, 1), (255, 255, 255), track=1)
-    lz.capa(lambda o: (o.ellipse([x0, y0, x1, y1], outline=(255, 255, 255, 90), width=3 * S // 2),
-                       o.ellipse([x0 + 4 * S, y0 + 4 * S, x1 - 4 * S, y1 - 4 * S], outline=(255, 255, 255, 40), width=S)))
+        n = max(2, int(2 * r * s))
+        diag = ImageOps.colorize(Image.linear_gradient("L").resize((n, n)), color, oscuro).convert("RGBA")
+        cir = lz.vacia()
+        cir.paste(diag, (int(x0), int(y0)))
+        sin = lz.vacia()
+        sin.paste(cir, (0, 0), mascara)
+        lz.pegar(sin)
+        t = sigla[:4]
+        lz.texto(cx, cy + r * .03, t, lz.ajustado(t, "fuerte", r * .7, 2 * r * .8, 1), (255, 255, 255), track=r * .03)
+    lw = max(2, r * .07 * s)
+    lz.capa(lambda o, s_: (o.ellipse([x0, y0, x1, y1], outline=(255, 255, 255, 90), width=int(lw)),
+                           o.ellipse([x0 + lw * 1.5, y0 + lw * 1.5, x1 - lw * 1.5, y1 - lw * 1.5],
+                                     outline=(255, 255, 255, 40), width=max(1, int(lw / 3)))))
 
 
-def _dibujar(a: dict, b: dict, etiqueta: str, subtitulo: str, logo_a, logo_b, hd: bool) -> bytes:
-    W, H = ANCHO, ALTO
-    w, h = W * S, H * S
-    lz = _Lienzo(w, h)
+def _pildora(lz, cx, cy, texto, px):
+    f = lz.fuente("fuerte", px)
+    tw = lz.ancho(texto, f, px * .16) / lz.s
+    pw, ph = tw + px * 3.3, px * 2
+    x0, y0 = (cx - pw / 2) * lz.s, (cy - ph / 2) * lz.s
+    p = px * lz.s
+    lz.capa(lambda o, s_: (o.rounded_rectangle([x0, y0, x0 + pw * s_, y0 + ph * s_], radius=ph * s_ / 2,
+                                               fill=(255, 255, 255, 28), outline=(255, 255, 255, 95), width=max(1, int(p / 12))),
+                           o.ellipse([x0 + p * .9, cy * s_ - p * .22, x0 + p * 1.33, cy * s_ + p * .22], fill=(239, 68, 68, 255))))
+    lz.texto(cx + px * .5, cy, texto, f, (255, 255, 255), track=px * .16)
+
+
+def _vs(lz, cx, cy, px):
+    """«VS» con degradado vertical blanco → lavanda."""
+    s = lz.s
+    f = lz.fuente("fuerte", px)
+    mascara = lz.vacia("L", 0)
+    ImageDraw.Draw(mascara).text((cx * s, cy * s), "VS", font=f, fill=255, anchor="mm")
+    y0, y1 = int((cy - px * .6) * s), int((cy + px * .6) * s)
+    base = Image.new("RGB", lz.img.size, (170, 185, 255))
+    base.paste(ImageOps.colorize(Image.linear_gradient("L").resize((lz.img.size[0], max(1, y1 - y0))), (255, 255, 255),
+                                 (170, 185, 255)), (0, y0))
+    capa = lz.vacia()
+    capa.paste(base.convert("RGBA"), (0, 0), mascara)
+    lz.pegar(capa)
+
+
+def _equipo_txt(lz, cx, y_ciudad, y_apodo, eq, px_ciudad, px_apodo, ancho_max, track_ciudad, track_apodo):
+    ciudad, apodo = eq["ciudad"].upper(), eq["apodo"].upper()
+    if apodo:
+        lz.texto(cx, y_ciudad, ciudad, lz.ajustado(ciudad, "fuerte", px_ciudad, ancho_max, track_ciudad), (255, 255, 255), track_ciudad)
+        lz.texto(cx, y_apodo, apodo, lz.ajustado(apodo, "semi", px_apodo, ancho_max, track_apodo), (235, 238, 250), track_apodo)
+    else:
+        y = (y_ciudad + y_apodo) / 2 + px_apodo * .3
+        lz.texto(cx, y, ciudad, lz.ajustado(ciudad, "fuerte", px_ciudad, ancho_max, track_ciudad), (255, 255, 255), track_ciudad)
+
+
+def _barra(lz, va, vb, alto):
+    d = ImageDraw.Draw(lz.img)
+    w = lz.img.size[0]
+    for x in range(w):                                   # franja superior: color de A → color de B
+        d.line([(x, 0), (x, alto * lz.s)], fill=_mezcla(va, vb, x / w))
+
+
+# Tamaños de salida (ancho, alto) y supersampling de cada formato
+TAMANOS = {"tiktok": (1080, 1920), "cuadrado": (1080, 1080), "banner": (ANCHO, ALTO)}
+FORMATOS = {"tiktok": "TikTok / Reels vertical (1080 × 1920)", "cuadrado": "Cuadrado Instagram / X (1080 × 1080)",
+            "banner": "Banner horizontal (736 × 187, HD 1472 × 374)"}
+
+
+def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd) -> bytes:
+    W, H = TAMANOS[formato]
+    s = 4 if formato == "banner" else 2
+    lz = _Lienzo(W, H, s)
     va, vb = _vivo(a["c1"], a["c2"]), _vivo(b["c1"], b["c2"])
-    lz.pegar(_brillo((w, h), 60 * S, 100 * S, 170 * S, va, 120))
-    lz.pegar(_brillo((w, h), 676 * S, 100 * S, 170 * S, vb, 125))
-    lz.pegar(_brillo((w, h), 368 * S, 0, 150 * S, (90, 80, 200), 70))
+    et, sub = (etiqueta or "").upper(), (subtitulo or "").upper()
 
-    d = lz.d
-    for x in range(w):                                   # franja superior: color de A -> color de B
-        d.rectangle([x, 0, x, 4 * S], fill=_mezcla(va, vb, x / w))
+    if formato == "banner":
+        _brillo(lz, 60, 100, 170, va, 120)
+        _brillo(lz, 676, 100, 170, vb, 125)
+        _brillo(lz, 368, 0, 150, (90, 80, 200), 70)
+        _barra(lz, va, vb, 4)
+        for cx, eq, logo, vivo in ((122, a, logo_a, va), (614, b, logo_b, vb)):
+            _insignia(lz, cx, 80, 36, vivo, logo, eq["sigla"])
+            _equipo_txt(lz, cx, 132, 153, eq, 23, 13, 215, 1.5, 4)
+        if et:
+            _pildora(lz, W / 2, 38, et, 12)
+        _vs(lz, W / 2, 92, 62)
+        if sub:
+            lz.texto(W / 2, 148, sub, lz.fuente("semi", 12), (190, 198, 235), track=5)
+        lz.capa(lambda o, s_: o.rectangle([60 * s_, (H - 12) * s_, (W - 60) * s_, (H - 12) * s_ + s_ // 2], fill=(255, 255, 255, 30)))
 
-    for cx, eq, logo, vivo in ((122, a, logo_a, va), (614, b, logo_b, vb)):
-        _insignia(lz, cx, 80, 36, vivo, logo, eq["sigla"])
-        ciudad, apodo = eq["ciudad"].upper(), eq["apodo"].upper()
-        if apodo:
-            _texto(lz, cx, 132, ciudad, _ajustado(lz, ciudad, "fuerte", 23, 215, 1.5), (255, 255, 255), track=1.5)
-            _texto(lz, cx, 153, apodo, _ajustado(lz, apodo, "semi", 13, 215, 4), (235, 238, 250), track=4)
-        else:
-            _texto(lz, cx, 138, ciudad, _ajustado(lz, ciudad, "fuerte", 23, 215, 1.5), (255, 255, 255), track=1.5)
+    elif formato == "cuadrado":
+        _brillo(lz, 150, 450, 560, va, 125)
+        _brillo(lz, 930, 450, 560, vb, 130)
+        _brillo(lz, 540, 0, 420, (90, 80, 200), 70)
+        _barra(lz, va, vb, 12)
+        for cx, eq, logo, vivo in ((235, a, logo_a, va), (845, b, logo_b, vb)):
+            _insignia(lz, cx, 450, 120, vivo, logo, eq["sigla"])
+            _equipo_txt(lz, cx, 650, 718, eq, 58, 32, 440, 3, 9)
+        if et:
+            _pildora(lz, W / 2, 170, et, 36)
+        _vs(lz, W / 2, 450, 125)
+        if sub:
+            lz.texto(W / 2, 560, sub, lz.fuente("semi", 34), (190, 198, 235), track=12)
 
-    if etiqueta:                                         # píldora de arriba (HOY, MAÑANA, 21:30…)
-        et = etiqueta.upper()
-        f_et = _fuente("fuerte", 12 * S)
-        tw = _ancho(lz.d, et, f_et, 2) / S
-        pw = tw + 40
-        x0, y0 = (W / 2 - pw / 2) * S, 26 * S
-        lz.capa(lambda o: (o.rounded_rectangle([x0, y0, x0 + pw * S, y0 + 24 * S], radius=12 * S, fill=(255, 255, 255, 28),
-                                               outline=(255, 255, 255, 95), width=S),
-                           o.ellipse([x0 + 11 * S, y0 + 9.5 * S, x0 + 16 * S, y0 + 14.5 * S], fill=(239, 68, 68, 255))))
-        _texto(lz, W / 2 + 6, 38, et, f_et, (255, 255, 255), track=2)
+    else:  # tiktok: todo el contenido queda entre y≈200 y y≈1540, fuera de la botonera de TikTok
+        _brillo(lz, 540, 440, 800, va, 125)
+        _brillo(lz, 540, 1480, 800, vb, 130)
+        _brillo(lz, 540, 960, 520, (90, 80, 200), 60)
+        _barra(lz, va, vb, 14)
+        _pildora(lz, W / 2, 225, et, 44) if et else None
+        _insignia(lz, 540, 450, 140, va, logo_a, a["sigla"])
+        _equipo_txt(lz, 540, 650, 722, a, 80, 44, 940, 4, 12)
+        _vs(lz, 540, 900, 210)
+        if sub:
+            lz.texto(540, 1020, sub, lz.fuente("semi", 38), (190, 198, 235), track=14)
+        _insignia(lz, 540, 1200, 140, vb, logo_b, b["sigla"])
+        _equipo_txt(lz, 540, 1400, 1472, b, 80, 44, 940, 4, 12)
 
-    f_vs = _fuente("fuerte", 62 * S)                     # VS con degradado vertical blanco -> lavanda
-    mascara = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mascara).text((W / 2 * S, 92 * S), "VS", font=f_vs, fill=255, anchor="mm")
-    y0, y1 = 58 * S, 128 * S
-    base = Image.new("RGB", (w, h), (170, 185, 255))
-    base.paste(ImageOps.colorize(Image.linear_gradient("L").resize((w, y1 - y0)), (255, 255, 255), (170, 185, 255)), (0, y0))
-    capa_vs = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    capa_vs.paste(base.convert("RGBA"), (0, 0), mascara)
-    lz.pegar(capa_vs)
-
-    if subtitulo:
-        _texto(lz, W / 2, 148, subtitulo.upper(), _fuente("semi", 12 * S), (190, 198, 235), track=5)
-    lz.capa(lambda o: o.rectangle([60 * S, (H - 12) * S, (W - 60) * S, (H - 12) * S + S // 2], fill=(255, 255, 255, 30)))
-
-    final = lz.img.convert("RGB").resize((W * 2, H * 2) if hd else (W, H), Image.LANCZOS)
-    salida = io.BytesIO()
-    final.save(salida, format="PNG", optimize=True)
-    return salida.getvalue()
+    salida = (W * 2, H * 2) if (formato == "banner" and hd) else (W, H)
+    final = lz.img.convert("RGB").resize(salida, Image.LANCZOS)
+    buf = io.BytesIO()
+    final.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- API
@@ -387,81 +443,88 @@ def _firma(e: dict):
             lg if isinstance(lg, str) else (len(lg) if isinstance(lg, (bytes, bytearray)) else None))
 
 
-def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", hd=True, escudo=None) -> bytes:
-    """PNG (bytes) del banner «A vs B». hd=True: 1472 × 374; hd=False: 736 × 187 exacto.
+def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None) -> bytes:
+    """PNG (bytes) del banner «A vs B».
 
-    a, b       sigla, nombre o diccionario (ver arriba). A va a la izquierda y B a la derecha.
-    etiqueta   texto de la píldora de arriba (por defecto «HOY»); "" la quita.
-    subtitulo  texto pequeño bajo el VS (por defecto «NBA»); "" lo quita.
-    escudo     función opcional sigla -> URL del logo (por ejemplo favoritos_datos.escudo).
+    a, b       sigla, nombre o diccionario (ver arriba). En el vertical, A va arriba y B abajo; en los demás, A a la izquierda.
+    etiqueta   texto de la píldora superior (HOY, MAÑANA, 21:30…); "" la quita.
+    subtitulo  texto pequeño bajo/entre el VS (p. ej. «NBA · 9:30 PM»); "" lo quita.
+    formato    "tiktok" (1080×1920), "cuadrado" (1080×1080) o "banner" (736×187; con hd=True, 1472×374).
+    escudo     función opcional sigla → URL del logo.
     Lanza ValueError si un equipo no se reconoce.
     """
+    if formato not in TAMANOS:
+        raise ValueError(f"Formato desconocido «{formato}». Usa: {', '.join(TAMANOS)}.")
     ea, eb = equipo(a), equipo(b)
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
-    clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, bool(hd), la is not None, lb is not None)
+    clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None)
     if clave not in _MEMO:
-        if len(_MEMO) > 32:
+        if len(_MEMO) > 12:
             _MEMO.clear()
-        _MEMO[clave] = _dibujar(ea, eb, etiqueta or "", subtitulo or "", la, lb, bool(hd))
+        _MEMO[clave] = _dibujar(ea, eb, etiqueta or "", subtitulo or "", la, lb, formato, bool(hd))
     return _MEMO[clave]
 
 
-def render(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", ancho=736, centrado=False, escudo=None) -> None:
-    """Muestra el banner en la página de Streamlit (máximo `ancho` px; en pantallas angostas se encoge solo)."""
-    import base64
-
+def render(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", ancho=736, escudo=None) -> None:
+    """Muestra un banner horizontal dentro de cualquier página (opcional; el generador completo es pagina())."""
     import streamlit as st
     try:
-        png = banner(a, b, etiqueta, subtitulo, hd=True, escudo=escudo)
+        st.image(banner(a, b, etiqueta, subtitulo, formato="banner", escudo=escudo), width=ancho)
     except ValueError as e:
         st.error(str(e))
-        return
-    uri = "data:image/png;base64," + base64.b64encode(png).decode()
-    lado = "auto" if centrado else "0"
-    st.markdown(
-        f'<img src="{uri}" alt="{equipo(a)["ciudad"]} vs {equipo(b)["ciudad"]}" '
-        f'style="display:block;width:100%;max-width:{int(ancho)}px;height:auto;margin:0 {lado} 1rem {lado};'
-        f'border-radius:16px;box-shadow:0 14px 30px -16px rgba(10,14,32,.6)">',
-        unsafe_allow_html=True)
 
 
-def panel(titulo="🖼️ Crear banner VS", expandido=False, escudo=None, key="bvs") -> None:
-    """Panel listo para poner en cualquier página: eliges los dos equipos, ves la imagen y la descargas (HD o 736 × 187)."""
+def pagina(escudo=None, key="bvs") -> None:
+    """Página completa del generador: eliges equipos y formato, ves la vista previa y descargas el PNG listo para publicar."""
     import streamlit as st
-    siglas = list(NBA)
+    siglas = sorted(NBA, key=lambda s: NBA[s][0] + NBA[s][1])
 
     def etq(s):
         return f"{NBA[s][0]} {NBA[s][1]} ({s})"
 
-    with st.expander(titulo, expanded=expandido):
-        c1, c2 = st.columns(2)
-        a = c1.selectbox("Equipo A (izquierda)", siglas, index=siglas.index("CHA"), format_func=etq, key=f"{key}_a")
-        b = c2.selectbox("Equipo B (derecha)", siglas, index=siglas.index("CHI"), format_func=etq, key=f"{key}_b")
-        c3, c4 = st.columns(2)
-        etiqueta = c3.text_input("Etiqueta de arriba (vacío = sin etiqueta)", "HOY", key=f"{key}_etq")
-        subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", "NBA", key=f"{key}_sub")
-        if a == b:
-            st.warning("Elige dos equipos distintos.")
-            return
-        with st.spinner("Generando la imagen…"):
-            hd = banner(a, b, etiqueta, subtitulo, hd=True, escudo=escudo)
-            normal = banner(a, b, etiqueta, subtitulo, hd=False, escudo=escudo)
-            oka, okb = logos_ok(a, b, escudo)
-        if not (oka and okb):
-            faltan = " y ".join(s for s, ok in ((a, oka), (b, okb)) if not ok)
-            st.caption(f"⚠️ No se pudo descargar el logo de {faltan}: se dibujó una insignia con sus iniciales. "
-                       "Revisa tu conexión y vuelve a elegir el equipo.")
-        st.image(hd, width=ANCHO)
-        d1, d2 = st.columns(2)
-        d1.download_button(f"⬇️ HD ({ANCHO * 2}×{ALTO * 2})", hd, file_name=f"{a}_vs_{b}_{ANCHO * 2}x{ALTO * 2}.png",
-                           mime="image/png", use_container_width=True, key=f"{key}_dl_hd")
-        d2.download_button(f"⬇️ Normal ({ANCHO}×{ALTO})", normal, file_name=f"{a}_vs_{b}_{ANCHO}x{ALTO}.png",
-                           mime="image/png", use_container_width=True, key=f"{key}_dl_1x")
+    st.title("🎬 Generador de banners")
+    st.caption("Elige los dos equipos y el formato: se genera la imagen con los logos oficiales, lista para TikTok, Reels o Instagram.")
+    ss = st.session_state
+    ss.setdefault(f"{key}_a", "CHA")
+    ss.setdefault(f"{key}_b", "CHI")
+
+    def _intercambiar():
+        ss[f"{key}_a"], ss[f"{key}_b"] = ss[f"{key}_b"], ss[f"{key}_a"]
+
+    c1, cx, c2 = st.columns([5, 1.2, 5])
+    a = c1.selectbox("Equipo A (arriba / izquierda)", siglas, format_func=etq, key=f"{key}_a")
+    cx.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+    cx.button("⇄", on_click=_intercambiar, help="Intercambiar equipos", key=f"{key}_sw", use_container_width=True)
+    b = c2.selectbox("Equipo B (abajo / derecha)", siglas, format_func=etq, key=f"{key}_b")
+
+    formato = st.radio("Formato", list(FORMATOS), format_func=FORMATOS.get, horizontal=True, key=f"{key}_fmt")
+    c3, c4 = st.columns(2)
+    etiqueta = c3.text_input("Etiqueta superior (vacío = sin etiqueta)", "HOY", max_chars=18, key=f"{key}_etq",
+                             help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS.")
+    subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", "NBA", max_chars=30, key=f"{key}_sub",
+                              help="Por ejemplo: NBA · 9:30 PM.")
+    if a == b:
+        st.warning("Elige dos equipos distintos.")
+        return
+
+    with st.spinner("Generando la imagen…"):
+        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=escudo)
+        oka, okb = logos_ok(a, b, escudo)
+    if not (oka and okb):
+        faltan = " y ".join(x for x, ok in ((a, oka), (b, okb)) if not ok)
+        st.caption(f"⚠️ No se pudo descargar el logo de {faltan}: se dibujó una insignia con sus iniciales. "
+                   "Revisa la conexión y vuelve a elegir el equipo.")
+    w, h = TAMANOS[formato]
+    izq, der, _ = st.columns([2, 3, 2]) if formato == "tiktok" else (None, st.container(), None)
+    (der if formato == "tiktok" else st).image(png, use_container_width=(formato != "tiktok"))
+    suf = f"{w * 2}x{h * 2}" if formato == "banner" else f"{w}x{h}"
+    st.download_button(f"⬇️ Descargar PNG ({suf})", png, file_name=f"{a}_vs_{b}_{formato}.png", mime="image/png",
+                       type="primary", key=f"{key}_dl")
 
 
 if __name__ == "__main__":
     ea, eb = (sys.argv[1], sys.argv[2]) if len(sys.argv) >= 3 else ("CHA", "CHI")
-    for hd, sufijo in ((True, f"{ANCHO * 2}x{ALTO * 2}"), (False, f"{ANCHO}x{ALTO}")):
-        nombre = f"{ea}_vs_{eb}_{sufijo}.png"
-        Path(nombre).write_bytes(banner(ea, eb, hd=hd))
-        print("guardado", nombre)
+    fm = sys.argv[3] if len(sys.argv) >= 4 else "tiktok"
+    nombre = f"{ea}_vs_{eb}_{fm}.png"
+    Path(nombre).write_bytes(banner(ea, eb, formato=fm))
+    print("guardado", nombre)
