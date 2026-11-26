@@ -595,7 +595,10 @@ class _EscP(V._Esc):
 
 
 def _voz_texto(s):
-    s = re.sub(r"(\d+)-(\d+)", r"\1 a \2", str(s))
+    s = str(s)
+    s = re.sub(r"(?<=\d)\.5(?!\d)", " y medio", s)                       # 8.5 -> «8 y medio» (suena natural)
+    s = re.sub(r"(\d+)\.(\d+)", r"\1 coma \2", s)                        # 3.6 -> «3 coma 6»
+    s = re.sub(r"(\d+)-(\d+)", r"\1 a \2", s)
     s = s.replace("%", " por ciento").replace("·", ",")
     return _hablar_pts(s)
 

@@ -233,107 +233,245 @@ def _desc(f):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Texto
+# Redacción: frases naturales para leer en voz alta
 # ----------------------------------------------------------------------------------------------------------------------
+# Reglas: cada punto es «Título: frase». Frases cortas, voz activa, números redondos y el significado de cada cifra
+# («te sobran 7 puntos») en vez del dato crudo («+7.0»). Sin paréntesis, flechas ni siglas: así suena bien con voz y se lee bien en pantalla.
+# Cada idea tiene varias formas de decirse; se elige una según el partido (siempre la misma para el mismo partido y día).
+def _ape(nombre) -> str:
+    """'Jayson Tatum' -> 'Tatum'; 'Jaren Jackson Jr.' -> 'Jackson Jr.' (el apellido suena mejor que «J. Tatum»)."""
+    p = str(nombre or "?").split()
+    if len(p) < 2:
+        return str(nombre)
+    if p[-1].lower() in SUFIJOS and len(p) >= 3:
+        return f"{p[-2]} {p[-1]}"
+    return p[-1]
+
+
+def _n(x, d=0):
+    """Número redondo y sin ceros inútiles: 7.0 -> '7', 7.5 -> '7.5', 14.46 -> '14'."""
+    x = round(float(x), d)
+    return str(int(x)) if x == int(x) else f"{x:.{d}f}"
+
+
+def _pts(x):
+    """'1 punto' / '7 puntos' / '4.5 puntos'."""
+    v = abs(float(x))
+    return f"{_n(v, 1)} punto" + ("" if v == 1 else "s")
+
+
+def _ord(n, fem=False):
+    return f"{int(n)}.{'ª' if fem else 'º'}"
+
+
+def _tono(g, n):
+    p = g / max(n, 1)
+    return ("encendidos" if p >= 0.8 else "en buen momento" if p >= 0.6 else "irregulares" if p >= 0.45
+            else "con altibajos" if p >= 0.3 else "en mal momento")
+
+
+def _rango_txt(rk_eq):
+    """Frase sobre el ataque o la defensa solo si destaca (o es muy flojo); si no, None. Sin ordinales («2.º»): la voz los lee mal."""
+    if not rk_eq:
+        return None
+    a, d, n_eq = rk_eq
+
+    def top(p, sust, plural):
+        return f"tienen el mejor {sust} de la liga" if p == 1 else f"tienen uno de los {5 if p <= 5 else 10} mejores {plural} de la liga"
+    if a <= 5 and a <= d:
+        return top(a, "ataque", "ataques")
+    if d <= 5:
+        return top(d, "defensa", "defensas")
+    if a <= 10:
+        return top(a, "ataque", "ataques")
+    if d >= n_eq - 4:
+        return "tienen una defensa de las más flojas"
+    return None
+
+
+def _veredicto(v):
+    return ("se ve muy sólido" if v >= 5 else "se ve sólido" if v >= 3 else "tiene respaldo" if v >= 1 else
+            "queda muy ajustado" if v > -1 else "se ve cuesta arriba" if v > -3 else "va en contra de los números")
+
+
+def _min(art):
+    """'Los Celtics' -> 'los Celtics' (para mitad de frase)."""
+    return art[0].lower() + art[1:]
+
+
 def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos=None):
     """Arma los puntos de la explicación. `plantillas` = {team_id: (plantel, promedios)}.
-    Cada bloque es independiente: si falta un dato, ese punto no sale y se anota un aviso."""
+    Cada bloque es independiente: si falta un dato, ese punto no sale y se anota un aviso.
+    Devuelve los puntos completos («Título: frase»); las versiones cortas para el video quedan en `cortos`."""
+    import random
+
     avisos = avisos if avisos is not None else []
     cortos = cortos if cortos is not None else {}
+    rnd = random.Random(f"{vis.get('id')}-{loc.get('id')}-{pd.Timestamp(hoy).date()}")
+
+    def elige(*opciones):
+        return rnd.choice(opciones)
+
     pts = []
     fv = fl = None
     nv, nl = _corto(vis), _corto(loc)
+    Lv, Ll = f"Los {nv}", f"Los {nl}"
     if t is not None and len(t):
         fv, fl = forma(t, vis["id"], hoy), forma(t, loc["id"], hoy)
     if fv is None or fl is None:
         avisos.append("No hay resultados de la temporada para uno de los equipos: solo se analizaron bajas y rotaciones.")
     rk = rangos(t, hoy) if fv and fl else {}
 
-    # 1-2. Forma reciente
-    for e, f, nombre in ((vis, fv, nv), (loc, fl, nl)):
-        if not f:
-            continue
-        r = f"{nombre}: {f['g10']}-{f['p10']} en sus últimos {f['n10']}" if f["n10"] >= 5 else \
-            f"{nombre}: {f['g']}-{f['p']} en la temporada"
-        r += f" (racha de {_veces(f['racha'], 'victoria' if f['racha_gana'] else 'derrota', 'victorias' if f['racha_gana'] else 'derrotas')})" \
-            if f["racha"] >= 3 else ""
-        r += f", margen medio {_s(f['m10'] if f['n10'] >= 5 else f['m_temp'])}"
-        if e["id"] in rk:
-            a, d, n_eq = rk[e["id"]]
-            r += f"; ataque #{a} ({_f(f['pf'])}) y defensa #{d} ({_f(f['pc'])})"
-        pts.append(r + ".")
-
+    # ---------------------------------------------------------------- Forma
     if fv and fl:
         usa10 = fv["n10"] >= 5 and fl["n10"] >= 5
-        cortos["forma"] = (f"{'Últimos 10' if usa10 else 'Temporada'}: " +
-                           " · ".join(f"{nm} {f['g10' if usa10 else 'g']}-{f['p10' if usa10 else 'p']} ({_s(f['m10' if usa10 else 'm_temp'])})"
-                                      for nm, f in ((nv, fv), (nl, fl))) + ".")
-        raros = [f"{nm} {'en back-to-back' if f['b2b'] else 'con 3 partidos en 4 noches'}"
-                 for nm, f in ((nv, fv), (nl, fl)) if f["b2b"] or f["tres4"]]
-        if raros:
-            cortos["descanso"] = "Cansancio: " + " y ".join(raros) + "."
+        k = "g10" if usa10 else "g"
+        n_ = (lambda f: f["n10"]) if usa10 else (lambda f: f["n"])
+        marco = "últimos " + str(fv["n10"]) if usa10 else "temporada"
+        txt_tr = lambda f: f"{f[k]} {'triunfo' if f[k] == 1 else 'triunfos'} en sus {marco}" if usa10 else \
+            f"{f[k]} {'triunfo' if f[k] == 1 else 'triunfos'} en {f['n']} partidos"
+        mejor, peor = ((nv, fv, Lv), (nl, fl, Ll)) if (fv[k], fv["m10"]) >= (fl[k], fl["m10"]) else ((nl, fl, Ll), (nv, fv, Lv))
+        _, fm, am = mejor
+        _, fp, ap = peor
+        if fm[k] - fp[k] >= 3:
+            corto = elige(f"{am} llegan {_tono(fm[k], n_(fm))}: {txt_tr(fm)}. {ap}, bastante más flojos, con {fp[k]}.",
+                          f"{am} vienen mucho mejor: {txt_tr(fm)}. {ap} solo suman {fp[k]}.")
+        elif abs(fm[k] - fp[k]) <= 1:
+            corto = elige(f"Parejos: {am} suman {fm[k]} triunfos y {ap}, {fp[k]}, en sus {marco if usa10 else 'partidos'}.",
+                          f"Llegan igualados: {am} con {fm[k]} triunfos y {ap} con {fp[k]}.")
+        else:
+            corto = f"{am} llegan {_tono(fm[k], n_(fm))}: {txt_tr(fm)}. {ap} vienen con {fp[k]}."
+        cortos["forma"] = "Forma: " + corto
 
-    # 3. Local / visita
+        for e, f, art in ((vis, fv, Lv), (loc, fl, Ll)):
+            g, nn = (f["g10"], f["n10"]) if f["n10"] >= 5 else (f["g"], f["n"])
+            base = f"{art} llegan {_tono(g, nn)}: {g} triunfos en sus últimos {nn}" if f["n10"] >= 5 else \
+                f"{art} van {f['g']}-{f['p']} en la temporada"
+            if f["racha"] >= 3:
+                base += elige(f", con una racha de {f['racha']} {'victorias' if f['racha_gana'] else 'derrotas'} seguidas",
+                              f" y vienen de {f['racha']} {'victorias' if f['racha_gana'] else 'derrotas'} al hilo")
+            m = f["m10"] if f["n10"] >= 5 else f["m_temp"]
+            extra = []
+            if abs(m) >= 1:
+                extra.append(f"{'ganan' if m > 0 else 'pierden'} por {_n(abs(m), 1)} puntos de media")
+            rt = _rango_txt(rk.get(e["id"]))
+            if rt:
+                extra.append(rt)
+            frase_ex = " y ".join(extra)
+            pts.append("Forma: " + base + "." + ((" " + frase_ex[0].upper() + frase_ex[1:] + ".") if extra else ""))
+
+    # ---------------------------------------------------------------- Local y visita
     if fv and fl and fv["Visita"]["n"] >= 3 and fl["Local"]["n"] >= 3:
         a, b = fv["Visita"], fl["Local"]
-        pts.append(f"Como visita {nv} va {a['g']}-{a['n'] - a['g']} (margen {_s(a['m'])}); {nl} en casa va "
-                   f"{b['g']}-{b['n'] - b['g']} (margen {_s(b['m'])}).")
+        pts.append("En casa y fuera: " + elige(
+            f"{Lv} ganan {a['g']} de {a['n']} como visita y {_min(Ll)}, {b['g']} de {b['n']} en su cancha.",
+            f"Fuera de casa, {Lv} ganan {a['g']} de {a['n']}; en su cancha, {Ll} ganan {b['g']} de {b['n']}."))
 
-    # 4. Descanso
+    # ---------------------------------------------------------------- Descanso
     if fv and fl:
-        pts.append(f"Descanso: {nv}, {_desc(fv)}; {nl}, {_desc(fl)}.")
+        def piernas(f):
+            if f["b2b"]:
+                return "juegan por segunda noche seguida"
+            if f["tres4"]:
+                return "juegan su tercer partido en cuatro noches"
+            return None
+        pv_, pl_ = piernas(fv), piernas(fl)
+        dv, dl = fv["desc"], fl["desc"]
+        if pv_ or pl_:
+            if pv_ and pl_:
+                cortos["descanso"] = "Descanso: " + elige("Ninguno llega fresco: los dos vienen de jugar anoche.",
+                                                          "Las piernas pesan en los dos lados: ambos llegan cansados.")
+            else:
+                cans, fres, f_f = (Lv, Ll, fl) if pv_ else (Ll, Lv, fv)
+                frase = pv_ or pl_
+                dd = f_f["desc"]
+                descanso = f"{fres} llegan con {_veces(dd, 'día', 'días')} de descanso" if dd >= 1 else f"{fres} también jugaron ayer"
+                cortos["descanso"] = "Descanso: " + elige(f"{cans} {frase}, y eso pesa. {descanso}.",
+                                                          f"Ojo: {_min(cans)} {frase}. {descanso}.")
+            pts.append(cortos["descanso"])
+        elif abs(dv - dl) >= 2:
+            fres, d1, otro, d2 = (Lv, dv, Ll, dl) if dv > dl else (Ll, dl, Lv, dv)
+            pts.append(f"Descanso: {fres} llegan más frescos, con {_veces(d1, 'día', 'días')} de descanso frente a {d2} de {otro.replace('Los ', 'los ')}.")
 
-    # 5. Cara a cara de esta temporada
+    # ---------------------------------------------------------------- Cara a cara
     if fv is not None and t is not None:
         h = t[(t["EquipoId"] == vis["id"]) & (t["Rival"] == loc["nombre"]) & (t["Date"].dt.normalize() < hoy)]
         if len(h):
             r = h.sort_values("Date").iloc[-1]
-            gan = nv if r["Gana"] else nl
+            gan = Lv if r["Gana"] else Ll
             sede = nv if r["Condicion"] == "Local" else nl
-            pts.append(f"Cara a cara esta temporada: ganaron los {gan} {int(max(r['PF'], r['PC']))}-{int(min(r['PF'], r['PC']))}"
-                       f" (partido en casa de los {sede}).")
+            pts.append(f"Cara a cara: ya se vieron esta temporada y {gan.replace('Los ', 'los ')} se llevaron el duelo "
+                       f"{int(max(r['PF'], r['PC']))} a {int(min(r['PF'], r['PC']))}, en casa de los {sede}.")
 
-    # 6-7. Bajas
+    # ---------------------------------------------------------------- Bajas
     js = {}
+    frases_baja, partes_corto = [], []
     for e, nombre in ((vis, nv), (loc, nl)):
         pl, pr = plantillas.get(e["id"], (None, None))
         if pl is None and les is None:
             continue
         js[e["id"]] = jugadores_equipo(pl, pr, les, e["nombre"])
         bajas, perdidos, clave = resumen_bajas(js[e["id"]])
+        art = f"Los {nombre}"
         if not bajas:
             if les is not None:
-                pts.append(f"Los {nombre} no tienen bajas reportadas por ESPN.")
+                pts.append(f"Bajas: {art} no reportan bajas, así que llegan con todo su plantel.")
             continue
         rel = [j for j in bajas if (j["mpg"] or 0) >= 15 or (j["ppg"] or 0) >= 8 or j["ppg"] is None][:1]
+        for j in rel:
+            fuera = j["prob"] >= 0.75
+            ap = _ape(j["nombre"])
+            pp = f"{_n(j['ppg'])} puntos por partido" if j["ppg"] is not None else None
+            if fuera:
+                f1 = elige(f"{art} no cuentan con {ap}" + (f", que promedia {pp}" if pp else ""),
+                           f"{art} pierden a {ap}" + (f" y con él, {pp}" if pp else ""))
+            else:
+                f1 = elige(f"{ap} es duda para {art.replace('Los ', 'los ')}" + (f" y aporta {pp}" if pp else ""),
+                           f"{art} no saben si tendrán a {ap}" + (f", de {pp}" if pp else ""))
+            partes_corto.append((nombre, ap, fuera, j["ppg"]))
+            frases_baja.append(f1)
+        top = [j for j in bajas[:3]]
+        otros = [j for j in top if not rel or j is not rel[0]]
+        sufijo = ""
+        if otros:
+            sufijo = " También figuran " + ", ".join(f"{_ape(j['nombre'])} ({j['estado']})" for j in otros[:2]) + "."
+        imp = f" Es un golpe: se van unos {_n(perdidos)} puntos del ataque." if perdidos >= 8 else ""
         if rel:
-            partes = []
-            for j in rel:
-                st_ = "sin" if j["prob"] >= 0.75 else "con duda de"
-                partes.append(f"{st_} {_jug(j['nombre'])}" + (f" ({j['ppg']:.1f} pts)" if j["ppg"] is not None else ""))
-            cortos.setdefault("_bajas", []).append(f"{nombre} " + " y ".join(partes))
-        top = "; ".join(_tag(j) for j in bajas[:4])
-        extra = f" y {len(bajas) - 4} más" if len(bajas) > 4 else ""
-        imp = f" En juego: unos {_f(perdidos, 0)} pts por partido de su ataque." if perdidos >= 8 else ""
-        pts.append(f"Bajas de los {nombre}: {top}{extra}.{imp}")
+            pts.append("Bajas: " + frases_baja[-1] + "." + imp + sufijo)
+        else:
+            menor = top[0]
+            pts.append("Bajas: " + (f"{art} no contarán con {_ape(menor['nombre'])}, una baja menor." if menor["prob"] >= 0.75
+                                    else f"{_ape(menor['nombre'])} está en duda en {_min(art)}, aunque pesa poco en la rotación."))
     if les is None:
         avisos.append("No se pudo leer la lista de lesiones de ESPN: revisa las bajas antes de publicar.")
+    if partes_corto:
+        if len(partes_corto) == 2:
+            (n1, a1, f1_, p1), (n2, a2, f2_, p2) = partes_corto
+            x1 = f"{a1} no juega" if f1_ else f"{a1} es duda"
+            x2 = f"{a2} no juega" if f2_ else f"{a2} es duda"
+            cortos["bajas"] = "Bajas: " + elige(f"Los {n1} sin {a1}" + ("" if f1_ else " (duda)") + f" y los {n2} sin {a2}" + ("" if f2_ else " (duda)") + ".",
+                                               f"{x1} en los {n1}; {x2} en los {n2}.")
+        else:
+            cortos["bajas"] = "Bajas: " + frases_baja[0] + "."
+    elif les is not None and js and not any(resumen_bajas(v)[0] for v in js.values()):
+        cortos["bajas"] = "Bajas: sin bajas de peso, los dos equipos llegan completos."
 
-    if cortos.get("_bajas"):
-        cortos["bajas"] = "Bajas: " + "; ".join(cortos.pop("_bajas")) + "."
-
-    # 8. Rotación
+    # ---------------------------------------------------------------- Rotación
     for e, nombre in ((vis, nv), (loc, nl)):
         if e["id"] not in js:
             continue
         cambios, prof = rotacion(js[e["id"]])
+        art = f"Los {nombre}"
         if cambios:
-            txt = ", ".join(f"sin {_jug(a['nombre'])} sube {_jug(b['nombre'])} ({b['mpg']:.0f} min)" for a, b in cambios[:2])
-            pts.append(f"Rotación de los {nombre}: {txt}; quedan {prof} jugadores en rotación.")
+            a_, b_ = cambios[0]
+            pts.append("Rotación: " + elige(
+                f"sin {_ape(a_['nombre'])}, {_ape(b_['nombre'])} gana protagonismo en {art.replace('Los ', 'los ')}: ya juega unos {_n(b_['mpg'])} minutos.",
+                f"{art} tendrán que reacomodarse: {_ape(b_['nombre'])}, de unos {_n(b_['mpg'])} minutos, ocupa el lugar de {_ape(a_['nombre'])}.")
+                + (f" Quedan {prof} jugadores en rotación." if prof else ""))
         elif prof is not None and prof <= 7:
-            pts.append(f"Rotación corta en los {nombre}: solo {prof} jugadores con 12 o más minutos.")
+            pts.append(f"Rotación: {art} acortan el banco, con solo {prof} jugadores que pasan de 12 minutos.")
 
-    # 9. Proyección y jugadas
+    # ---------------------------------------------------------------- Proyección y jugadas
     if fv and fl:
         elo_m = None
         if rat and vis["id"] in rat and loc["id"] in rat:
@@ -346,11 +484,19 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                            "margen": round(pr["margen"], 1), "total": round(pr["total"], 1)}
         gana_l = pr["margen"] > 0
         fav, dog = (nl, nv) if gana_l else (nv, nl)
-        txt = f"Proyección: {fav} por {_f(abs(pr['margen']))} (≈ {_f(pr['pl'], 0)}-{_f(pr['pv'], 0)}), total cerca de {_f(pr['total'])}"
         pg = p_loc if gana_l else 1 - p_loc
-        txt += f"; probabilidad de {fav}: {_f(pg * 100, 0)} %"
-        pts.append(txt + ".")
-        cortos["proy"] = f"Proyección: {fav} por {_f(abs(pr['margen']))}, total cerca de {_f(pr['total'])}."
+        mg = abs(pr["margen"])
+        if mg < 2:
+            corto_p = elige(f"partido para decidirse al final: los {fav} tienen apenas {_n(pg * 100)} % de probabilidad.",
+                            f"muy parejo, con ligera ventaja de los {fav}: {_n(pg * 100)} %.")
+        else:
+            corto_p = elige(f"los {fav} ganan por unos {_n(mg)} puntos, con {_n(pg * 100)} % de probabilidad.",
+                            f"ventaja de los {fav}: ganan por {_n(mg)} y llegan con {_n(pg * 100)} % de probabilidad.")
+        cortos["proy"] = "Proyección: " + corto_p
+        pts.append("Proyección: " + elige(
+            f"el cálculo da favoritos a los {fav}, por {_n(mg, 1)} puntos de diferencia y un marcador cercano al {_n(pr['pl'] if gana_l else pr['pv'])} a {_n(pr['pv'] if gana_l else pr['pl'])}.",
+            f"los números ponen a los {fav} arriba por {_n(mg, 1)} puntos, más o menos {_n(pr['pl'] if gana_l else pr['pv'])} a {_n(pr['pv'] if gana_l else pr['pl'])}.")
+            + f" Probabilidad de victoria: {_n(pg * 100)} %. Total esperado: {_n(pr['total'])} puntos.")
 
         lecturas = []
         for p in picks:
@@ -366,10 +512,19 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                 marg_eq = -pr["margen"] if lado == "v" else pr["margen"]
                 colchon = marg_eq + val
                 cubre = sum(1 for x in f_eq["mar10"] if x + val > 0)
-                pts.append(f"Handicap {nombre} {val:+g}: la proyección da {_s(marg_eq)} y deja {_s(colchon)} pts de colchón; "
-                           f"lo cubrió en {cubre} de sus últimos {len(f_eq['mar10'])}.")
-                cortos["handicap"] = f"Handicap {nombre} {val:+g}: proyección {_s(marg_eq)}, colchón {_s(colchon)} pts."
-                lecturas.append(("handicap", colchon))
+                linea_h = f"{nombre} {val:+g}"
+                esp = (f"esperamos que ganen por {_n(abs(marg_eq), 1)}" if marg_eq >= 0
+                       else f"esperamos que pierdan por {_n(abs(marg_eq), 1)}")
+                if colchon >= 1:
+                    cola = elige(f"así que te sobran {_pts(colchon)} de margen", f"y eso deja {_pts(colchon)} de colchón")
+                elif colchon > -1:
+                    cola = "un margen mínimo: no hay holgura"
+                else:
+                    cola = f"faltan {_pts(colchon)}"
+                corto_h = f"{linea_h} {_veredicto(colchon)}: {esp}, {cola}."
+                cortos["handicap"] = "Handicap: " + corto_h
+                pts.append("Handicap: " + corto_h[:-1] + f". Lo cubrió en {cubre} de sus últimos {len(f_eq['mar10'])} partidos.")
+                lecturas.append(("el handicap", colchon))
             elif m == "Total" and val is not None:
                 lt = abs(val)
                 over = "menos" not in _norm(sel)
@@ -377,24 +532,41 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                 ov = [sum(1 for x in f["tot10"] if x > lt) for f in (fv, fl)]
                 ns = [len(f["tot10"]) for f in (fv, fl)]
                 lado = "Más" if over else "Menos"
-                pts.append(f"Total {lado.lower()} de {lt:g}: proyección {_f(pr['total'])} ({_s(pr['total'] - lt)} vs la línea); "
-                           f"se pasó en {ov[0]} de {ns[0]} de {nv} y {ov[1]} de {ns[1]} de {nl}.")
-                cortos["total"] = f"Total {lado.lower()} de {lt:g}: proyección {_f(pr['total'])} ({_s(pr['total'] - lt)})."
-                lecturas.append(("total", ventaja))
+                prom = f"el cálculo da {_n(pr['total'])} puntos"
+                if ventaja >= 1:
+                    cola = elige(f"hay {_pts(ventaja)} de colchón", f"te sobran {_pts(ventaja)}")
+                elif ventaja > -1:
+                    cola = "queda muy justo"
+                else:
+                    cola = f"faltan {_pts(ventaja)}"
+                corto_t = f"{lado} de {lt:g} {_veredicto(ventaja)}: {prom}, {cola}."
+                cortos["total"] = "Total: " + corto_t
+                pts.append("Total: " + corto_t[:-1] + f". Esa línea se pasó en {ov[0]} de {ns[0]} partidos de los {nv} y en {ov[1]} de {ns[1]} de los {nl}.")
+                lecturas.append(("el total", ventaja))
             elif m == "Moneyline":
                 lado = _equipo_de(sel, vis, loc)
                 if lado:
-                    pg = p_loc if lado == "l" else 1 - p_loc
-                    lecturas.append(("moneyline", (pg - 0.5) * 20))
-                    cortos["moneyline"] = f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad."
-                    pts.append(f"Moneyline {nl if lado == 'l' else nv}: {_f(pg * 100, 0)} % de probabilidad según la proyección.")
+                    pgm = p_loc if lado == "l" else 1 - p_loc
+                    nm = nl if lado == "l" else nv
+                    lecturas.append(("el moneyline", (pgm - 0.5) * 20))
+                    txt_m = elige(f"los {nm} ganan según el cálculo, con {_n(pgm * 100)} % de probabilidad.",
+                                  f"le damos {_n(pgm * 100)} % de probabilidad a los {nm}.")
+                    cortos["moneyline"] = "Moneyline: " + txt_m
+                    pts.append("Moneyline: " + txt_m)
         if lecturas:
-            def juicio(v):
-                return ("con respaldo claro" if v >= 3 else "con respaldo moderado" if v >= 1 else
-                        "muy ajustado" if v > -1 else "en contra de los datos")
-            pts.append("Lectura: " + ", ".join(f"{k} {juicio(v)}" for k, v in lecturas) + ".")
-            if any(v <= -1 for _, v in lecturas):
+            sol = [n for n, v in lecturas if v >= 3]
+            jus = [n for n, v in lecturas if -1 < v < 3]
+            mal = [n for n, v in lecturas if v <= -1]
+            if mal:
+                res = f"cuidado, {' y '.join(mal)} {'va' if len(mal) == 1 else 'van'} en contra de los números."
                 avisos.append("Alguna jugada queda en contra de la proyección: revisa o quita ese punto antes de publicar.")
+            elif len(sol) == len(lecturas):
+                res = elige("las jugadas tienen un respaldo claro en los datos.", "todo apunta en la misma dirección: los datos respaldan la jugada.")
+            elif sol:
+                res = f"{' y '.join(sol)} {'tiene' if len(sol) == 1 else 'tienen'} buen respaldo; {' y '.join(jus)} {'va' if len(jus) == 1 else 'van'} más justo."
+            else:
+                res = "la jugada es posible, pero con poco margen."
+            pts.append("Resumen: " + res[0].upper() + res[1:])
     return pts
 
 
