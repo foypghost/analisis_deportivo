@@ -25,8 +25,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import banner_vs as bv
 
-TAMANOS = {"plantilla": (736, 1298), "tiktok": (1080, 1920)}
-MEDIDAS = {"plantilla": "736 × 1298 (tu plantilla)", "tiktok": "1080 × 1920 (TikTok / Reels)"}
+TAMANOS = {"plantilla": (736, 1298)}                         # ancho × alto
+
 DEPORTES = {"nba": "🏀 NBA", "futbol": "⚽ Fútbol", "tenis": "🎾 Tenis", "hockey": "🏒 Hockey"}
 ESTILOS = {"cancha": "Cancha con líneas", "color": "Solo color"}
 SUPERFICIES = {  # (zona de juego, entorno)
@@ -160,13 +160,11 @@ def _parquet(g, x0, y0, x1, y1, rnd):
 
 def _nba(img, c1, c2, rnd):
     W, H = img.size
-    k = min(W * 0.94 / 58, H * 0.94 / 102)
+    k = min(H * 0.965 / 94, W * 0.97 / 50)                  # la cancha ocupa casi todo el alto; la madera cubre el resto
     g = _G(img, W / 2, H / 2, k)
-    pintura = _color_pintura(c1, c2)
-    borde = bv._mezcla(bv._hex(c2) if c2 else pintura, (0, 0, 0), 0.25)
-    _sombra(img, g, -29, -51, 29, 51)
-    _parquet(g, -29, -51, 29, 51, rnd)
-    g.rect(-29, -51, 29, 51, outline=borde, w=2.6)          # banda exterior con el color del equipo
+    pintura = _color_pintura(c1 or "#4A5578", c2 or "#222A44")
+    hx, hy = W / 2 / k + 1, H / 2 / k + 1
+    _parquet(g, -hx, -hy, hx, hy, rnd)                       # madera de borde a borde
     lw = 0.2
     g.circle(0, 0, 6, fill=pintura)
     g.rect(-25, -47, 25, 47, outline=BLANCO, w=lw)
@@ -198,14 +196,14 @@ def _nba(img, c1, c2, rnd):
 # ---------------------------------------------------------------- fútbol
 def _futbol(img, c1, c2, rnd):
     W, H = img.size
-    k = min(W * 0.96 / 78, H * 0.95 / 115)
+    k = min(W * 0.94 / 68, H * 0.96 / 105)
     g = _G(img, W / 2, H / 2, k)
-    _sombra(img, g, -39, -57.5, 39, 57.5)
-    n = 14
-    alto = 115 / n
-    for i in range(n):                                       # franjas de corte del césped
+    alto = 105 / 14
+    i = -4
+    while -52.5 + i * alto < H / 2 / k + 1:                  # franjas de corte del césped, de borde a borde
         col = (44, 122, 52) if i % 2 == 0 else (53, 137, 60)
-        g.rect(-39, -57.5 + i * alto, 39, -57.5 + (i + 1) * alto + 0.05, fill=col)
+        g.rect(-W / 2 / k - 1, -52.5 + i * alto, W / 2 / k + 1, -52.5 + (i + 1) * alto + 0.05, fill=col)
+        i += 1
     lw = 0.32
     g.rect(-34, -52.5, 34, 52.5, outline=BLANCO, w=lw)
     g.line([(-34, 0), (34, 0)], BLANCO, lw)
@@ -226,26 +224,28 @@ def _futbol(img, c1, c2, rnd):
 # ---------------------------------------------------------------- hockey
 def _hockey(img, c1, c2, rnd):
     W, H = img.size
-    k = min(W * 0.9 / 91, H * 0.95 / 206)
+    k = min(W * 0.9 / 85, H * 0.965 / 200)
     g = _G(img, W / 2, H / 2, k)
-    tablas = bv._mezcla(bv._hex(c2) if bv._lum(bv._hex(c2)) > 0.1 else bv._hex(c1), (0, 0, 0), 0.15)
-    _sombra(img, g, -45.5, -103, 45.5, 103)
-    g.rrect(-45.5, -103, 45.5, 103, 31, fill=tablas)          # bandas
-    g.rrect(-42.5, -100, 42.5, 100, 28, fill=(232, 241, 247))  # hielo
+    hx = W / 2 / k + 1
+    g.rect(-hx, -H / 2 / k - 1, hx, H / 2 / k + 1, fill=(232, 241, 247))   # hielo de borde a borde
     rojo, azul = (200, 38, 52), (32, 84, 168)
+    for c in (c1, c2):                                       # con equipo: líneas azules y creases en su color (si se ven sobre el hielo)
+        if c and 0.04 < bv._lum(bv._hex(c)) < 0.6:
+            azul = bv._hex(c)
+            break
+    crease = bv._mezcla(azul, (255, 255, 255), 0.6)
     g.circle(0, 0, 15, outline=azul, w=0.17)
     g.circle(0, 0, 1, fill=azul)
-    g.line([(-42.5, 0), (42.5, 0)], rojo, 1.0)
+    g.line([(-hx, 0), (hx, 0)], rojo, 1.0)
     for sg in (1, -1):
-        g.line([(-42.5, sg * 25), (42.5, sg * 25)], azul, 1.0)
-        g.line([(-40.5, sg * 89), (40.5, sg * 89)], rojo, 0.17)
+        g.line([(-hx, sg * 25), (hx, sg * 25)], azul, 1.0)
+        g.line([(-hx, sg * 89), (hx, sg * 89)], rojo, 0.17)
         for sx in (-22, 22):
             g.circle(sx, sg * 69, 15, outline=rojo, w=0.17)
             g.circle(sx, sg * 69, 1, fill=rojo)
             g.circle(sx, sg * 20, 1, fill=rojo)
-        g.pie(0, sg * 89, 6, *((0, 180) if sg == -1 else (180, 360)), (170, 205, 236), outline=rojo, w=0.17)
+        g.pie(0, sg * 89, 6, *((0, 180) if sg == -1 else (180, 360)), crease, outline=rojo, w=0.17)
         g.rect(-3, min(sg * 89, sg * 92), 3, max(sg * 89, sg * 92), outline=rojo, w=0.2)
-    g.rrect(-42.5, -100, 42.5, 100, 28, outline=(255, 255, 255), w=0.4)
 
 
 # ---------------------------------------------------------------- tenis
@@ -279,7 +279,7 @@ def _tenis(img, superficie, estilo):
 # ---------------------------------------------------------------- montaje
 def _dibujar(deporte, c1, c2, estilo, tam, hd, superficie) -> bytes:
     W, H = TAMANOS[tam]
-    mult = 2 if (hd and tam == "plantilla") else 1
+    mult = 2 if hd else 1
     ss = 2
     w, h = W * mult * ss, H * mult * ss
     rnd = random.Random(7)
@@ -290,8 +290,8 @@ def _dibujar(deporte, c1, c2, estilo, tam, hd, superficie) -> bytes:
         arriba, abajo = _base(c1, c2) if c1 else NEUTRO
         img = _degradado(w, h, arriba, abajo)
         if estilo == "cancha":
-            {"nba": _nba, "futbol": _futbol, "hockey": _hockey}[deporte](img, c1 or "#4a5578", c2 or "#222a44", rnd)
-    _vineta(img, 0.5)
+            {"nba": _nba, "futbol": _futbol, "hockey": _hockey}[deporte](img, c1, c2, rnd)
+    _vineta(img, 0.28)
     final = img.resize((W * mult, H * mult), Image.LANCZOS)
     buf = io.BytesIO()
     final.save(buf, format="PNG", compress_level=6)
@@ -309,8 +309,8 @@ def fondo(deporte="nba", c1=None, c2=None, estilo="cancha", tam="plantilla", hd=
     deporte    "nba", "futbol", "tenis" o "hockey".
     c1, c2     colores del equipo («#RRGGBB»); sin ellos, un entorno azul oscuro neutro. El tenis usa «superficie».
     estilo     "cancha" (con las líneas de la cancha) o "color" (solo el color).
-    tam        "plantilla" (736 × 1298) o "tiktok" (1080 × 1920).
-    hd         solo en «plantilla»: entrega al doble (1472 × 2596).
+    tam        "plantilla": 736 de ancho × 1298 de alto (la única medida).
+    hd         entrega al doble (1472 × 2596), más nítido.
     superficie solo en tenis: "Dura azul", "Dura verde", "Arcilla" o "Césped".
     """
     if deporte not in DEPORTES:
@@ -377,10 +377,11 @@ def pagina(key="fnd") -> None:
 
         estilo = st.radio("Estilo", list(ESTILOS), format_func=ESTILOS.get, horizontal=True, key=f"{key}_est",
                           help="«Cancha con líneas» dibuja la cancha completa. «Solo color» deja un fondo liso con el color del equipo.")
-        tam = st.radio("Medidas", list(MEDIDAS), format_func=MEDIDAS.get, horizontal=True, key=f"{key}_tam")
+        tam = "plantilla"
+        st.caption("Medidas: 736 px de ancho × 1298 px de alto.")
         o1, o2 = st.columns(2)
-        hd = o1.checkbox("Entregar al doble (más nitidez)", False, key=f"{key}_hd", disabled=(tam != "plantilla"),
-                         help="Solo en 736 × 1298: entrega 1472 × 2596.")
+        hd = o1.checkbox("Entregar al doble (más nitidez)", False, key=f"{key}_hd",
+                         help="Entrega 1472 × 2596 en lugar de 736 × 1298.")
         zona = o2.checkbox("Mostrar zona que tapa TikTok", False, key=f"{key}_zona",
                            help="Solo en la vista previa: la descarga sale limpia.")
 
@@ -390,7 +391,7 @@ def pagina(key="fnd") -> None:
     with der:
         st.image(_con_zona_tiktok(png) if zona else png, use_container_width=True)
     w, h = TAMANOS[tam]
-    if hd and tam == "plantilla":
+    if hd:
         w, h = w * 2, h * 2
     with izq:
         st.download_button(f"⬇️ Descargar PNG ({w}×{h})", png, file_name=f"fondo_{deporte}_{nombre}_{tam}.png",
