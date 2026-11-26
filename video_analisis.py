@@ -1197,6 +1197,8 @@ def render():
     fa, fc, fb = st.columns([1.7, 1.1, 1])
     completo = fc.toggle("Texto completo", False, key="vid_completo",
                          help="Apagado: 4 puntos clave, ideal para un video de 30 s. Encendido: todos los puntos del análisis.")
+    viral = fc.toggle("⚡ Modo viral (textos cortos)", True, key="vid_viral",
+                      help="Frases de 6 a 9 palabras, con jugadores en pantalla y más efectos de sonido. Pensado para TikTok y Reels.")
     hoy_et = pd.Timestamp.now(tz="America/New_York").date()
     fecha = fb.date_input("Fecha del partido", value=hoy_et, key="vid_fecha", help="Sirve para calcular el descanso de cada equipo.")
     listo = bool(vis and loc and vis != loc and vis in por_nombre and loc in por_nombre)
@@ -1208,8 +1210,12 @@ def render():
                 r = analisis_auto.generar(por_nombre[vis], por_nombre[loc], picks, fecha)
                 if completo:
                     st.session_state["vid_expl"] = r["texto"]
+                elif viral and estilo == "dinamico" and r.get("texto_viral"):
+                    st.session_state["vid_expl"] = r["texto_viral"]
                 else:
                     st.session_state["vid_expl"] = r["texto_claves"] if estilo == "dinamico" else r["texto_corto"]
+                st.session_state["vid_gancho"] = r.get("gancho") or ""
+                st.session_state["vid_jug_auto"] = r.get("jugadores") or []
                 if r.get("proyeccion"):
                     pr_ = r["proyeccion"]
                     st.session_state["vid_pv"], st.session_state["vid_pl"] = int(pr_["pts_v"]), int(pr_["pts_l"])
@@ -1234,6 +1240,25 @@ def render():
         st.info(av)
     st.caption("Cada línea se vuelve un punto que aparece en pantalla. Si escribes un párrafo, se parte por oraciones.")
 
+    # ---- gancho y jugadores que salen en el video
+    gancho = ""
+    jugadores = []
+    with st.expander("👤 Jugadores y gancho de la portada", expanded=False):
+        gancho = st.text_input("Frase de gancho (portada)", key="vid_gancho",
+                               placeholder="Ej.: Celtics contra Hawks: los números hablan",
+                               help="Es lo primero que se ve y se oye. Vacío = «Esta noche, X contra Y».")
+        auto = st.session_state.get("vid_jug_auto") or []
+        if not auto:
+            st.caption("Pulsa 🧠 Analizar el partido: se añaden solas la figura de cada equipo y las bajas clave, con su foto.")
+        for i, j in enumerate(auto):
+            etiqueta = (f"{'🚑 Baja' if j['rol'] == 'baja' else '⭐ Figura'} · {j['nombre']} ({j['equipo']}"
+                        + (f", {j['ppg']:g} pts)" if j.get("ppg") else ")"))
+            if st.checkbox(etiqueta, True, key=f"vid_jug_{i}_{j['nombre']}"):
+                url = f"https://a.espncdn.com/i/headshots/nba/players/full/{j['id']}.png" if j.get("id") else None
+                jugadores.append({**j, "foto": _bajar_logo(url) if url else None})
+        if auto:
+            st.caption("Si ESPN no tiene la foto, el jugador sale con sus iniciales. Quita la marca de quien no quieras mostrar.")
+
     c5, c6, c7 = st.columns([2.2, 1.4, 1.6])
     formato = c5.selectbox("Formato", list(FORMATOS), key="vid_formato")
     confianza = c6.slider("Confianza", 0, 5, 0, key="vid_conf", help="0 = no mostrar estrellas.")
@@ -1253,7 +1278,7 @@ def render():
 
     proyeccion = {"pts_v": pts_v, "pts_l": pts_l, "prob_l": prob_l or None} if pts_v > 0 and pts_l > 0 else None
     datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "cine": cine, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
-             "confianza": confianza, "firma": firma,
+             "confianza": confianza, "firma": firma, "jugadores": jugadores, "gancho": gancho, "viral": viral,
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
 

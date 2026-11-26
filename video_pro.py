@@ -37,6 +37,7 @@ except Exception:  # noqa: BLE001
 MARCA = "ScoreLine"
 BPM = 104.0
 BEAT = 60.0 / BPM
+TRANS = 0.24          # duración del barrido entre escenas (más corto = más ágil)
 SR = 44100
 _AQUI = Path(__file__).resolve().parent
 
@@ -58,6 +59,8 @@ class _CtxP(V._Ctx):
         self.nl = _apodo(self.loc["nombre"]) if self.loc else ""
         self.proy = self._proyeccion(d.get("proyeccion"))
         self.jugador = d.get("jugador") or None
+        self.jugadores = [j for j in (d.get("jugadores") or []) if j and j.get("nombre")]
+        self.gancho = (d.get("gancho") or "").strip()
         self._fotos = {}
         self.fondo_luz = ImageEnhance.Brightness(self.fondo).enhance(1.45)
 
@@ -421,6 +424,123 @@ def _s_jug(c, im, t, e):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
+# Jugadores: duelo de figuras y baja clave
+# ----------------------------------------------------------------------------------------------------------------------
+def _ape_j(nombre):
+    p = str(nombre).split()
+    if len(p) >= 3 and p[-1].lower().strip(".") in ("jr", "sr", "ii", "iii", "iv"):
+        return " ".join(p[-2:])
+    return p[-1] if p else str(nombre)
+
+
+def _col_j(c, j):
+    e = c.vis if j.get("lado") == "v" else c.loc
+    return tuple((e or {}).get("color") or C["lila"])
+
+
+@lru_cache(maxsize=32)
+def _foto_baja(datos_id, ancho_max, alto, datos):
+    """Foto en blanco y negro con un velo rojo: el jugador «apagado»."""
+    try:
+        im = Image.open(V.io.BytesIO(datos)).convert("RGBA")
+        bb = im.getchannel("A").getbbox()
+        if bb:
+            im = im.crop(bb)
+        im = im.resize((max(1, int(im.width * alto / im.height)), alto), Image.LANCZOS)
+        a = im.getchannel("A")
+        gris = ImageEnhance.Brightness(im.convert("L").convert("RGB")).enhance(0.8)
+        rojo = Image.new("RGB", gris.size, (200, 30, 50))
+        out = Image.blend(gris, rojo, 0.28).convert("RGBA")
+        out.putalpha(a)
+        return out
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _retrato(c, j, alto, col, apagado=False):
+    """Foto del jugador (o sus iniciales si no hay foto)."""
+    if j.get("foto"):
+        f = _foto_baja(id(j["foto"]), 0, alto, j["foto"]) if apagado else _foto(c, j["foto"], alto)
+        if f is not None:
+            return f
+    d = int(alto * 0.8)
+    ini = "".join(w[0] for w in str(j["nombre"]).split()[:2]).upper()
+    return V._insignia(d, col, None, ini)
+
+
+def _s_duelo(c, im, t, e):
+    """Las dos figuras cara a cara, con sus puntos por partido contando."""
+    W, H = c.W, c.H
+    a, b = e.data["a"], e.data["b"]
+    k0 = _out(_ent(t, 0.0, 0.4))
+    _pega(im, _pill("LAS FIGURAS", C["ambar"], 24), W / 2, H * 0.135 - 10 * (1 - k0), k0, "m")
+    for j, cx, sg in ((a, W * 0.27, -1), (b, W * 0.73, 1)):
+        col = _col_j(c, j)
+        k = _out(_ent(t, 0.05, 0.55))
+        kb = _back(_ent(t, 0.05, 0.55))
+        _pega(im, _glow(int(W * 0.66), col), cx, H * 0.31, k * 0.9, "m", "m")
+        ret = _retrato(c, j, int(H * 0.27), col)
+        _pega(im, ret, cx + sg * (1 - kb) * W * 0.45, H * 0.465, k, "m", "b")
+        kn = _out(_ent(t, 0.45, 0.35))
+        ape = _ape_j(j["nombre"]).upper()
+        sz = 46
+        while sz > 28 and V._ancho(ape, 800, sz) > W * 0.40 - 60:
+            sz -= 2
+        nom = _txt(ape, 800, sz, C["texto"])
+        w, h = int(W * 0.40), 88
+        yy = int(H * 0.485 + 24 * (1 - kn))
+        V._tarjeta(im, int(cx - w / 2), yy, w, h, kn, 20, fill=(10, 14, 34), borde=col, barra=col)
+        _pega(im, nom, cx + 6, yy + h / 2, kn, "m", "m")
+        ks = _out(_ent(t, 0.7, 0.5))
+        val = int(round(float(j.get("ppg") or 0)))
+        _pega(im, _txt(_digitos(val, ks, t), 800, 130, C["ambar"], 7), cx, H * 0.595 + 14 * (1 - ks), ks, "m", "m")
+        _pega(im, _txt("PTS POR PARTIDO", 600, 22, C["suave"], 4), cx, H * 0.648, ks, "m", "m")
+        _pega(im, _txt(str(j.get("equipo", "")).upper(), 800, 24, col, 4), cx, H * 0.683, ks, "m", "m")
+    kv = _back(_ent(t, 0.55, 0.45))
+    _pega(im, V._escala(_txt("VS", 800, 96, C["ambar"], 7), 0.3 + 0.7 * kv), W / 2, H * 0.33, _out(kv * 2), "m", "m")
+
+
+@lru_cache(maxsize=8)
+def _sello_rojo(txt):
+    t = _txt(txt, 800, 92, (255, 255, 255), 5)
+    w, h = t.width + 80, t.height + 36
+    capa = V._card(w, h, 16, (200, 28, 52, 235), (255, 255, 255, 255), 6).copy()
+    capa.alpha_composite(t, ((w - t.width) // 2, (h - t.height) // 2))
+    return capa.rotate(12, expand=True, resample=Image.BICUBIC)
+
+
+def _s_baja(c, im, t, e):
+    """Una baja clave: foto apagada, sello rojo que cae de golpe y los puntos que se pierden."""
+    W, H = c.W, c.H
+    j = e.data["j"]
+    col = C["rojo"]
+    k0 = _out(_ent(t, 0.0, 0.4))
+    k = _out(_ent(t, 0.0, 0.5))
+    _pega(im, _glow(int(W * 0.95), col), W / 2, H * 0.34, k * 0.85, "m", "m")
+    ret = _retrato(c, j, int(H * 0.32), _col_j(c, j), apagado=True)
+    _pega(im, ret, W / 2, H * 0.52 + 70 * (1 - k), k, "m", "b")
+    _pega(im, _pill(f"BAJA CLAVE · {str(j.get('equipo', '')).upper()}".strip(" ·"), col, 24), W / 2, H * 0.135 - 10 * (1 - k0), k0, "m")
+    # sello: entra grande y se estampa
+    ts = _ent(t, 0.5, 0.18)
+    if ts > 0:
+        esc = 1.0 + 1.5 * (1 - _out(ts))
+        txt = "FUERA" if j.get("fuera") else "DUDA"
+        _pega(im, V._escala(_sello_rojo(txt), esc), W / 2, H * 0.43, min(1.0, ts * 3), "m", "m")
+    kn = _out(_ent(t, 0.35, 0.4))
+    ape = _ape_j(j["nombre"]).upper()
+    nom = _txt(ape, 800, 64, C["texto"])
+    w, h = nom.width + 110, 102
+    y = H * 0.545 + 20 * (1 - kn)
+    V._tarjeta(im, int((W - w) / 2), int(y), w, h, kn, 22, fill=(10, 14, 34), borde=col, barra=col)
+    _pega(im, nom, W / 2 + 6, y + h / 2, kn, "m", "m")
+    if j.get("ppg"):
+        kp = _out(_ent(t, 0.8, 0.5))
+        val = int(round(float(j["ppg"])))
+        _pega(im, _txt("-" + _digitos(val, kp, t), 800, 150, col, 8), W / 2, H * 0.655 + 14 * (1 - kp), kp, "m", "m")
+        _pega(im, _txt("PUNTOS MENOS POR PARTIDO", 600, 26, C["suave"], 4), W / 2, H * 0.705, kp, "m", "m")
+
+
+# ----------------------------------------------------------------------------------------------------------------------
 # Íconos grandes para las escenas de claves (dibujados con Pillow, sin archivos): menos texto, más imagen
 # ----------------------------------------------------------------------------------------------------------------------
 def _tipo_icono(titulo):
@@ -534,7 +654,7 @@ def _s_clave(c, im, t, e):
     kb = _out(_ent(t, 0.2, 0.45))
     _pega(im, Image.new("RGBA", (int(W * 0.2 * kb) + 2, 6), tuple(col) + (255,)), W / 2, yb, kb, "m")
     kc = _out(_ent(t, 0.3, 0.5))
-    px = 44 if alto else 52
+    px = (56 if len(d["detalle"]) <= 60 else 44) if alto else 52
     ancho = W - 2 * P - 100
     detalle = d["detalle"]
     if alto and len(detalle) > 110:      # menos texto: la idea ya la cuenta el ícono
@@ -646,8 +766,10 @@ def _armar(c, narrar):
 
     # portada
     cap = f"Esta noche, {nv} contra {nl}:" if c.vis and c.loc else (c.titulo or "Análisis de hoy")
-    obl["hook"] = _EscP("hook", 2.3, _s_hook, f"Esta noche, {nv} contra {nl}." if c.vis and c.loc else cap, cap,
-                        [(0, "whoosh"), (0.05, "hit"), (0.3, "pop"), (0.45, "pop"), (0.62, "hit")], [0.05, 0.62])
+    if c.gancho:
+        cap = c.gancho
+    obl["hook"] = _EscP("hook", 2.0, _s_hook, c.gancho or (f"Esta noche, {nv} contra {nl}." if c.vis and c.loc else cap), cap,
+                        [(0, "drop"), (0.02, "crowd"), (0.05, "hit"), (0.3, "pop"), (0.45, "pop"), (0.62, "hit")], [0.05, 0.62])
     # la jugada
     if c.picks:
         frases, vis_txt = [], []
@@ -669,28 +791,44 @@ def _armar(c, narrar):
         tc = 0.3 + 0.3 * n + 0.1
         sfx = [(0, "whoosh")] + [(0.3 + 0.3 * i, "pop") for i in range(n)]
         if c.cuota_total:
-            sfx += [(tc + 0.1 + 0.07 * i, "tick") for i in range(12)] + [(tc + 1.0, "hit")]
-        obl["picks"] = _EscP("picks", 3.4 + 0.3 * n + (0.5 if c.cuota_total else 0) + (0.4 if c.confianza else 0), _s_picks,
+            sfx += [(tc + 0.1 + 0.07 * i, "tick") for i in range(12)] + [(tc + 0.95, "hit"), (tc + 1.0, "ding")]
+        obl["picks"] = _EscP("picks", 3.0 + 0.3 * n + (0.5 if c.cuota_total else 0) + (0.4 if c.confianza else 0), _s_picks,
                              narr, cap, sfx, [tc + 1.0] if c.cuota_total else [])
     # cierre
-    cap = f"¿{nv} o {nl}? Escríbelo en los comentarios." if c.vis and c.loc else "¿Y tú qué opinas? Escríbelo en los comentarios."
-    obl["cta"] = _EscP("cta", 3.0, _s_cta, cap, cap, [(0, "whoosh"), (0.1, "hit"), (0.5, "pop")], [0.1])
+    cap = f"¿{nv} o {nl}? Comenta." if c.vis and c.loc else "¿Y tú qué opinas? Escríbelo en los comentarios."
+    obl["cta"] = _EscP("cta", 2.6, _s_cta, cap, cap, [(0, "whoosh"), (0.1, "hit"), (0.15, "crowd"), (0.5, "pop")], [0.1])
 
     # opcionales, por prioridad
     if p:
         fav = c.nl if p["fav"] == "l" else c.nv
         cap = f"Partido parejo, según {marca}." if p["parejo"] else f"{marca} ve favorito a {fav}."
-        opc.append(("fav", _EscP("fav", 2.6, _s_fav, cap, cap, [(0, "whoosh"), (0.2, "pop"), (0.9, "hit")], [0.9])))
+        opc.append(("fav", _EscP("fav", 2.0, _s_fav, cap, cap, [(0, "whoosh"), (0.2, "pop"), (0.9, "hit")], [0.9])))
         pf, pd_ = (p["pl"], p["pv"]) if p["fav"] == "l" else (p["pv"], p["pl"])
-        cap = f"Marcador esperado: {pf} a {pd_}. {fav}, {p['prob_fav']}% para ganar."
+        cap = f"Marcador: {pf} a {pd_}. {fav}, {p['prob_fav']}%."
         narr = f"Marcador esperado: {pf} a {pd_}. {fav}, {p['prob_fav']} por ciento para ganar."
         sfx = [(0, "whoosh")] + [(0.3 + 0.07 * i, "tick") for i in range(14)] + [(0.9, "riser"), (1.35, "hit"), (1.7, "whoosh")] + \
               [(1.8 + 0.09 * i, "tick") for i in range(12)] + [(3.0, "hit")]
-        opc.append(("marc", _EscP("marc", 4.4, _s_marc, narr, cap, sfx, [1.35, 3.0])))
+        opc.append(("marc", _EscP("marc", 4.0, _s_marc, narr, cap, sfx, [1.35, 3.0])))
     cl = _claves(c)
+    bajas_j = [j for j in c.jugadores if j.get("rol") == "baja"][:2]
+    figuras = {j.get("lado"): j for j in c.jugadores if j.get("rol") == "figura"}
+    if bajas_j:                                   # la baja ya sale como escena propia: no se repite como clave de texto
+        cl = [x for x in cl if not V._norm(x[0]).startswith("baja")]
+    for i, j in enumerate(bajas_j):
+        ape = _ape_j(j["nombre"])
+        cap = f"{ape} {'fuera' if j.get('fuera') else 'en duda'}" + (f": -{int(round(float(j['ppg'])))} puntos." if j.get("ppg") else ".")
+        narr = f"{ape} {'no juega' if j.get('fuera') else 'es duda'}." + (f" Se van {int(round(float(j['ppg'])))} puntos por partido." if j.get("ppg") else "")
+        opc.append((f"baja{i}", _EscP("baja", 2.3, _s_baja, _voz_texto(narr), cap, [(0, "whoosh"), (0.28, "alarm"), (0.5, "stamp")], [0.5], j=j)))
+    if "v" in figuras and "l" in figuras:
+        a_, b_ = figuras["v"], figuras["l"]
+        cap = f"{_ape_j(a_['nombre'])} contra {_ape_j(b_['nombre'])}."
+        opc.append(("duelo", _EscP("duelo", 2.5, _s_duelo, _voz_texto(f"Las figuras: {cap}"), cap,
+                                   [(0, "whoosh"), (0.25, "swish"), (0.45, "swish"), (0.95, "hit"), (1.15, "pop"), (1.35, "pop")], [0.95], a=a_, b=b_)))
+    sfx_clave = {"baja": "alarm", "forma": "swish", "ultimo": "swish", "descanso": "tick", "handicap": "ding", "total": "ding"}
     if cl:
         titulo, detalle = cl[0]
-        opc.append(("clave0", _EscP("clave", 2.7, _s_clave, _voz_texto(detalle), detalle, [(0, "whoosh"), (0.08, "hit"), (0.4, "pop")],
+        ex = sfx_clave.get(next((k for k in sfx_clave if k in V._norm(titulo)), ""), "pop")
+        opc.append(("clave0", _EscP("clave", 2.3, _s_clave, _voz_texto(detalle), detalle, [(0, "whoosh"), (0.08, "hit"), (0.4, ex)],
                                     [0.08], titulo=titulo, detalle=detalle, color=_color_clave(titulo), idx=1, n=len(cl))))
     if c.jugador:
         j = c.jugador
@@ -698,14 +836,18 @@ def _armar(c, narrar):
         cap = f"{ape}: {j.get('linea') or ''}".strip()
         if j.get("ppg") is not None:
             cap += f". Promedia {j['ppg']:.1f} puntos."
-        opc.append(("jug", _EscP("jug", 3.3, _s_jug, _voz_texto(cap), cap, [(0, "whoosh"), (0.25, "pop"), (0.55, "hit")], [0.55])))
+        opc.append(("jug", _EscP("jug", 2.6, _s_jug, _voz_texto(cap), cap, [(0, "whoosh"), (0.25, "pop"), (0.55, "hit")], [0.55])))
     for i, (titulo, detalle) in enumerate(cl[1:], start=2):
-        opc.append((f"clave{i - 1}", _EscP("clave", 2.7, _s_clave, _voz_texto(detalle), detalle,
-                                            [(0, "whoosh"), (0.08, "hit"), (0.4, "pop")], [0.08], titulo=titulo,
+        ex = sfx_clave.get(next((k for k in sfx_clave if k in V._norm(titulo)), ""), "pop")
+        opc.append((f"clave{i - 1}", _EscP("clave", 2.3, _s_clave, _voz_texto(detalle), detalle,
+                                            [(0, "whoosh"), (0.08, "hit"), (0.4, ex)], [0.08], titulo=titulo,
                                             detalle=detalle, color=_color_clave(titulo), idx=i, n=len(cl))))
 
     def est(e):
         return _dur_est(e.base, e.narr, e.caption, narrar)
+
+    prio = {"fav": 0, "baja0": 1, "duelo": 2, "clave0": 3, "baja1": 4, "marc": 5, "jug": 6}
+    opc.sort(key=lambda kv: prio.get(kv[0], 10 + int(re.sub(r"\D", "", kv[0]) or 0)))
 
     total = sum(est(e) for e in obl.values())
     elegidas = []
@@ -716,12 +858,14 @@ def _armar(c, narrar):
     claves_usadas = sum(1 for k in elegidas if k.startswith("clave"))
     c.recortados = len(cl) - claves_usadas
     c.puntos_usados = claves_usadas
-    orden = ["hook", "fav", "marc", "jug", "claves", "picks", "cta"]
+    orden = ["hook", "baja", "duelo", "fav", "marc", "jug", "claves", "picks", "cta"]
     esc = []
     mapa = dict(opc)
     for o in orden:
         if o == "claves":
             esc += [mapa[k] for k in sorted(k for k in elegidas if k.startswith("clave"))]
+        elif o == "baja":
+            esc += [mapa[k] for k in sorted(k for k in elegidas if k.startswith("baja"))]
         elif o in obl:
             esc.append(obl[o])
         elif o in elegidas:
@@ -736,7 +880,7 @@ def _trocear(texto, ini, fin):
     trozos, act = [], []
     for p in texto.split():
         act.append(p)
-        if len(act) >= 4 or (len(act) >= 2 and re.search(r"[,.:;?!]$", p)):
+        if len(act) >= 3 or (len(act) >= 2 and re.search(r"[,.:;?!]$", p)):
             trozos.append(act)
             act = []
     if act:
@@ -780,6 +924,21 @@ def _hud(c, im):
             _pega(im, c.insignia(lado, int(h * 0.62)), cx, y + h / 2, 1, "m", "m")
 
 
+def _progreso(c, im, g):
+    """Barra fina bajo la cabecera que se llena a lo largo del video: retiene la atención hasta el final."""
+    tot = getattr(c, "total", 0) or 0
+    if tot <= 0:
+        return
+    W, H = c.W, c.H
+    w, x, y = int(W * 0.66), (W - int(W * 0.66)) // 2, int(H * 0.04) + int(H * 0.036) + 12
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([x, y, x + w, y + 6], 3, fill=(36, 44, 80))
+    ww = int(w * max(0.0, min(1.0, g / tot)))
+    if ww > 6:
+        col = c.fx_ca if getattr(c, "arena", False) else C["ambar"]
+        d.rounded_rectangle([x, y, x + ww, y + 6], 3, fill=tuple(col) if max(col) > 120 else C["ambar"])
+
+
 def _subs(c, im, e, t):
     for a, b, palabras in e.chunks:
         if a <= t < b:
@@ -790,7 +949,7 @@ def _subs(c, im, e, t):
 
 
 def _barrido(c, im, fondo, t):
-    d = 0.30
+    d = TRANS
     k = _out(t / d)
     W, H = c.W, c.H
     sl, ancho = H * 0.30, W * 0.30
@@ -814,11 +973,17 @@ def _cuadro(c, e, t, g):
             dx += int(a * math.cos((t - ts) * 70))
             dy += int(a * 0.7 * math.sin((t - ts) * 83))
             amp += a
+    if amp > 1.5:                                   # empujón de cámara en cada golpe
+        z = 1.0 + min(0.045, 0.0032 * amp)
+        cw, chh = int(c.W / z), int(c.H / z)
+        x0, y0 = (c.W - cw) // 2, (c.H - chh) // 2
+        im = im.crop((x0, y0, x0 + cw, y0 + chh)).resize((c.W, c.H), Image.BILINEAR)
     if amp > 0.8:
         im = ImageChops.offset(im, dx, dy)
-    if t < 0.30:
+    if t < TRANS:
         im = _barrido(c, im, fondo, t)
     _hud(c, im)
+    _progreso(c, im, g)
     _subs(c, im, e, t)
     if e.nombre != "cta":
         lg = V._logo(int(c.W * (0.42 if e.nombre == "hook" else 0.26)))
@@ -892,6 +1057,43 @@ def _sonidos():
     u = t / t[-1]
     r = _filtrar(rng.standard_normal(n), 1500, 9000) * u ** 2 * 0.5 + np.sin(2 * np.pi * np.cumsum(180 + 1700 * u ** 2) / SR) * u ** 2 * 0.25
     s["riser"] = r / np.max(np.abs(r)) * 0.6
+    # swish de red de básquet: ruido agudo que sube y cae, con un golpecito suave al final
+    n = int(0.34 * SR)
+    t = np.arange(n) / SR
+    u = t / t[-1]
+    sw = _filtrar(rng.standard_normal(n), 1800, 9500) * np.sin(np.pi * u ** 0.55) ** 2
+    sw[int(0.22 * SR):] += np.sin(2 * np.pi * 150 * t[int(0.22 * SR):]) * np.exp(-(t[int(0.22 * SR):] - 0.22) * 45) * 0.5 * np.max(np.abs(sw))
+    s["swish"] = sw / np.max(np.abs(sw)) * 0.7
+    # alarma de baja: dos tonos alternados con un borde áspero
+    n = int(0.46 * SR)
+    t = np.arange(n) / SR
+    f = np.where((t * 7.0) % 1.0 < 0.5, 880.0, 660.0)
+    fase = 2 * np.pi * np.cumsum(f) / SR
+    al = (np.sin(fase) * 0.6 + np.sign(np.sin(fase)) * 0.18) * np.minimum(1, t * 90) * np.minimum(1, (t[-1] - t) * 30)
+    s["alarm"] = _filtrar(al, 300, 4200) * 0.55
+    # sello: golpe grave + clic metálico
+    n = int(0.45 * SR)
+    t = np.arange(n) / SR
+    st_ = np.sin(2 * np.pi * np.cumsum(70 + 160 * np.exp(-t * 40)) / SR) * np.exp(-t * 9)
+    st_ += _filtrar(rng.standard_normal(n), 2500, 9000) * np.exp(-t * 70) * 0.6
+    s["stamp"] = np.tanh(st_ * 1.6) / np.max(np.abs(np.tanh(st_ * 1.6))) * 0.95
+    # campanita de cuota (ding)
+    n = int(1.1 * SR)
+    t = np.arange(n) / SR
+    dg = sum(a * np.sin(2 * np.pi * fq * t) * np.exp(-t * k) for fq, a, k in ((1318.5, 1.0, 5.0), (1975.5, 0.5, 7.0), (2637.0, 0.25, 9.0)))
+    s["ding"] = dg / np.max(np.abs(dg)) * 0.55
+    # público: ruido de banda media con ataque lento y «palmas» al azar
+    n = int(1.7 * SR)
+    t = np.arange(n) / SR
+    mod = np.convolve(rng.random(n), np.ones(int(0.012 * SR)) / int(0.012 * SR), "same")
+    cr = _filtrar(rng.standard_normal(n), 350, 3800) * (0.55 + 0.9 * mod) * np.minimum(1, t / 0.5) * np.exp(-np.maximum(0, t - 0.7) * 2.2)
+    s["crowd"] = cr / np.max(np.abs(cr)) * 0.5
+    # caída de graves para abrir el video
+    n = int(0.9 * SR)
+    t = np.arange(n) / SR
+    dp = np.sin(2 * np.pi * np.cumsum(95 * np.exp(-t * 2.2) + 30) / SR) * np.exp(-t * 3.2)
+    dp += _filtrar(rng.standard_normal(n), None, 700) * np.exp(-t * 14) * 0.5
+    s["drop"] = np.tanh(dp * 1.8) / np.max(np.abs(np.tanh(dp * 1.8))) * 0.95
     return s
 
 
@@ -1148,7 +1350,7 @@ def duracion_estimada(datos):
         return None
 
 
-_T_PREVIA = {"hook": 1.6, "fav": 1.7, "marc": 3.5, "jug": 2.0, "clave": 1.9, "cta": 2.2}
+_T_PREVIA = {"hook": 1.6, "fav": 1.7, "marc": 3.5, "jug": 2.0, "clave": 1.9, "cta": 2.2, "baja": 1.6, "duelo": 1.7}
 
 
 def fotogramas(datos):

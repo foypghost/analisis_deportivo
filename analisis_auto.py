@@ -151,7 +151,7 @@ def jugadores_equipo(plantel: dict | None, prom: dict | None, les: pd.DataFrame 
     for j in (plantel or {}).get("jugadores", []):
         p = (prom or {}).get(j["id"], {}) or {}
         gp, gs = p.get("GP"), p.get("GS")
-        d = {"nombre": j["nombre"], "pos": j.get("pos", ""), "gp": gp, "mpg": p.get("MIN"), "ppg": p.get("PTS"),
+        d = {"id": j.get("id"), "nombre": j["nombre"], "pos": j.get("pos", ""), "gp": gp, "mpg": p.get("MIN"), "ppg": p.get("PTS"),
              "gs": (gs / gp) if gs is not None and gp else None, "estado": None, "prob": 0.0, "regreso": None,
              "lesion": None}
         lista.append(d)
@@ -294,6 +294,11 @@ def _veredicto(v):
             "queda muy ajustado" if v > -1 else "se ve cuesta arriba" if v > -3 else "va en contra de los números")
 
 
+def _sn(art):
+    """'Los Celtics' -> 'Celtics' (para líneas cortas de video)."""
+    return art[4:] if art.startswith("Los ") else art
+
+
 def _min(art):
     """'Los Celtics' -> 'los Celtics' (para mitad de frase)."""
     return art[0].lower() + art[1:]
@@ -316,6 +321,8 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
     fv = fl = None
     nv, nl = _corto(vis), _corto(loc)
     Lv, Ll = f"Los {nv}", f"Los {nl}"
+    cortos["_gancho"] = elige(f"{nv} vs {nl}: mira esto antes del partido", f"{nv} contra {nl}: los números hablan",
+                              f"Ojo con {nv} y {nl} esta noche", f"{nv} vs {nl}: lo que casi nadie mira")
     if t is not None and len(t):
         fv, fl = forma(t, vis["id"], hoy), forma(t, loc["id"], hoy)
     if fv is None or fl is None:
@@ -342,6 +349,8 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
         else:
             corto = f"{am} llegan {_tono(fm[k], n_(fm))}: {txt_tr(fm)}. {ap} vienen con {fp[k]}."
         cortos["forma"] = "Forma: " + corto
+        cortos["_v_forma"] = "Forma: " + elige(f"{_sn(am)} {fm[k]} de {n_(fm)}. {_sn(ap)} {fp[k]} de {n_(fp)}.",
+                                               f"{_sn(am)} gana {fm[k]} de {n_(fm)}; {_sn(ap)}, {fp[k]}.")
 
         for e, f, art in ((vis, fv, Lv), (loc, fl, Ll)):
             g, nn = (f["g10"], f["n10"]) if f["n10"] >= 5 else (f["g"], f["n"])
@@ -388,6 +397,11 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                 descanso = f"{fres} llegan con {_veces(dd, 'día', 'días')} de descanso" if dd >= 1 else f"{fres} también jugaron ayer"
                 cortos["descanso"] = "Descanso: " + elige(f"{cans} {frase}, y eso pesa. {descanso}.",
                                                           f"Ojo: {_min(cans)} {frase}. {descanso}.")
+            if pv_ and pl_:
+                cortos["_v_descanso"] = "Descanso: Los dos llegan cansados."
+            else:
+                cortos["_v_descanso"] = "Descanso: " + (f"{_sn(cans)} juegan segunda noche seguida." if "segunda" in frase
+                                                       else f"{_sn(cans)}: 3 partidos en 4 noches.")
             pts.append(cortos["descanso"])
         elif abs(dv - dl) >= 2:
             fres, d1, otro, d2 = (Lv, dv, Ll, dl) if dv > dl else (Ll, dl, Lv, dv)
@@ -453,8 +467,29 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                                                f"{x1} en los {n1}; {x2} en los {n2}.")
         else:
             cortos["bajas"] = "Bajas: " + frases_baja[0] + "."
+        def _bv(n_, a_, f_, p_):
+            return f"{n_} sin {a_}" + (f": -{_n(p_)} pts" if (f_ and p_) else "" if f_ else " (duda)")
+        if len(partes_corto) == 2:
+            cortos["_v_bajas"] = "Bajas: " + f"{_bv(*partes_corto[0])}. {_bv(*partes_corto[1])}."
+        else:
+            cortos["_v_bajas"] = "Bajas: " + _bv(*partes_corto[0]) + "."
     elif les is not None and js and not any(resumen_bajas(v)[0] for v in js.values()):
         cortos["bajas"] = "Bajas: sin bajas de peso, los dos equipos llegan completos."
+        cortos["_v_bajas"] = "Bajas: Sin bajas: los dos llegan completos."
+
+    # ---------------------------------------------------------------- Jugadores para el video (figura de cada equipo y bajas clave)
+    figuras, caidos = [], []
+    for lado, e_, nombre_ in (("v", vis, nv), ("l", loc, nl)):
+        lst = js.get(e_["id"]) or []
+        sanos = [j for j in lst if not j["estado"] and (j["ppg"] or 0) > 0 and (j["gp"] or 0) >= 3 and j.get("id")]
+        if sanos:
+            j = max(sanos, key=lambda x: x["ppg"])
+            figuras.append(dict(id=j["id"], nombre=j["nombre"], lado=lado, equipo=nombre_, rol="figura", ppg=j["ppg"], mpg=j["mpg"]))
+        graves = [j for j in resumen_bajas(lst)[0] if j.get("id") and ((j["ppg"] or 0) >= 8 or (j["mpg"] or 0) >= 20)][:1]
+        for j in graves:
+            caidos.append(dict(id=j["id"], nombre=j["nombre"], lado=lado, equipo=nombre_, rol="baja", ppg=j["ppg"], mpg=j["mpg"],
+                               estado=j["estado"], fuera=j["prob"] >= 0.75))
+    cortos["_jug"] = figuras + caidos
 
     # ---------------------------------------------------------------- Rotación
     for e, nombre in ((vis, nv), (loc, nl)):
@@ -523,6 +558,9 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     cola = f"faltan {_pts(colchon)}"
                 corto_h = f"{linea_h} {_veredicto(colchon)}: {esp}, {cola}."
                 cortos["handicap"] = "Handicap: " + corto_h
+                cortos["_v_handicap"] = "Handicap: " + (f"{linea_h}: te sobran {_n(max(1, round(colchon)))} puntos." if colchon >= 1 else
+                                                        f"{linea_h}: margen justo." if colchon > -1 else
+                                                        f"{linea_h}: ojo, faltan {_n(round(-colchon))} puntos.")
                 pts.append("Handicap: " + corto_h[:-1] + f". Lo cubrió en {cubre} de sus últimos {len(f_eq['mar10'])} partidos.")
                 lecturas.append(("el handicap", colchon))
             elif m == "Total" and val is not None:
@@ -541,6 +579,9 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     cola = f"faltan {_pts(ventaja)}"
                 corto_t = f"{lado} de {lt:g} {_veredicto(ventaja)}: {prom}, {cola}."
                 cortos["total"] = "Total: " + corto_t
+                cortos["_v_total"] = "Total: " + (f"{lado} de {lt:g}: da {_n(pr['total'])}, sobran {_n(max(1, round(ventaja)))}." if ventaja >= 1 else
+                                                  f"{lado} de {lt:g}: da {_n(pr['total'])}, muy justo." if ventaja > -1 else
+                                                  f"{lado} de {lt:g}: da {_n(pr['total'])}, ojo.")
                 pts.append("Total: " + corto_t[:-1] + f". Esa línea se pasó en {ov[0]} de {ns[0]} partidos de los {nv} y en {ov[1]} de {ns[1]} de los {nl}.")
                 lecturas.append(("el total", ventaja))
             elif m == "Moneyline":
@@ -552,6 +593,7 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     txt_m = elige(f"los {nm} ganan según el cálculo, con {_n(pgm * 100)} % de probabilidad.",
                                   f"le damos {_n(pgm * 100)} % de probabilidad a los {nm}.")
                     cortos["moneyline"] = "Moneyline: " + txt_m
+                    cortos["_v_moneyline"] = f"Moneyline: {nm} gana: {_n(pgm * 100)} %."
                     pts.append("Moneyline: " + txt_m)
         if lecturas:
             sol = [n for n, v in lecturas if v >= 3]
@@ -579,6 +621,14 @@ def elegir_cortos(cortos: dict, n: int = 4) -> list[str]:
     """Los n puntos más útiles para un video de 30 s: primero tus jugadas, luego bajas, forma y cansancio."""
     prioridad = ["handicap", "total", "moneyline", "bajas", "forma", "descanso", "proy"]
     orden_video = ["bajas", "forma", "descanso", "handicap", "moneyline", "total", "proy"]
+    elegidos = [k for k in prioridad if cortos.get(k)][:n]
+    return [cortos[k] for k in orden_video if k in elegidos]
+
+
+def elegir_virales(cortos: dict, n: int = 4) -> list[str]:
+    """Versión TikTok: líneas de unas 6 a 9 palabras. Prioridad: bajas, tus jugadas, forma, cansancio."""
+    prioridad = ["_v_bajas", "_v_handicap", "_v_total", "_v_moneyline", "_v_forma", "_v_descanso"]
+    orden_video = ["_v_bajas", "_v_forma", "_v_descanso", "_v_handicap", "_v_moneyline", "_v_total"]
     elegidos = [k for k in prioridad if cortos.get(k)][:n]
     return [cortos[k] for k in orden_video if k in elegidos]
 
@@ -627,4 +677,5 @@ def generar(vis: dict, loc: dict, picks: list[dict], fecha=None) -> dict:
     avisos.append("La proyección usa el rendimiento reciente; ESPN puede tardar en reflejar una baja de último minuto. "
                   "Confirma las bajas antes de publicar.")
     return {"texto": "\n".join(pts[:12]), "texto_corto": "\n".join(elegir_cortos(cortos)),
-            "texto_claves": "\n".join(elegir_claves(cortos)), "proyeccion": cortos.get("_proy"), "avisos": avisos}
+            "texto_claves": "\n".join(elegir_claves(cortos)), "texto_viral": "\n".join(elegir_virales(cortos)),
+            "gancho": cortos.get("_gancho"), "jugadores": cortos.get("_jug", []), "proyeccion": cortos.get("_proy"), "avisos": avisos}
