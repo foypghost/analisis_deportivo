@@ -18,6 +18,9 @@ Uso
 Fútbol: pagina() trae también un generador de fútbol (clubes y selecciones de ESPN, con escudo y colores). Desde código:
     banner_vs.banner(banner_vs.equipo_futbol("esp.1", "86"), banner_vs.equipo_futbol("esp.1", "83"), subtitulo="LALIGA")
 
+Tenis: pagina() trae también jugadores ATP y WTA del ranking de ESPN (foto en el círculo; si no hay foto, la bandera; si no, iniciales):
+    banner_vs.banner(banner_vs.jugador_tenis("atp", "3782"), banner_vs.jugador_manual("Nicolás Jarry", "CHI"))
+
 Equipos: sigla («CHA»), apodo («Lakers») o nombre completo («Chicago Bulls»). Para otras ligas, un diccionario:
     {"nombre": "Colo-Colo", "logo": "https://…/escudo.png", "color": "#111111", "color2": "#ffffff"}
 Si tu app ya tiene una función sigla → URL de escudo, pásala con escudo=… y se usará en lugar de la de ESPN.
@@ -128,7 +131,7 @@ def equipo(x) -> dict:
     if isinstance(x, dict):
         sig = str(x.get("sigla") or "").upper()
         sig = ALIAS.get(sig, sig)
-        base = None if x.get("futbol") else NBA.get(sig)   # fútbol: «CHI» o «MIA» no son equipos de la NBA
+        base = None if (x.get("futbol") or x.get("externo")) else NBA.get(sig)   # fútbol: «CHI» o «MIA» no son equipos de la NBA
         nombre = str(x.get("nombre") or "").strip()
         ciudad = x.get("ciudad") or (base[0] if base else nombre)
         apodo = x.get("apodo") if x.get("apodo") is not None else (base[1] if base else "")
@@ -288,6 +291,146 @@ def equipo_futbol(liga: str, id_equipo) -> dict:
     return equipos_futbol(liga)[0][str(id_equipo)]
 
 
+# ---------------------------------------------------------------- tenis (ranking de ESPN)
+URL_RANKING = "https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/rankings"
+URL_FOTO_TENIS = "https://a.espncdn.com/i/headshots/tennis/players/full/{id}.png"
+URL_BANDERA = "https://a.espncdn.com/i/teamlogos/countries/500/{pais}.png"
+TOURS = {"atp": "ATP (hombres)", "wta": "WTA (mujeres)"}
+# colores por país (bandera): se usan como colores del jugador
+PAISES = {
+    "ESP": ("#C60B1E", "#FFC400"), "USA": ("#B22234", "#3C3B6E"), "SRB": ("#C6363C", "#0C4076"), "ITA": ("#009246", "#CE2B37"),
+    "GER": ("#DD0000", "#FFCE00"), "FRA": ("#0055A4", "#EF4135"), "GBR": ("#012169", "#C8102E"), "RUS": ("#0039A6", "#D52B1E"),
+    "GRE": ("#0D5EAF", "#FFFFFF"), "DEN": ("#C8102E", "#FFFFFF"), "NOR": ("#BA0C2F", "#00205B"), "POL": ("#DC143C", "#FFFFFF"),
+    "CAN": ("#D80621", "#FFFFFF"), "AUS": ("#012169", "#E4002B"), "ARG": ("#74ACDF", "#F6B40E"), "CHI": ("#D52B1E", "#0039A6"),
+    "BRA": ("#009C3B", "#FFDF00"), "JPN": ("#BC002D", "#FFFFFF"), "CZE": ("#11457E", "#D7141A"), "KAZ": ("#00AFCA", "#FEC50C"),
+    "BLR": ("#C8313E", "#4AA657"), "TUN": ("#E70013", "#FFFFFF"), "CHN": ("#DE2910", "#FFDE00"), "SUI": ("#D52B1E", "#FFFFFF"),
+    "AUT": ("#ED2939", "#FFFFFF"), "BUL": ("#00966E", "#D62612"), "CRO": ("#171796", "#FF0000"), "NED": ("#21468B", "#AE1C28"),
+    "BEL": ("#000000", "#FAE042"), "SWE": ("#006AA7", "#FECC02"), "UKR": ("#0057B7", "#FFD700"), "ROU": ("#002B7F", "#FCD116"),
+    "COL": ("#FCD116", "#003893"), "MEX": ("#006847", "#CE1126"), "PER": ("#D91023", "#FFFFFF"), "HUN": ("#CD2A3E", "#436F4D"),
+    "LAT": ("#9E3039", "#FFFFFF"), "CAN ": ("#D80621", "#FFFFFF"), "TPE": ("#FE0000", "#000095"), "IND": ("#FF9933", "#138808"),
+}
+_PALETA = [("#1D4ED8", "#0B1B4D"), ("#B91C1C", "#3B0A0A"), ("#047857", "#052E22"), ("#7C3AED", "#2E1065"),
+           ("#C2410C", "#431407"), ("#0E7490", "#082F3A"), ("#BE185D", "#500724"), ("#4D7C0F", "#1A2E05")]
+# Respaldo sin conexión (sin foto): nombre, país
+RESPALDO_TENIS = {
+    "atp": [("Jannik Sinner", "ITA"), ("Carlos Alcaraz", "ESP"), ("Novak Djokovic", "SRB"), ("Alexander Zverev", "GER"),
+            ("Daniil Medvedev", "RUS"), ("Taylor Fritz", "USA"), ("Casper Ruud", "NOR"), ("Alex de Minaur", "AUS"),
+            ("Andrey Rublev", "RUS"), ("Holger Rune", "DEN"), ("Stefanos Tsitsipas", "GRE"), ("Ben Shelton", "USA"),
+            ("Tommy Paul", "USA"), ("Jack Draper", "GBR"), ("Lorenzo Musetti", "ITA"), ("Nicolás Jarry", "CHI"),
+            ("Alejandro Tabilo", "CHI")],
+    "wta": [("Aryna Sabalenka", "BLR"), ("Iga Swiatek", "POL"), ("Coco Gauff", "USA"), ("Elena Rybakina", "KAZ"),
+            ("Jessica Pegula", "USA"), ("Jasmine Paolini", "ITA"), ("Madison Keys", "USA"), ("Mirra Andreeva", "RUS"),
+            ("Qinwen Zheng", "CHN"), ("Emma Navarro", "USA"), ("Amanda Anisimova", "USA"), ("Naomi Osaka", "JPN"),
+            ("Ons Jabeur", "TUN"), ("Marketa Vondrousova", "CZE")],
+}
+
+
+def _nombre_tenis(nombre: str) -> tuple:
+    """«Carlos Alcaraz» -> (apellido grande «Alcaraz», nombre pequeño «Carlos»); «Alex de Minaur» -> («de Minaur», «Alex»)."""
+    p = nombre.split()
+    return (nombre, "") if len(p) < 2 else (" ".join(p[1:]), p[0])
+
+
+def _jugador(pid, nombre, pais, foto=None) -> dict:
+    pais = (pais or "").upper()[:3]
+    if pais in PAISES:
+        c1, c2 = PAISES[pais]
+    else:
+        c1, c2 = _PALETA[int(hashlib.sha1(nombre.encode()).hexdigest(), 16) % len(_PALETA)]
+    ciudad, apodo = _nombre_tenis(nombre)
+    return dict(id=str(pid), nombre=nombre, sigla=_iniciales(nombre), slug=_norm(ciudad)[:18] or "jugador", pais=pais,
+                ciudad=ciudad, apodo=apodo, color=c1, color2=c2, foto=True, externo=True,
+                logo=foto or (URL_FOTO_TENIS.format(id=pid) if str(pid).isdigit() else None),
+                logo_alt=URL_BANDERA.format(pais=pais.lower()) if pais else None)
+
+
+def jugador_manual(nombre: str, pais: str = "") -> dict:
+    """Jugador escrito a mano (sin foto): bandera si das el país (sigla de 3 letras, p. ej. «CHI»), si no, iniciales."""
+    nombre = " ".join(str(nombre).split())
+    if not nombre:
+        raise ValueError("Escribe el nombre del jugador.")
+    return _jugador("m_" + _norm(nombre), nombre, pais)
+
+
+_MEMO_TENIS: dict = {}
+
+
+def jugadores_tenis(tour: str) -> tuple:
+    """({id: jugador}, en_linea) con el ranking de ESPN del circuito («atp» o «wta»); copia en logos_cache/ por 1 día."""
+    t = _MEMO_TENIS.get(tour)
+    if t and time.time() - t[0] < VIGENCIA:
+        return t[1]
+    res = _jugadores_tenis(tour)
+    if res[1]:
+        _MEMO_TENIS[tour] = (time.time(), res)
+    return res
+
+
+def _jugadores_tenis(tour: str) -> tuple:
+    ruta = CACHE_LOGOS / f"tenis_{tour}.json"
+    datos = None
+    try:
+        if ruta.is_file() and time.time() - ruta.stat().st_mtime < 86400:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        datos = None
+    if datos is None:
+        try:
+            import requests
+            r = requests.get(URL_RANKING.format(tour=tour), params={"limit": 200}, timeout=8,
+                             headers={"User-Agent": "Mozilla/5.0 (banner-vs)"})
+            r.raise_for_status()
+            datos = r.json()
+            try:
+                CACHE_LOGOS.mkdir(exist_ok=True)
+                ruta.write_text(json.dumps(datos), encoding="utf-8")
+            except OSError:
+                pass
+        except Exception:  # noqa: BLE001
+            try:
+                datos = json.loads(ruta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                datos = None
+    out, vistos = [], set()
+
+    def recorrer(x):
+        if isinstance(x, dict):
+            a = x.get("athlete")
+            if isinstance(a, dict) and a.get("id"):
+                yield x, a
+            for v in x.values():
+                yield from recorrer(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from recorrer(v)
+
+    try:
+        for fila, a in recorrer(datos):
+            pid = str(a["id"])
+            nombre = a.get("displayName") or a.get("fullName") or a.get("shortName")
+            if not nombre or pid in vistos:
+                continue
+            vistos.add(pid)
+            flag = a.get("flag") or {}
+            href = flag.get("href") if isinstance(flag, dict) else None
+            m = re.search(r"/([a-z]{2,3})\.png", href or "")
+            pais = m.group(1) if m else ""
+            foto = a.get("headshot", {}).get("href") if isinstance(a.get("headshot"), dict) else None
+            rk = fila.get("current") if isinstance(fila.get("current"), int) else 10 ** 6
+            out.append((rk, _jugador(pid, nombre, pais, foto)))
+    except (TypeError, KeyError, AttributeError):
+        out = []
+    if not out:
+        return {j["id"]: j for j in (_jugador(f"r_{tour}_{i}", n, c) for i, (n, c) in enumerate(RESPALDO_TENIS[tour]))}, False
+    out.sort(key=lambda t: t[0])
+    return {j["id"]: j for _, j in out}, True
+
+
+def jugador_tenis(tour: str, id_jugador) -> dict:
+    """Diccionario listo para banner() de un jugador del ranking ATP/WTA de ESPN. KeyError si no está en el ranking."""
+    return jugadores_tenis(tour)[0][str(id_jugador)]
+
+
 # ---------------------------------------------------------------- logos
 def _abrir(datos: bytes):
     try:
@@ -338,10 +481,16 @@ def _logo(eq: dict, escudo=None):
             url = None
     if url is None and eq.get("nba"):
         url = URL_LOGO.format(sigla=eq["sigla"].lower())
-    if not url:
-        return None
-    datos = _descargar(url)
-    return _abrir(datos) if datos else None
+    for u in (url, eq.get("logo_alt")):                  # tenis: foto del jugador y, si no baja, su bandera
+        if not u:
+            continue
+        datos = _descargar(u)
+        im = _abrir(datos) if datos else None
+        if im is not None:
+            if eq.get("foto"):
+                im.info["foto"] = True                   # se dibuja a pantalla completa dentro del círculo
+            return im
+    return None
 
 
 def logos_ok(a, b, escudo=None) -> tuple:
@@ -438,7 +587,19 @@ def _insignia(lz, cx, cy, r, color, logo, sigla):
     lz.pegar(sh.filter(ImageFilter.GaussianBlur(r * .28 * s)))
     mascara = lz.vacia("L", 0)
     ImageDraw.Draw(mascara).ellipse([x0, y0, x1, y1], fill=255)
-    if logo is not None:
+    if logo is not None and logo.info.get("foto"):       # foto o bandera: recortada en el círculo, sobre el color del jugador
+        n = max(2, int(2 * r * s))
+        lado = min(logo.size)
+        x0c = (logo.width - lado) // 2
+        cuadro = logo.crop((x0c, 0, x0c + lado, lado)).resize((n, n), Image.LANCZOS)
+        base = ImageOps.colorize(Image.linear_gradient("L").resize((n, n)), color, _mezcla(color, (0, 0, 0), 0.55)).convert("RGBA")
+        base.alpha_composite(cuadro)
+        cir = lz.vacia()
+        cir.paste(base, (int(x0), int(y0)))
+        sin = lz.vacia()
+        sin.paste(cir, (0, 0), mascara)
+        lz.pegar(sin)
+    elif logo is not None:
         placa = lz.vacia()
         placa.paste(Image.new("RGBA", lz.img.size, (240, 243, 251, 255)), (0, 0), mascara)
         lz.pegar(placa)
@@ -642,6 +803,29 @@ def _lado_futbol(st, col, key, lado, titulo, liga_def, id_def):
     return equipos[tid], liga, en_linea
 
 
+def _lado_tenis(st, col, key, lado, titulo, tour_def, id_def):
+    """Circuito + jugador de un lado del banner de tenis (o un nombre escrito a mano). Devuelve (jugador, tour, en_linea) o None."""
+    ss = st.session_state
+    kt, kj, kn, kp = f"{key}_t{lado}_tour", f"{key}_t{lado}_jug", f"{key}_t{lado}_nom", f"{key}_t{lado}_pais"
+    ss.setdefault(kt, tour_def)
+    tour = col.radio(f"Circuito ({titulo})", list(TOURS), format_func=TOURS.get, horizontal=True, key=kt)
+    jugadores, en_linea = jugadores_tenis(tour)
+    OTRO = "__otro__"
+    opciones = list(jugadores) + [OTRO]
+    if ss.get(kj) not in opciones:
+        ss[kj] = id_def if id_def in jugadores else opciones[0]
+    sel = col.selectbox(f"Jugador {titulo}", opciones, key=kj,
+                        format_func=lambda i: "✍️ Escribir otro jugador…" if i == OTRO else jugadores[i]["nombre"])
+    if sel != OTRO:
+        return jugadores[sel], tour, en_linea
+    n1, n2 = col.columns([3, 1])
+    nombre = n1.text_input("Nombre del jugador", key=kn, max_chars=30, placeholder="Nombre Apellido")
+    pais = n2.text_input("País", key=kp, max_chars=3, placeholder="CHI", help="Sigla de 3 letras: pone su bandera. Vacío = iniciales.")
+    if not nombre.strip():
+        return None
+    return jugador_manual(nombre, pais), tour, en_linea
+
+
 def pagina(escudo=None, key="bvs") -> None:
     """Página completa del generador: eliges deporte, equipos y formato, ves la vista previa y descargas el PNG listo para publicar."""
     import streamlit as st
@@ -653,8 +837,9 @@ def pagina(escudo=None, key="bvs") -> None:
 
     st.title("🎬 Generador de banners")
     st.caption("Elige el deporte, los dos equipos y el formato: se genera la imagen con los logos oficiales, lista para TikTok, Reels o Instagram.")
-    deporte = st.radio("Deporte", ["🏀 NBA", "⚽ Fútbol"], horizontal=True, key=f"{key}_dep")
-    futbol = deporte.endswith("Fútbol")
+    deporte = st.radio("Deporte", ["🏀 NBA", "⚽ Fútbol", "🎾 Tenis"], horizontal=True, key=f"{key}_dep")
+    tenis = deporte.endswith("Tenis")
+    futbol = deporte.endswith("Fútbol") or tenis          # «futbol» = equipos externos (diccionarios); tenis los arma distinto
 
     c1, cx, c2 = st.columns([5, 1.2, 5])
     if not futbol:
@@ -670,6 +855,35 @@ def pagina(escudo=None, key="bvs") -> None:
         b = c2.selectbox("Equipo B (abajo / derecha)", siglas, format_func=etq, key=f"{key}_b")
         a_id, b_id, sub_def, sub_key = a, b, "NBA", f"{key}_sub_nba"
         en_linea = True
+    elif tenis:
+        def _intercambiar_t():
+            for suf in ("tour", "jug", "nom", "pais"):
+                ss[f"{key}_ta_{suf}"], ss[f"{key}_tb_{suf}"] = ss.get(f"{key}_tb_{suf}"), ss.get(f"{key}_ta_{suf}")
+
+        with st.spinner("Cargando jugadores…"):
+            ra = _lado_tenis(st, c1, key, "a", "A (arriba / izquierda)", "atp", "")
+            rb = _lado_tenis(st, c2, key, "b", "B (abajo / derecha)", "atp", "")
+        cx.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+        cx.button("⇄", on_click=_intercambiar_t, help="Intercambiar jugadores", key=f"{key}_sw_t", use_container_width=True)
+        if ra is None or rb is None:
+            st.info("Escribe el nombre del jugador para generar el banner.")
+            return
+        (a, tour_a, on_a), (b, tour_b, on_b) = ra, rb
+        en_linea = on_a and on_b
+        if not en_linea:
+            st.caption("⚠️ No se pudo leer el ranking de ESPN (sin conexión): se muestran algunos jugadores destacados, sin foto. "
+                       "Con «Escribir otro jugador…» puedes poner a cualquiera.")
+        if st.button("🔄 Actualizar jugadores", key=f"{key}_upd_t", help="Vuelve a pedir a ESPN el ranking."):
+            _MEMO_TENIS.clear()
+            try:
+                for f in CACHE_LOGOS.glob("tenis_*.json"):
+                    f.unlink()
+            except OSError:
+                pass
+            st.rerun()
+        a_id, b_id = a["id"], b["id"]
+        sub_def = TOURS[tour_a].split()[0] if tour_a == tour_b else ""
+        sub_key = f"{key}_sub_t_{tour_a}_{tour_b}"
     else:
         def _intercambiar_f():
             for suf in ("liga", "eq"):
@@ -696,7 +910,7 @@ def pagina(escudo=None, key="bvs") -> None:
     etiqueta = c3.text_input("Etiqueta superior (vacío = sin etiqueta)", "HOY", max_chars=18, key=f"{key}_etq",
                              help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS, FINAL.")
     subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", sub_def, max_chars=30, key=sub_key,
-                              help="Por ejemplo: NBA · 9:30 PM, LALIGA, CHAMPIONS LEAGUE.")
+                              help="Por ejemplo: NBA · 9:30 PM, LALIGA, ATP · ROLAND GARROS.")
     if a_id == b_id:
         st.warning("Elige dos equipos distintos.")
         return
@@ -713,8 +927,8 @@ def pagina(escudo=None, key="bvs") -> None:
     izq, der, _ = st.columns([2, 3, 2]) if formato == "tiktok" else (None, st.container(), None)
     (der if formato == "tiktok" else st).image(png, use_container_width=(formato != "tiktok"))
     suf = f"{w * 2}x{h * 2}" if formato == "banner" else f"{w}x{h}"
-    ida = a["sigla"] if futbol else a
-    idb = b["sigla"] if futbol else b
+    ida = a.get("slug") or a["sigla"] if futbol else a
+    idb = b.get("slug") or b["sigla"] if futbol else b
     st.download_button(f"⬇️ Descargar PNG ({suf})", png, file_name=f"{ida}_vs_{idb}_{formato}.png", mime="image/png",
                        type="primary", key=f"{key}_dl")
 

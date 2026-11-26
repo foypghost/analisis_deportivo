@@ -48,7 +48,7 @@ for _nombre, _desc in DESCRIPCIONES.items():
     SECCIONES[_nombre] = _desc
     if _nombre == FUTBOL:
         SECCIONES[TENIS] = "Líneas de jugadores ATP y WTA: games, sets, tie-breaks, rachas y cara a cara."
-        SECCIONES[BANNERS] = "Genera banners VS de NBA y fútbol con logos oficiales para TikTok, Reels e Instagram."
+        SECCIONES[BANNERS] = "Genera banners VS de NBA, fútbol y tenis con logos y fotos oficiales para TikTok, Reels e Instagram."
         SECCIONES[FONDOS] = "Fondos verticales 736 × 1298 de NBA, tenis, fútbol y hockey con los colores de los equipos."
 
 
