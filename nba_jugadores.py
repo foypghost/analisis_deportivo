@@ -2188,12 +2188,6 @@ def render():
                 if st.session_state.get(clave_vs, "") not in opciones_rival:
                     st.session_state[clave_vs] = ""
                 rival_sel = st.session_state.get(clave_vs, "")
-                if rival_sel and rival_sel != eq:   # banner «equipo del jugador vs rival elegido» con los escudos oficiales
-                    try:
-                        import banner_vs
-                        banner_vs.render(eq, rival_sel, etiqueta="CARA A CARA", subtitulo="NBA", escudo=_url_escudo_nba)
-                    except Exception:  # noqa: BLE001  (el banner nunca debe romper la página)
-                        pass
                 hist_vs = _solo_contra([hist], rival_sel)[0]     # solo partidos contra ese equipo (o todos)
                 buscador = lambda idx=idx, o=opciones_rival: _buscador_linea(por_id, elegidos, idx, o)
                 ultimos = list(reversed(hist_vs[:20]))       # del más antiguo al más reciente (izquierda → derecha)
