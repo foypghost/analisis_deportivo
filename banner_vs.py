@@ -15,6 +15,9 @@ Uso
     png = banner_vs.banner("CHA", "CHI", formato="tiktok")   # bytes PNG
     python banner_vs.py CHA CHI tiktok                   # desde la terminal
 
+Fútbol: pagina() trae también un generador de fútbol (clubes y selecciones de ESPN, con escudo y colores). Desde código:
+    banner_vs.banner(banner_vs.equipo_futbol("esp.1", "86"), banner_vs.equipo_futbol("esp.1", "83"), subtitulo="LALIGA")
+
 Equipos: sigla («CHA»), apodo («Lakers») o nombre completo («Chicago Bulls»). Para otras ligas, un diccionario:
     {"nombre": "Colo-Colo", "logo": "https://…/escudo.png", "color": "#111111", "color2": "#ffffff"}
 Si tu app ya tiene una función sigla → URL de escudo, pásala con escudo=… y se usará en lugar de la de ESPN.
@@ -24,7 +27,9 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
+import time
 import sys
 import unicodedata
 from functools import lru_cache
@@ -123,7 +128,7 @@ def equipo(x) -> dict:
     if isinstance(x, dict):
         sig = str(x.get("sigla") or "").upper()
         sig = ALIAS.get(sig, sig)
-        base = NBA.get(sig)
+        base = None if x.get("futbol") else NBA.get(sig)   # fútbol: «CHI» o «MIA» no son equipos de la NBA
         nombre = str(x.get("nombre") or "").strip()
         ciudad = x.get("ciudad") or (base[0] if base else nombre)
         apodo = x.get("apodo") if x.get("apodo") is not None else (base[1] if base else "")
@@ -144,6 +149,106 @@ def equipo(x) -> dict:
     if len(cand) > 1:
         raise ValueError(f"«{s}» es ambiguo ({', '.join(cand)}): usa la sigla.")
     raise ValueError(f"No reconozco el equipo «{s}». Usa la sigla (CHA), el nombre (Charlotte Hornets) o un diccionario.")
+
+
+# ---------------------------------------------------------------- fútbol (datos de ESPN)
+URL_LIGA = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams"
+URL_ESCUDO_FUTBOL = "https://a.espncdn.com/i/teamlogos/soccer/500/{id}.png"
+LIGAS = {
+    "esp.1": "LaLiga", "eng.1": "Premier League", "ita.1": "Serie A", "ger.1": "Bundesliga", "fra.1": "Ligue 1",
+    "uefa.champions": "Champions League", "por.1": "Liga Portugal", "ned.1": "Eredivisie",
+    "chi.1": "Primera División de Chile", "arg.1": "Liga Profesional Argentina", "bra.1": "Brasileirão",
+    "col.1": "Liga BetPlay", "mex.1": "Liga MX", "usa.1": "MLS", "conmebol.libertadores": "Copa Libertadores",
+    "fifa.world": "Selecciones (Mundial)",
+}
+# Respaldo sin conexión: id de ESPN -> (nombre, abreviatura, color, color2). Si un id no baja, sale la insignia con iniciales.
+RESPALDO = {
+    "86": ("Real Madrid", "RMA", "#FFFFFF", "#00529F"), "83": ("Barcelona", "BAR", "#A50044", "#004D98"),
+    "1068": ("Atlético Madrid", "ATM", "#CB3524", "#272E61"), "360": ("Manchester United", "MAN", "#DA291C", "#FBE122"),
+    "382": ("Manchester City", "MCI", "#6CABDD", "#1C2C5B"), "364": ("Liverpool", "LIV", "#C8102E", "#00B2A9"),
+    "359": ("Arsenal", "ARS", "#EF0107", "#063672"), "363": ("Chelsea", "CHE", "#034694", "#DBA111"),
+    "367": ("Tottenham Hotspur", "TOT", "#132257", "#FFFFFF"), "132": ("Bayern Munich", "BAY", "#DC052D", "#0066B2"),
+    "124": ("Borussia Dortmund", "BVB", "#FDE100", "#000000"), "160": ("Paris Saint-Germain", "PSG", "#004170", "#DA291C"),
+    "111": ("Juventus", "JUV", "#000000", "#FFFFFF"), "110": ("Inter Milan", "INT", "#0068A8", "#000000"),
+    "103": ("AC Milan", "MIL", "#FB090B", "#000000"), "114": ("Napoli", "NAP", "#12A0D7", "#003C82"),
+    "1929": ("Benfica", "BEN", "#E20E0E", "#FFFFFF"), "437": ("Porto", "POR", "#003A7D", "#FFFFFF"),
+    "139": ("Ajax", "AJA", "#D2122E", "#FFFFFF"), "5": ("Boca Juniors", "BOC", "#0A3A7C", "#F4C300"),
+    "16": ("River Plate", "RIV", "#E30613", "#FFFFFF"), "819": ("Flamengo", "FLA", "#C3281C", "#000000"),
+}
+
+
+def _limpiar_color(c, defecto):
+    c = str(c or "").lstrip("#")
+    return "#" + c if re.fullmatch(r"[0-9a-fA-F]{6}", c) else defecto
+
+
+def _partir_nombre(nombre: str) -> tuple:
+    """«Real Madrid» -> («Real», «Madrid»); «FC Barcelona» -> («Barcelona», «»): el último término va en la segunda línea."""
+    n = re.sub(r"^(FC|AFC|CF|SC)\s+|\s+(FC|AFC|CF|SC)$", "", nombre.strip()).strip() or nombre.strip()
+    p = n.split()
+    return (n, "") if len(p) < 2 else (" ".join(p[:-1]), p[-1])
+
+
+def _equipo_de_espn(tid, nombre, abrev, color, color2, logo) -> dict:
+    c1, c2 = _limpiar_color(color, "#4F46E5"), _limpiar_color(color2, "#1E1B4B")
+    if _lum(_hex(c1)) > 0.85 and _lum(_hex(c2)) < 0.85:   # un escudo blanco como color principal da un fondo lavado: se usa el secundario
+        c1, c2 = c2, c1
+    ciudad, apodo = _partir_nombre(nombre)
+    return dict(id=str(tid), nombre=nombre, sigla=str(abrev or _iniciales(nombre)).upper(), ciudad=ciudad, apodo=apodo,
+                color=c1, color2=c2, logo=logo or URL_ESCUDO_FUTBOL.format(id=tid), futbol=True)
+
+
+def _respaldo() -> dict:
+    return {i: _equipo_de_espn(i, n, ab, c1, c2, None) for i, (n, ab, c1, c2) in sorted(RESPALDO.items(), key=lambda kv: kv[1][0])}
+
+
+@lru_cache(maxsize=32)
+def equipos_futbol(liga: str) -> tuple:
+    """({id: equipo}, en_linea). Lee los equipos de la liga desde ESPN (copia en logos_cache/ por 7 días); sin conexión, un respaldo."""
+    ruta = CACHE_LOGOS / f"liga_{_norm(liga)}.json"
+    datos = None
+    try:
+        if ruta.is_file() and time.time() - ruta.stat().st_mtime < 7 * 86400:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        datos = None
+    if datos is None:
+        try:
+            import requests
+            r = requests.get(URL_LIGA.format(liga=liga), params={"limit": 100}, timeout=8,
+                             headers={"User-Agent": "Mozilla/5.0 (banner-vs)"})
+            r.raise_for_status()
+            datos = r.json()
+            try:
+                CACHE_LOGOS.mkdir(exist_ok=True)
+                ruta.write_text(json.dumps(datos), encoding="utf-8")
+            except OSError:
+                pass
+        except Exception:  # noqa: BLE001
+            try:                                          # copia vieja antes que nada
+                datos = json.loads(ruta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                datos = None
+    out = {}
+    try:
+        for sp in datos["sports"]:
+            for lg in sp["leagues"]:
+                for t in lg["teams"]:
+                    t = t["team"]
+                    logos = t.get("logos") or []
+                    out[str(t["id"])] = _equipo_de_espn(t["id"], t.get("displayName") or t.get("name"), t.get("abbreviation"),
+                                                        t.get("color"), t.get("alternateColor"),
+                                                        logos[0].get("href") if logos else None)
+    except (TypeError, KeyError):
+        out = {}
+    if not out:
+        return _respaldo(), False
+    return dict(sorted(out.items(), key=lambda kv: _norm(kv[1]["nombre"]))), True
+
+
+def equipo_futbol(liga: str, id_equipo) -> dict:
+    """Diccionario listo para banner() de un club o selección de ESPN (ver LIGAS). KeyError si el id no está en esa liga."""
+    return equipos_futbol(liga)[0][str(id_equipo)]
 
 
 # ---------------------------------------------------------------- logos
@@ -487,51 +592,89 @@ def render(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", ancho=736, escudo=
         st.error(str(e))
 
 
+def _lado_futbol(st, col, key, lado, titulo, liga_def, id_def):
+    """Liga + equipo de un lado del banner de fútbol. Devuelve (equipo, liga, en_linea)."""
+    ss = st.session_state
+    kl, kt = f"{key}_f{lado}_liga", f"{key}_f{lado}_eq"
+    ss.setdefault(kl, liga_def)
+    liga = col.selectbox(f"Liga o torneo ({titulo})", list(LIGAS), format_func=LIGAS.get, key=kl)
+    equipos, en_linea = equipos_futbol(liga)
+    if ss.get(kt) not in equipos:                          # al cambiar de liga, el equipo anterior ya no existe
+        ss[kt] = id_def if id_def in equipos else next(iter(equipos))
+    tid = col.selectbox(f"Equipo {titulo}", list(equipos), format_func=lambda i: equipos[i]["nombre"], key=kt)
+    return equipos[tid], liga, en_linea
+
+
 def pagina(escudo=None, key="bvs") -> None:
-    """Página completa del generador: eliges equipos y formato, ves la vista previa y descargas el PNG listo para publicar."""
+    """Página completa del generador: eliges deporte, equipos y formato, ves la vista previa y descargas el PNG listo para publicar."""
     import streamlit as st
+    ss = st.session_state
     siglas = sorted(NBA, key=lambda s: NBA[s][0] + NBA[s][1])
 
     def etq(s):
         return f"{NBA[s][0]} {NBA[s][1]} ({s})"
 
     st.title("🎬 Generador de banners")
-    st.caption("Elige los dos equipos y el formato: se genera la imagen con los logos oficiales, lista para TikTok, Reels o Instagram.")
-    ss = st.session_state
-    ss.setdefault(f"{key}_a", "CHA")
-    ss.setdefault(f"{key}_b", "CHI")
-
-    def _intercambiar():
-        ss[f"{key}_a"], ss[f"{key}_b"] = ss[f"{key}_b"], ss[f"{key}_a"]
+    st.caption("Elige el deporte, los dos equipos y el formato: se genera la imagen con los logos oficiales, lista para TikTok, Reels o Instagram.")
+    deporte = st.radio("Deporte", ["🏀 NBA", "⚽ Fútbol"], horizontal=True, key=f"{key}_dep")
+    futbol = deporte.endswith("Fútbol")
 
     c1, cx, c2 = st.columns([5, 1.2, 5])
-    a = c1.selectbox("Equipo A (arriba / izquierda)", siglas, format_func=etq, key=f"{key}_a")
-    cx.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
-    cx.button("⇄", on_click=_intercambiar, help="Intercambiar equipos", key=f"{key}_sw", use_container_width=True)
-    b = c2.selectbox("Equipo B (abajo / derecha)", siglas, format_func=etq, key=f"{key}_b")
+    if not futbol:
+        ss.setdefault(f"{key}_a", "CHA")
+        ss.setdefault(f"{key}_b", "CHI")
+
+        def _intercambiar():
+            ss[f"{key}_a"], ss[f"{key}_b"] = ss[f"{key}_b"], ss[f"{key}_a"]
+
+        a = c1.selectbox("Equipo A (arriba / izquierda)", siglas, format_func=etq, key=f"{key}_a")
+        cx.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+        cx.button("⇄", on_click=_intercambiar, help="Intercambiar equipos", key=f"{key}_sw", use_container_width=True)
+        b = c2.selectbox("Equipo B (abajo / derecha)", siglas, format_func=etq, key=f"{key}_b")
+        a_id, b_id, sub_def, sub_key = a, b, "NBA", f"{key}_sub_nba"
+        en_linea = True
+    else:
+        def _intercambiar_f():
+            for suf in ("liga", "eq"):
+                ss[f"{key}_fa_{suf}"], ss[f"{key}_fb_{suf}"] = ss[f"{key}_fb_{suf}"], ss[f"{key}_fa_{suf}"]
+
+        with st.spinner("Cargando equipos…"):
+            a, liga_a, on_a = _lado_futbol(st, c1, key, "a", "A (arriba / izquierda)", "esp.1", "86")
+            b, liga_b, on_b = _lado_futbol(st, c2, key, "b", "B (abajo / derecha)", "esp.1", "83")
+        cx.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+        cx.button("⇄", on_click=_intercambiar_f, help="Intercambiar equipos", key=f"{key}_sw_f", use_container_width=True)
+        en_linea = on_a and on_b
+        if not en_linea:
+            st.caption("⚠️ No se pudo leer la lista de equipos de ESPN (sin conexión): se muestran algunos clubes destacados.")
+        a_id, b_id = (liga_a, a["id"]), (liga_b, b["id"])
+        sub_def = LIGAS[liga_a] if liga_a == liga_b else ""
+        sub_key = f"{key}_sub_f_{liga_a}_{liga_b}"
 
     formato = st.radio("Formato", list(FORMATOS), format_func=FORMATOS.get, horizontal=True, key=f"{key}_fmt")
     c3, c4 = st.columns(2)
     etiqueta = c3.text_input("Etiqueta superior (vacío = sin etiqueta)", "HOY", max_chars=18, key=f"{key}_etq",
-                             help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS.")
-    subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", "NBA", max_chars=30, key=f"{key}_sub",
-                              help="Por ejemplo: NBA · 9:30 PM.")
-    if a == b:
+                             help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS, FINAL.")
+    subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", sub_def, max_chars=30, key=sub_key,
+                              help="Por ejemplo: NBA · 9:30 PM, LALIGA, CHAMPIONS LEAGUE.")
+    if a_id == b_id:
         st.warning("Elige dos equipos distintos.")
         return
 
     with st.spinner("Generando la imagen…"):
-        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=escudo)
-        oka, okb = logos_ok(a, b, escudo)
+        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo)
+        oka, okb = logos_ok(a, b, None if futbol else escudo)
     if not (oka and okb):
-        faltan = " y ".join(x for x, ok in ((a, oka), (b, okb)) if not ok)
+        nom = (lambda e: e["nombre"]) if futbol else (lambda e: e["sigla"])
+        faltan = " y ".join(nom(equipo(x)) for x, ok in ((a, oka), (b, okb)) if not ok)
         st.caption(f"⚠️ No se pudo descargar el logo de {faltan}: se dibujó una insignia con sus iniciales. "
                    "Revisa la conexión y vuelve a elegir el equipo.")
     w, h = TAMANOS[formato]
     izq, der, _ = st.columns([2, 3, 2]) if formato == "tiktok" else (None, st.container(), None)
     (der if formato == "tiktok" else st).image(png, use_container_width=(formato != "tiktok"))
     suf = f"{w * 2}x{h * 2}" if formato == "banner" else f"{w}x{h}"
-    st.download_button(f"⬇️ Descargar PNG ({suf})", png, file_name=f"{a}_vs_{b}_{formato}.png", mime="image/png",
+    ida = a["sigla"] if futbol else a
+    idb = b["sigla"] if futbol else b
+    st.download_button(f"⬇️ Descargar PNG ({suf})", png, file_name=f"{ida}_vs_{idb}_{formato}.png", mime="image/png",
                        type="primary", key=f"{key}_dl")
 
 
