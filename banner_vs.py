@@ -155,10 +155,24 @@ def equipo(x) -> dict:
 URL_LIGA = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams"
 URL_ESCUDO_FUTBOL = "https://a.espncdn.com/i/teamlogos/soccer/500/{id}.png"
 LIGAS = {
+    # Torneos de clubes de Europa (se actualizan solos con los equipos de la temporada en curso)
+    "uefa.champions": "Champions League", "uefa.europa": "Europa League", "uefa.europa.conf": "Conference League",
+    # Grandes ligas
     "esp.1": "LaLiga", "eng.1": "Premier League", "ita.1": "Serie A", "ger.1": "Bundesliga", "fra.1": "Ligue 1",
-    "uefa.champions": "Champions League", "por.1": "Liga Portugal", "ned.1": "Eredivisie",
+    # Otras ligas de Europa
+    "por.1": "Liga Portugal", "ned.1": "Eredivisie", "bel.1": "Liga de Bélgica", "sco.1": "Premiership de Escocia",
+    "tur.1": "Süper Lig (Turquía)", "gre.1": "Superliga de Grecia", "aut.1": "Bundesliga de Austria",
+    "den.1": "Superliga de Dinamarca", "swe.1": "Allsvenskan (Suecia)", "nor.1": "Eliteserien (Noruega)",
+    "eng.2": "Championship (Inglaterra)", "esp.2": "LaLiga 2", "ita.2": "Serie B", "ger.2": "2. Bundesliga", "fra.2": "Ligue 2",
+    # América
     "chi.1": "Primera División de Chile", "arg.1": "Liga Profesional Argentina", "bra.1": "Brasileirão",
-    "col.1": "Liga BetPlay", "mex.1": "Liga MX", "usa.1": "MLS", "conmebol.libertadores": "Copa Libertadores",
+    "col.1": "Liga BetPlay (Colombia)", "uru.1": "Primera de Uruguay", "ecu.1": "LigaPro (Ecuador)",
+    "par.1": "Primera de Paraguay", "per.1": "Liga 1 (Perú)", "bol.1": "Primera de Bolivia", "ven.1": "Liga FUTVE (Venezuela)",
+    "mex.1": "Liga MX", "usa.1": "MLS",
+    "conmebol.libertadores": "Copa Libertadores", "conmebol.sudamericana": "Copa Sudamericana",
+    "concacaf.champions": "Concacaf Champions Cup",
+    # Resto del mundo y selecciones
+    "sau.1": "Saudi Pro League", "jpn.1": "J1 League (Japón)", "aus.1": "A-League (Australia)",
     "fifa.world": "Selecciones (Mundial)",
 }
 # Respaldo sin conexión: id de ESPN -> (nombre, abreviatura, color, color2). Si un id no baja, sale la insignia con iniciales.
@@ -202,13 +216,36 @@ def _respaldo() -> dict:
     return {i: _equipo_de_espn(i, n, ab, c1, c2, None) for i, (n, ab, c1, c2) in sorted(RESPALDO.items(), key=lambda kv: kv[1][0])}
 
 
-@lru_cache(maxsize=32)
+_MEMO_LIGAS: dict = {}
+VIGENCIA = 6 * 3600          # en memoria: 6 h. En disco: 1 día. Pasado ese tiempo se vuelve a pedir a ESPN (plantillas de la temporada)
+
+
+def actualizar_equipos() -> None:
+    """Olvida las listas guardadas (memoria y logos_cache/liga_*.json): la próxima vez se piden de nuevo a ESPN."""
+    _MEMO_LIGAS.clear()
+    try:
+        for f in CACHE_LOGOS.glob("liga_*.json"):
+            f.unlink()
+    except OSError:
+        pass
+
+
 def equipos_futbol(liga: str) -> tuple:
-    """({id: equipo}, en_linea). Lee los equipos de la liga desde ESPN (copia en logos_cache/ por 7 días); sin conexión, un respaldo."""
+    """({id: equipo}, en_linea). Equipos de la liga desde ESPN (copia por 1 día en logos_cache/); sin conexión, un respaldo."""
+    t = _MEMO_LIGAS.get(liga)
+    if t and time.time() - t[0] < VIGENCIA:
+        return t[1]
+    res = _equipos_futbol(liga)
+    if res[1]:
+        _MEMO_LIGAS[liga] = (time.time(), res)
+    return res
+
+
+def _equipos_futbol(liga: str) -> tuple:
     ruta = CACHE_LOGOS / f"liga_{_norm(liga)}.json"
     datos = None
     try:
-        if ruta.is_file() and time.time() - ruta.stat().st_mtime < 7 * 86400:
+        if ruta.is_file() and time.time() - ruta.stat().st_mtime < 86400:
             datos = json.loads(ruta.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         datos = None
@@ -645,7 +682,11 @@ def pagina(escudo=None, key="bvs") -> None:
         cx.button("⇄", on_click=_intercambiar_f, help="Intercambiar equipos", key=f"{key}_sw_f", use_container_width=True)
         en_linea = on_a and on_b
         if not en_linea:
-            st.caption("⚠️ No se pudo leer la lista de equipos de ESPN (sin conexión): se muestran algunos clubes destacados.")
+            st.caption("⚠️ No se pudo leer la lista de equipos de esa liga desde ESPN (sin conexión, o ESPN no la tiene): "
+                       "se muestran algunos clubes destacados.")
+        if st.button("🔄 Actualizar equipos", key=f"{key}_upd", help="Vuelve a pedir a ESPN las plantillas de equipos de la temporada."):
+            actualizar_equipos()
+            st.rerun()
         a_id, b_id = (liga_a, a["id"]), (liga_b, b["id"])
         sub_def = LIGAS[liga_a] if liga_a == liga_b else ""
         sub_key = f"{key}_sub_f_{liga_a}_{liga_b}"
