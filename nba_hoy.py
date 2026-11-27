@@ -318,10 +318,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px.pm .px-eq.vis b{color:#312e81}
 .px-cen{display:flex;flex-direction:column;align-items:center;gap:6px}
 .px-cu{flex:none;display:flex;align-items:center}
-.px.pm .px-eq.loc .px-cu{margin-right:10px}
-.px.pm .px-eq.vis .px-cu{margin-left:10px}
-.px-cu .pr-ml strong{font-size:.9rem}
-@media (max-width:560px){.px.pm{gap:8px}.px.pm .px-eq{gap:8px}.px-cu{margin:0 !important}.px-cu .pr-ml small{display:none}.px-cu .pr-ml strong{padding:5px 9px}}
+.px.pm .px-eq.loc .px-cu{margin-right:14px}
+.px.pm .px-eq.vis .px-cu{margin-left:14px}
+.px-cq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:68px;padding:8px 14px 9px;
+  border-radius:16px;background:linear-gradient(180deg,#fff,#f5f7ff);border:1px solid #dbe3f5;line-height:1;
+  box-shadow:0 1px 2px rgba(49,46,129,.06),0 8px 18px -10px rgba(49,46,129,.30)}
+.px-cq small{margin:0;font-size:.54rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#8b93b8;padding-left:.2em}
+.px-cq strong{font-size:1.18rem;font-weight:800;letter-spacing:.01em;color:#312e81;font-variant-numeric:tabular-nums}
+.px-cq.fav{background:linear-gradient(135deg,#4f46e5,#4338ca);border-color:#4338ca;
+  box-shadow:0 2px 4px rgba(67,56,202,.25),0 10px 22px -10px rgba(67,56,202,.65)}
+.px-cq.fav small{color:#c7d2fe}.px-cq.fav strong{color:#fff}
+@media (max-width:560px){.px.pm{gap:8px}.px.pm .px-eq{gap:8px}.px-cu{margin:0 !important}.px-cq{min-width:0;padding:6px 9px;border-radius:12px}.px-cq small{display:none}.px-cq strong{font-size:.95rem}}
 .px.pm .px-at{margin:0}
 .px.pm .px-hora{margin:0;padding:3px 12px;font-size:.76rem;border-radius:99px}
 .px-at{flex:none;margin:0 6px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
@@ -3924,15 +3931,16 @@ def _html_pron(j, pr, logos=None) -> str:
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
-def _pill_cuota(cuota) -> str:
-    """Píldora «CUOTA 1.65» (cuota de las casas para que gane el equipo); '' si no hay."""
+def _pill_cuota(cuota, fav=False) -> str:
+    """Ficha «CUOTA 1.65» de las casas para que gane el equipo ('fav' = la cuota más baja, el favorito); '' si no hay."""
     try:
-        return f'<span class="pr-ml"><small>Cuota</small><strong>{float(cuota):.2f}</strong></span>' if cuota else ""
+        return (f'<div class="px-cq{" fav" if fav else ""}"><small>Cuota</small><strong>{float(cuota):.2f}</strong></div>'
+                if cuota else "")
     except (TypeError, ValueError):
         return ""
 
 
-def _eq_prox(eq, logos, rol, clase="", cuota=None):
+def _eq_prox(eq, logos, rol, clase="", cuota=None, fav=False):
     """Escudo + sigla + «LOCAL»/«VISITA» de un equipo de la lista de próximos partidos."""
     ab = eq.get("abrev") or eq["nombre"][:3].upper()
     logo = str(logos.get(str(eq["id"]), ""))
@@ -3940,7 +3948,7 @@ def _eq_prox(eq, logos, rol, clase="", cuota=None):
         img = f'<div class="px-lg"><img src="{_e(logo)}" alt=""></div>'
     else:
         img = f'<div class="px-ab">{_e(ab)}</div>'
-    cu = f'<div class="px-cu">{_pill_cuota(cuota)}</div>' if _pill_cuota(cuota) else ""
+    cu = f'<div class="px-cu">{_pill_cuota(cuota, fav)}</div>' if _pill_cuota(cuota, fav) else ""
     return f'<div class="px-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(ab)}</b><small>{rol}</small></span>{cu}</div>'
 
 
@@ -3948,9 +3956,14 @@ def _html_cab_prox(j, logos, pr, hora) -> str:
     """Fila de arriba de la tarjeta: solo el enfrentamiento, con escudos a cada lado, «vs» y la hora al centro."""
     L, V = j["local"], j["visita"]
     ml = ((j.get("cuotas") or {}).get("ml")) or {}
-    return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc", ml.get("local"))}'
+    cl, cv = ml.get("local"), ml.get("visita")
+    try:
+        fav_l, fav_v = (float(cl) < float(cv)), (float(cv) < float(cl))      # el favorito es quien paga menos
+    except (TypeError, ValueError):
+        fav_l = fav_v = False
+    return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc", cl, fav_l)}'
             f'<div class="px-cen"><span class="px-at">vs</span><span class="px-hora">{hora}</span></div>'
-            f'{_eq_prox(V, logos, "Visita", "vis", ml.get("visita"))}</div>')
+            f'{_eq_prox(V, logos, "Visita", "vis", cv, fav_v)}</div>')
 
 
 def _tono_p(p) -> str:
