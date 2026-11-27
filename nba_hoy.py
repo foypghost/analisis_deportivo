@@ -682,6 +682,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
+.pr-t em .pr-hdx{display:block}
+.pr-t em .pr-hdx>summary{cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
+.pr-t em .pr-hdx>summary::-webkit-details-marker{display:none}
+.pr-t em .pr-hdx>summary i::before{content:"\\25B8";display:inline-block;width:11px;margin-right:2px;font-size:.62rem;color:#d97706;transition:transform .15s}
+.pr-t em .pr-hdx[open]>summary i::before{transform:rotate(90deg)}
+.pr-t em .pr-hdx>summary:hover i{color:#334155}
+.pr-t em .pr-hdd{display:block;margin:1px 0 4px 11px;padding:2px 0 2px 8px;border-left:2px solid #fcd9a0}
+.pr-t em .pr-hf.pr-hs{line-height:1.55;font-size:.62rem}
+.pr-t em .pr-hf.pr-hs i{font-weight:500}
+.pr-t em .pr-hf.pr-hs span{font-weight:700;color:#b91c1c}
 .pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
 .pr-t em .mj-c{display:block;margin-top:8px}
 .pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
@@ -2194,11 +2204,43 @@ def _hist_margenes(fe, team_id, temps, serie, cajas, n=_HIST_N):
                 es_local = c.get("home_id") == tid if c.get("home_id") else g.get("sede") == "home"
                 e = esp if es_local else -esp
                 fav = True if e < 0 else False if e > 0 else None
-            out.append({"m": g["pf"] - g["pc"], "casa": g.get("sede") == "home", "fav": fav})
+            try:
+                f_ = fe._fecha_et(g["fecha"])
+                f_ = f_.isoformat() if f_ else None
+            except Exception:  # noqa: BLE001
+                f_ = None
+            out.append({"m": g["pf"] - g["pc"], "casa": g.get("sede") == "home", "fav": fav,
+                        "fecha": f_, "rival": g.get("rival") or ""})
         return out
     except Exception:  # noqa: BLE001
         log.exception("historial de márgenes falló")
         return []
+
+
+def _cuando(fecha):
+    """«8 nov 2026» a partir de una fecha ISO; «—» si no hay."""
+    try:
+        d = date.fromisoformat(str(fecha)[:10])
+        return f"{d.day} {_MESES[d.month - 1]} {d.year}"
+    except Exception:  # noqa: BLE001
+        return "—"
+
+
+def _res_margen(m):
+    return f"perdió por {abs(m):.0f}" if m < 0 else f"ganó por {m:.0f}" if m > 0 else "empate"
+
+
+def _detalle_hist(hist, falla):
+    """[(fecha · vs/@ rival, resultado)] de los partidos de `hist` (del más antiguo al más reciente) en que `falla(g)`
+    es cierto, del más reciente al más antiguo. Es lo que se despliega al abrir una fila de la tarjeta del pick."""
+    out = []
+    for g in reversed(hist or []):
+        if falla(g):
+            et = _cuando(g.get("fecha")) if g.get("fecha") else "Partido"
+            if g.get("rival"):
+                et += f' · {"vs" if g.get("casa") else "@"} {g["rival"]}'
+            out.append((et, _res_margen(g["m"])))
+    return out
 
 
 def _tasa(hist, h, signo, casa_hoy):
@@ -2279,10 +2321,10 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
     partes, filas = [], []
     if tx is not None and nx >= _HIST_MIN:
         partes.append((wx * tx + _HIST_PRIOR * p_mod) / (wx + _HIST_PRIOR))
-        filas.append((f"{ab} cubrió {h:+g}", f"{kx} de {nx}"))
+        filas.append((f"{ab} cubrió {h:+g}", f"{kx} de {nx}", _detalle_hist(hx, lambda g: not (g["m"] + h > 0))))
     if ty is not None and ny >= _HIST_MIN:
         partes.append((wy * ty + _HIST_PRIOR * p_mod) / (wy + _HIST_PRIOR))
-        filas.append((f"{rival} dejó cubrir", f"{ky} de {ny}"))
+        filas.append((f"{rival} dejó cubrir", f"{ky} de {ny}", _detalle_hist(hy, lambda g: not (-g["m"] + h > 0))))
     p = sum(partes) / len(partes) if partes else p_mod
     # enfrentamientos oficiales directos (últimas temporadas): ¿se habría dado esta línea?
     h2h = pr.get("h2h_hist")
@@ -2290,24 +2332,12 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
         h2h = pr.get("h2h") or []
     if h2h:
         mx = [(x["pl"] - x["pv"]) if es_loc else (x["pv"] - x["pl"]) for x in h2h]
-        filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}"))
-        # partidos restantes (los que NO cubrieron la línea), del más reciente al más antiguo, con su diferencia en puntos
-        _mes = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-        fallos = []
-        for x, m in zip(h2h, mx):
-            if m + h <= 0:
-                try:
-                    d_ = date.fromisoformat(str(x["fecha"])[:10])
-                    cuando = f"{d_.day} {_mes[d_.month - 1]} {d_.year}"
-                except Exception:  # noqa: BLE001
-                    cuando = str(x.get("fecha", ""))
-                fallos.append((cuando, m))
-        for cuando, m in fallos:
-            res = f"perdió por {abs(m):.0f}" if m < 0 else f"ganó por {m:.0f}" if m > 0 else "empate"
-            filas.append((f"↳ No cubrió · {cuando}", res))
+        fallos = [(x, m) for x, m in zip(h2h, mx) if m + h <= 0]      # del más reciente al más antiguo
+        det = [(_cuando(x.get("fecha")), _res_margen(m)) for x, m in fallos]
+        filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}", det))
         if len(fallos) > 1:
             peor = min(m for _, m in fallos)
-            filas.append((f"↳ Mayor diferencia en contra", f"{abs(peor):.0f} pts" if peor < 0 else "—"))
+            filas.append(("Mayor diferencia en contra", f"{abs(peor):.0f} pts" if peor < 0 else "—"))
     # sorpresas: el favorito de hoy (según las casas) y el no favorito de hoy
     fav_ab, dog_ab = lec["fav"], lec["dog"]
     h_fav = (pr.get("mh_l") if fav_ab == rl else pr.get("mh_v")) or []
@@ -2317,8 +2347,8 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
         s = 0.5 * ((a / b - 0.30) + (c / d - 0.30))             # >0: equipos propensos a la sorpresa
         adj = max(-0.03, min(0.03, 0.12 * s))
         p += -adj if ab == fav_ab else adj
-        filas.append((f"{fav_ab} cayó de favorito", f"{a} de {b}"))
-        filas.append((f"{dog_ab} ganó de no favorito", f"{c} de {d}"))
+        filas.append((f"{fav_ab} cayó de favorito", f"{a} de {b}", _detalle_hist(h_fav, lambda g: g["fav"] is True and g["m"] < 0)))
+        filas.append((f"{dog_ab} ganó de no favorito", f"{c} de {d}", _detalle_hist(h_dog, lambda g: g["fav"] is False and g["m"] > 0)))
     disc = bool(partes) and abs(p - p_mod) > _HIST_TOPE        # historial y modelo dicen cosas muy distintas
     p = max(0.05, min(0.95, max(p_mod - _HIST_TOPE, min(p_mod + _HIST_TOPE, p))))   # el historial no mueve más de ±10 %
     if p >= 0.66 and not disc:
@@ -2456,10 +2486,15 @@ def _explica_linea(ab, v) -> str:
 def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl=""):
     """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
     p = max(0.0, min(1.0, a["p"]))
-    def fila(k, v):
-        return f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
-    f = "".join(fila(k, v) for k, v in list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')])
-    ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(k, v) for k, v in extra) + "</span>"
+    def fila(k, v, det=None):
+        if not det:
+            return f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
+        # fila desplegable: al abrirla se ven los partidos donde falló (fecha · rival y por cuántos puntos)
+        items = "".join(f'<span class="pr-hf pr-hs"><i>{_e(a_)}</i><span>{_e(b_)}</span></span>' for a_, b_ in det)
+        return (f'<details class="pr-hdx"><summary class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
+                f'<span class="pr-hdd">{items}</span></details>')
+    f = "".join(fila(*t) for t in list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')])
+    ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(*t) for t in extra) + "</span>"
           if extra else "")
     chip = f'<span class="pr-hc {conf[1]}">Confianza {_e(conf[0].lower())}</span>' if conf else ""
     return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span></span>'
