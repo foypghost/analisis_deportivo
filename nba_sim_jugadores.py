@@ -641,7 +641,11 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
     chips_tot = "".join(f'<span class="sj-ct"><small>{k}</small><b>{v}</b></span>' for k, v in chips)
     lid = "".join(f'<span class="sj-ld"><small>{ETQ[s]}</small>{_e(nom.split()[-1])} <b>{v:.0f}</b></span>'
                   for s, (nom, v) in eq["lid"].items())
-    esc = H._escudo_hist(ab, tid, logos) if logos else ""
+    logo = str((logos or {}).get(str(tid), ""))
+    if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\"):
+        esc = f'<span class="sj-esc"><img src="{_e(logo)}" alt="{_e(ab)}"></span>'
+    else:
+        esc = f'<span class="sj-esc sj-sin">{_e(ab[:3])}</span>'
     ncol = 2 + (len(_COLS) if hay else len(ESTADS)) + (4 if hay else 0) + (1 if hf else 0) + 4
     filas, sep = [], None
     for f in eq["filas"]:
@@ -670,7 +674,8 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
     if hf:
         cab_main += '<th rowspan="2" title="Faltas personales (a las 6 el jugador sale del partido)">FAL</th>'
     sub_tiros = ('<th class="g2 ini">TC</th><th class="g2">2P</th><th class="g2">3P</th><th class="g2">TL</th>' if hay else "")
-    return (f'<div class="sj-eq" style="--c:{color}"><div class="sj-h">{esc}<div class="sj-ht"><b>{_e(ab)}</b>'
+    return (f'<details class="sj-eq" style="--c:{color}"><summary title="{_e(ab)}">{esc}</summary>'
+            f'<div class="sj-h"><div class="sj-ht"><b>{_e(ab)}</b>'
             f'<span>{"Quinteto confirmado" if eq.get("confirmado") else "Quinteto probable"}: {ini}</span>'
             f'<span>Rotación de {eq["rot"]} jugadores (10+ min)</span></div>'
             f'<div class="sj-tt">{chips_tot}</div></div><div class="sj-lds">{lid}</div>{avisos}'
@@ -679,7 +684,7 @@ def _bloque_equipo(ab, eq, tid, logos, H) -> str:
             '<th colspan="4" class="g ini">Minutos por cuarto</th></tr><tr>' + sub_tiros + '<th class="g ini">1.º</th><th class="g">2.º</th>'
             '<th class="g">3.º</th><th class="g">4.º</th></tr></thead><tbody>' + "".join(filas) +
             f'<tr class="tot"><td class="n">Total proyectado del equipo</td><td class="sj-m"><b>{tot["MIN"]:.0f}</b></td>{pie}'
-            '<td colspan="4"></td></tr></tbody></table></div></div>')
+            '<td colspan="4"></td></tr></tbody></table></div></details>')
 
 
 def html(rl, rv, pr, ids=None, logos=None, abierto=True) -> str:
@@ -702,19 +707,22 @@ def html(rl, rv, pr, ids=None, logos=None, abierto=True) -> str:
             f'TL = tiros libres) y siempre cuadran con sus puntos: 2 × 2P + 3 × 3P + TL = PTS. '
             f'🎯 = tu pick: la simulación recalcula su probabilidad y la compara con la del pick. ROB = robos, TAP = tapones, FAL = faltas personales (a las 6 se sale), DD = doble-doble. '
             f'Es una estimación, no una certeza.')
-    return (f'<details class="sj"{" open" if abierto else ""}><summary><span>🎲 Simulación de jugadores y rotaciones</span>'
-            f'<em>{sim["n"]:,} simulaciones</em></summary><div class="sj-body">{cuerpo}{leyenda}<div class="sj-f">{nota}</div></div></details>')
+    return f'<div class="sj-body"><div class="sj-pick">{cuerpo}</div>{leyenda}<div class="sj-f">{nota}</div></div>'
 
 
 CSS = """
-.sj{margin-top:14px;border-radius:18px;background:#eaeff6;border:1px solid #d3dbe8}
-.sj>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;padding:12px 16px;
-  font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#1e293b}
-.sj>summary::-webkit-details-marker{display:none}
-.sj>summary em{margin-left:auto;font-style:normal;font-weight:600;letter-spacing:.02em;text-transform:none;color:#64748b;font-size:.68rem}
-.sj>summary::after{content:'▾';color:#64748b;font-size:.8rem;transition:transform .2s}
-.sj[open]>summary::after{transform:rotate(180deg)}
-.sj-body{display:flex;flex-direction:column;gap:14px;padding:0 14px 14px}
+.sj-body{display:flex;flex-direction:column;gap:14px;padding:14px;background:#eaeff6}
+.sj-pick{display:flex;flex-direction:column;gap:10px}
+.sj-eq>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;user-select:none;padding:10px 16px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c,#6366f1) 9%,#fff),#fff);transition:background .15s}
+.sj-eq>summary::-webkit-details-marker{display:none}
+.sj-eq>summary:hover{background:color-mix(in srgb,var(--c,#6366f1) 16%,#fff)}
+.sj-eq>summary::after{content:'▾';color:#64748b;font-size:.9rem;transition:transform .2s}
+.sj-eq[open]>summary{border-bottom:1px solid #e2e8f0}
+.sj-eq[open]>summary::after{transform:rotate(180deg)}
+.sj-esc{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:none}
+.sj-esc img{display:block !important;width:100% !important;height:100% !important;max-width:100% !important;margin:0 !important;border-radius:0 !important;object-fit:contain !important}
+.sj-esc.sj-sin{font-size:.8rem;font-weight:800;letter-spacing:.05em;color:#0f172a}
 .sj-eq{background:#fff;border:1px solid #cbd5e1;border-top:4px solid var(--c,#6366f1);border-radius:14px;overflow:hidden;
   box-shadow:0 1px 2px rgba(15,23,42,.06),0 10px 22px -12px rgba(15,23,42,.28)}
 .sj-h{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:13px 16px 10px;background:#fff;

@@ -505,6 +505,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .plg>.cx-b{margin:0;border:0;border-radius:0}
 .plg>.cx-grid{padding:12px;background:#eaeff6}
 .plg.sim{margin-top:12px}
+.plg.sim>.sj-body{padding:14px}
 .cx-h{font-size:.66rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#3730a3;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
 .cx-b b{color:#0f172a}
 .cx-b em{font-style:normal;color:#64748b}
