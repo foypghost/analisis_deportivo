@@ -596,7 +596,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
 .pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.8;word-spacing:.14em;letter-spacing:.01em;color:#64748b}
 .pr-t em .pr-cu{display:block;margin-top:6px;font-weight:700;color:#334155}
-.pr-t em .pr-hp{display:flex;flex-wrap:wrap;align-items:center;column-gap:7px;row-gap:5px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
+.pr-t:has(.pr-hp) small,.pr-t:has(.pr-hp) b{text-align:center}
+.pr-t em .pr-hcw{display:block;margin:7px 0 0;text-align:center;line-height:1}
+.pr-t em .pr-hp{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:7px;row-gap:5px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
 .pr-t em .pr-hp strong{flex:none;font-size:1.45rem;font-weight:800;line-height:1;color:#b45309;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pr-t em .pr-hp .pr-hp-t{flex:none;font-size:.68rem;font-weight:600;line-height:1;color:#64748b;white-space:nowrap}
 .pr-t em .pr-hbar{display:block;height:5px;margin:7px 0 9px;border-radius:99px;overflow:hidden;background:#fde9b8}
@@ -605,11 +607,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;line-height:1.75;word-spacing:0;letter-spacing:0}
 .pr-t em .pr-hf i{font-style:normal;font-weight:600;color:#64748b}
 .pr-t em .pr-hf span{font-weight:800;color:#1e293b;font-variant-numeric:tabular-nums;text-align:right}
-.pr-t em .pr-hc{flex:none;margin-left:auto;align-self:center;white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.4;word-spacing:0}
+.pr-t em .pr-hc{display:inline-block;white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.4;word-spacing:0}
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
-.pr-t em .pr-hx{display:block;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
+.pr-t em .pr-hx{display:block;text-align:center;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
 .pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
 .bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
@@ -2329,7 +2331,8 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
     ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(k, v) for k, v in extra) + "</span>"
           if extra else "")
     chip = f'<span class="pr-hc {conf[1]}">Confianza {_e(conf[0].lower())}</span>' if conf else ""
-    return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span>{chip}</span>'
+    return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span></span>'
+            f'{f"<span class=pr-hcw>{chip}</span>" if chip else ""}'
             f'<span class="pr-hbar"><i style="width:{p * 100:.0f}%"></i></span>'
             f'{f"<span class=pr-hx>{_e(expl)}</span>" if expl else ""}'
             f'<span class="pr-hfs">{f}</span>{ex}')
