@@ -838,9 +838,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 
 
 # --- Pronóstico: puntos de cada equipo según su rendimiento reciente y sus bajas ---------------------------------
-_VENTANA = 15            # últimos partidos de cada equipo
+_VENTANA = 20            # últimos partidos de cada equipo (y de cada jugador)
 _DECAY_EQUIPO = 0.95     # cada partido anterior pesa un 5 % menos (antes 10 %: una mala racha corta movía demasiado)
-_VERSION_MODELO = 2      # se guarda con cada pronóstico: el sesgo y el error se miden solo con la misma versión
+_VERSION_MODELO = 3      # se guarda con cada pronóstico: el sesgo y el error se miden solo con la misma versión
 _VENTAJA_LOCAL = 1.2     # puntos que se suman al local y se restan a la visita (≈ 2.4 de diferencia)
 _SD_MARGEN = 12.0        # desviación típica del margen de un partido NBA (para pasar de margen a probabilidad)
 _SD_TOTAL = 18.0         # desviación típica del total de puntos de un partido (para la probabilidad de Más/Menos)
@@ -1162,7 +1162,7 @@ def _enfrentamientos(local_id, visita_id, dia, actual):
         f = fe._fecha_et(g["fecha"])
         if g.get("rival_id") == str(visita_id) and f and f < dia and g.get("evento") not in vistos:
             vistos.add(g.get("evento"))
-            out.append({"fecha": f.isoformat(), "sede": g.get("sede"), "pl": g["pf"], "pv": g["pc"]})
+            out.append({"fecha": f.isoformat(), "sede": g.get("sede"), "pl": g["pf"], "pv": g["pc"], "evento": g.get("evento")})
     return sorted(out, key=lambda x: x["fecha"], reverse=True)
 
 
@@ -1673,6 +1673,9 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     picks_v, notas_v = _picks_equipo(jug_v, bajas_v, fr_v, p_pal, False, rit["f_v"] if rit else 1.0, ff_v, rec_v)
     corr_l, corr_v = _correlados(picks_l, ab_l), _correlados(picks_v, ab_v)
 
+    h2h_hist = _enfrentamientos(local_id, visita_id, dia, actual)
+    h2h_jug = _h2h_jugadores(fe, h2h_hist, local_id, visita_id)
+
     mh_l = _hist_margenes(fe, local_id, temps, sl, caj_l)
     mh_v = _hist_margenes(fe, visita_id, temps, sv, caj_v)
 
@@ -1692,7 +1695,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "duelo": _duelo(sl, sv), "perfil_l": _perfil(sl, jug_l), "perfil_v": _perfil(sv, jug_v),
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
-            "h2h_hist": _enfrentamientos(local_id, visita_id, dia, actual),
+            "h2h_hist": h2h_hist, "h2h_jug": h2h_jug,
             "prof": _prof_seguro(sl, sv, caj_l, caj_v, bajas_l, bajas_v, local_id, visita_id, _posiciones_liga())}
 
 
@@ -3496,10 +3499,129 @@ def _con_linea_casa(c, linea):
     return dict(c, linea=linea, linea_modelo=c["linea"], conf=min(c["conf"], mezcla * (a.get("p_juega") or 1.0) * factor))
 
 
-def _mejor_por_jugador(picks):
+# --- Contexto del pick: factores que se suman al % de cada jugador en el ranking ------------------------------------
+# El % que sale de _picks_equipo ya trae historial (20 partidos), rival, ritmo, cansancio, sede, bajas y paliza. Aquí se
+# le suman los factores que faltaban, en escala logit (así un ajuste pesa menos cuanto más cerca del techo está el %):
+#   · regreso de lesión (minutos recortados), · forma reciente del equipo propio y de la defensa rival,
+#   · bajas del rival, · cara a cara oficial del equipo (total de puntos) y del propio jugador contra este rival.
+_CTX_MIN, _CTX_MAX = -0.60, 0.25     # tope del ajuste total (logit): lo malo pesa más que lo bueno
+_H2H_JUG_MAX = 8                     # partidos de cara a cara de cuyo box score se leen los jugadores
+
+
+def _logit(p):
+    p = min(max(p, 0.01), 0.99)
+    return math.log(p / (1 - p))
+
+
+def _h2h_jugadores(fe, h2h, local_id, visita_id):
+    """{'l': {jugador: [{stat: valor}]}, 'v': {...}}: lo que hizo cada jugador en los enfrentamientos oficiales recientes."""
+    out = {"l": {}, "v": {}}
+    lado = {str(local_id): "l", str(visita_id): "v"}
+    eventos = [x["evento"] for x in (h2h or []) if x.get("evento")][:_H2H_JUG_MAX]
+    if not eventos:
+        return out
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            cajas = list(pool.map(fe._caja, eventos))
+    except Exception:  # noqa: BLE001
+        log.exception("cara a cara de jugadores falló")
+        return out
+    for c in cajas:
+        for x in (c or {}).get("jugadores", []):
+            ld = lado.get(str(x.get("team_id")))
+            if not ld or not (x.get("MIN") or 0) > 0:
+                continue
+            out[ld].setdefault(normalizar(x.get("Jugador", "")), []).append({s: _valor(x, s) for s in _CLAVES})
+    return out
+
+
+def _ajuste_contexto(c, pr, lado):
+    """(ajuste en logit, [(texto, ajuste)]) para un pick. `lado` = 'l' si el jugador es local, 'v' si es visita."""
+    razones, s = [], c["stat"]
+    otro = "v" if lado == "l" else "l"
+    ataque = s in ("PTS", "3PM", "AST")          # estadísticas que dependen de cómo anota el equipo
+    prof = pr.get("prof") or {}
+
+    def add(txt, d):
+        if abs(d) >= 0.01:
+            razones.append((txt, d))
+
+    # 1) regreso de lesión: sus promedios vienen de partidos con minutos completos
+    for r in (prof.get(lado) or {}).get("regresos") or []:
+        if normalizar(r.get("nombre", "")) != c["k"]:
+            continue
+        pct = (r["min_desde"] / r["min_antes"]) if r.get("min_antes") else None
+        if r.get("limitado"):
+            add(f'↩ regresó de lesión con minutos limitados ({pct:.0%} de su carga)' if pct is not None
+                else "↩ regresó de lesión con minutos limitados", -0.40)
+        elif pct is not None and pct < 0.90:
+            add(f'↩ regresó hace {r["desde"]} partidos: {pct:.0%} de su carga de minutos', -min(0.30, (0.90 - pct) * 1.2))
+        elif r.get("desde", 9) <= 2:
+            add(f'↩ regresó hace {r["desde"]} partido{"s" if r["desde"] != 1 else ""}: aún sin ritmo completo', -0.05)
+
+    # 2) forma reciente: ataque del equipo propio (últ. 5 vs ventana) y defensa del rival
+    if ataque:
+        fp, fr = (prof.get(lado) or {}).get("forma"), (prof.get(otro) or {}).get("forma")
+        if fp and fp.get("u5") and fp.get("total") and None not in (fp["u5"].get("ortg"), fp["total"].get("ortg")):
+            d = max(-0.08, min(0.08, (fp["u5"]["ortg"] - fp["total"]["ortg"]) * 0.01))
+            add(f'su equipo {"anota más" if d > 0 else "anota menos"} que en la ventana (últ. 5)', d)
+        if fr and fr.get("u5") and fr.get("total") and None not in (fr["u5"].get("drtg"), fr["total"].get("drtg")):
+            d = max(-0.08, min(0.08, (fr["u5"]["drtg"] - fr["total"]["drtg"]) * 0.01))
+            add(f'el rival {"defiende peor" if d > 0 else "defiende mejor"} en sus últimos 5', d)
+
+    # 3) bajas del rival (menos defensa)
+    if ataque:
+        perd_riv = pr.get("perd_v" if lado == "l" else "perd_l") or 0.0
+        add("el rival tiene bajas importantes", min(0.06, 0.015 * perd_riv))
+
+    # 4) cara a cara oficial del equipo: ¿los partidos entre ellos salen más o menos anotadores de lo proyectado?
+    h2h = pr.get("h2h_hist") or []
+    if len(h2h) >= 3 and pr.get("total"):
+        tot = sum(x["pl"] + x["pv"] for x in h2h) / len(h2h)
+        peso = {"PTS": 1.0, "3PM": 1.0, "AST": 0.7, "REB": 0.3}[s] * min(1.0, len(h2h) / 6)
+        d = max(-0.10, min(0.10, (tot / pr["total"] - 1) * 2.5)) * peso
+        add(f'sus duelos oficiales promedian {tot:.0f} pts (hoy se proyectan {pr["total"]:.0f})', d)
+
+    # 5) cara a cara del propio jugador contra este rival (muestra pequeña: se encoge hacia el % base)
+    juegos = [g[s] for g in ((pr.get("h2h_jug") or {}).get(lado) or {}).get(c["k"], []) if g.get(s) is not None]
+    if len(juegos) >= 2:
+        hits = sum(v > c["linea"] for v in juegos)
+        r = (hits + 2 * c["conf"]) / (len(juegos) + 2)
+        d = max(-0.30, min(0.15, 0.5 * (_logit(r) - _logit(c["conf"]))))
+        add(f'vs este rival superó {math.ceil(c["linea"]):.0f}+ en {hits} de {len(juegos)} duelos oficiales', d)
+
+    # 6) forma propia: pequeña, porque el historial ya pesa los últimos 5 partidos
+    if c.get("tend"):
+        rel = (c["tend"][0] - c["tend"][1]) / max(c["tend"][1], 1.0)
+        if rel <= -0.15:
+            add("▼ viene a la baja en sus últimos 5", -0.08)
+        elif rel >= 0.15:
+            add("▲ viene en alza en sus últimos 5", 0.04)
+
+    total = max(_CTX_MIN, min(_CTX_MAX, sum(d for _, d in razones)))
+    return total, sorted(razones, key=lambda x: -abs(x[1]))
+
+
+def _con_contexto(c, pr, lado):
+    """El pick con su % ajustado por contexto; guarda el % de antes (conf_base) y las razones (ctx)."""
+    if not pr:
+        return c
+    try:
+        d, razones = _ajuste_contexto(c, pr, lado)
+    except Exception:  # noqa: BLE001
+        log.exception("ajuste de contexto falló")
+        return c
+    if not razones:
+        return c
+    conf = min(1 / (1 + math.exp(-(_logit(c["conf"]) + d))), _CONF_MAX)
+    return dict(c, conf=conf, conf_base=c["conf"], ctx=razones, ctx_delta=d)
+
+
+def _mejor_por_jugador(picks, pr=None, lado=None):
     """La estadística con mayor probabilidad de cada jugador (una por jugador), de más a menos segura.
 
-    Si el jugador tiene líneas de la casa anotadas, solo cuentan esas estadísticas y a esas líneas."""
+    Si el jugador tiene líneas de la casa anotadas, solo cuentan esas estadísticas y a esas líneas.
+    Con `pr` y `lado` ('l'/'v') el % incluye además el contexto del partido (ver _ajuste_contexto)."""
     casa, cands = _lineas_casa(), []
     for c in picks or []:
         lc = casa.get(normalizar(c["nombre"]))
@@ -3509,7 +3631,7 @@ def _mejor_por_jugador(picks):
             c = _con_linea_casa(c, lc[c["stat"].upper()])
             if c is None:
                 continue
-        cands.append(c)
+        cands.append(_con_contexto(c, pr, lado))
     mejor = {}
     for c in sorted(cands, key=lambda c: -c["conf"]):
         mejor.setdefault(c["nombre"], c)
@@ -3529,28 +3651,40 @@ def _cara_mj(nombre, url) -> str:
 _MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
 
-def _html_mejor_jugador(equipos, logos=None) -> str:
+def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
     Los que no llegan a _MJ_MIN no se listan."""
     logos = logos or {}
     todos = []
-    for ab, tid, picks in equipos:
+    for lado, (ab, tid, picks) in zip(("l", "v"), equipos):
         logo = str(logos.get(str(tid), ""))
         esc = (f'<span class="mj-ls"><img src="{_e(logo)}" alt=""></span>'
                if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else f'<i class="mj-ab">{_e(ab)}</i>')
         fotos = _fotos_plantel(tid) if tid else {}
-        for c in _mejor_por_jugador(picks):
+        for c in _mejor_por_jugador(picks, pr, lado):
             todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
     todos.sort(key=lambda x: -x[0]["conf"])
     buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN]
-    filas = "".join(
-        f'<span class="mj-f">{_cara_mj(c["nombre"], foto)}'
-        f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-        f'<span class="mj-s">{esc}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
-        f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>'
-        for c, esc, foto in buenos)
+    def detalle(c):
+        """(motivo principal corto, texto completo para el tooltip) de lo que movió el % de este pick."""
+        ctx = c.get("ctx")
+        if not ctx:
+            return "", ""
+        sg = lambda d: f"{'+' if d > 0 else '−'}{abs(d) * 100:.0f}"
+        completo = f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx)
+        t, d = ctx[0]
+        return f'<span class="mj-x" style="display:block;font-size:.68rem;opacity:.75;line-height:1.2">{_e(t)}</span>', completo
+
+    filas = ""
+    for c, esc, foto in buenos:
+        corto, completo = detalle(c)
+        filas += (
+            f'<span class="mj-f" title="{_e(completo)}">{_cara_mj(c["nombre"], foto)}'
+            f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
+            f'<span class="mj-s">{esc}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span>{corto}</span>'
+            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
     if not filas:
         filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
@@ -3618,7 +3752,7 @@ def _html_pron(j, pr, logos=None) -> str:
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}')))
     tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
-                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos)))
+                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
