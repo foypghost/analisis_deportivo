@@ -1118,7 +1118,7 @@ _LINEA_MIN = {"PTS": 9.5, "REB": 3.5, "AST": 2.5, "3PM": 1.5}   # líneas más b
 _ABSORBE = 0.75          # de lo que produce un ausente, los compañeros absorben este %
 _ESTRELLA_PPG = 15.0     # desde aquí un jugador cuenta como «estrella» del equipo
 _PICKS_EQUIPO = 5        # picks que se muestran por equipo
-_CONF_MIN = 0.75         # confianza mínima para mostrar un pick (jugadores, hándicap y total)
+_CONF_MIN = 0.75         # confianza mínima para mostrar un pick (picks de jugadores)
 _CONF_MAX = 0.92         # ningún pick de jugador puede prometer más: con ~15 partidos de historial y el azar del baloncesto, 98 % no es creíble
 _PRIOR_ACIERTO, _PRIOR_PESO = 0.65, 8   # antes de ver al jugador se asume 65 % (con el peso de 8 partidos): evita 15/15 = 100 %
 _SD_MIN_REL = {"PTS": 0.28, "REB": 0.32, "AST": 0.36, "3PM": 0.50}   # desviación mínima (como fracción del promedio) por estadística
@@ -1987,6 +1987,57 @@ def _elegir_total(pr, linea):
 _MARGEN_VALOR = 0.06     # una cuota solo tiene valor si supera la justa en este % (cubre el error del modelo)
 
 
+_CUOTA_MIN, _CUOTA_MAX = 1.50, 1.90     # rango de cuota de los picks del partido
+_COMISION = 1.047                        # margen habitual de la casa (dos lados a 1.91)
+
+
+def _cuota_estimada(p_mercado):
+    return 1 / (max(p_mercado, 0.01) * _COMISION)
+
+
+def _alt_handicap(pr, j):
+    """Hándicap alternativo del lado que prefiere el modelo, con cuota ESTIMADA dentro del rango; None sin línea.
+
+    Se toma la línea que más puntos de ventaja da sin que la cuota estimada baje de _CUOTA_MIN. La cuota se calcula desde la
+    línea principal de las casas; la probabilidad, desde nuestro margen."""
+    lec = _lectura_handicap(pr, j)
+    if not lec:
+        return None
+    base = lec["pick_v"]                                        # hándicap principal del lado elegido
+    margen = pr["margen"] if lec["pick"] == (j["local"]["abrev"] or j["local"]["nombre"][:3].upper()) else -pr["margen"]
+    h = math.floor(base) + 12.5
+    while h > base - 3:
+        cuota = _cuota_estimada(_phi((h - base) / _SD_MARGEN))
+        if cuota >= _CUOTA_MIN:
+            prob = _phi((margen + h) / _SD_MARGEN)
+            return {"ab": lec["pick"], "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob)} if cuota <= _CUOTA_MAX else None
+        h -= 1
+    return None
+
+
+def _alt_total(pr, linea):
+    """Total alternativo (Más o Menos según nuestro total) con cuota ESTIMADA dentro del rango."""
+    lt = float(linea)
+    mas = pr["total"] > lt
+    signo = 1 if mas else -1
+    x = math.floor(lt) + 0.5 - signo * 18          # parte en la línea más fácil y se acerca a la principal
+    for _ in range(40):
+        cuota = _cuota_estimada(_phi(signo * (lt - x) / _SD_TOTAL))
+        if cuota >= _CUOTA_MIN:
+            prob = _phi(signo * (pr["total"] - x) / _SD_TOTAL)
+            return {"mas": mas, "v": x, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob)} if cuota <= _CUOTA_MAX else None
+        x += signo
+    return None
+
+
+def _nota_alt(a):
+    """Texto bajo el pick: probabilidad, cuota estimada y desde cuánto conviene tomarlo."""
+    conviene = (f'tómalo solo si pagan entre {a["min"]:.2f} y {_CUOTA_MAX:.2f}' if a["min"] <= _CUOTA_MAX
+                else "no compensa dentro de tu rango")
+    return (f'{a["p"]:.0%} de probabilidad estimada<span class="pr-cu">💰 Cuota estimada {a["cuota"]:.2f}</span>'
+            f'<span class="pr-cu">{conviene}</span>')
+
+
 def _cuota_pick(conf):
     """(cuota justa, cuota mínima con valor) en formato decimal a partir de la probabilidad estimada."""
     p = max(min(conf, 0.99), 0.05)
@@ -1998,9 +2049,7 @@ def _txt_cuota(cuota, p, que=""):
     if not cuota or not p:
         return ""
     ev = p * cuota - 1
-    if p < _CONF_MIN:
-        veredicto = "⏸ Sin pick"
-    elif ev >= _MARGEN_VALOR:
+    if ev >= _MARGEN_VALOR:
         veredicto = "✅ Buena apuesta"
     elif ev >= 0:
         veredicto = "➖ Apuesta justa"
@@ -3137,11 +3186,9 @@ def _html_pron(j, pr, logos=None) -> str:
 
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
-        va = lec["p"] >= _CONF_MIN
-        lado = f'{esc(lec["pick"])} {lec["pick_v"]:+g}'
-        tiles.append(("ok" if va else "", "Hándicap", lado if va else "Sin pick",
-                      (f'{lec["p"]:.0%} de probabilidad' if va else f'lo más probable: {lado}, solo {lec["p"]:.0%} (mínimo {_CONF_MIN:.0%})')
-                      + _txt_cuota((cu.get("sp") or {}).get("local" if lec["pick"] == rl else "visita"), lec["p"])))
+        alt = _alt_handicap(pr, j)
+        if alt:
+            tiles.append(("med", "Pick hándicap (alternativo)", f'{esc(alt["ab"])} {alt["v"]:+g}', _nota_alt(alt)))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
@@ -3150,12 +3197,10 @@ def _html_pron(j, pr, logos=None) -> str:
                       + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up)))
     lt = j.get("linea_total")
     if lt:
-        mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
-        va = p_lado >= _CONF_MIN
-        lado = f'{"▲ Más" if mas else "▼ Menos"} {float(lt):.1f}'
-        tiles.append(("ok" if va else "", "Total de puntos", lado if va else "Sin pick",
-                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · ' + (f'{p_lado:.0%}' if va else f'{lado}: solo {p_lado:.0%}')
-                      + _txt_cuota(cu.get("over" if mas else "under"), p_lado)))
+        alt = _alt_total(pr, lt)
+        if alt:
+            tiles.append(("med", "Pick total (alternativo)", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
+                          f'proyectado {pr["total"]:.0f} · línea {float(lt):.1f} · ' + _nota_alt(alt)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
@@ -3241,19 +3286,16 @@ def _linea_prox(j, pr=None) -> str:
         pg, pp = (pl_, pv_) if gana_l else (pv_, pl_)
         filas.append(f'📊 Nuestro pronóstico: gana <b>{_e(gan)}</b> <em>({_e(gan)} {pg} - {_e(per)} {pp})</em>')
     lec = _lectura_handicap(pr, j) if pr else None
-    if lec and lec["p"] < _CONF_MIN:
-        filas.append(f'Hándicap: <b>sin pick</b> <em>(no llega a {_CONF_MIN:.0%})</em>')
-    elif lec:     # el pick del hándicap: puede ser el underdog (+) o el favorito (−)
-        filas.append(f'Pick <b class="{"px-mas" if lec["dog_pick"] else ""}">{_e(lec["pick"])} {lec["pick_v"]:+g}</b> '
-                     f'<em>({"favorito · " if not lec["dog_pick"] else ""}{lec["p"]:.0%})</em>')
+    alt = _alt_handicap(pr, j) if lec else None
+    if alt:
+        filas.append(f'Pick <b>{_e(alt["ab"])} {alt["v"]:+g}</b> <em>({alt["p"]:.0%} · cuota est. {alt["cuota"]:.2f})</em>')
     if j.get("linea_total"):
         t = float(j["linea_total"])
-        if pr and _elegir_total(pr, t)[2] < _CONF_MIN:
-            filas.append(f'Total de puntos <em>(ambos)</em> <b>sin pick</b> <em>(línea {t:.1f})</em>')
-        elif pr:   # con pronóstico se elige un lado; sin él solo se muestra la línea
-            mas = _elegir_total(pr, t)[0]
-            filas.append('Total de puntos <em>(ambos)</em> ' + (f'<b class="px-mas">▲ Más +{t:.1f} pts</b>' if mas
-                                                               else f'<b class="px-menos">▼ Menos −{t:.1f} pts</b>'))
+        alt = _alt_total(pr, t) if pr else None
+        if alt:
+            filas.append('Pick total ' + (f'<b class="px-mas">▲ Más {alt["v"]:.1f}</b>' if alt["mas"]
+                                          else f'<b class="px-menos">▼ Menos {alt["v"]:.1f}</b>')
+                         + f' <em>({alt["p"]:.0%} · cuota est. {alt["cuota"]:.2f})</em>')
         else:
             filas.append(f'Total de puntos <em>(ambos)</em> <b>{t:.1f}</b> <em>pts</em>')
     ml = (j.get("cuotas") or {}).get("ml") or {}
@@ -3314,7 +3356,10 @@ def _registro_partido(j, pr, dia) -> dict:
              for eq, lista in ((L, pr.get("picks_l")), (V, pr.get("picks_v"))) for c in lista or []]
     lt = j.get("linea_total")
     fav = pr.get("fav_local")
-    return {"fecha": f"{dia:%Y%m%d}", "ab_l": rl, "ab_v": rv, "margen": round(pr["margen"], 2), "total": round(pr["total"], 1),
+    ah = _alt_handicap(pr, j)
+    at = _alt_total(pr, lt) if lt else None
+    return {"alt_hand": ah and {"ab": ah["ab"], "v": ah["v"]}, "alt_total": at and {"mas": bool(at["mas"]), "v": at["v"]},
+            "fecha": f"{dia:%Y%m%d}", "ab_l": rl, "ab_v": rv, "margen": round(pr["margen"], 2), "total": round(pr["total"], 1),
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
@@ -3370,6 +3415,11 @@ def _resolver_partido(gid, r, x) -> bool:
             pred = (r["margen"] if ab == r["ab_l"] else -r["margen"]) + v
             if real != 0:
                 r["ok_hand"] = (real > 0) == (pred > 0)
+        ah, at = r.get("alt_hand"), r.get("alt_total")
+        if ah:
+            r["ok_alt_hand"] = ((pl - pv) if ah["ab"] == r["ab_l"] else (pv - pl)) + ah["v"] > 0
+        if at:
+            r["ok_alt_total"] = ((pl + pv) > at["v"]) == at["mas"]
         cambio = True
     caja = fe._caja(gid)     # el partido ya terminó: es seguro bajar y guardar su box score
     jugs = (caja or {}).get("jugadores") or []
@@ -3940,7 +3990,7 @@ def _panel_historial():
             st.info({"Hoy": "No hay partidos guardados de hoy.", "Mañana": "No hay partidos guardados de mañana.",
                      "En vivo": "No hay partidos en vivo guardados ahora mismo."}.get(vista, "Todavía no hay partidos guardados."))
             return
-        filas, juegos = [], {"ok_gana": [], "ok_total": [], "ok_hand": []}
+        filas, juegos = [], {"ok_gana": [], "ok_total": [], "ok_hand": [], "ok_alt_hand": [], "ok_alt_total": []}
         for r in reg.values():
             for k in juegos:
                 if k in r:
@@ -3981,7 +4031,8 @@ def _panel_historial():
             st.markdown(_html_historial({g: r for g, r in reg.items() if not (r.get('vista') and r.get('final'))}, limite, con_sim), unsafe_allow_html=True)
         if any(juegos.values()):
             st.markdown('<div class="hp-tit">Pronóstico del partido</div>', unsafe_allow_html=True)
-            nombres = {"ok_gana": "Ganador", "ok_hand": "Hándicap (cubre o no)", "ok_total": "Total de puntos (más / menos)"}
+            nombres = {"ok_gana": "Ganador", "ok_hand": "Hándicap (cubre o no)", "ok_total": "Total de puntos (más / menos)",
+                       "ok_alt_hand": "Pick hándicap alternativo", "ok_alt_total": "Pick total alternativo"}
             tabla = [{"Mercado": nombres[k], "Partidos": len(v), "Aciertos": sum(v), "Acierto": f"{sum(v) / len(v):.0%}"}
                      for k, v in juegos.items() if v]
             st.dataframe(pd.DataFrame(tabla), hide_index=True, use_container_width=True)
