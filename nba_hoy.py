@@ -317,6 +317,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px.pm .px-eq b{font-size:1.2rem}
 .px.pm .px-eq.vis b{color:#312e81}
 .px-cen{display:flex;flex-direction:column;align-items:center;gap:6px}
+.px-cu{flex:none;display:flex;align-items:center}
+.px.pm .px-eq.loc .px-cu{margin-right:10px}
+.px.pm .px-eq.vis .px-cu{margin-left:10px}
+.px-cu .pr-ml strong{font-size:.9rem}
+@media (max-width:560px){.px.pm{gap:8px}.px.pm .px-eq{gap:8px}.px-cu{margin:0 !important}.px-cu .pr-ml small{display:none}.px-cu .pr-ml strong{padding:5px 9px}}
 .px.pm .px-at{margin:0}
 .px.pm .px-hora{margin:0;padding:3px 12px;font-size:.76rem;border-radius:99px}
 .px-at{flex:none;margin:0 6px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
@@ -1633,7 +1638,7 @@ def _prof_seguro(*args):
         return None
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def _pronostico(local_id, visita_id, dia_iso=None):
     """Puntos proyectados de cada equipo = ritmo esperado × (ataque propio + defensa rival) / 2, con ventaja de local,
     bajas y cansancio. También arma el contexto del partido (descanso y viaje, ritmo, cuartos, línea contra el historial
@@ -1964,6 +1969,25 @@ def _sesgo_total(difs):
 
 
 def _con_mercado(pr, j, sesgo=0.0):
+    """Igual que antes, pero guardado 10 min por partido: antes las simulaciones se rehacían en cada recarga de la página."""
+    try:
+        clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
+                 str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4))
+    except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
+        return _con_mercado_calc(pr, j, sesgo)
+    try:
+        return _con_mercado_cache(pr, j, sesgo, clave)
+    except Exception:  # noqa: BLE001 — si el resultado no se pudo guardar, se calcula directo
+        log.exception("caché de _con_mercado")
+        return _con_mercado_calc(pr, j, sesgo)
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _con_mercado_cache(_pr, _j, _sesgo, clave):
+    return _con_mercado_calc(_pr, _j, _sesgo)
+
+
+def _con_mercado_calc(pr, j, sesgo=0.0):
     """Copia del pronóstico anclada a la línea: margen mezclado con el hándicap, total corregido por sesgo y encogido.
 
     Guarda lo del modelo puro (margen_modelo, total_modelo) y calcula el favorito, el underdog y la probabilidad
@@ -3846,11 +3870,7 @@ def _html_pron(j, pr, logos=None) -> str:
 
     def sigla(ab, cuota):
         """Iniciales del equipo y, debajo, la cuota de las casas para que gane (si hay)."""
-        try:
-            c = f'<span class="pr-ml"><small>Cuota</small><strong>{float(cuota):.2f}</strong></span>' if cuota else ""
-        except (TypeError, ValueError):
-            c = ""
-        return f'<span class="pr-sg"><b>{_e(ab)}</b>{c}</span>'
+        return f'<span class="pr-sg"><b>{_e(ab)}</b></span>'
     lec = _lectura_handicap(pr, j)
     # mismo formato que las casas: el ganador proyectado lleva el signo menos
     nuestro = f'{esc(rl if gana_l else rv)} -{_medio(m):.1f}' if round(m, 1) > 0 else "Parejo"
@@ -3920,7 +3940,15 @@ def _html_pron(j, pr, logos=None) -> str:
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
 
-def _eq_prox(eq, logos, rol, clase=""):
+def _pill_cuota(cuota) -> str:
+    """Píldora «CUOTA 1.65» (cuota de las casas para que gane el equipo); '' si no hay."""
+    try:
+        return f'<span class="pr-ml"><small>Cuota</small><strong>{float(cuota):.2f}</strong></span>' if cuota else ""
+    except (TypeError, ValueError):
+        return ""
+
+
+def _eq_prox(eq, logos, rol, clase="", cuota=None):
     """Escudo + sigla + «LOCAL»/«VISITA» de un equipo de la lista de próximos partidos."""
     ab = eq.get("abrev") or eq["nombre"][:3].upper()
     logo = str(logos.get(str(eq["id"]), ""))
@@ -3928,15 +3956,17 @@ def _eq_prox(eq, logos, rol, clase=""):
         img = f'<div class="px-lg"><img src="{_e(logo)}" alt=""></div>'
     else:
         img = f'<div class="px-ab">{_e(ab)}</div>'
-    return f'<div class="px-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(ab)}</b><small>{rol}</small></span></div>'
+    cu = f'<div class="px-cu">{_pill_cuota(cuota)}</div>' if _pill_cuota(cuota) else ""
+    return f'<div class="px-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(ab)}</b><small>{rol}</small></span>{cu}</div>'
 
 
 def _html_cab_prox(j, logos, pr, hora) -> str:
     """Fila de arriba de la tarjeta: solo el enfrentamiento, con escudos a cada lado, «vs» y la hora al centro."""
     L, V = j["local"], j["visita"]
-    return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc")}'
+    ml = ((j.get("cuotas") or {}).get("ml")) or {}
+    return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc", ml.get("local"))}'
             f'<div class="px-cen"><span class="px-at">vs</span><span class="px-hora">{hora}</span></div>'
-            f'{_eq_prox(V, logos, "Visita", "vis")}</div>')
+            f'{_eq_prox(V, logos, "Visita", "vis", ml.get("visita"))}</div>')
 
 
 def _tono_p(p) -> str:
