@@ -5246,8 +5246,6 @@ def _proximos_cuerpo():
                             f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
             else:
                 st.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
-    if mostrar and pron:
-        _panel_cuotas(juegos, pron)
 
 
 def proximos():
