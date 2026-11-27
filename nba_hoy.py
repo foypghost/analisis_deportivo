@@ -1577,7 +1577,6 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     else:   # sin box scores completos: puntos anotados y recibidos
         base_l = (_pond(sl, "pf") + _pond(sv, "pc")) / 2
         base_v = (_pond(sv, "pf") + _pond(sl, "pc")) / 2
-    juego_l, juego_v = base_l, base_v      # solo ataque, defensa y ritmo (para mostrar el desglose)
     base_l, base_v = base_l + _VENTAJA_LOCAL, base_v - _VENTAJA_LOCAL
 
     bajas_l = fe._bajas_hoy(local_id, nombres.get(str(local_id), ""))
@@ -1610,14 +1609,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     picks_v, notas_v = _picks_equipo(jug_v, bajas_v, fr_v, p_pal, False, rit["f_v"] if rit else 1.0, ff_v, rec_v)
     corr_l, corr_v = _correlados(picks_l, ab_l), _correlados(picks_v, ab_v)
 
-    desglose = [("Ataque, defensa y ritmo recientes", juego_l, juego_v),
-                ("Localía", _VENTAJA_LOCAL, -_VENTAJA_LOCAL),
-                ("Bajas propias", -perd_l, -perd_v),
-                ("Bajas defensivas del rival", def_v, def_l),
-                ("Descanso y viaje propios", aj_l, aj_v),
-                ("Cansancio en las defensas", aj_tot / 2, aj_tot / 2)]
-
-    return {"desglose": desglose, "pts_l": pts_l, "pts_v": pts_v, "margen": margen, "total": pts_l + pts_v,
+    return {"pts_l": pts_l, "pts_v": pts_v, "margen": margen, "total": pts_l + pts_v,
             "p_local": 0.5 * (1 + math.erf(margen / _SD_MARGEN / math.sqrt(2))),
             "bajas_l": None if bajas_l is None else det_l, "bajas_v": None if bajas_v is None else det_v,
             "perd_l": perd_l, "perd_v": perd_v, "p_pal": p_pal,
@@ -3133,29 +3125,6 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
 
 
-def _html_desglose(rl, rv, pr) -> str:
-    """De dónde sale cada punto: los factores del modelo y la corrección por las casas, que suman el marcador mostrado."""
-    d = pr.get("desglose")
-    if not d:
-        return ""
-    ml, mv = sum(x[1] for x in d), sum(x[2] for x in d)
-    celda = "padding:4px 10px;text-align:right;border-top:1px solid #e2e8f0"
-    def fila(nom, a, b, signo=True, fuerte=False):
-        f = "+.1f" if signo else ".1f"
-        peso = "font-weight:800;" if fuerte else ""
-        return (f'<tr style="{peso}"><td style="{celda};text-align:left">{nom}</td>'
-                f'<td style="{celda}">{format(a, f)}</td><td style="{celda}">{format(b, f)}</td></tr>')
-    filas = "".join(fila(n, a, b, signo=i > 0) for i, (n, a, b) in enumerate(d))
-    filas += fila("Nuestro modelo solo", ml, mv, signo=False, fuerte=True)
-    filas += fila("Corrección por líneas, historial y redondeo", pr["pts_l"] - ml, pr["pts_v"] - mv)
-    filas += fila("Marcador proyectado", pr["pts_l"], pr["pts_v"], signo=False, fuerte=True)
-    return ('<details style="margin-top:10px;border:1px solid #dbe3f0;border-radius:12px;background:#fff;padding:8px 12px">'
-            '<summary style="cursor:pointer;font-weight:800;font-size:.75rem;color:#1e293b">🔍 De dónde salen los puntos</summary>'
-            '<table style="width:100%;border-collapse:collapse;font-size:.75rem;color:#334155;margin-top:6px">'
-            f'<tr><th style="text-align:left;padding:4px 10px">Factor</th><th style="text-align:right;padding:4px 10px">{_e(rl)}</th>'
-            f'<th style="text-align:right;padding:4px 10px">{_e(rv)}</th></tr>{filas}</table></details>')
-
-
 def _html_pron(j, pr, logos=None) -> str:
     """Bloque del pronóstico dentro de la tarjeta: marcador proyectado, ganador (aunque no sea el favorito) y lectura de las líneas."""
     L, V = j["local"], j["visita"]
@@ -3232,7 +3201,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-mid">Pronóstico<strong>Gana {_e(rl if gana_l else rv)} · {p_gan:.0%}</strong>{fuerza}</div>'
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span><b>{_e(rv)}</b></div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
-            f'<div class="pr-tiles">{"".join(chips)}</div>{_html_desglose(rl, rv, pr)}'
+            f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
