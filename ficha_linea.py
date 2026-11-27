@@ -22,6 +22,7 @@ from urllib.parse import quote
 import streamlit as st
 
 import estilos
+import historia_ig
 
 # Texto que se ve en el selector de estadística (la clave interna no cambia: sigue siendo la del box score)
 ETIQ_RADIO = {"STL": "ROB"}
@@ -1181,7 +1182,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
     c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
-    c2, c3, c4, _ = st.columns([1.7, 1, 1, 3.5], vertical_alignment="bottom")
+    c2, c3, c4, c5, _ = st.columns([1.7, 1, 1, 1.5, 2.0], vertical_alignment="bottom")   # c5: botón «📸 Historia»
     if not ventanas:
         cv = None
     cont_f = st.container()   # fila de filtros de contexto, justo debajo de los controles
@@ -1582,3 +1583,45 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     st.markdown(html.replace("$", "&#36;"), unsafe_allow_html=True)
     if pushes:
         st.caption("Los empates exactos con la línea no cuentan a favor ni en contra.")
+
+    # ---- Botón «📸 Historia»: imagen 1080 × 1920 de esta estadística para historias de Instagram (va en la columna c5)
+    if foto_url == SILUETA:
+        return
+    etq_ventana = "partidos filtrados" if filtrado else f"últimos {n} partidos"
+    prox_txt = f"{proximo.get('sede') or 'vs'} {proximo['rival']}".strip() if proximo and proximo.get("rival") else ""
+
+    def _historia(s, ln):
+        """Historia de la estadística `s` con la línea `ln` (mismo lado, ventana y filtros que la tarjeta)."""
+        vals = list(series[s][-ventana:] if ventana else series[s])
+        rv = [_corto_largo(r)[0] for r in _riv_stat(rivales, s)][-n0:]
+        if len(rv) != len(vals):
+            rv = []
+        if filtrado and len(vals) == len(mascara):
+            vals = [x for x, m in zip(vals, mascara) if m]
+            rv = [x for x, m in zip(rv, mascara) if m] if rv else []
+        est, kk, nv, pp = evaluar(vals, ln, mas)
+        try:
+            sim_s = simulacion(s, ln, mas) if simulacion else None
+        except Exception:  # noqa: BLE001
+            sim_s = None
+        return historia_ig.Historia(
+            nombre=nombre, stat=s, lado=lado, linea=ln, valores=vals, estados=est, pct=pp, k=kk, n_validos=nv, rivales=rv,
+            foto_url=foto, logo_url=logo, sigla=sigla or "", proximo=prox_txt, sim=sim_s, resumen=resumen_stats(vals),
+            etiqueta=etq_ventana)
+
+    def _todas():
+        out = []
+        for s_ in [c for c in (*_BASICAS, *_COMBINADAS) if c in series] + [c for c in series if c not in (*_BASICAS, *_COMBINADAS)]:
+            vals = list(series[s_][-ventana:] if ventana else series[s_])
+            if s_ == stat:
+                ln = linea
+            elif f"{key}_linea_{s_}" in st.session_state:       # la línea que ya pusiste en esa estadística
+                ln = _a_medio(st.session_state[f"{key}_linea_{s_}"])
+            else:
+                ln = min(max(math.floor(median(vals)) + 0.5, 0.5), 399.5) if vals else 0.5
+            if vals:
+                out.append(_historia(s_, ln))
+        return out
+
+    with c5:
+        historia_ig.boton(key, _historia(stat, linea), _todas)
