@@ -570,6 +570,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
 .pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.8;word-spacing:.14em;letter-spacing:.01em;color:#64748b}
 .pr-t em .pr-cu{display:block;margin-top:6px;font-weight:700;color:#334155}
+.pr-t em .pr-hp{display:flex;align-items:baseline;gap:7px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
+.pr-t em .pr-hp strong{font-size:1.45rem;font-weight:800;color:#b45309;font-variant-numeric:tabular-nums}
+.pr-t em .pr-hp .pr-hp-t{font-size:.68rem;font-weight:600;color:#64748b}
+.pr-t em .pr-hbar{display:block;height:5px;margin:7px 0 9px;border-radius:99px;overflow:hidden;background:#fde9b8}
+.pr-t em .pr-hbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#fbbf24,#d97706)}
+.pr-t em .pr-hfs{display:block;padding-top:7px;border-top:1px dashed #f3d9a0}
+.pr-t em .pr-hf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;line-height:1.75;word-spacing:0;letter-spacing:0}
+.pr-t em .pr-hf i{font-style:normal;font-weight:600;color:#64748b}
+.pr-t em .pr-hf span{font-weight:800;color:#1e293b;font-variant-numeric:tabular-nums;text-align:right}
+.pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
 .bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
 .bz{padding:9px 12px 8px;border-radius:12px;background:#fff;border:1px solid #e2e8f0}
@@ -2049,6 +2059,18 @@ def _alt_total(pr, linea):
     return None
 
 
+def _sub_pick(a, filas):
+    """Cuerpo ordenado de un pick: probabilidad grande con barra, filas etiqueta/valor y aviso de cuota."""
+    p = max(0.0, min(1.0, a["p"]))
+    lineas = list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')]
+    f = "".join(f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>' for k, v in lineas)
+    aviso = (f'Tómalo solo si pagan entre {a["min"]:.2f} y {_CUOTA_MAX:.2f}' if a["min"] <= _CUOTA_MAX
+             else "No compensa dentro de tu rango de cuota")
+    return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad estimada</span></span>'
+            f'<span class="pr-hbar"><i style="width:{p * 100:.0f}%"></i></span>'
+            f'<span class="pr-hfs">{f}</span><span class="pr-hn">💰 {aviso}</span>')
+
+
 def _nota_alt(a):
     """Texto bajo el pick: probabilidad, cuota estimada y desde cuánto conviene tomarlo."""
     conviene = (f'tómalo solo si pagan entre {a["min"]:.2f} y {_CUOTA_MAX:.2f}' if a["min"] <= _CUOTA_MAX
@@ -3182,8 +3204,10 @@ def _html_pron(j, pr, logos=None) -> str:
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
-        tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
-                      f'{fuerza} · nuestro {nuestro}{casas}' + _nota_alt(alt)))
+        filas = [("Nuestro margen", f'{rl if gana_l else rv} -{m:.1f}' if round(m, 1) > 0 else "Parejo")]
+        if lec:
+            filas.append(("Casas", f'{lec["ab"]} {lec["v"]:+g}'))
+        tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}', _sub_pick(alt, filas)))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     if pr.get("p_sorpresa") is not None:
@@ -3196,8 +3220,8 @@ def _html_pron(j, pr, logos=None) -> str:
     if lt:
         alt = _alt_total(pr, lt)
         if alt:
-            tiles.append(("med", "Pick total (alternativo)", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
-                          f'proyectado {pr["total"]:.0f} · línea {float(lt):.1f} · ' + _nota_alt(alt)))
+            tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
+                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')])))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
