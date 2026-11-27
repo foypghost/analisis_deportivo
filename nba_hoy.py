@@ -283,9 +283,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 [class*="st-key-nba_prox_fila_"]{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:0 !important;
   height:auto !important;min-height:68px;overflow:visible;background:#fff;border:1px solid #e2e8f0;border-left:4px solid #6366f1;
   border-radius:18px;padding:16px 22px !important;box-shadow:0 1px 2px rgba(15,23,42,.04),0 12px 28px -16px rgba(15,23,42,.28);
-  transition:box-shadow .2s,transform .2s}
+  transition:box-shadow .25s,transform .25s,border-color .25s}
 [class*="st-key-nba_prox_fila_"] > div,[class*="st-key-nba_prox_fila_"] [data-testid="stElementContainer"]{height:auto !important;min-height:0}
-[class*="st-key-nba_prox_fila_"]:hover{box-shadow:0 6px 16px -6px rgba(79,70,229,.28);transform:translateY(-1px)}
+[class*="st-key-nba_prox_fila_"]:hover{border-color:#a5b4fc !important;transform:translateY(-2px);
+  box-shadow:0 0 0 3px rgba(99,102,241,.10),0 2px 4px rgba(15,23,42,.06),0 22px 40px -18px rgba(67,56,202,.45) !important}
 [class*="st-key-nba_prox_fila_"] [data-testid="stHorizontalBlock"]{gap:.5rem;align-items:center}
 [class*="st-key-nba_prox_fila_"] [data-testid="stMarkdownContainer"] p{margin:0}
 [class*="st-key-nba_prox_fila_"] [data-testid="stMarkdownContainer"],[class*="st-key-nba_prox_fila_"] [data-testid="stMarkdown"]{margin:0 !important;padding:0 !important}
@@ -320,10 +321,18 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 /* fila de partido desplegable: el enfrentamiento es el botón; el pronóstico y el análisis se abren debajo */
 .gm>summary{position:relative;display:block;list-style:none;cursor:pointer;user-select:none;padding:0 46px;border-radius:14px;transition:background .15s}
 .gm>summary::-webkit-details-marker{display:none}
-.gm>summary:hover{background:rgba(238,242,255,.55)}
+.gm>summary:focus-visible{outline:2px solid #6366f1;outline-offset:4px}
+.gm .px-lg,.gm .px-ab{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
+.gm>summary:hover .px-lg,.gm>summary:hover .px-ab{transform:scale(1.08);box-shadow:0 8px 20px -8px rgba(67,56,202,.45)}
+.gm .px-cq{transition:transform .25s,box-shadow .25s}
+.gm>summary:hover .px-cq{transform:translateY(-2px);box-shadow:0 3px 6px rgba(67,56,202,.28),0 14px 26px -10px rgba(67,56,202,.75)}
+.gm .px-hora{transition:background .2s,border-color .2s}
+.gm>summary:hover .px-hora{background:linear-gradient(180deg,#eef0ff,#dfe5ff);border-color:#c7d2fe}
+.gm>summary:hover::after{background:#6366f1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
+  border-color:#6366f1;box-shadow:0 6px 14px -4px rgba(99,102,241,.6)}
 .gm>summary::after{content:"";position:absolute;right:6px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
-  border:1px solid #dbe3f5;box-shadow:0 1px 3px rgba(49,46,129,.12);transition:transform .2s}
+  border:1px solid #dbe3f5;box-shadow:0 1px 3px rgba(49,46,129,.12);transition:transform .2s,background-color .2s,box-shadow .2s,border-color .2s}
 .gm[open]>summary::after{transform:rotate(180deg)}
 .gm[open]>summary{margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed #dbe3f0;border-radius:14px 14px 0 0}
 [class*="st-key-nba_prox_fila_"]:has(.gm[open]):hover{transform:none}
