@@ -596,7 +596,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
 .pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.8;word-spacing:.14em;letter-spacing:.01em;color:#64748b}
 .pr-t em .pr-cu{display:block;margin-top:6px;font-weight:700;color:#334155}
-.pr-t:has(.pr-hp) small,.pr-t:has(.pr-hp) b{text-align:center}
+.pr-t{text-align:center}
+.pr-t em .pr-hh{text-align:center}
+.pr-t em .pr-hf i{text-align:left}
 .pr-t em .pr-hcw{display:block;margin:7px 0 0;text-align:center;line-height:1}
 .pr-t em .pr-hp{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:7px;row-gap:5px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
 .pr-t em .pr-hp strong{flex:none;font-size:1.45rem;font-weight:800;line-height:1;color:#b45309;font-variant-numeric:tabular-nums;white-space:nowrap}
