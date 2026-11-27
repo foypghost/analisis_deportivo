@@ -3974,28 +3974,67 @@ def _linea_prox(j, pr=None) -> str:
 # --- Registro de picks: se guardan al verlos y se corrigen solos cuando el partido termina --------------------------
 # Sirve para medir cuánto acierta de verdad cada nivel de confianza. Se guarda en .cache_picks/picks.json (junto a este
 # archivo); borrar esa carpeta reinicia el historial. Solo se guarda la última versión que se vio ANTES del partido.
-_RUTA_REGISTRO = Path(__file__).parent / ".cache_picks" / "picks.json"
+_DIR_REGISTRO = Path(os.environ.get("NBA_PICKS_DIR") or Path(__file__).parent / ".cache_picks")   # NBA_PICKS_DIR: carpeta que sí persista
+_RUTA_REGISTRO = _DIR_REGISTRO / "picks.json"
+_RUTA_REGISTRO_BAK = _DIR_REGISTRO / "picks.bak.json"     # última copia buena, antes de cada guardado
 _RE_HANDICAP = re.compile(r"^(\S+)\s+([+-]?\d+(?:\.\d+)?)$")
 _CLAVE_RES_TS = "nba_pk_res_ts"
 _ESPERA_RESOLVER_S = 90     # cada cuánto se buscan resultados nuevos (como máximo)
 
 
+def _leer_json_dict(ruta):
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict):
+        raise ValueError("el historial no es un diccionario")
+    return d
+
+
 def _cargar_registro() -> dict:
+    """El historial guardado. Si el archivo no existe, {} (o la última copia buena). Si existe pero no se puede leer,
+    se aparta una copia del dañado y se usa la última copia buena: nunca se devuelve {} en silencio, porque el
+    siguiente guardado pisaría todo el historial."""
+    if not _RUTA_REGISTRO.exists():
+        try:
+            return _leer_json_dict(_RUTA_REGISTRO_BAK) if _RUTA_REGISTRO_BAK.exists() else {}
+        except Exception:  # noqa: BLE001
+            return {}
     try:
-        return json.loads(_RUTA_REGISTRO.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return {}
+        return _leer_json_dict(_RUTA_REGISTRO)
+    except Exception as e:  # noqa: BLE001
+        log.exception("no se pudo leer el historial de picks")
+        try:
+            import shutil
+            dest = _RUTA_REGISTRO.with_name(f"picks.danado-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            shutil.copy2(_RUTA_REGISTRO, dest)
+            aviso = f"el historial no se pudo leer ({type(e).__name__}); se apartó una copia en {dest.name}"
+        except Exception:  # noqa: BLE001
+            aviso = f"el historial no se pudo leer ({type(e).__name__})"
+        try:
+            st.session_state["nba_pk_err_guardar"] = aviso
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            return _leer_json_dict(_RUTA_REGISTRO_BAK)
+        except Exception:  # noqa: BLE001
+            return {}
 
 
 def _guardar_registro(reg: dict) -> bool:
     try:
         _RUTA_REGISTRO.parent.mkdir(parents=True, exist_ok=True)
+        try:        # antes de pisar el archivo, se conserva la versión anterior si estaba sana
+            previo = _RUTA_REGISTRO.read_bytes()
+            json.loads(previo)
+            _RUTA_REGISTRO_BAK.write_bytes(previo)
+        except Exception:  # noqa: BLE001
+            pass
         tmp = _RUTA_REGISTRO.with_suffix(".tmp")
         tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def),
                         encoding="utf-8")
         os.replace(tmp, _RUTA_REGISTRO)
         return True
     except Exception as e:  # noqa: BLE001
+        log.exception("no se pudo guardar el historial de picks")
         st.session_state["nba_pk_err_guardar"] = f"{type(e).__name__}: {e}"     # se muestra en el Historial
         return False
 
@@ -4018,6 +4057,22 @@ def _registro_partido(j, pr, dia) -> dict:
               "ab": rl if eq is L else rv, "etq": list(c.get("etq") or []),
               "riesgo": bool(c.get("riesgo")), "corr": bool(c.get("corr"))}
              for eq, lista in ((L, pr.get("picks_l")), (V, pr.get("picks_v"))) for c in lista or []]
+    # los «Mejores picks de jugadores» tal como se muestran (línea de la casa o estimada, % con contexto): se guardan
+    # aparte para poder comprobarlos después contra el box score
+    mejores = []
+    try:
+        for lado, eq, ab, lista in (("l", L, rl, pr.get("picks_l")), ("v", V, rv, pr.get("picks_v"))):
+            for c in _mejor_por_jugador(lista, pr, lado):
+                if c["conf"] >= _MJ_MIN:
+                    mejores.append({"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"],
+                                    "linea": c["linea"], "conf": round(c["conf"], 3),
+                                    "conf_base": round(c.get("conf_base", c["conf"]), 3), "linea_modelo": c.get("linea_modelo"),
+                                    "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
+                                    "etq": [t for t, _ in (c.get("ctx") or [])][:4], "res": None, "real": None})
+        mejores.sort(key=lambda m: -m["conf"])
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudieron preparar los mejores picks para el historial")
+        mejores = []
     lt = j.get("linea_total")
     fav = pr.get("fav_local")
     ah, af = _picks_handicap(pr, j)
@@ -4027,20 +4082,28 @@ def _registro_partido(j, pr, dia) -> dict:
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
-            "picks": picks, "cerrado": False, "v_modelo": _VERSION_MODELO,
+            "picks": picks, "mejores": mejores, "cerrado": False, "v_modelo": _VERSION_MODELO,
             "sim": pr.get("sim_jug")}      # simulación de jugadores de antes del partido, para verla en el historial
 
 
 def _registrar(juegos, pron, dia, vistas=None):
     """Guarda (o actualiza, mientras el partido no termine) los picks de los partidos que se están mostrando.
-    `vistas` = {id del partido: {"cab", "pron", "css"}}: el HTML de la tarjeta tal como se vio, para mostrarla igual en el Historial."""
-    reg, cambio = _cargar_registro(), False
+    `vistas` = {id del partido: {"cab", "pron", "css"}}: el HTML de la tarjeta tal como se vio, para mostrarla igual en el Historial.
+
+    Cada partido se guarda por separado: si uno falla, los demás igual se guardan y el error queda anotado (se muestra
+    arriba de las tarjetas y en el Historial) en vez de perderse en silencio. Devuelve True si todo salió bien."""
+    reg, cambio, errores = _cargar_registro(), False, []
     for j in juegos:
         pr = pron.get(j["id"])
         gid = str(j["id"])
         if not pr or reg.get(gid, {}).get("cerrado") or reg.get(gid, {}).get("final"):
             continue
-        nuevo = json.loads(json.dumps(_registro_partido(j, pr, dia), default=_json_def))   # mismo formato que el guardado
+        try:
+            nuevo = json.loads(json.dumps(_registro_partido(j, pr, dia), default=_json_def))   # mismo formato que el guardado
+        except Exception as e:  # noqa: BLE001
+            log.exception("historial: no se pudo preparar el partido %s", gid)
+            errores.append(f"{j['local'].get('abrev')}-{j['visita'].get('abrev')}: {type(e).__name__}: {e}")
+            continue
         v = (vistas or {}).get(j["id"])
         if v:
             nuevo["vista"] = v
@@ -4048,8 +4111,10 @@ def _registrar(juegos, pron, dia, vistas=None):
             nuevo["vista"] = reg[gid]["vista"]       # si ahora no hay tarjeta, se conserva la que ya estaba guardada
         if reg.get(gid) != nuevo:
             reg[gid], cambio = nuevo, True
-    if cambio:
-        _guardar_registro(reg)
+    guardado = _guardar_registro(reg) if cambio else True
+    if errores:
+        st.session_state["nba_pk_err_guardar"] = "no se guardó " + " | ".join(errores[:3])
+    return guardado and not errores
 
 
 def _resolver_partido(gid, r, x) -> bool:
@@ -4102,7 +4167,7 @@ def _resolver_partido(gid, r, x) -> bool:
     por = {(str(jg.get("team_id")), normalizar(jg.get("Jugador", ""))): jg for jg in jugs}
     equipos_caja = {str(jg.get("team_id")) for jg in jugs}
     completo = True
-    for p in r["picks"]:
+    for p in list(r["picks"]) + list(r.get("mejores") or []):
         if p.get("res") in ("ok", "no", "dnp"):
             continue
         if str(p["tid"]) not in equipos_caja:
@@ -4387,7 +4452,8 @@ def _html_comparacion(gid, r, id_l, id_v) -> str:
 def _html_historial(reg, limite, con_sim=True) -> str:
     """Partidos ya resueltos: escudos, fecha, marcador, si se dieron hándicap/total/marcador y los picks de jugadores."""
     logos, abr_id = _mapa_escudos()
-    juegos = [dict(r, _gid=g) for g, r in reg.items() if any(p.get("res") in ("ok", "no", "dnp") for p in r.get("picks", []))]
+    juegos = [dict(r, _gid=g) for g, r in reg.items()
+              if any(p.get("res") in ("ok", "no", "dnp") for p in list(r.get("picks", [])) + list(r.get("mejores") or []))]
     juegos.sort(key=lambda r: r["fecha"], reverse=True)
 
     def item(p, fotos):
@@ -4451,7 +4517,7 @@ def _html_historial(reg, limite, con_sim=True) -> str:
                         for c, et, val, det, eq in _veredictos(r))
         out.append(f'<div class="hx-g"><div class="hx-h"><div class="hx-f">{fecha}</div>'
                    f'<div class="hx-r">Picks: {aciertos} de {len(valid)} se dieron</div></div>'
-                   f'{marc}<div class="hx-v">{chips}</div><div class="pk-cols">{cuerpo}</div>'
+                   f'{marc}<div class="hx-v">{chips}</div><div class="pk-cols">{cuerpo}</div>{_html_mejores_res(r)}'
                    + (sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos)
                       if (con_sim and r.get("sim")) else "") + '</div>')
     return "".join(out)
@@ -4512,6 +4578,32 @@ def _filtrar_registro(reg, vista):
     return reg
 
 
+def _html_mejores_res(r) -> str:
+    """Los «Mejores picks de jugadores» de un partido tal como se vieron, con su resultado cuando ya se jugó."""
+    ms = r.get("mejores") or []
+    if not ms:
+        return ""
+    fotos = {}
+    for tid in {m["tid"] for m in ms}:
+        fotos.update(_fotos_plantel(tid))
+    filas = ""
+    for m in sorted(ms, key=lambda q: -q["conf"]):
+        clase, marca = {"ok": ("hit", "✅ Acertado"), "no": ("fail", "❌ Fallado"),
+                        "dnp": ("dnp", "➖ No jugó")}.get(m.get("res"), ("dnp", "⏳ Pendiente"))
+        real = f' · hizo {m["real"]:g}' if m.get("real") is not None else ""
+        est = "~" if m.get("tipo_linea") == "estimada" else ""
+        etq = m.get("etq") or []
+        sub = f' <em>({_e(" · ".join(etq[:2]))})</em>' if etq else ""
+        cara = _cara(m["jug"], fotos.get(m.get("k") or normalizar(m["jug"])))
+        filas += (f'<div class="pk-it {clase}"><span class="pk-q">{cara}<span><b>{_e(m["jug"])}</b> · {_e(m["ab"])} · '
+                  f'{est}{math.ceil(m["linea"]):.0f}+ {_ETQ_STAT.get(m["stat"], m["stat"])}{sub}</span></span>'
+                  f'<span class="pk-r"><span class="pk-m">{marca}{real}</span><span class="pk-p">{m["conf"]:.0%}</span></span></div>')
+    valid = [m for m in ms if m.get("res") in ("ok", "no")]
+    pie = f' · {sum(1 for m in valid if m["res"] == "ok")} de {len(valid)} se dieron' if valid else ""
+    return (f'<div class="hx-g" style="margin-top:6px"><div class="pk-tit hx-t"><span>⭐ Mejores picks de jugadores{pie}</span></div>'
+            f'<div class="pk-lista">{filas}</div></div>')
+
+
 def _html_resultado_guardado(r, logos, abr_id) -> str:
     """Franja bajo la tarjeta guardada: marcador final y qué se dio (ganador, hándicap, total) cuando el partido ya terminó."""
     fin = r.get("final")
@@ -4530,7 +4622,7 @@ def _html_resultado_guardado(r, logos, abr_id) -> str:
                     f'<b>{_escudo_hist(eq, ids.get(eq), logos) if eq else ""}{_e(val)}</b><em>{_e(det)}</em></span></div>'
                     for c, et, val, det, eq in _veredictos(r))
     pie = f'<div class="hx-r">Picks de jugadores: {aciertos} de {len(valid)} se dieron</div>' if valid else ""
-    return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>'
+    return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>{_html_mejores_res(r)}'
 
 
 def _pronosticos_guardados(reg_total, con_sim):
@@ -4614,16 +4706,46 @@ def _error_puntos(reg):
             sum(abs(r["final"][0] - r["final"][1] - r["margen"]) for r in filas) / n)
 
 
+def _diagnostico_historial(reg):
+    """Qué hay guardado de verdad: dónde está el archivo, cuándo se tocó por última vez y cuántos partidos hay por día."""
+    with st.expander("🔎 Diagnóstico del historial"):
+        try:
+            est = _RUTA_REGISTRO.stat()
+            st.caption(f"{_RUTA_REGISTRO} · {est.st_size / 1024:.0f} KB · última escritura "
+                       f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(est.st_mtime))}")
+        except OSError:
+            st.caption(f"⚠ No existe el archivo {_RUTA_REGISTRO}: todavía no se ha guardado nada en este disco.")
+        por = {}
+        for r in reg.values():
+            d = por.setdefault(str(r.get("fecha", "?")), {"Guardados": 0, "Con tarjeta": 0, "Terminados": 0, "Resueltos": 0, "Con mejores picks": 0})
+            d["Guardados"] += 1
+            d["Con tarjeta"] += bool(r.get("vista"))
+            d["Terminados"] += bool(r.get("final"))
+            d["Resueltos"] += bool(r.get("cerrado"))
+            d["Con mejores picks"] += bool(r.get("mejores"))
+        if por:
+            filas = [{"Día": f"{f[:4]}-{f[4:6]}-{f[6:8]}" if len(f) == 8 else f, **v} for f, v in sorted(por.items(), reverse=True)]
+            st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
+            st.caption(f"Día más reciente guardado: {filas[0]['Día']} · hoy (hora del Este): {_hoy_et():%Y-%m-%d}. "
+                       "Un día solo se guarda si abres Hoy o Mañana con el pronóstico activado ANTES de que empiece el partido.")
+        else:
+            st.caption("El historial está vacío.")
+        if st.session_state.get("nba_pk_err_guardar"):
+            st.caption(f"⚠ Último error: {st.session_state['nba_pk_err_guardar']}")
+
+
 def _panel_historial():
     """Desplegable con cuánto aciertan los picks y el pronóstico, comparado con la confianza que prometían."""
     _copia_seguridad_historial()      # primero: si se importa algo, todo lo de abajo ya lo ve
     _resolver_registro(forzar=bool(st.session_state.pop("nba_hist_forzar", False)))
     reg_total = _cargar_registro()
+    _diagnostico_historial(reg_total)
     res_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") in ("ok", "no"))
     pen_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") is None)
     pend_j = sum(1 for r in reg_total.values() if not r.get("cerrado"))
     c_cap, c_btn = st.columns([5, 2], vertical_alignment="center")
-    c_cap.caption(f"{res_t} picks resueltos" + (f" · {pend_j} partidos guardados sin cerrar ({pen_t} picks pendientes)" if pend_j else ""))
+    res_m = sum(1 for r in reg_total.values() for p in r.get("mejores", []) if p.get("res") in ("ok", "no"))
+    c_cap.caption(f"{res_m} mejores picks y {res_t} picks del modelo resueltos" + (f" · {pend_j} partidos guardados sin cerrar ({pen_t} picks pendientes)" if pend_j else ""))
     c_btn.button("🔄 Buscar resultados", key="nba_hist_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_hist_forzar", True))
     err = _error_puntos(reg_total)
@@ -4667,7 +4789,24 @@ def _panel_historial():
                     filas.append({"Fecha": r["fecha"], "Jugador": p["jug"], "stat": p["stat"], "conf": p["conf"],
                                   "Pick": f'Más de {p["linea"]:.1f} {_NOM_STAT[p["stat"]]}', "Real": p["real"], "ok": p["res"] == "ok"})
         n = len(filas)
-        if not n and not any(juegos.values()):
+        filas_m = [{"conf": p["conf"], "stat": p["stat"], "tipo": p.get("tipo_linea") or "modelo", "ok": p["res"] == "ok"}
+                   for r in reg.values() for p in r.get("mejores", []) if p.get("res") in ("ok", "no")]
+        if filas_m:
+            dm = pd.DataFrame(filas_m)
+            st.markdown('<div class="hp-tit">⭐ Mejores picks de jugadores (los del ranking)</div>', unsafe_allow_html=True)
+            km = st.columns(3)
+            km[0].metric("Resueltos", len(dm))
+            km[1].metric("Acierto real", f"{dm.ok.mean():.0%}")
+            km[2].metric("Confianza que prometían", f"{dm.conf.mean():.0%}")
+            calm = []
+            for lo, hi, nom in ((0.9, 1.01, "90–100 %"), (0.8, 0.9, "80–90 %"), (0.7, 0.8, "70–80 %"), (0.6, 0.7, "60–70 %")):
+                sm = dm[(dm.conf >= lo) & (dm.conf < hi)]
+                if len(sm):
+                    calm.append({"Confianza": nom, "Picks": len(sm), "Prometida": f"{sm.conf.mean():.0%}", "Acierto real": f"{sm.ok.mean():.0%}"})
+            st.dataframe(pd.DataFrame(calm), hide_index=True, use_container_width=True)
+            if len(dm) < 50:
+                st.caption("Con menos de 50 picks resueltos el porcentaje varía mucho: tómalo como una primera señal.")
+        if not n and not filas_m and not any(juegos.values()):
             st.caption("Todavía no hay partidos terminados. Los pronósticos guardados pasan aquí con su resultado cuando termina el partido.")
             return
         if n:
@@ -4947,15 +5086,31 @@ def _proximos_cuerpo():
             if p:
                 pron[g] = _con_mercado(p, por_id[g], sesgo)
         if not en_vivo:     # en juego las líneas se mueven: el registro conserva la versión de antes del partido
+            st.session_state.pop("nba_pk_err_guardar", None)      # solo se muestra un error de ESTA vez
             try:
                 vistas = {}
                 for j in juegos:
                     if pron.get(j["id"]):
-                        hora_j = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
-                        vistas[j["id"]] = {"cab": _html_cab_prox(j, logos, pron[j["id"]], hora_j),
-                                           "pron": _html_pron(j, pron[j["id"]], logos),
-                                           "css": _css_fondos_juegos([j], logos)}
+                        try:
+                            hora_j = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
+                            vistas[j["id"]] = {"cab": _html_cab_prox(j, logos, pron[j["id"]], hora_j),
+                                               "pron": _html_pron(j, pron[j["id"]], logos),
+                                               "css": _css_fondos_juegos([j], logos)}
+                        except Exception:  # noqa: BLE001
+                            log.exception("historial: no se pudo armar la tarjeta del partido %s", j["id"])   # se guardan los picks igual
                 _registrar(juegos, pron, dia, vistas)      # guarda la tarjeta tal como se ve y los picks para medir después cuánto aciertan
+            except Exception as e:  # noqa: BLE001
+                log.exception("no se pudo registrar los pronósticos en el historial")
+                st.session_state["nba_pk_err_guardar"] = f"al registrar: {type(e).__name__}: {e}"
+            try:
+                reg_ok = _cargar_registro()
+                n_g = sum(1 for j in juegos if str(j["id"]) in reg_ok)
+                aviso = f"💾 {n_g} de {len(juegos)} partidos guardados en el historial para revisar después"
+                if str(_RUTA_REGISTRO).startswith("/mount/"):
+                    aviso += " · ⚠ en Streamlit Cloud el disco se borra al reiniciar: descarga una copia en 📊 Historial → 💾 Copia de seguridad"
+                if st.session_state.get("nba_pk_err_guardar"):
+                    aviso += f" · ⚠ {st.session_state['nba_pk_err_guardar']}"
+                st.caption(aviso)
             except Exception:  # noqa: BLE001
                 pass
 
