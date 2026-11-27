@@ -2126,6 +2126,11 @@ def _sorpresas(hist):
     return (sum(1 for x in fav if x["m"] < 0), len(fav)), (sum(1 for x in dog if x["m"] > 0), len(dog))
 
 
+def _medio(x):
+    """Valor absoluto de `x` llevado al .5 más cercano (7.9 → 7.5, 8.1 → 8.5): un hándicap siempre termina en .5, sin empate posible."""
+    return math.floor(abs(x)) + 0.5
+
+
 def _sd_handicap(pr):
     """Desviación del margen para NUESTRA probabilidad: la base (_SD_MARGEN) más la incertidumbre de los jugadores dudosos.
 
@@ -2214,6 +2219,7 @@ def _alt_handicap(pr, j):
                 if cuota <= _CUOTA_MAX:
                     p_mod = _phi((margen_f + h) / sd)
                     prob, filas, etq = _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy)
+                    h = math.floor(h) + 0.5                              # el hándicap siempre termina en .5
                     cand = {"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
                             "lado": "local" if ab == rl else "visita", "p_modelo": p_mod, "filas": filas, "etq": etq,
                             "ajuste_forma": margen_f - margen}
@@ -3391,15 +3397,13 @@ def _html_pron(j, pr, logos=None) -> str:
         return f'<span class="pr-sg"><b>{_e(ab)}</b>{c}</span>'
     lec = _lectura_handicap(pr, j)
     # mismo formato que las casas: el ganador proyectado lleva el signo menos
-    nuestro = f'{esc(rl if gana_l else rv)} -{m:.1f}' if round(m, 1) > 0 else "Parejo"
+    nuestro = f'{esc(rl if gana_l else rv)} -{_medio(m):.1f}' if round(m, 1) > 0 else "Parejo"
     casas = f' · casas: {_e(lec["ab"])} {lec["v"]:+g}' if lec else ""
     tiles = []
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
-        filas = [("Nuestro margen", f'{rl if gana_l else rv} -{m:.1f}' if round(m, 1) > 0 else "Parejo")]
-        if lec:
-            filas.append(("Casas", f'{lec["ab"]} {lec["v"]:+g}'))
+        filas = [("Nuestro hándicap", f'{rl if gana_l else rv} -{_medio(m):.1f}' if round(m, 1) > 0 else "Parejo")]
         tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
                       _sub_pick(alt, filas, alt.get("etq"), alt.get("filas"))))
     else:
