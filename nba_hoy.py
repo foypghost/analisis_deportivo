@@ -1039,7 +1039,7 @@ def _escenario_total(t, m, res, lt, seed):
         return None
     rng = np.random.default_rng(zlib.crc32(str(seed).encode()))
     r = np.array(res, dtype=float)
-    r = r - r.mean()
+    r = r - np.median(r)     # el total proyectado queda al medio (50/50); con la media, la cola alta inflaba el «Menos»
     sd = float(r.std()) or 1.0
     r = r * (min(max(sd, 16.0), 20.0) / sd)              # dispersión creíble de un total NBA, conservando la forma
     sims = t + rng.choice(r, 20000) + rng.normal(0, 3.0, 20000)
@@ -1118,7 +1118,7 @@ _LINEA_MIN = {"PTS": 9.5, "REB": 3.5, "AST": 2.5, "3PM": 1.5}   # líneas más b
 _ABSORBE = 0.75          # de lo que produce un ausente, los compañeros absorben este %
 _ESTRELLA_PPG = 15.0     # desde aquí un jugador cuenta como «estrella» del equipo
 _PICKS_EQUIPO = 5        # picks que se muestran por equipo
-_CONF_MIN = 0.70         # confianza mínima para mostrar un pick
+_CONF_MIN = 0.75         # confianza mínima para mostrar un pick (jugadores, hándicap y total)
 _CONF_MAX = 0.92         # ningún pick de jugador puede prometer más: con ~15 partidos de historial y el azar del baloncesto, 98 % no es creíble
 _PRIOR_ACIERTO, _PRIOR_PESO = 0.65, 8   # antes de ver al jugador se asume 65 % (con el peso de 8 partidos): evita 15/15 = 100 %
 _SD_MIN_REL = {"PTS": 0.28, "REB": 0.32, "AST": 0.36, "3PM": 0.50}   # desviación mínima (como fracción del promedio) por estadística
@@ -1577,6 +1577,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     else:   # sin box scores completos: puntos anotados y recibidos
         base_l = (_pond(sl, "pf") + _pond(sv, "pc")) / 2
         base_v = (_pond(sv, "pf") + _pond(sl, "pc")) / 2
+    juego_l, juego_v = base_l, base_v      # solo ataque, defensa y ritmo (para mostrar el desglose)
     base_l, base_v = base_l + _VENTAJA_LOCAL, base_v - _VENTAJA_LOCAL
 
     bajas_l = fe._bajas_hoy(local_id, nombres.get(str(local_id), ""))
@@ -1609,7 +1610,14 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     picks_v, notas_v = _picks_equipo(jug_v, bajas_v, fr_v, p_pal, False, rit["f_v"] if rit else 1.0, ff_v, rec_v)
     corr_l, corr_v = _correlados(picks_l, ab_l), _correlados(picks_v, ab_v)
 
-    return {"pts_l": pts_l, "pts_v": pts_v, "margen": margen, "total": pts_l + pts_v,
+    desglose = [("Ataque, defensa y ritmo recientes", juego_l, juego_v),
+                ("Localía", _VENTAJA_LOCAL, -_VENTAJA_LOCAL),
+                ("Bajas propias", -perd_l, -perd_v),
+                ("Bajas defensivas del rival", def_v, def_l),
+                ("Descanso y viaje propios", aj_l, aj_v),
+                ("Cansancio en las defensas", aj_tot / 2, aj_tot / 2)]
+
+    return {"desglose": desglose, "pts_l": pts_l, "pts_v": pts_v, "margen": margen, "total": pts_l + pts_v,
             "p_local": 0.5 * (1 + math.erf(margen / _SD_MARGEN / math.sqrt(2))),
             "bajas_l": None if bajas_l is None else det_l, "bajas_v": None if bajas_v is None else det_v,
             "perd_l": perd_l, "perd_v": perd_v, "p_pal": p_pal,
@@ -1990,7 +1998,9 @@ def _txt_cuota(cuota, p, que=""):
     if not cuota or not p:
         return ""
     ev = p * cuota - 1
-    if ev >= _MARGEN_VALOR:
+    if p < _CONF_MIN:
+        veredicto = "⏸ Sin pick"
+    elif ev >= _MARGEN_VALOR:
         veredicto = "✅ Buena apuesta"
     elif ev >= 0:
         veredicto = "➖ Apuesta justa"
@@ -3074,6 +3084,29 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
 
 
+def _html_desglose(rl, rv, pr) -> str:
+    """De dónde sale cada punto: los factores del modelo y la corrección por las casas, que suman el marcador mostrado."""
+    d = pr.get("desglose")
+    if not d:
+        return ""
+    ml, mv = sum(x[1] for x in d), sum(x[2] for x in d)
+    celda = "padding:4px 10px;text-align:right;border-top:1px solid #e2e8f0"
+    def fila(nom, a, b, signo=True, fuerte=False):
+        f = "+.1f" if signo else ".1f"
+        peso = "font-weight:800;" if fuerte else ""
+        return (f'<tr style="{peso}"><td style="{celda};text-align:left">{nom}</td>'
+                f'<td style="{celda}">{format(a, f)}</td><td style="{celda}">{format(b, f)}</td></tr>')
+    filas = "".join(fila(n, a, b, signo=i > 0) for i, (n, a, b) in enumerate(d))
+    filas += fila("Nuestro modelo solo", ml, mv, signo=False, fuerte=True)
+    filas += fila("Corrección por líneas, historial y redondeo", pr["pts_l"] - ml, pr["pts_v"] - mv)
+    filas += fila("Marcador proyectado", pr["pts_l"], pr["pts_v"], signo=False, fuerte=True)
+    return ('<details style="margin-top:10px;border:1px solid #dbe3f0;border-radius:12px;background:#fff;padding:8px 12px">'
+            '<summary style="cursor:pointer;font-weight:800;font-size:.75rem;color:#1e293b">🔍 De dónde salen los puntos</summary>'
+            '<table style="width:100%;border-collapse:collapse;font-size:.75rem;color:#334155;margin-top:6px">'
+            f'<tr><th style="text-align:left;padding:4px 10px">Factor</th><th style="text-align:right;padding:4px 10px">{_e(rl)}</th>'
+            f'<th style="text-align:right;padding:4px 10px">{_e(rv)}</th></tr>{filas}</table></details>')
+
+
 def _html_pron(j, pr, logos=None) -> str:
     """Bloque del pronóstico dentro de la tarjeta: marcador proyectado, ganador (aunque no sea el favorito) y lectura de las líneas."""
     L, V = j["local"], j["visita"]
@@ -3104,8 +3137,10 @@ def _html_pron(j, pr, logos=None) -> str:
 
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
-        tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{esc(lec["pick"])} {lec["pick_v"]:+g}',
-                      f'{lec["p"]:.0%} de probabilidad'
+        va = lec["p"] >= _CONF_MIN
+        lado = f'{esc(lec["pick"])} {lec["pick_v"]:+g}'
+        tiles.append(("ok" if va else "", "Hándicap", lado if va else "Sin pick",
+                      (f'{lec["p"]:.0%} de probabilidad' if va else f'lo más probable: {lado}, solo {lec["p"]:.0%} (mínimo {_CONF_MIN:.0%})')
                       + _txt_cuota((cu.get("sp") or {}).get("local" if lec["pick"] == rl else "visita"), lec["p"])))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
@@ -3116,8 +3151,10 @@ def _html_pron(j, pr, logos=None) -> str:
     lt = j.get("linea_total")
     if lt:
         mas, dif, p_lado, ajustado = _elegir_total(pr, lt)
-        tiles.append(("med" if ajustado else "ok", "Total de puntos", f'{"▲ Más" if mas else "▼ Menos"} {float(lt):.1f}',
-                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · {p_lado:.0%}' + (" · ajustado" if ajustado else "")
+        va = p_lado >= _CONF_MIN
+        lado = f'{"▲ Más" if mas else "▼ Menos"} {float(lt):.1f}'
+        tiles.append(("ok" if va else "", "Total de puntos", lado if va else "Sin pick",
+                      f'proyectado {pr["total"]:.0f} ({dif:+.1f}) · ' + (f'{p_lado:.0%}' if va else f'{lado}: solo {p_lado:.0%}')
                       + _txt_cuota(cu.get("over" if mas else "under"), p_lado)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
@@ -3150,7 +3187,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-mid">Pronóstico<strong>Gana {_e(rl if gana_l else rv)} · {p_gan:.0%}</strong>{fuerza}</div>'
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span><b>{_e(rv)}</b></div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
-            f'<div class="pr-tiles">{"".join(chips)}</div>'
+            f'<div class="pr-tiles">{"".join(chips)}</div>{_html_desglose(rl, rv, pr)}'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
@@ -3204,12 +3241,16 @@ def _linea_prox(j, pr=None) -> str:
         pg, pp = (pl_, pv_) if gana_l else (pv_, pl_)
         filas.append(f'📊 Nuestro pronóstico: gana <b>{_e(gan)}</b> <em>({_e(gan)} {pg} - {_e(per)} {pp})</em>')
     lec = _lectura_handicap(pr, j) if pr else None
-    if lec:       # el pick del hándicap: puede ser el underdog (+) o el favorito (−)
+    if lec and lec["p"] < _CONF_MIN:
+        filas.append(f'Hándicap: <b>sin pick</b> <em>(no llega a {_CONF_MIN:.0%})</em>')
+    elif lec:     # el pick del hándicap: puede ser el underdog (+) o el favorito (−)
         filas.append(f'Pick <b class="{"px-mas" if lec["dog_pick"] else ""}">{_e(lec["pick"])} {lec["pick_v"]:+g}</b> '
                      f'<em>({"favorito · " if not lec["dog_pick"] else ""}{lec["p"]:.0%})</em>')
     if j.get("linea_total"):
         t = float(j["linea_total"])
-        if pr:   # con pronóstico se elige un lado; sin él solo se muestra la línea
+        if pr and _elegir_total(pr, t)[2] < _CONF_MIN:
+            filas.append(f'Total de puntos <em>(ambos)</em> <b>sin pick</b> <em>(línea {t:.1f})</em>')
+        elif pr:   # con pronóstico se elige un lado; sin él solo se muestra la línea
             mas = _elegir_total(pr, t)[0]
             filas.append('Total de puntos <em>(ambos)</em> ' + (f'<b class="px-mas">▲ Más +{t:.1f} pts</b>' if mas
                                                                else f'<b class="px-menos">▼ Menos −{t:.1f} pts</b>'))
