@@ -3886,6 +3886,20 @@ _MJ_MAX = 4        # cuántos jugadores muestra el ranking
 _MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
 
+def _ctx_corto(t, d=0.0):
+    """Versión breve y sobria de un factor de contexto para la tarjeta (el texto completo queda en el tooltip)."""
+    tl = t.lower()
+    for clave, txt in (("defiende mejor", "Rival más sólido en defensa"), ("defiende peor", "Rival vulnerable en defensa"),
+                       ("anota más", "Su equipo llega en racha ofensiva"), ("anota menos", "Su equipo llega con ataque apagado"),
+                       ("bajas importantes", "Rival con bajas importantes"), ("regres", "Reciente regreso de lesión"),
+                       ("a la baja", "Tendencia a la baja"), ("en alza", "Tendencia al alza")):
+        if clave in tl:
+            return txt
+    if "duelos oficiales" in tl:
+        return "Duelos previos de alta anotación" if d > 0 else "Duelos previos de baja anotación"
+    return t.lstrip("▲▼↩🔥 ").strip().capitalize()
+
+
 def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
@@ -3911,23 +3925,25 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         nota = "Línea estimada (sin línea real cargada). " if c.get("linea_est") else "Línea real de la casa. " if c.get("linea_real") else ""
         sg = lambda d: f"{'+' if d > 0 else '−'}{abs(d) * 100:.0f}"
         completo = nota + (f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx) if ctx else "")
-        ln = math.ceil(c["linea"])
         lineas = []
+        # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
         if rc:
-            tx = f'✔ {ln:.0f}+ en {rc["hits"]} de sus últimos {rc["n"]}'
-            if rc["racha"] >= 2:
-                tx += f' · 🔥 {rc["racha"]} seguidos'
+            tx = f'Cumplido en {rc["hits"]} de {rc["n"]}'
+            if rc["racha"] >= 3:
+                tx += f' · racha de {rc["racha"]}'
             elif rc["n5"] >= 5:
-                tx += f' ({rc["h5"]} de los últimos 5)'
+                tx += f' · {rc["h5"]} de los últimos 5'
             lineas.append(tx)
+        # línea 2: el dato de contexto más relevante (cara a cara con el rival; si no hay, el factor que más pesó)
         hj = [g[c["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(c.get("k"), []) if g.get(c["stat"]) is not None]
-        if hj:
-            lineas.append(f'vs este rival: {sum(v > c["linea"] for v in hj)} de {len(hj)} duelos')
-        for t, _d in ctx or []:            # el factor más fuerte que no repita lo de arriba
-            if not t.startswith(("vs este rival", "🔥", "solo superó")) and "duelos oficiales" not in t:
-                lineas.append(t)
-                break
+        if len(hj) >= 2:
+            lineas.append(f'{sum(v > c["linea"] for v in hj)} de {len(hj)} ante este rival')
+        else:
+            for t, d in ctx or []:
+                if not t.startswith(("vs este rival", "🔥", "solo superó")):
+                    lineas.append(_ctx_corto(t, d))
+                    break
         css = 'display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px'
         return "".join(f'<span class="mj-x" style="{css}">{_e(t)}</span>' for t in lineas), completo
 
