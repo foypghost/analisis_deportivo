@@ -305,6 +305,18 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px-eq b{font-size:1.08rem;font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .px-eq small{font-size:.6rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#7c8798}
 .px-eq.loc b{color:#312e81}
+.px.pm{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:22px;min-height:72px}
+.px.pm .px-eq{gap:14px}
+.px.pm .px-eq.loc{justify-self:end;flex-direction:row-reverse;text-align:right}
+.px.pm .px-eq.vis{justify-self:start}
+.px.pm .px-eq.loc span{align-items:flex-end}
+.px.pm .px-lg,.px.pm .px-ab{width:60px;height:60px}
+.px.pm .px-lg img{width:40px !important;height:40px !important}
+.px.pm .px-eq b{font-size:1.2rem}
+.px.pm .px-eq.vis b{color:#312e81}
+.px-cen{display:flex;flex-direction:column;align-items:center;gap:6px}
+.px.pm .px-at{margin:0}
+.px.pm .px-hora{margin:0;padding:3px 12px;font-size:.76rem;border-radius:99px}
 .px-at{flex:none;margin:0 6px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
   color:#94a3b8;font-weight:700;font-size:.66rem;letter-spacing:.12em;text-transform:uppercase}
 .px-lin{flex:none;margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:stretch;gap:8px;max-width:560px;
@@ -3453,11 +3465,11 @@ def _eq_prox(eq, logos, rol, clase=""):
 
 
 def _html_cab_prox(j, logos, pr, hora) -> str:
-    """Fila de arriba de la tarjeta: hora, equipos y líneas (hándicap, total, cuotas, sorpresa)."""
+    """Fila de arriba de la tarjeta: solo el enfrentamiento, con escudos a cada lado, «vs» y la hora al centro."""
     L, V = j["local"], j["visita"]
-    return (f'<div class="px"><span class="px-hora">{hora}</span>{_eq_prox(L, logos, "Local", "loc")}'
-            f'<span class="px-at">vs</span>{_eq_prox(V, logos, "Visita")}'
-            f'<div class="px-lin">{_linea_prox(j, pr)}</div></div>')
+    return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc")}'
+            f'<div class="px-cen"><span class="px-at">vs</span><span class="px-hora">{hora}</span></div>'
+            f'{_eq_prox(V, logos, "Visita", "vis")}</div>')
 
 
 def _tono_p(p) -> str:
@@ -4512,15 +4524,10 @@ def _proximos_cuerpo():
         L, V = j["local"], j["visita"]
         hora = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
         with st.container(key=f"nba_prox_fila_{j['id']}"):
-            c1, c2 = st.columns([9, 1.6], vertical_alignment="center")
             if en_vivo:
-                with c1:
-                    st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pron.get(j["id"]), j)
+                st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pron.get(j["id"]), j)
             else:
-                c1.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
-            c2.button("🎯 Analizar", key=f"nba_prox_lin_{j['id']}", use_container_width=True, type="primary",
-                      on_click=_a_lineas, args=(L["id"], V["id"], j.get("linea_total")),
-                      help="Carga estos dos equipos (A = local, B = visita) y la línea de total de ESPN en el análisis de abajo.")
+                st.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
             if mostrar:
                 pr = pron.get(j["id"])
                 st.markdown(_html_pron(j, pr, logos) if pr else
