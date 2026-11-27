@@ -1540,6 +1540,8 @@ def _picks_equipo(jug, bajas, fr=None, p_pal=0.0, es_local=True, f_ritmo=1.0, f_
                          "sube": extra[k][s], "riesgo": prob_no.get(k, 0) > 0, "fr": f_riv, "real": con_dato_real[k],
                          "etq": etq, "tend": tend, "ladj": ladj, "asist": asist, "p_mod": conf_mod, "p_emp": conf_emp,
                          "ana": {"n": n_v, "raw_hits": sum(g[s] > linea for g in reg), "ult5": [g[s] for g in reg[-5:]],
+                                 "vals": [g[s] for g in reg],      # todos sus partidos de la ventana, del más antiguo al más reciente
+
                                  "min10": min(g[s] for g in reg[-10:]), "med": statistics.median(vals), "mu": prom, "sd": sd,
                                  "mpg": d["mpg"], "cv_min": cv_min, "titular": titular, "p_juega": p_juega, "p_pal": p_pal,
                                  "f_riv": f_riv, "f_ritmo": f_ritmo, "f_fat": f_fat, "ladj": ladj, "local": es_local,
@@ -3693,6 +3695,23 @@ def _h2h_jugadores(fe, h2h, local_id, visita_id):
     return out
 
 
+def _forma_linea(c):
+    """Cuántas veces el jugador superó la línea del pick en su ventana, en los últimos 5 y en cuántos seguidos (hasta hoy).
+    None si el pick no trae sus partidos (por ejemplo, los guardados antes de esta versión)."""
+    a = c.get("ana") or {}
+    vals = a.get("vals") or []
+    if not vals:
+        return None
+    ln, racha = c["linea"], 0
+    for v in reversed(vals):
+        if v > ln:
+            racha += 1
+        else:
+            break
+    u5 = vals[-5:]
+    return {"n": len(vals), "hits": sum(v > ln for v in vals), "racha": racha, "n5": len(u5), "h5": sum(v > ln for v in u5)}
+
+
 def _ajuste_contexto(c, pr, lado):
     """(ajuste en logit, [(texto, ajuste)]) para un pick. `lado` = 'l' si el jugador es local, 'v' si es visita."""
     razones, s = [], c["stat"]
@@ -3756,6 +3775,14 @@ def _ajuste_contexto(c, pr, lado):
         elif rel >= 0.15:
             add("▲ viene en alza en sus últimos 5", 0.04)
 
+    # 7) racha: partidos seguidos superando esta misma línea (pesa poco: una racha predice menos que el promedio)
+    rc = _forma_linea(c)
+    if rc and rc["n"] >= 6:
+        if rc["racha"] >= 3:
+            add(f'🔥 {rc["racha"]} partidos seguidos con {math.ceil(c["linea"]):.0f}+', min(0.10, 0.03 * (rc["racha"] - 2)))
+        elif rc["n5"] >= 5 and rc["h5"] <= 2:
+            add(f'solo superó {math.ceil(c["linea"]):.0f}+ en {rc["h5"]} de sus últimos 5', -0.08)
+
     total = max(_CTX_MIN, min(_CTX_MAX, sum(d for _, d in razones)))
     return total, sorted(razones, key=lambda x: -abs(x[1]))
 
@@ -3815,6 +3842,7 @@ def _cara_mj(nombre, url) -> str:
     return f'<span class="mj-fc">{_e(ini) if not url else ""}{img}</span>'
 
 
+_MJ_MAX = 4        # cuántos jugadores muestra el ranking
 _MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
 
@@ -3824,7 +3852,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
     Los que no llegan a _MJ_MIN no se listan."""
     logos = logos or {}
-    todos = []
+    todos, lado_de = [], {}
     for lado, (ab, tid, picks) in zip(("l", "v"), equipos):
         logo = str(logos.get(str(tid), ""))
         esc = (f'<span class="mj-ls"><img src="{_e(logo)}" alt=""></span>'
@@ -3832,22 +3860,40 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         fotos = _fotos_plantel(tid) if tid else {}
         for c in _mejor_por_jugador(picks, pr, lado):
             todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
-    todos.sort(key=lambda x: -x[0]["conf"])
-    buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN]
-    def detalle(c):
-        """(motivo principal corto, texto completo para el tooltip) de lo que movió el % de este pick."""
+            lado_de[id(c)] = lado
+    # a igual %, primero el de la racha más larga
+    todos.sort(key=lambda x: (-round(x[0]["conf"], 2), -((_forma_linea(x[0]) or {}).get("racha", 0))))
+    buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN][:_MJ_MAX]
+    def detalle(c, lado):
+        """(líneas cortas que se ven, texto completo para el tooltip): forma y racha con esta línea, cara a cara del
+        jugador contra este rival y el factor de contexto que más movió el %."""
         ctx = c.get("ctx")
         nota = "Línea estimada (sin línea real cargada). " if c.get("linea_est") else "Línea real de la casa. " if c.get("linea_real") else ""
-        if not ctx:
-            return "", nota.strip()
         sg = lambda d: f"{'+' if d > 0 else '−'}{abs(d) * 100:.0f}"
-        completo = nota + f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx)
-        t, d = ctx[0]
-        return f'<span class="mj-x" style="display:block;font-size:.68rem;opacity:.75;line-height:1.2">{_e(t)}</span>', completo
+        completo = nota + (f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx) if ctx else "")
+        ln = math.ceil(c["linea"])
+        lineas = []
+        rc = _forma_linea(c)
+        if rc:
+            tx = f'✔ {ln:.0f}+ en {rc["hits"]} de sus últimos {rc["n"]}'
+            if rc["racha"] >= 2:
+                tx += f' · 🔥 {rc["racha"]} seguidos'
+            elif rc["n5"] >= 5:
+                tx += f' ({rc["h5"]} de los últimos 5)'
+            lineas.append(tx)
+        hj = [g[c["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(c.get("k"), []) if g.get(c["stat"]) is not None]
+        if hj:
+            lineas.append(f'vs este rival: {sum(v > c["linea"] for v in hj)} de {len(hj)} duelos')
+        for t, _d in ctx or []:            # el factor más fuerte que no repita lo de arriba
+            if not t.startswith(("vs este rival", "🔥", "solo superó")) and "duelos oficiales" not in t:
+                lineas.append(t)
+                break
+        css = 'display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px'
+        return "".join(f'<span class="mj-x" style="{css}">{_e(t)}</span>' for t in lineas), completo
 
     filas = ""
     for c, esc, foto in buenos:
-        corto, completo = detalle(c)
+        corto, completo = detalle(c, lado_de.get(id(c)))
         filas += (
             f'<span class="mj-f" title="{_e(completo)}">{_cara_mj(c["nombre"], foto)}'
             f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
