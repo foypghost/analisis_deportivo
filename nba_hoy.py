@@ -626,6 +626,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .mj-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72rem;font-weight:800;color:#1e293b}
 .pr-t em .mj-s{display:block;margin-top:1px;font-size:.62rem;font-weight:600;color:#78716c;white-space:nowrap}
 .pr-t em .mj-p{flex:none;min-width:38px;padding:2px 0;border-radius:99px;text-align:center;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t em .mj-p.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .mj-p.alto{background:#dcfce7;color:#166534}.pr-t em .mj-p.med{background:#fef3c7;color:#92400e}
 .pr-t em .mj-v{display:block;padding:8px 0;text-align:center;font-size:.66rem;color:#94a3b8}
 .pr-t em .pr-hx{display:block;text-align:center;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
@@ -3458,10 +3459,56 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
 
 
+_RUTA_LINEAS_CASA = Path(__file__).parent / "lineas_casa.json"
+
+
+def _lineas_casa():
+    """{nombre normalizado: {estadística: línea más baja que ofrece la casa}} desde lineas_casa.json (junto a este archivo).
+
+    Formato: {"Tyler Herro": {"PTS": 18.5}}; 18.5 = «19 o más». Las casas no ofrecen las líneas bajas que calcula el modelo,
+    así que aquí se anota la más baja que sí ofrecen para cada jugador. Sin archivo, todo queda como lo calcula el modelo."""
+    try:
+        datos = json.loads(_RUTA_LINEAS_CASA.read_text(encoding="utf-8")) if _RUTA_LINEAS_CASA.exists() else {}
+        return {normalizar(n): {str(k).upper(): float(v) for k, v in d.items()} for n, d in datos.items()}
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo leer lineas_casa.json")
+        return {}
+
+
+def _con_linea_casa(c, linea):
+    """El pick llevado a la línea de la casa, con la probabilidad recalculada para esa línea (nunca mayor que la anterior).
+
+    Usa el promedio ajustado y la dispersión del propio pick (rival, ritmo, bajas), la mezcla con las palizas y la
+    probabilidad de que juegue. None si faltan esos datos; si la línea de la casa no es más exigente, no cambia nada."""
+    if linea <= c["linea"] + 1e-9:
+        return c
+    a = c.get("ana") or {}
+    mu, sd = a.get("mu"), a.get("sd")
+    if mu is None or not sd:
+        return None
+    p_pal = a.get("p_pal") or 0.0
+    mu_pal = mu * (0.85 if a.get("titular") else 1.0)
+    mezcla = (1 - p_pal) * (1 - _phi((linea - mu) / sd)) + p_pal * (1 - _phi((linea - mu_pal) / sd))
+    factor = {"poco": 0.92, "reservas": 0.97}.get((a.get("ast") or {}).get("nivel"), 1.0)
+    return dict(c, linea=linea, linea_modelo=c["linea"], conf=min(c["conf"], mezcla * (a.get("p_juega") or 1.0) * factor))
+
+
 def _mejor_por_jugador(picks):
-    """La estadística con mayor probabilidad de cada jugador (una por jugador), de más a menos segura."""
+    """La estadística con mayor probabilidad de cada jugador (una por jugador), de más a menos segura.
+
+    Si el jugador tiene líneas de la casa anotadas, solo cuentan esas estadísticas y a esas líneas."""
+    casa, cands = _lineas_casa(), []
+    for c in picks or []:
+        lc = casa.get(normalizar(c["nombre"]))
+        if lc is not None:
+            if c["stat"].upper() not in lc:
+                continue
+            c = _con_linea_casa(c, lc[c["stat"].upper()])
+            if c is None:
+                continue
+        cands.append(c)
     mejor = {}
-    for c in sorted(picks or [], key=lambda c: -c["conf"]):
+    for c in sorted(cands, key=lambda c: -c["conf"]):
         mejor.setdefault(c["nombre"], c)
     return list(mejor.values())
 
@@ -3490,8 +3537,8 @@ def _html_mejor_jugador(equipos, logos=None) -> str:
         filas = "".join(
             f'<span class="mj-f">{_cara_mj(c["nombre"], fotos.get(normalizar(c["nombre"])))}'
             f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">Más de {c["linea"]:.1f} {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
-            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>'
+            f'<span class="mj-s">{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
+            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med" if c["conf"] >= 0.6 else "baja"}">{c["conf"]:.0%}</span></span>'
             for c in _mejor_por_jugador(picks))
         bloques.append(f'<span class="mj-c"><span class="mj-h">{esc}<span>{_e(ab)}</span></span>'
                        f'{filas or "<span class=mj-v>Sin jugadores con suficiente confianza</span>"}</span>')
