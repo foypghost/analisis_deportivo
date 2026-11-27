@@ -317,6 +317,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-eq{display:flex;align-items:baseline;gap:10px;color:#64748b}
 .pr-eq.der{justify-content:flex-end}
 .pr-eq b{font-size:.78rem;letter-spacing:.06em}
+.pr-sg{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.pr-eq.der .pr-sg{align-items:flex-end}
+.pr-ml{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:99px;background:#eef2ff;border:1px solid #dde3ff;font-size:.66rem;font-weight:800;letter-spacing:0;color:#4338ca;font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap}
+.pr-eq.gana .pr-ml{background:#e0e7ff;border-color:#c7d2fe;color:#312e81}
 .pr-pts{font-size:1.7rem;font-weight:800;line-height:1;color:#64748b;font-variant-numeric:tabular-nums}
 .pr-eq.gana,.pr-eq.gana b,.pr-eq.gana .pr-pts{color:#312e81}
 .pr-mid{text-align:center;font-size:.68rem;letter-spacing:.05em;text-transform:uppercase;color:#64748b;line-height:1.35}
@@ -3354,6 +3358,15 @@ def _html_pron(j, pr, logos=None) -> str:
         return f"{img}{_e(ab)}"
 
     cu = j.get("cuotas") or {}
+    ml_c = (cu.get("ml") or {}).get("local"), (cu.get("ml") or {}).get("visita")
+
+    def sigla(ab, cuota):
+        """Iniciales del equipo y, debajo, la cuota de las casas para que gane (si hay)."""
+        try:
+            c = f'<span class="pr-ml">💵 {float(cuota):.2f}</span>' if cuota else ""
+        except (TypeError, ValueError):
+            c = ""
+        return f'<span class="pr-sg"><b>{_e(ab)}</b>{c}</span>'
     lec = _lectura_handicap(pr, j)
     # mismo formato que las casas: el ganador proyectado lleva el signo menos
     nuestro = f'{esc(rl if gana_l else rv)} -{m:.1f}' if round(m, 1) > 0 else "Parejo"
@@ -3408,9 +3421,9 @@ def _html_pron(j, pr, logos=None) -> str:
         return f'<div class="bz">{cab}{"".join(filas)}</div>'
 
     return (f'<div class="pr"><div class="pr-marc">'
-            f'<div class="pr-eq{" gana" if gana_l else ""}"><b>{_e(rl)}</b><span class="pr-pts">{pl}</span></div>'
+            f'<div class="pr-eq{" gana" if gana_l else ""}">{sigla(rl, ml_c[0])}<span class="pr-pts">{pl}</span></div>'
             f'<div class="pr-mid">Pronóstico<strong>Gana {_e(rl if gana_l else rv)} · {p_gan:.0%}</strong>{fuerza}</div>'
-            f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span><b>{_e(rv)}</b></div></div>'
+            f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
