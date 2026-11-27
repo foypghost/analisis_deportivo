@@ -1987,24 +1987,51 @@ def _cuota_estimada(p_mercado):
     return 1 / (max(p_mercado, 0.01) * _COMISION)
 
 
-def _alt_handicap(pr, j):
-    """Hándicap alternativo del lado que prefiere el modelo, con cuota ESTIMADA dentro del rango; None sin línea.
+def _sd_handicap(pr):
+    """Desviación del margen para NUESTRA probabilidad: la base (_SD_MARGEN) más la incertidumbre de los jugadores dudosos.
 
-    Se toma la línea que más puntos de ventaja da sin que la cuota estimada baje de _CUOTA_MIN. La cuota se calcula desde la
-    línea principal de las casas; la probabilidad, desde nuestro margen."""
+    Un jugador «questionable» o «day-to-day» juega o no juega: si es una estrella, el partido puede ser muy distinto según
+    lo que pase. Se suma su varianza (puntos que vale si falta, al cuadrado, por p·(1-p)). Los «out» confirmados no suman
+    porque ya están descontados del margen. Así, con estrellas dudosas la probabilidad del pick baja un poco."""
+    var = _SD_MARGEN ** 2
+    for clave in ("bajas_l", "bajas_v"):
+        for _, est, pts in pr.get(clave) or []:
+            e = str(est).lower()
+            q = 1.0 if "out" in e else next((v for k, v in _PROB_BAJA.items() if k in e), 0.5)
+            if 0 < q < 1:
+                var += (pts / q) ** 2 * q * (1 - q)
+    return math.sqrt(var)
+
+
+def _alt_handicap(pr, j):
+    """UN solo pick de hándicap: el lado (local o visita) y la línea con más probabilidad de cubrirse, con cuota ESTIMADA
+    dentro del rango [_CUOTA_MIN, _CUOTA_MAX]; None sin línea.
+
+    Para cada lado se toma la línea que más puntos de ventaja da sin que la cuota estimada baje de _CUOTA_MIN (la cuota se
+    calcula desde la línea principal de las casas; la probabilidad, desde nuestro margen, que ya incluye bajas, descanso,
+    viaje, ritmo y ventaja de local, con la incertidumbre de los dudosos). Se queda el lado con mayor probabilidad."""
     lec = _lectura_handicap(pr, j)
     if not lec:
         return None
-    base = lec["pick_v"]                                        # hándicap principal del lado elegido
-    margen = pr["margen"] if lec["pick"] == (j["local"]["abrev"] or j["local"]["nombre"][:3].upper()) else -pr["margen"]
-    h = math.floor(base) + 12.5
-    while h > base - 3:
-        cuota = _cuota_estimada(_phi((h - base) / _SD_MARGEN))
-        if cuota >= _CUOTA_MIN:
-            prob = _phi((margen + h) / _SD_MARGEN)
-            return {"ab": lec["pick"], "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob)} if cuota <= _CUOTA_MAX else None
-        h -= 1
-    return None
+    rl = j["local"]["abrev"] or j["local"]["nombre"][:3].upper()
+    rv = j["visita"]["abrev"] or j["visita"]["nombre"][:3].upper()
+    sd = _sd_handicap(pr)
+    mejor = None
+    for ab, margen in ((rl, pr["margen"]), (rv, -pr["margen"])):
+        base = lec["v"] if ab == lec["ab"] else -lec["v"]       # hándicap principal de las casas para este lado
+        h = math.floor(base) + 12.5
+        while h > base - 3:
+            cuota = _cuota_estimada(_phi((h - base) / _SD_MARGEN))
+            if cuota >= _CUOTA_MIN:
+                if cuota <= _CUOTA_MAX:
+                    prob = _phi((margen + h) / sd)
+                    cand = {"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
+                            "lado": "local" if ab == rl else "visita"}
+                    if mejor is None or cand["p"] > mejor["p"]:
+                        mejor = cand
+                break
+            h -= 1
+    return mejor
 
 
 def _alt_total(pr, linea):
@@ -3151,13 +3178,14 @@ def _html_pron(j, pr, logos=None) -> str:
     # mismo formato que las casas: el ganador proyectado lleva el signo menos
     nuestro = f'{esc(rl if gana_l else rv)} -{m:.1f}' if round(m, 1) > 0 else "Parejo"
     casas = f' · casas: {_e(lec["ab"])} {lec["v"]:+g}' if lec else ""
-    tiles = [("", "Nuestro hándicap", nuestro, fuerza + casas)]
-
-    if lec:
-        # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
-        alt = _alt_handicap(pr, j)
-        if alt:
-            tiles.append(("med", "Pick hándicap (alternativo)", f'{esc(alt["ab"])} {alt["v"]:+g}', _nota_alt(alt)))
+    tiles = []
+    alt = _alt_handicap(pr, j) if lec else None
+    if alt:
+        # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
+        tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
+                      f'{fuerza} · nuestro {nuestro}{casas}' + _nota_alt(alt)))
+    else:
+        tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
