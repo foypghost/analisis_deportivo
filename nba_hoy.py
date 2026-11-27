@@ -278,6 +278,26 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 ::-webkit-scrollbar-track{background:#e2e8f0 !important}
 ::-webkit-scrollbar-thumb{background:#6366f1 !important;border-radius:8px;border:2px solid #e2e8f0}
 ::-webkit-scrollbar-thumb:hover{background:#4f46e5 !important}
+/* Selector Hoy / Mañana / En vivo / Historial: control segmentado, sin círculos de radio */
+.st-key-nba_prox_dia [role="radiogroup"]{display:inline-flex !important;flex-wrap:nowrap !important;gap:4px !important;padding:5px !important;
+  background:linear-gradient(180deg,#e6eaf3,#eef1f7) !important;border:1px solid #d5dcea !important;border-radius:16px !important;
+  box-shadow:inset 0 1px 3px rgba(15,23,42,.08),0 1px 0 #fff !important}
+.st-key-nba_prox_dia label{position:relative;margin:0 !important;padding:9px 22px !important;border-radius:12px !important;cursor:pointer;
+  background:transparent !important;border:1px solid transparent !important;box-shadow:none !important;
+  transition:background .2s,color .2s,box-shadow .2s,transform .2s}
+.st-key-nba_prox_dia label > div:not([data-testid="stMarkdownContainer"]):not(:has([data-testid="stMarkdownContainer"])){display:none !important}
+.st-key-nba_prox_dia label [data-testid="stMarkdownContainer"]{margin:0 !important}
+.st-key-nba_prox_dia label p{margin:0 !important;font-size:.86rem !important;font-weight:600 !important;letter-spacing:.015em;color:#64748b !important;
+  display:flex;align-items:center;white-space:nowrap;transition:color .2s}
+.st-key-nba_prox_dia label:hover{background:rgba(255,255,255,.85) !important;transform:translateY(-1px)}
+.st-key-nba_prox_dia label:hover p{color:#312e81 !important}
+.st-key-nba_prox_dia label:has(input:checked){background:linear-gradient(135deg,#4f46e5,#4338ca) !important;border-color:#4338ca !important;
+  box-shadow:0 2px 4px rgba(67,56,202,.25),0 10px 20px -8px rgba(67,56,202,.7),inset 0 1px 0 rgba(255,255,255,.22) !important;transform:none}
+.st-key-nba_prox_dia label:has(input:checked) p{color:#fff !important;font-weight:700 !important}
+.st-key-nba_prox_dia label:nth-child(3) p::before{content:"";flex:none;width:7px;height:7px;margin-right:8px;border-radius:50%;background:#ef4444;
+  box-shadow:0 0 0 0 rgba(239,68,68,.55);animation:px-vivo 1.8s infinite}
+@keyframes px-vivo{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%{box-shadow:0 0 0 7px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+@media (max-width:560px){.st-key-nba_prox_dia [role="radiogroup"]{max-width:100%;overflow-x:auto}.st-key-nba_prox_dia label{padding:8px 14px !important}}
 .st-key-nba_prox_panel{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:18px;padding:18px 18px 12px;
   box-shadow:0 8px 24px -12px rgba(15,23,42,.18)}
 [class*="st-key-nba_prox_fila_"]{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:0 !important;
