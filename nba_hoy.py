@@ -512,6 +512,8 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .plg.sim{margin-top:12px}
 .plg.sim>.sj-body{padding:14px}
 .cxp>.plg.sim{margin-top:10px}
+.plg.pks>.pk{padding:14px}
+.cxp>.plg.pks{margin-top:10px}
 .cx-h{font-size:.66rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#3730a3;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
 .cx-b b{color:#0f172a}
 .cx-b em{font-style:normal;color:#64748b}
@@ -3437,6 +3439,11 @@ def _plegar_bloque(html) -> str:
     return _plegable(titulo, f'<div class="{clases}">{cuerpo}</div>')
 
 
+def _plegar_picks(html) -> str:
+    """Los picks más seguros (con el aviso de paliza y los escenarios) como un bloque más del recuadro de análisis."""
+    return _plegable("🎯 Picks más seguros", html, "pks") if html else ""
+
+
 def _plegar_sim(html) -> str:
     return _plegable("🎲 Simulación de jugadores y rotaciones", html, "sim") if html else ""
 
@@ -3939,8 +3946,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
-            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}'
-            f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
 def _pill_cuota(cuota) -> str:
