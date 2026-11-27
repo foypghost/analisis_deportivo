@@ -2167,9 +2167,14 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
         partes.append((wy * ty + _HIST_PRIOR * p_mod) / (wy + _HIST_PRIOR))
         filas.append((f"{rival} dejó cubrir", f"{ky} de {ny}"))
     p = sum(partes) / len(partes) if partes else p_mod
-    for eq, f in ((ab, fx), (rival, fy)):                       # rendimiento actual de cada equipo
-        if f:
-            filas.append((f"Forma {eq} · últ. {f['n']}", f"{f['g']}-{f['p']} · {f['rec']:+.1f} pts"))
+    # enfrentamientos oficiales directos (últimas temporadas): ¿se habría dado esta línea?
+    h2h = pr.get("h2h_hist")
+    if h2h is None:
+        h2h = pr.get("h2h") or []
+    if h2h:
+        mx = [(x["pl"] - x["pv"]) if es_loc else (x["pv"] - x["pl"]) for x in h2h]
+        filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}"))
+        filas.append(("Margen medio cara a cara", f"{ab} {sum(mx) / len(mx):+.1f}"))
     # sorpresas: el favorito de hoy (según las casas) y el no favorito de hoy
     fav_ab, dog_ab = lec["fav"], lec["dog"]
     h_fav = (pr.get("mh_l") if fav_ab == rl else pr.get("mh_v")) or []
@@ -2245,7 +2250,7 @@ def _alt_total(pr, linea):
     return None
 
 
-def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y forma · últimos 20"):
+def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara"):
     """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
     p = max(0.0, min(1.0, a["p"]))
     def fila(k, v):
