@@ -2285,6 +2285,20 @@ def _alt_handicap_fav(pr, j):
     return _picks_handicap(pr, j)[1]
 
 
+def _fav_descartado(pr, j):
+    """(candidato del favorito, pruebas que no pasó) cuando el favorito se evaluó y NO se ofrece; None si se ofrece o no aplica."""
+    lec = _lectura_handicap(pr, j)
+    if not lec:
+        return None
+    cands = _cands_handicap(pr, j, lec)
+    mejor = max(cands, key=lambda c: c["p"], default=None)
+    fav = next((c for c in cands if c["fav"]), None)
+    if not fav or fav is mejor:
+        return None
+    fallos = [t for t, ok in _revision_favorito(pr, j, fav) if not ok]
+    return (fav, fallos) if fallos else None
+
+
 def _alt_total(pr, linea):
     """Total alternativo (Más o Menos según nuestro total) con cuota ESTIMADA dentro del rango."""
     lt = float(linea)
@@ -3474,6 +3488,12 @@ def _html_pron(j, pr, logos=None) -> str:
     if altf:
         tiles.append(("med", "Pick favorito", f'{esc(altf["ab"])} {altf["v"]:+g}',
                       _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]))))
+    elif lec:
+        desc = _fav_descartado(pr, j)
+        if desc:
+            cf, fallos = desc
+            tiles.append(("", "Favorito sin pick", f'{esc(cf["ab"])} {cf["v"]:+g}',
+                          f'{cf["p"]:.0%} de probabilidad · no se ofrece: ' + _e("; ".join(f.lower() for f in fallos))))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
