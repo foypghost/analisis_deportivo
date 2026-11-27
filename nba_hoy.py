@@ -695,7 +695,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hf.pr-hs i span{font-weight:500;color:#64748b;text-align:left}
 .pr-t em .pr-hf.pr-hs i .pr-vs{font-size:.56rem;text-transform:uppercase;letter-spacing:.04em;color:#a8a29e}
 .pr-t em .pr-hf.pr-hs i .pr-rv{font-weight:800;color:#1e293b}
-.pr-t em .pr-hf.pr-hs i .pr-fd{margin-left:2px;font-variant-numeric:tabular-nums}
+.pr-t em .pr-hf.pr-hs i .pr-fd{margin-left:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr-t em .pr-hf.pr-hs i{flex-wrap:nowrap;white-space:nowrap}
+.pr-t em .pr-hesc{position:relative;display:block;flex:none;width:16px;height:16px;overflow:hidden}
+.pr-t em .pr-hesc img{position:absolute;left:0;top:0;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
 .pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
 .pr-t em .mj-c{display:block;margin-top:8px}
 .pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
@@ -2499,7 +2502,7 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
         rid = (d[3] if len(d) > 3 and d[3] else (ids or {}).get(rv_ab))
         casa = d[4] if len(d) > 4 else None
         logo = str((logos or {}).get(str(rid), "")) if rid else ""
-        esc_ = (f'<span class="h2-lg s"><img src="{_e(logo)}" alt=""></span>'
+        esc_ = (f'<span class="pr-hesc"><img src="{_e(logo)}" alt=""></span>'
                 if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else "")
         quien = (f'<span class="pr-vs">{"vs" if casa else "@"}</span><span class="pr-rv">{_e(rv_ab)}</span>' if rv_ab else "")
         cuando = f'<span class="pr-fd">{_e(fecha)}</span>' if fecha else ""
