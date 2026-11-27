@@ -690,8 +690,12 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hdx>summary:hover i{color:#334155}
 .pr-t em .pr-hdd{display:block;margin:1px 0 4px 11px;padding:2px 0 2px 8px;border-left:2px solid #fcd9a0}
 .pr-t em .pr-hf.pr-hs{line-height:1.55;font-size:.62rem}
-.pr-t em .pr-hf.pr-hs i{font-weight:500}
-.pr-t em .pr-hf.pr-hs span{font-weight:700;color:#b91c1c}
+.pr-t em .pr-hf.pr-hs i{display:flex;align-items:center;gap:4px;min-width:0;font-weight:500}
+.pr-t em .pr-hf.pr-hs>span{font-weight:700;color:#b91c1c;white-space:nowrap}
+.pr-t em .pr-hf.pr-hs i span{font-weight:500;color:#64748b;text-align:left}
+.pr-t em .pr-hf.pr-hs i .pr-vs{font-size:.56rem;text-transform:uppercase;letter-spacing:.04em;color:#a8a29e}
+.pr-t em .pr-hf.pr-hs i .pr-rv{font-weight:800;color:#1e293b}
+.pr-t em .pr-hf.pr-hs i .pr-fd{margin-left:2px;font-variant-numeric:tabular-nums}
 .pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
 .pr-t em .mj-c{display:block;margin-top:8px}
 .pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
@@ -1703,6 +1707,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     bajas y cansancio. También arma el contexto del partido (descanso y viaje, ritmo, cuartos, línea contra el historial
     y cara a cara) y los picks de jugadores. `dia_iso` = día del partido (AAAA-MM-DD, hora del Este); por defecto, hoy."""
     import ficha_equipos as fe
+    # v3: el historial de márgenes guarda fecha, rival e id del rival (cambiar este texto invalida la caché de 30 min)
     dia = date.fromisoformat(dia_iso) if dia_iso else _hoy_et()
     actual = fe._temporada_actual()
     temps = (actual, actual - 1)
@@ -2194,6 +2199,10 @@ def _hist_margenes(fe, team_id, temps, serie, cajas, n=_HIST_N):
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             cs = list(pool.map(caja, s))
+        try:        # fecha y rival de cada partido (por si la serie no los trae)
+            info = {x.get("evento"): x for x in fe._partidos(team_id, temps)}
+        except Exception:  # noqa: BLE001
+            info = {}
         out = []
         for g, c in zip(s, cs):
             if g.get("pf") is None or g.get("pc") is None:
@@ -2204,13 +2213,15 @@ def _hist_margenes(fe, team_id, temps, serie, cajas, n=_HIST_N):
                 es_local = c.get("home_id") == tid if c.get("home_id") else g.get("sede") == "home"
                 e = esp if es_local else -esp
                 fav = True if e < 0 else False if e > 0 else None
+            gx = info.get(g.get("evento")) or {}
             try:
-                f_ = fe._fecha_et(g["fecha"])
+                f_ = fe._fecha_et(g.get("fecha") or gx.get("fecha"))
                 f_ = f_.isoformat() if f_ else None
             except Exception:  # noqa: BLE001
                 f_ = None
-            out.append({"m": g["pf"] - g["pc"], "casa": g.get("sede") == "home", "fav": fav,
-                        "fecha": f_, "rival": g.get("rival") or ""})
+            out.append({"m": g["pf"] - g["pc"], "casa": g.get("sede") == "home", "fav": fav, "fecha": f_,
+                        "rival": g.get("rival") or gx.get("rival") or "",
+                        "rival_id": str(g.get("rival_id") or gx.get("rival_id") or "")})
         return out
     except Exception:  # noqa: BLE001
         log.exception("historial de márgenes falló")
@@ -2231,16 +2242,11 @@ def _res_margen(m):
 
 
 def _detalle_hist(hist, falla):
-    """[(fecha · vs/@ rival, resultado)] de los partidos de `hist` (del más antiguo al más reciente) en que `falla(g)`
-    es cierto, del más reciente al más antiguo. Es lo que se despliega al abrir una fila de la tarjeta del pick."""
-    out = []
-    for g in reversed(hist or []):
-        if falla(g):
-            et = _cuando(g.get("fecha")) if g.get("fecha") else "Partido"
-            if g.get("rival"):
-                et += f' · {"vs" if g.get("casa") else "@"} {g["rival"]}'
-            out.append((et, _res_margen(g["m"])))
-    return out
+    """[(fecha, resultado, rival, id del rival, ¿en casa?)] de los partidos de `hist` (del más antiguo al más reciente)
+    en que `falla(g)` es cierto, del más reciente al más antiguo. Es lo que se despliega al abrir una fila del pick."""
+    return [(_cuando(g.get("fecha")) if g.get("fecha") else "", _res_margen(g["m"]), g.get("rival") or "",
+             g.get("rival_id") or "", bool(g.get("casa")))
+            for g in reversed(hist or []) if falla(g)]
 
 
 def _tasa(hist, h, signo, casa_hoy):
@@ -2333,7 +2339,7 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
     if h2h:
         mx = [(x["pl"] - x["pv"]) if es_loc else (x["pv"] - x["pl"]) for x in h2h]
         fallos = [(x, m) for x, m in zip(h2h, mx) if m + h <= 0]      # del más reciente al más antiguo
-        det = [(_cuando(x.get("fecha")), _res_margen(m)) for x, m in fallos]
+        det = [(_cuando(x.get("fecha")), _res_margen(m), rival, "", (x.get("sede") == "home") == es_loc) for x, m in fallos]
         filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}", det))
         if len(fallos) > 1:
             peor = min(m for _, m in fallos)
@@ -2483,14 +2489,28 @@ def _explica_linea(ab, v) -> str:
     return f"Se cumple si {ab} gana por {math.ceil(-v):.0f} o más"
 
 
-def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl=""):
+def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl="", ids=None, logos=None):
     """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
     p = max(0.0, min(1.0, a["p"]))
+    def _item(d):
+        """Un partido donde falló: [escudo] vs/@ RIVAL · fecha  →  resultado."""
+        fecha, res = d[0], d[1]
+        rv_ab = d[2] if len(d) > 2 else ""
+        rid = (d[3] if len(d) > 3 and d[3] else (ids or {}).get(rv_ab))
+        casa = d[4] if len(d) > 4 else None
+        logo = str((logos or {}).get(str(rid), "")) if rid else ""
+        esc_ = (f'<span class="h2-lg s"><img src="{_e(logo)}" alt=""></span>'
+                if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else "")
+        quien = (f'<span class="pr-vs">{"vs" if casa else "@"}</span><span class="pr-rv">{_e(rv_ab)}</span>' if rv_ab else "")
+        cuando = f'<span class="pr-fd">{_e(fecha)}</span>' if fecha else ""
+        izq = esc_ + quien + cuando or '<span class="pr-fd">Partido</span>'
+        return f'<span class="pr-hf pr-hs"><i>{izq}</i><span>{_e(res)}</span></span>'
+
     def fila(k, v, det=None):
         if not det:
             return f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
         # fila desplegable: al abrirla se ven los partidos donde falló (fecha · rival y por cuántos puntos)
-        items = "".join(f'<span class="pr-hf pr-hs"><i>{_e(a_)}</i><span>{_e(b_)}</span></span>' for a_, b_ in det)
+        items = "".join(_item(d) for d in det)
         return (f'<details class="pr-hdx"><summary class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
                 f'<span class="pr-hdd">{items}</span></details>')
     f = "".join(fila(*t) for t in list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')])
@@ -4044,17 +4064,18 @@ def _html_pron(j, pr, logos=None) -> str:
     nuestro = f'{esc(rl if gana_l else rv)} -{_medio(m):.1f}' if round(m, 1) > 0 else "Parejo"
     casas = f' · casas: {_e(lec["ab"])} {lec["v"]:+g}' if lec else ""
     tiles = []
+    ids_p = {rl: L["id"], rv: V["id"]}          # sigla → id, para los escudos del detalle desplegable
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
         tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
-                      _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]))))
+                      _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]), ids=ids_p, logos=logos)))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     altf = _alt_handicap_fav(pr, j) if lec else None
     if altf:
         tiles.append(("med", "Pick favorito", f'{esc(altf["ab"])} {altf["v"]:+g}',
-                      _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]))))
+                      _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]), ids=ids_p, logos=logos)))
     elif lec:
         desc = _fav_descartado(pr, j)
         if desc:
@@ -4068,7 +4089,7 @@ def _html_pron(j, pr, logos=None) -> str:
             tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
-                                         f'o {"más" if alt["mas"] else "menos"}')))
+                                         f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos)))
     tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
