@@ -615,13 +615,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
 .pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
 .pr-t em .mj-c{display:block;margin-top:8px}
-.pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:7px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
-.pr-t em .mj-f{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(245,158,11,.12)}
+.pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
+.pr-t em .mj-lg{position:relative;display:block;flex:none;width:18px;height:18px;overflow:hidden}
+.pr-t em .mj-lg img{position:absolute;left:0;top:0;width:18px !important;height:18px !important;min-width:0 !important;max-width:18px !important;max-height:18px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.pr-t em .mj-f{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(245,158,11,.12)}
 .pr-t em .mj-c .mj-f:last-child{border-bottom:0}
+.pr-t em .mj-fc{position:relative;display:block;flex:none;width:26px;height:26px;overflow:hidden;border-radius:50%;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px #e2e8f0;font-size:.52rem;font-weight:800;color:#64748b;line-height:26px;text-align:center}
+.pr-t em .mj-fc img{position:absolute;left:0;top:1px;width:26px !important;height:26px !important;min-width:0 !important;max-width:none !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:cover;object-position:top center}
 .pr-t em .mj-t{flex:1;min-width:0;display:block}
-.pr-t em .mj-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.74rem;font-weight:800;color:#1e293b}
-.pr-t em .mj-s{display:block;margin-top:2px;font-size:.64rem;font-weight:600;color:#78716c;white-space:nowrap}
-.pr-t em .mj-p{flex:none;min-width:42px;padding:3px 0;border-radius:99px;text-align:center;font-size:.72rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t em .mj-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72rem;font-weight:800;color:#1e293b}
+.pr-t em .mj-s{display:block;margin-top:1px;font-size:.62rem;font-weight:600;color:#78716c;white-space:nowrap}
+.pr-t em .mj-p{flex:none;min-width:38px;padding:2px 0;border-radius:99px;text-align:center;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pr-t em .mj-p.alto{background:#dcfce7;color:#166534}.pr-t em .mj-p.med{background:#fef3c7;color:#92400e}
 .pr-t em .mj-v{display:block;padding:8px 0;text-align:center;font-size:.66rem;color:#94a3b8}
 .pr-t em .pr-hx{display:block;text-align:center;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
@@ -3466,15 +3470,10 @@ _ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "tr
 
 
 def _cara_mj(nombre, url) -> str:
-    """Rostro redondo de 32 px con aro; sin foto, las iniciales."""
+    """Rostro redondo pequeño (26 px) con aro; sin foto, las iniciales. El tamaño lo fija el CSS .mj-fc."""
     ini = "".join(w[0] for w in nombre.split()[:2]).upper()
-    img = (f'<img src="{_e(url)}" alt="" loading="lazy" style="position:absolute;left:0;top:2px;width:32px !important;'
-           f'height:32px !important;max-width:none !important;object-fit:cover;object-position:top center;margin:0;'
-           f'border-radius:0">') if url else ""
-    return (f'<span style="position:relative;display:inline-block;flex:none;width:32px;height:32px;min-width:32px;'
-            f'border-radius:50%;overflow:hidden;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);'
-            f'box-shadow:0 0 0 2px #fff,0 0 0 3px #e2e8f0;font-size:.6rem;font-weight:800;color:#64748b;line-height:32px;'
-            f'text-align:center">{_e(ini) if not url else ""}{img}</span>')
+    img = f'<img src="{_e(url)}" alt="" loading="lazy">' if url else ""
+    return f'<span class="mj-fc">{_e(ini) if not url else ""}{img}</span>'
 
 
 def _html_mejor_jugador(equipos, logos=None) -> str:
@@ -3485,8 +3484,7 @@ def _html_mejor_jugador(equipos, logos=None) -> str:
     bloques = []
     for ab, tid, picks in equipos:
         logo = str(logos.get(str(tid), ""))
-        esc = (f'<img src="{_e(logo)}" alt="" style="width:20px !important;height:20px !important;max-width:none !important;'
-               f'min-width:0 !important;margin:0 !important;border-radius:0 !important;object-fit:contain">'
+        esc = (f'<span class="mj-lg"><img src="{_e(logo)}" alt=""></span>'
                if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else "")
         fotos = _fotos_plantel(tid) if tid else {}
         filas = "".join(
