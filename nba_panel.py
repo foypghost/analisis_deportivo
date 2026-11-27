@@ -37,7 +37,7 @@ class Vista:
 # borraría también esas.)
 _CACHES_VOLATILES = [(nba, ["_temporada_en_curso", "scoreboard", "resumen"]),
                      (nx, ["lesiones", "posiciones"]),
-                     (nba_hoy, ["_pronostico"]),
+                     (nba_hoy, ["_pronostico", "_con_mercado_cache"]),
                      (ficha_equipos, ["_eventos", "_partidos", "_serie_guardada"])]
 
 
