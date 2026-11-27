@@ -511,6 +511,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .plg>.cx-grid{padding:12px;background:#eaeff6}
 .plg.sim{margin-top:12px}
 .plg.sim>.sj-body{padding:14px}
+.cxp>.plg.sim{margin-top:10px}
 .cx-h{font-size:.66rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#3730a3;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
 .cx-b b{color:#0f172a}
 .cx-b em{font-style:normal;color:#64748b}
@@ -3440,7 +3441,7 @@ def _plegar_sim(html) -> str:
     return _plegable("🎲 Simulación de jugadores y rotaciones", html, "sim") if html else ""
 
 
-def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
+def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None, extra="") -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
 
@@ -3525,6 +3526,8 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     if bloques:
         partes.append(_plegable("🧭 Contexto del partido", f'<div class="cx-grid">{"".join(bloques)}</div>'))
     partes += [_plegar_bloque(b) for b in _bloques_profundos(rl, rv, pr, ids, logos)]     # foco, bajas y regresos, emparejamientos
+    if extra:
+        partes.append(extra)       # la simulación de jugadores va al final, debajo de «Emparejamientos probables»
     if not partes:
         return ""
     return f'<div class="cx cxp">{"".join(partes)}</div>'
@@ -3936,7 +3939,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
-            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{_plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos))}'
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
 
