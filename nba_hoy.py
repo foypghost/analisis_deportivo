@@ -3533,7 +3533,7 @@ def _html_mejor_jugador(equipos, logos=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
-    Los que no llegan a _MJ_MIN no se listan; solo se cuenta cuántos quedaron fuera."""
+    Los que no llegan a _MJ_MIN no se listan."""
     logos = logos or {}
     todos = []
     for ab, tid, picks in equipos:
@@ -3553,9 +3553,7 @@ def _html_mejor_jugador(equipos, logos=None) -> str:
         for c, esc, foto in buenos)
     if not filas:
         filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
-    resto = len(todos) - len(buenos)
-    pie = f'<span class="mj-v">{resto} más por debajo del {_MJ_MIN:.0%}</span>' if resto and buenos else ""
-    return f'<span class="mj-g"><span class="mj-c">{filas}{pie}</span></span>'
+    return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
 def _html_pron(j, pr, logos=None) -> str:
