@@ -613,16 +613,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
-.pr-t.anc{grid-column:1/-1}
-.pr-t em .mj-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 22px;margin-top:8px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.4}
-.pr-t em .mj-c{display:block}
-.pr-t em .mj-h{display:block;margin-bottom:3px;padding-bottom:3px;border-bottom:1px dashed #cbd5e1;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b;text-align:center}
-.pr-t em .mj-f{display:grid;grid-template-columns:1fr auto 38px;align-items:baseline;gap:8px;padding:2px 0}
-.pr-t em .mj-n{font-weight:700;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pr-t em .mj-s{color:#64748b;white-space:nowrap}
-.pr-t em .mj-p{font-weight:800;text-align:right;color:#b45309;font-variant-numeric:tabular-nums}
-.pr-t em .mj-p.alto{color:#047857}
-.pr-t em .mj-v{display:block;text-align:center;color:#94a3b8}
+.pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
+.pr-t em .mj-c{display:block;margin-top:8px}
+.pr-t em .mj-h{display:flex;align-items:center;justify-content:center;gap:7px;margin-bottom:4px;padding-bottom:6px;border-bottom:1px dashed #f3d9a0;font-size:.7rem;font-weight:800;letter-spacing:.08em;color:#0f172a}
+.pr-t em .mj-f{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(245,158,11,.12)}
+.pr-t em .mj-c .mj-f:last-child{border-bottom:0}
+.pr-t em .mj-t{flex:1;min-width:0;display:block}
+.pr-t em .mj-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.74rem;font-weight:800;color:#1e293b}
+.pr-t em .mj-s{display:block;margin-top:2px;font-size:.64rem;font-weight:600;color:#78716c;white-space:nowrap}
+.pr-t em .mj-p{flex:none;min-width:42px;padding:3px 0;border-radius:99px;text-align:center;font-size:.72rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t em .mj-p.alto{background:#dcfce7;color:#166534}.pr-t em .mj-p.med{background:#fef3c7;color:#92400e}
+.pr-t em .mj-v{display:block;padding:8px 0;text-align:center;font-size:.66rem;color:#94a3b8}
 .pr-t em .pr-hx{display:block;text-align:center;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
 .pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
@@ -3461,18 +3462,42 @@ def _mejor_por_jugador(picks):
     return list(mejor.values())
 
 
-def _html_mejor_jugador(equipos) -> str:
-    """Dos columnas (una por equipo): cada jugador con su mejor estadística y su % de acierto."""
-    cols = []
-    for ab, picks in equipos:
+_ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "triples"}
+
+
+def _cara_mj(nombre, url) -> str:
+    """Rostro redondo de 32 px con aro; sin foto, las iniciales."""
+    ini = "".join(w[0] for w in nombre.split()[:2]).upper()
+    img = (f'<img src="{_e(url)}" alt="" loading="lazy" style="position:absolute;left:0;top:2px;width:32px !important;'
+           f'height:32px !important;max-width:none !important;object-fit:cover;object-position:top center;margin:0;'
+           f'border-radius:0">') if url else ""
+    return (f'<span style="position:relative;display:inline-block;flex:none;width:32px;height:32px;min-width:32px;'
+            f'border-radius:50%;overflow:hidden;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);'
+            f'box-shadow:0 0 0 2px #fff,0 0 0 3px #e2e8f0;font-size:.6rem;font-weight:800;color:#64748b;line-height:32px;'
+            f'text-align:center">{_e(ini) if not url else ""}{img}</span>')
+
+
+def _html_mejor_jugador(equipos, logos=None) -> str:
+    """Un solo bloque con los dos equipos: escudo, y por jugador su rostro, su mejor estadística y su % de acierto.
+
+    `equipos` = [(sigla, id del equipo, picks)]."""
+    logos = logos or {}
+    bloques = []
+    for ab, tid, picks in equipos:
+        logo = str(logos.get(str(tid), ""))
+        esc = (f'<img src="{_e(logo)}" alt="" style="width:20px !important;height:20px !important;max-width:none !important;'
+               f'min-width:0 !important;margin:0 !important;border-radius:0 !important;object-fit:contain">'
+               if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else "")
+        fotos = _fotos_plantel(tid) if tid else {}
         filas = "".join(
-            f'<span class="mj-f"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">Más de {c["linea"]:.1f} {_NOM_STAT[c["stat"]]}</span>'
-            f'<span class="mj-p{" alto" if c["conf"] >= 0.9 else ""}">{c["conf"]:.0%}</span></span>'
+            f'<span class="mj-f">{_cara_mj(c["nombre"], fotos.get(normalizar(c["nombre"])))}'
+            f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
+            f'<span class="mj-s">Más de {c["linea"]:.1f} {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
+            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>'
             for c in _mejor_por_jugador(picks))
-        cols.append(f'<span class="mj-c"><span class="mj-h">{_e(ab)}</span>'
-                    f'{filas or "<span class=mj-v>Sin jugadores con suficiente confianza</span>"}</span>')
-    return f'<span class="mj-g">{"".join(cols)}</span>'
+        bloques.append(f'<span class="mj-c"><span class="mj-h">{esc}<span>{_e(ab)}</span></span>'
+                       f'{filas or "<span class=mj-v>Sin jugadores con suficiente confianza</span>"}</span>')
+    return f'<span class="mj-g">{"".join(bloques)}</span>'
 
 
 def _html_pron(j, pr, logos=None) -> str:
@@ -3536,8 +3561,8 @@ def _html_pron(j, pr, logos=None) -> str:
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}')))
-    tiles.append(("anc", "Mejor estadística de cada jugador", "Lo más probable de este partido",
-                  _html_mejor_jugador([(rl, pr.get("picks_l")), (rv, pr.get("picks_v"))])))
+    tiles.append(("med", "Mejor estadística por jugador", "Lo más probable",
+                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
