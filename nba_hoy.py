@@ -2291,6 +2291,23 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
     if h2h:
         mx = [(x["pl"] - x["pv"]) if es_loc else (x["pv"] - x["pl"]) for x in h2h]
         filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}"))
+        # partidos restantes (los que NO cubrieron la línea), del más reciente al más antiguo, con su diferencia en puntos
+        _mes = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+        fallos = []
+        for x, m in zip(h2h, mx):
+            if m + h <= 0:
+                try:
+                    d_ = date.fromisoformat(str(x["fecha"])[:10])
+                    cuando = f"{d_.day} {_mes[d_.month - 1]} {d_.year}"
+                except Exception:  # noqa: BLE001
+                    cuando = str(x.get("fecha", ""))
+                fallos.append((cuando, m))
+        for cuando, m in fallos:
+            res = f"perdió por {abs(m):.0f}" if m < 0 else f"ganó por {m:.0f}" if m > 0 else "empate"
+            filas.append((f"↳ No cubrió · {cuando}", res))
+        if len(fallos) > 1:
+            peor = min(m for _, m in fallos)
+            filas.append((f"↳ Mayor diferencia en contra", f"{abs(peor):.0f} pts" if peor < 0 else "—"))
     # sorpresas: el favorito de hoy (según las casas) y el no favorito de hoy
     fav_ab, dog_ab = lec["fav"], lec["dog"]
     h_fav = (pr.get("mh_l") if fav_ab == rl else pr.get("mh_v")) or []
