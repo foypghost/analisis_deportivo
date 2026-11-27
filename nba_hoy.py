@@ -3915,37 +3915,12 @@ def _html_pron(j, pr, logos=None) -> str:
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
-    def nombre_eq(ab, tid):
-        """Escudo pequeño + sigla del equipo (si no hay escudo válido, solo la sigla)."""
-        logo = str((logos or {}).get(str(tid), ""))
-        img = ""
-        if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\"):
-            img = f'<img class="pr-esc" src="{_e(logo)}" alt="" width="16" height="16">'
-        return f"{img}<b>{_e(ab)}</b>"
-
-    def bajas(ab, det, tid=None):
-        """Columna de un equipo: escudo, sigla y una fila por lesionado con su rostro, estado y puntos que resta."""
-        cab = f'<div class="bz-h">{nombre_eq(ab, tid)}</div>'
-        if det is None:
-            return f'<div class="bz">{cab}<div class="bz-v">sin datos de lesiones ahora</div></div>'
-        if not det:
-            return f'<div class="bz">{cab}<div class="bz-v ok">✔ sin bajas que muevan el marcador</div></div>'
-        fotos = _fotos_plantel(tid) if tid else {}
-        filas = []
-        for n, est, pts in sorted(det, key=lambda x: ("out" not in str(x[1]).lower(), -x[2])):
-            fuera = "out" in str(est).lower()
-            filas.append(f'<div class="bz-r">{_cara(n, fotos.get(normalizar(n)))}<span class="bz-n">{_e(n)}</span>'
-                         f'<span class="pr-bj {"out" if fuera else "dtd"}">{"Out" if fuera else _e(str(est))}</span>'
-                         f'<span class="bz-p">−{pts:.1f} pts</span></div>')
-        return f'<div class="bz">{cab}{"".join(filas)}</div>'
-
     return (f'<div class="pr"><div class="pr-marc">'
             f'<div class="pr-eq{" gana" if gana_l else ""}">{sigla(rl, ml_c[0])}<span class="pr-pts">{pl}</span></div>'
             f'<div class="pr-mid">Pronóstico<strong>Gana {_e(rl if gana_l else rv)} · {p_gan:.0%}</strong>{fuerza}</div>'
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
-            f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
