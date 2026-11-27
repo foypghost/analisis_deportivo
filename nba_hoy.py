@@ -10,6 +10,8 @@ import statistics
 import os
 import re
 import time
+import urllib.parse
+import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -3468,17 +3470,96 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
 _RUTA_LINEAS_CASA = Path(__file__).parent / "lineas_casa.json"
 
 
-def _lineas_casa():
-    """{nombre normalizado: {estadística: línea más baja que ofrece la casa}} desde lineas_casa.json (junto a este archivo).
+_ODDS_BASE = "https://api.the-odds-api.com/v4/sports/basketball_nba"
+_ODDS_MERCADOS = {"player_points": "PTS", "player_points_alternate": "PTS", "player_rebounds": "REB",
+                  "player_rebounds_alternate": "REB", "player_assists": "AST", "player_assists_alternate": "AST",
+                  "player_threes": "3PM", "player_threes_alternate": "3PM"}
+_FRAC_LINEA_EST = 0.85     # sin línea real, se supone que la casa ofrece desde ~85 % del promedio esperado del jugador
+_MJ_SOLO_REALES = False    # True: el ranking solo muestra picks con línea real (manual o de la API); sin estimadas
 
-    Formato: {"Tyler Herro": {"PTS": 18.5}}; 18.5 = «19 o más». Las casas no ofrecen las líneas bajas que calcula el modelo,
-    así que aquí se anota la más baja que sí ofrecen para cada jugador. Sin archivo, todo queda como lo calcula el modelo."""
+
+def _odds_key():
+    """Clave de The Odds API: variable de entorno ODDS_API_KEY o st.secrets['ODDS_API_KEY']; '' si no hay."""
+    k = os.environ.get("ODDS_API_KEY", "")
+    if not k:
+        try:
+            k = str(st.secrets.get("ODDS_API_KEY", ""))
+        except Exception:  # noqa: BLE001
+            k = ""
+    return k.strip()
+
+
+def _odds_get(ruta, **params):
+    url = f"{_ODDS_BASE}{ruta}?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(url, timeout=12) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _lineas_api(clave: str) -> dict:
+    """{nombre normalizado: {estadística: línea más baja de «Más de» que ofrece alguna casa}} desde The Odds API.
+
+    Mira los mercados normales y los alternativos (la escalera de líneas) de puntos, rebotes, asistencias y triples de
+    los partidos de las próximas ~30 h. Cuesta ~8 créditos por partido cada 15 min. {} si no hay clave o falla."""
+    if not clave:
+        return {}
+    try:
+        eventos = _odds_get("/events", apiKey=clave)
+        ahora = pd.Timestamp.now(tz="UTC")
+        ids = [e["id"] for e in eventos
+               if -6 <= (pd.to_datetime(e["commence_time"], utc=True) - ahora).total_seconds() / 3600 <= 30]
+
+        def uno(eid):
+            try:
+                return _odds_get(f"/events/{eid}/odds", apiKey=clave, regions="us", oddsFormat="decimal",
+                                 markets=",".join(_ODDS_MERCADOS))
+            except Exception:  # noqa: BLE001
+                log.exception("líneas de jugadores: falló un partido")
+                return None
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            datos = list(pool.map(uno, ids))
+    except Exception:  # noqa: BLE001
+        log.exception("líneas de jugadores: no se pudo leer The Odds API")
+        return {}
+    out = {}
+    for d in datos:
+        for casa in (d or {}).get("bookmakers", []):
+            for m in casa.get("markets", []):
+                st_ = _ODDS_MERCADOS.get(m.get("key"))
+                if not st_:
+                    continue
+                for o in m.get("outcomes", []):
+                    if str(o.get("name")).lower() != "over" or o.get("point") is None or not o.get("description"):
+                        continue
+                    d_ = out.setdefault(normalizar(o["description"]), {})
+                    d_[st_] = min(d_.get(st_, 1e9), float(o["point"]))
+    return out
+
+
+def _lineas_casa():
+    """{nombre normalizado: {estadística: línea más baja que ofrece la casa}}.
+
+    Primero lo que se anota a mano en lineas_casa.json (junto a este archivo; formato {"Tyler Herro": {"PTS": 18.5}},
+    18.5 = «19 o más») y, para el resto, las líneas reales de The Odds API si hay clave. Lo manual manda."""
     try:
         datos = json.loads(_RUTA_LINEAS_CASA.read_text(encoding="utf-8")) if _RUTA_LINEAS_CASA.exists() else {}
-        return {normalizar(n): {str(k).upper(): float(v) for k, v in d.items()} for n, d in datos.items()}
+        manual = {normalizar(n): {str(k).upper(): float(v) for k, v in d.items()} for n, d in datos.items()}
     except Exception:  # noqa: BLE001
         log.exception("no se pudo leer lineas_casa.json")
-        return {}
+        manual = {}
+    api = _lineas_api(_odds_key())
+    out = {k: dict(v) for k, v in api.items()}
+    for k, v in manual.items():
+        out.setdefault(k, {}).update(v)
+    return out
+
+
+def _linea_estimada(c):
+    """Línea «de casa» supuesta para un pick sin línea real: ~85 % del promedio esperado (el de la escalera de las casas)."""
+    mu = (c.get("ana") or {}).get("mu")
+    if mu is None:
+        return None
+    return max(c["linea"], math.floor(_FRAC_LINEA_EST * mu + 0.5) - 0.5)
 
 
 def _con_linea_casa(c, linea):
@@ -3627,10 +3708,19 @@ def _mejor_por_jugador(picks, pr=None, lado=None):
         lc = casa.get(normalizar(c["nombre"]))
         if lc is not None:
             if c["stat"].upper() not in lc:
-                continue
+                continue        # la casa no ofrece esa estadística para este jugador
             c = _con_linea_casa(c, lc[c["stat"].upper()])
             if c is None:
                 continue
+            c = dict(c, linea_real=True)
+        else:                   # sin línea real: se estima una más realista que la del modelo (y se marca con «~»)
+            if _MJ_SOLO_REALES:
+                continue
+            est = _linea_estimada(c)
+            c = _con_linea_casa(c, est) if est is not None else c
+            if c is None:
+                continue
+            c = dict(c, linea_est=True)
         cands.append(_con_contexto(c, pr, lado))
     mejor = {}
     for c in sorted(cands, key=lambda c: -c["conf"]):
@@ -3670,10 +3760,11 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     def detalle(c):
         """(motivo principal corto, texto completo para el tooltip) de lo que movió el % de este pick."""
         ctx = c.get("ctx")
+        nota = "Línea estimada (sin línea real cargada). " if c.get("linea_est") else "Línea real de la casa. " if c.get("linea_real") else ""
         if not ctx:
-            return "", ""
+            return "", nota.strip()
         sg = lambda d: f"{'+' if d > 0 else '−'}{abs(d) * 100:.0f}"
-        completo = f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx)
+        completo = nota + f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx)
         t, d = ctx[0]
         return f'<span class="mj-x" style="display:block;font-size:.68rem;opacity:.75;line-height:1.2">{_e(t)}</span>', completo
 
@@ -3683,7 +3774,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         filas += (
             f'<span class="mj-f" title="{_e(completo)}">{_cara_mj(c["nombre"], foto)}'
             f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">{esc}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span>{corto}</span>'
+            f'<span class="mj-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span>{corto}</span>'
             f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
     if not filas:
         filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
