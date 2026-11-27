@@ -312,6 +312,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px.pm .px-eq.loc{justify-self:end;flex-direction:row-reverse;text-align:right}
 .px.pm .px-eq.vis{justify-self:start}
 .px.pm .px-eq.loc span{align-items:flex-end}
+.px-q{grid-row:2;display:flex;flex-direction:column;gap:5px;min-width:0}
+.px-q.loc{grid-column:1;justify-self:end;align-items:flex-end}
+.px-q.vis{grid-column:3;justify-self:start;align-items:flex-start}
+.px-q-t{font-size:.56rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7c8798}
+.px-q-t.of{color:#15803d}
+.px-q-l{display:flex;flex-wrap:wrap;gap:6px 10px}
+.px-q.loc .px-q-l{justify-content:flex-end}
+.px-j{display:flex;flex-direction:column;align-items:center;gap:1px;width:56px;min-width:0}
+.px-j b{font-size:.68rem;font-weight:700;color:#312e81;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.px-j i{font-style:normal;font-size:.56rem;font-weight:600;color:#7c8798}
+@media (max-width:640px){.px-j{width:46px}.px-j b{font-size:.6rem}}
 .px.pm .px-lg,.px.pm .px-ab{width:60px;height:60px}
 .px.pm .px-lg img{width:40px !important;height:40px !important}
 .px.pm .px-eq b{font-size:1.2rem}
@@ -3892,12 +3903,90 @@ def _eq_prox(eq, logos, rol, clase=""):
     return f'<div class="px-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(ab)}</b><small>{rol}</small></span></div>'
 
 
+_SUFIJOS = {"jr.", "jr", "sr.", "sr", "ii", "iii", "iv"}
+
+
+def _apellido(nombre) -> str:
+    p = str(nombre).split()
+    return " ".join(p[-2:]) if len(p) >= 3 and p[-1].lower() in _SUFIJOS else (p[-1] if p else "")
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _quintetos_oficiales(gid) -> dict:
+    """{id de equipo: [{nombre, pos, foto}]} con el quinteto inicial anunciado por ESPN (summary del partido).
+
+    ESPN lo publica poco antes del salto inicial. Solo cuenta si hay exactamente 5 titulares marcados; si no, {}."""
+    try:
+        import ficha_equipos
+        js = ficha_equipos._json(f"{nba.BASE}/summary?event={gid}") or {}
+        out = {}
+        for blq in (js.get("boxscore") or {}).get("players") or []:
+            tid = str((blq.get("team") or {}).get("id") or "")
+            ini = []
+            for grupo in blq.get("statistics") or []:
+                for a in grupo.get("athletes") or []:
+                    if a.get("starter"):
+                        at = a.get("athlete") or {}
+                        foto = (at.get("headshot") or {}).get("href") or ""
+                        ini.append({"nombre": at.get("displayName") or at.get("shortName") or "",
+                                    "pos": (at.get("position") or {}).get("abbreviation") or "", "foto": foto})
+            if tid and len(ini) == 5:
+                out[tid] = ini
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _quinteto_probable(jug, bajas) -> list:
+    """Los 5 que más minutos promedian entre los que probablemente juegan (sin bajas ni dudas fuertes); sin posición."""
+    prob_no = _prob_no_juega(bajas)
+    cand = [d for k, d in (jug or {}).items() if prob_no.get(k, 0) < 0.5 and d.get("pres", 0) >= 0.5]
+    cand.sort(key=lambda d: -d["mpg"])
+    return [{"nombre": d["nombre"], "pos": "", "foto": ""} for d in cand[:5]]
+
+
+def _html_quinteto(lista, oficial, tid, lado) -> str:
+    """Cinco rostros con apellido (y posición si se conoce) y un rótulo «oficial» / «probable»."""
+    if not lista:
+        return ""
+    fotos = _fotos_plantel(tid) if any(not x["foto"] for x in lista) else {}
+    chips = ""
+    for x in lista:
+        foto = x["foto"]
+        if not (str(foto).startswith("https://") and not any(c in foto for c in "\"'()<> \\")):
+            foto = fotos.get(normalizar(x["nombre"]), "")
+        pos = f'<i>{_e(x["pos"])}</i>' if x["pos"] else ""
+        chips += (f'<span class="px-j" title="{_e(x["nombre"])}">{_cara(x["nombre"], foto)}'
+                  f'<b>{_e(_apellido(x["nombre"]))}</b>{pos}</span>')
+    tit = "Quinteto oficial" if oficial else "Quinteto probable"
+    clase = " of" if oficial else ""
+    return f'<div class="px-q {lado}"><span class="px-q-t{clase}">{tit}</span><div class="px-q-l">{chips}</div></div>'
+
+
+def _html_quintetos(j, pr) -> str:
+    """Quinteto de cada equipo para el encabezado: el oficial de ESPN si ya salió; si no, el probable por minutos."""
+    L, V = j["local"], j["visita"]
+    try:
+        of = _quintetos_oficiales(str(j["id"]))
+        out = ""
+        for lado, eq, kj, kb in (("loc", L, "jug_l", "raw_bajas_l"), ("vis", V, "jug_v", "raw_bajas_v")):
+            tid = str(eq["id"])
+            if of.get(tid):
+                out += _html_quinteto(of[tid], True, tid, lado)
+            elif pr:
+                out += _html_quinteto(_quinteto_probable(pr.get(kj), pr.get(kb)), False, tid, lado)
+        return out
+    except Exception:  # noqa: BLE001
+        log.exception("quinteto del encabezado falló")
+        return ""
+
+
 def _html_cab_prox(j, logos, pr, hora) -> str:
     """Fila de arriba de la tarjeta: solo el enfrentamiento, con escudos a cada lado, «vs» y la hora al centro."""
     L, V = j["local"], j["visita"]
     return (f'<div class="px pm">{_eq_prox(L, logos, "Local", "loc")}'
             f'<div class="px-cen"><span class="px-at">vs</span><span class="px-hora">{hora}</span></div>'
-            f'{_eq_prox(V, logos, "Visita", "vis")}</div>')
+            f'{_eq_prox(V, logos, "Visita", "vis")}{_html_quintetos(j, pr)}</div>')
 
 
 def _tono_p(p) -> str:
