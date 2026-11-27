@@ -494,6 +494,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .cx-b{padding:11px 14px 12px;border-radius:12px;background:#fff;border:1px solid #cbd5e1;border-top:3px solid #6366f1;
   box-shadow:0 1px 2px rgba(15,23,42,.06),0 6px 14px -8px rgba(15,23,42,.22);font-size:.74rem;line-height:1.55;color:#334155}
 .cx-b.ancho{grid-column:1 / -1}
+.plg{border:1px solid #cbd5e1;border-radius:14px;background:#fff;overflow:hidden;margin-top:10px}
+.cxp>.plg:first-child{margin-top:0}
+.plg>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;user-select:none;padding:11px 16px;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#1e293b;background:linear-gradient(180deg,#fff,#f3f6fb);transition:background .15s}
+.plg>summary:hover{background:#eef2ff;color:#3730a3}
+.plg>summary::-webkit-details-marker{display:none}
+.plg>summary::after{content:"";flex:none;width:7px;height:7px;margin:-3px 4px 0 0;border-right:2px solid #6366f1;border-bottom:2px solid #6366f1;transform:rotate(45deg);transition:transform .2s}
+.plg[open]>summary{border-bottom:1px solid #e2e8f0;color:#3730a3}
+.plg[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
+.plg>.cx-b{margin:0;border:0;border-radius:0}
+.plg>.cx-grid{padding:12px;background:#eaeff6}
+.plg.sim{margin-top:12px}
 .cx-h{font-size:.66rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#3730a3;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
 .cx-b b{color:#0f172a}
 .cx-b em{font-style:normal;color:#64748b}
@@ -3383,6 +3394,27 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
             + lectura + '</div>')
 
 
+_RE_BLOQUE = re.compile(r'^<div class="(cx-b[^"]*)"><div class="cx-h">(.*?)</div>(.*)</div>$', re.S)
+
+
+def _plegable(titulo, cuerpo, clase="") -> str:
+    """Bloque cerrado que se abre al hacer clic en su título (ahorra espacio en la tarjeta)."""
+    return f'<details class="plg {clase}"><summary>{titulo}</summary>{cuerpo}</details>'
+
+
+def _plegar_bloque(html) -> str:
+    """Convierte un bloque «cx-b» con su cabecera cx-h en un bloque plegable (el título pasa a ser el botón)."""
+    m = _RE_BLOQUE.match(html.strip())
+    if not m:
+        return _plegable("Detalle", html)
+    clases, titulo, cuerpo = m.groups()
+    return _plegable(titulo, f'<div class="{clases}">{cuerpo}</div>')
+
+
+def _plegar_sim(html) -> str:
+    return _plegable("🎲 Simulación de jugadores y rotaciones", html, "sim") if html else ""
+
+
 def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     """Bloque «Contexto del partido»: descanso y viaje, ritmo, cuartos, línea contra el historial y cara a cara."""
     bloques = []
@@ -3464,10 +3496,13 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     if vs:
         bloques.append(vs)
 
-    bloques += _bloques_profundos(rl, rv, pr, ids, logos)
-    if not bloques:
+    partes = []
+    if bloques:
+        partes.append(_plegable("🧭 Contexto del partido", f'<div class="cx-grid">{"".join(bloques)}</div>'))
+    partes += [_plegar_bloque(b) for b in _bloques_profundos(rl, rv, pr, ids, logos)]     # foco, bajas y regresos, emparejamientos
+    if not partes:
         return ""
-    return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
+    return f'<div class="cx cxp">{"".join(partes)}</div>'
 
 
 _RUTA_LINEAS_CASA = Path(__file__).parent / "lineas_casa.json"
@@ -3880,7 +3915,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'<div class="bz-g">{bajas(rl, pr["bajas_l"], L["id"])}{bajas(rv, pr["bajas_v"], V["id"])}</div>'
-            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}'
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j)}{_plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos))}'
             f'{_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)}</div>')
 
 
@@ -4518,7 +4553,7 @@ def _html_historial(reg, limite, con_sim=True) -> str:
         out.append(f'<div class="hx-g"><div class="hx-h"><div class="hx-f">{fecha}</div>'
                    f'<div class="hx-r">Picks: {aciertos} de {len(valid)} se dieron</div></div>'
                    f'{marc}<div class="hx-v">{chips}</div><div class="pk-cols">{cuerpo}</div>{_html_mejores_res(r)}'
-                   + (sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos)
+                   + (_plegar_sim(sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos))
                       if (con_sim and r.get("sim")) else "") + '</div>')
     return "".join(out)
 
@@ -4554,7 +4589,7 @@ def _html_pendientes(reg, con_sim=True) -> str:
                    f'<div class="hx-m" style="margin-bottom:10px">'
                    f'<div class="hx-e">{_escudo_hist(ab_l, id_l, logos)}{_e(ab_l)}</div><span class="hx-sep">vs</span>'
                    f'<div class="hx-e">{_e(ab_v)}{_escudo_hist(ab_v, id_v, logos)}</div></div>'
-                   + (sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos)
+                   + (_plegar_sim(sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos))
                       if (con_sim and r.get("sim")) else f'<div class="pk-cols">{"".join(cols)}</div>') + '</div>')
     return "".join(out)
 
