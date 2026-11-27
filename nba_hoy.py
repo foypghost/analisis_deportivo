@@ -317,6 +317,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px.pm .px-eq b{font-size:1.2rem}
 .px.pm .px-eq.vis b{color:#312e81}
 .px-cen{display:flex;flex-direction:column;align-items:center;gap:6px}
+/* fila de partido desplegable: el enfrentamiento es el botón; el pronóstico y el análisis se abren debajo */
+.gm>summary{position:relative;display:block;list-style:none;cursor:pointer;user-select:none;padding:0 46px;border-radius:14px;transition:background .15s}
+.gm>summary::-webkit-details-marker{display:none}
+.gm>summary:hover{background:rgba(238,242,255,.55)}
+.gm>summary::after{content:"";position:absolute;right:6px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
+  border:1px solid #dbe3f5;box-shadow:0 1px 3px rgba(49,46,129,.12);transition:transform .2s}
+.gm[open]>summary::after{transform:rotate(180deg)}
+.gm[open]>summary{margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed #dbe3f0;border-radius:14px 14px 0 0}
+[class*="st-key-nba_prox_fila_"]:has(.gm[open]):hover{transform:none}
+@media (max-width:560px){.gm>summary{padding:0 36px}.gm>summary::after{right:0;width:26px;height:26px;margin-top:-13px}}
 .px-cu{flex:none;display:flex;align-items:center}
 .px.pm .px-eq.loc .px-cu{margin-right:14px}
 .px.pm .px-eq.vis .px-cu{margin-left:14px}
@@ -5226,13 +5237,15 @@ def _proximos_cuerpo():
         with st.container(key=f"nba_prox_fila_{j['id']}"):
             if en_vivo:
                 st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pron.get(j["id"]), j)
+            elif mostrar:
+                # fila cerrada: solo el enfrentamiento (con la hora y las cuotas); al hacer clic se abre su pronóstico y análisis
+                pr = pron.get(j["id"])
+                cuerpo = (_html_pron(j, pr, logos) if pr else
+                          '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>')
+                st.markdown(f'<details class="gm"><summary>{_html_cab_prox(j, logos, pr, hora)}</summary>'
+                            f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
             else:
                 st.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
-            if mostrar:
-                pr = pron.get(j["id"])
-                st.markdown(_html_pron(j, pr, logos) if pr else
-                            '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>',
-                            unsafe_allow_html=True)
     if mostrar and pron:
         _panel_cuotas(juegos, pron)
 
