@@ -343,8 +343,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-eq b{font-size:.78rem;letter-spacing:.06em}
 .pr-sg{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
 .pr-eq.der .pr-sg{align-items:flex-end}
-.pr-ml{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:99px;background:#eef2ff;border:1px solid #dde3ff;font-size:.66rem;font-weight:800;letter-spacing:0;color:#4338ca;font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap}
-.pr-eq.gana .pr-ml{background:#e0e7ff;border-color:#c7d2fe;color:#312e81}
+.pr-ml{display:inline-flex;align-items:stretch;border-radius:99px;overflow:hidden;background:#fff;border:1px solid #c7d2fe;box-shadow:0 1px 3px rgba(67,56,202,.14);line-height:1;white-space:nowrap}
+.pr-ml small{display:flex;align-items:center;padding:5px 8px 5px 11px;font-size:.58rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#6366f1;background:#eef2ff}
+.pr-ml strong{display:flex;align-items:center;padding:5px 12px 5px 9px;font-size:.92rem;font-weight:800;letter-spacing:.01em;color:#312e81;font-variant-numeric:tabular-nums}
+.pr-eq.gana .pr-ml{border-color:#4338ca;box-shadow:0 2px 6px rgba(67,56,202,.28)}
+.pr-eq.gana .pr-ml small{background:#4338ca;color:#e0e7ff}
 .pr-pts{font-size:1.7rem;font-weight:800;line-height:1;color:#64748b;font-variant-numeric:tabular-nums}
 .pr-eq.gana,.pr-eq.gana b,.pr-eq.gana .pr-pts{color:#312e81}
 .pr-mid{text-align:center;font-size:.68rem;letter-spacing:.05em;text-transform:uppercase;color:#64748b;line-height:1.35}
@@ -3808,7 +3811,7 @@ def _html_pron(j, pr, logos=None) -> str:
     def sigla(ab, cuota):
         """Iniciales del equipo y, debajo, la cuota de las casas para que gane (si hay)."""
         try:
-            c = f'<span class="pr-ml">💵 {float(cuota):.2f}</span>' if cuota else ""
+            c = f'<span class="pr-ml"><small>Cuota</small><strong>{float(cuota):.2f}</strong></span>' if cuota else ""
         except (TypeError, ValueError):
             c = ""
         return f'<span class="pr-sg"><b>{_e(ab)}</b>{c}</span>'
