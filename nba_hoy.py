@@ -579,6 +579,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;line-height:1.75;word-spacing:0;letter-spacing:0}
 .pr-t em .pr-hf i{font-style:normal;font-weight:600;color:#64748b}
 .pr-t em .pr-hf span{font-weight:800;color:#1e293b;font-variant-numeric:tabular-nums;text-align:right}
+.pr-t em .pr-hc{margin-left:auto;align-self:center;padding:2px 8px;border-radius:99px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.4;word-spacing:0}
+.pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
+.pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
+.pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
 .pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
 .bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
@@ -1619,7 +1623,11 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     picks_v, notas_v = _picks_equipo(jug_v, bajas_v, fr_v, p_pal, False, rit["f_v"] if rit else 1.0, ff_v, rec_v)
     corr_l, corr_v = _correlados(picks_l, ab_l), _correlados(picks_v, ab_v)
 
+    mh_l = _hist_margenes(fe, local_id, temps, sl, caj_l)
+    mh_v = _hist_margenes(fe, visita_id, temps, sv, caj_v)
+
     return {"pts_l": pts_l, "pts_v": pts_v, "margen": margen, "total": pts_l + pts_v,
+            "mh_l": mh_l, "mh_v": mh_v,       # márgenes recientes: historial del hándicap, forma y sorpresas
             "p_local": 0.5 * (1 + math.erf(margen / _SD_MARGEN / math.sqrt(2))),
             "bajas_l": None if bajas_l is None else det_l, "bajas_v": None if bajas_v is None else det_v,
             "perd_l": perd_l, "perd_v": perd_v, "p_pal": p_pal,
@@ -1997,12 +2005,107 @@ def _cuota_estimada(p_mercado):
     return 1 / (max(p_mercado, 0.01) * _COMISION)
 
 
+_HIST_N = 20                      # partidos que se miran hacia atrás (historial del hándicap y sorpresas)
+_HIST_MIN = 8                     # con menos partidos que esto el historial no cuenta
+_HIST_PRIOR = 20                  # «partidos de modelo» que pesan frente al historial (el modelo ya usa los últimos 15)
+_HIST_DECAY = 0.94                # cada partido anterior pesa un 6 % menos
+_HIST_TOPE = 0.10                 # lo máximo que el historial puede alejar la probabilidad de la del modelo
+_HIST_SEDE = 1.4                  # los partidos en la misma sede de hoy (casa/visita) pesan un 40 % más
+_FORMA_N = 5                      # «rendimiento actual»: últimos partidos
+_FORMA_PESO, _FORMA_TOPE = 0.12, 2.0   # puntos de margen por cada punto de racha sobre su promedio (tope ±2.0)
+_SORP_MIN = 5                     # partidos mínimos como favorito / no favorito para hablar de sorpresas
+
+
+def _hist_margenes(fe, team_id, temps, serie, cajas, n=_HIST_N):
+    """Últimos n partidos del equipo, del más antiguo al más reciente: [{m: margen, casa: ¿local?, fav: ¿era favorito?}].
+
+    `fav` sale de la línea guardada del partido (None si no hay). Reutiliza los box scores ya descargados de la serie.
+    Si algo falla devuelve [] y el pick se calcula solo con el modelo."""
+    try:
+        try:
+            s = fe._serie_equipo(team_id, temps, n)
+        except Exception:  # noqa: BLE001
+            s = serie
+        if len(s) < len(serie):
+            s = serie
+        tid = str(team_id)
+        por_ev = {g["evento"]: c for g, c in zip(serie, cajas)}
+
+        def caja(g):
+            if g["evento"] in por_ev:
+                return por_ev[g["evento"]]
+            try:
+                return fe._caja(g["evento"])
+            except Exception:  # noqa: BLE001
+                return None
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            cs = list(pool.map(caja, s))
+        out = []
+        for g, c in zip(s, cs):
+            if g.get("pf") is None or g.get("pc") is None:
+                continue
+            fav = None
+            esp = (c or {}).get("spread_local")
+            if esp is not None:
+                es_local = c.get("home_id") == tid if c.get("home_id") else g.get("sede") == "home"
+                e = esp if es_local else -esp
+                fav = True if e < 0 else False if e > 0 else None
+            out.append({"m": g["pf"] - g["pc"], "casa": g.get("sede") == "home", "fav": fav})
+        return out
+    except Exception:  # noqa: BLE001
+        log.exception("historial de márgenes falló")
+        return []
+
+
+def _tasa(hist, h, signo, casa_hoy):
+    """(tasa ponderada, peso total, veces, partidos): en cuántos partidos `signo·margen + h > 0` (cubre la línea h).
+
+    Los partidos recientes pesan más y los de la misma sede de hoy un poco más todavía."""
+    n = len(hist)
+    sw = sk = 0.0
+    k = 0
+    for i, g in enumerate(hist):
+        w = _HIST_DECAY ** (n - 1 - i) * (_HIST_SEDE if g["casa"] == casa_hoy else 1.0)
+        ok = signo * g["m"] + h > 0
+        sw += w
+        sk += w * ok
+        k += ok
+    return (sk / sw if sw else None), sw, k, n
+
+
+def _forma(hist):
+    """Rendimiento actual: récord y margen medio de los últimos _FORMA_N partidos frente a su promedio de _HIST_N."""
+    if len(hist) < _HIST_MIN:
+        return None
+    rec = hist[-_FORMA_N:]
+    return {"g": sum(1 for x in rec if x["m"] > 0), "p": sum(1 for x in rec if x["m"] < 0),
+            "rec": sum(x["m"] for x in rec) / len(rec), "base": sum(x["m"] for x in hist) / len(hist), "n": len(rec)}
+
+
+def _ajuste_forma(fx, fy):
+    """Puntos de margen a favor del equipo X por llevar mejor racha que el rival Y (respecto a lo que cada uno suele hacer).
+
+    Es pequeño a propósito: el modelo ya usa los últimos 15 partidos y las casas ya cotizan la racha."""
+    if not fx or not fy:
+        return 0.0
+    d = _FORMA_PESO * ((fx["rec"] - fx["base"]) - (fy["rec"] - fy["base"]))
+    return max(-_FORMA_TOPE, min(_FORMA_TOPE, d))
+
+
+def _sorpresas(hist):
+    """((perdió como favorito, partidos como favorito), (ganó sin ser favorito, partidos sin serlo)) con la línea de cada día."""
+    fav = [x for x in hist if x["fav"] is True]
+    dog = [x for x in hist if x["fav"] is False]
+    return (sum(1 for x in fav if x["m"] < 0), len(fav)), (sum(1 for x in dog if x["m"] > 0), len(dog))
+
+
 def _sd_handicap(pr):
     """Desviación del margen para NUESTRA probabilidad: la base (_SD_MARGEN) más la incertidumbre de los jugadores dudosos.
 
     Un jugador «questionable» o «day-to-day» juega o no juega: si es una estrella, el partido puede ser muy distinto según
     lo que pase. Se suma su varianza (puntos que vale si falta, al cuadrado, por p·(1-p)). Los «out» confirmados no suman
-    porque ya están descontados del margen. Así, con estrellas dudosas la probabilidad del pick baja un poco."""
+    porque ya están descontados del margen."""
     var = _SD_MARGEN ** 2
     for clave in ("bajas_l", "bajas_v"):
         for _, est, pts in pr.get(clave) or []:
@@ -2013,30 +2116,81 @@ def _sd_handicap(pr):
     return math.sqrt(var)
 
 
+def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
+    """Mezcla la probabilidad del modelo con el historial real de la línea `h` para el equipo `ab`.
+
+    - cuántas veces `ab` cubrió esa línea y cuántas veces su rival dejó cubrirla (últimos _HIST_N, recientes pesan más),
+      cada tasa encogida hacia el modelo con _HIST_PRIOR partidos para que 15 partidos no manden solos;
+    - sorpresas: si el favorito suele caerse o el no favorito suele ganar, se mueve un poco la probabilidad (tope ±3 %).
+    Devuelve (probabilidad, filas para la tarjeta, etiqueta de confianza)."""
+    es_loc = ab == rl
+    rival = rv if es_loc else rl
+    hx, hy = (pr.get("mh_l") or [], pr.get("mh_v") or []) if es_loc else (pr.get("mh_v") or [], pr.get("mh_l") or [])
+    tx, wx, kx, nx = _tasa(hx, h, 1, es_loc)
+    ty, wy, ky, ny = _tasa(hy, h, -1, not es_loc)
+    partes, filas = [], []
+    if tx is not None and nx >= _HIST_MIN:
+        partes.append((wx * tx + _HIST_PRIOR * p_mod) / (wx + _HIST_PRIOR))
+        filas.append((f"{ab} cubrió {h:+g}", f"{kx} de {nx}"))
+    if ty is not None and ny >= _HIST_MIN:
+        partes.append((wy * ty + _HIST_PRIOR * p_mod) / (wy + _HIST_PRIOR))
+        filas.append((f"{rival} dejó cubrir", f"{ky} de {ny}"))
+    p = sum(partes) / len(partes) if partes else p_mod
+    for eq, f in ((ab, fx), (rival, fy)):                       # rendimiento actual de cada equipo
+        if f:
+            filas.append((f"Forma {eq} · últ. {f['n']}", f"{f['g']}-{f['p']} · {f['rec']:+.1f} pts"))
+    # sorpresas: el favorito de hoy (según las casas) y el no favorito de hoy
+    fav_ab, dog_ab = lec["fav"], lec["dog"]
+    h_fav = (pr.get("mh_l") if fav_ab == rl else pr.get("mh_v")) or []
+    h_dog = (pr.get("mh_l") if dog_ab == rl else pr.get("mh_v")) or []
+    (a, b), (c, d) = _sorpresas(h_fav)[0], _sorpresas(h_dog)[1]
+    if b >= _SORP_MIN and d >= _SORP_MIN:
+        s = 0.5 * ((a / b - 0.30) + (c / d - 0.30))             # >0: equipos propensos a la sorpresa
+        adj = max(-0.03, min(0.03, 0.12 * s))
+        p += -adj if ab == fav_ab else adj
+        filas.append((f"{fav_ab} cayó de favorito", f"{a} de {b}"))
+        filas.append((f"{dog_ab} ganó de no favorito", f"{c} de {d}"))
+    disc = bool(partes) and abs(p - p_mod) > _HIST_TOPE        # historial y modelo dicen cosas muy distintas
+    p = max(0.05, min(0.95, max(p_mod - _HIST_TOPE, min(p_mod + _HIST_TOPE, p))))   # el historial no mueve más de ±10 %
+    if p >= 0.66 and not disc:
+        etq = ("Alta", "alta")
+    elif p >= 0.60:
+        etq = ("Media", "media")
+    else:
+        etq = ("Baja", "baja")
+    return p, filas, etq
+
+
 def _alt_handicap(pr, j):
     """UN solo pick de hándicap: el lado (local o visita) y la línea con más probabilidad de cubrirse, con cuota ESTIMADA
     dentro del rango [_CUOTA_MIN, _CUOTA_MAX]; None sin línea.
 
     Para cada lado se toma la línea que más puntos de ventaja da sin que la cuota estimada baje de _CUOTA_MIN (la cuota se
-    calcula desde la línea principal de las casas; la probabilidad, desde nuestro margen, que ya incluye bajas, descanso,
-    viaje, ritmo y ventaja de local, con la incertidumbre de los dudosos). Se queda el lado con mayor probabilidad."""
+    calcula desde la línea principal de las casas). La probabilidad parte de nuestro margen (bajas, descanso, viaje, ritmo,
+    ventaja de local) corregido por el rendimiento actual de ambos equipos, y se mezcla con el historial real de esa línea
+    y las sorpresas de los últimos 20 partidos. Se queda el lado con mayor probabilidad."""
     lec = _lectura_handicap(pr, j)
     if not lec:
         return None
     rl = j["local"]["abrev"] or j["local"]["nombre"][:3].upper()
     rv = j["visita"]["abrev"] or j["visita"]["nombre"][:3].upper()
     sd = _sd_handicap(pr)
+    f_l, f_v = _forma(pr.get("mh_l") or []), _forma(pr.get("mh_v") or [])
     mejor = None
     for ab, margen in ((rl, pr["margen"]), (rv, -pr["margen"])):
         base = lec["v"] if ab == lec["ab"] else -lec["v"]       # hándicap principal de las casas para este lado
+        fx, fy = (f_l, f_v) if ab == rl else (f_v, f_l)
+        margen_f = margen + _ajuste_forma(fx, fy)               # racha actual de este equipo contra la del rival
         h = math.floor(base) + 12.5
         while h > base - 3:
             cuota = _cuota_estimada(_phi((h - base) / _SD_MARGEN))
             if cuota >= _CUOTA_MIN:
                 if cuota <= _CUOTA_MAX:
-                    prob = _phi((margen + h) / sd)
+                    p_mod = _phi((margen_f + h) / sd)
+                    prob, filas, etq = _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy)
                     cand = {"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
-                            "lado": "local" if ab == rl else "visita"}
+                            "lado": "local" if ab == rl else "visita", "p_modelo": p_mod, "filas": filas, "etq": etq,
+                            "ajuste_forma": margen_f - margen}
                     if mejor is None or cand["p"] > mejor["p"]:
                         mejor = cand
                 break
@@ -2059,16 +2213,20 @@ def _alt_total(pr, linea):
     return None
 
 
-def _sub_pick(a, filas):
-    """Cuerpo ordenado de un pick: probabilidad grande con barra, filas etiqueta/valor y aviso de cuota."""
+def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y forma · últimos 20"):
+    """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
     p = max(0.0, min(1.0, a["p"]))
-    lineas = list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')]
-    f = "".join(f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>' for k, v in lineas)
+    def fila(k, v):
+        return f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
+    f = "".join(fila(k, v) for k, v in list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')])
+    ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(k, v) for k, v in extra) + "</span>"
+          if extra else "")
+    chip = f'<span class="pr-hc {conf[1]}">Confianza {_e(conf[0].lower())}</span>' if conf else ""
     aviso = (f'Tómalo solo si pagan entre {a["min"]:.2f} y {_CUOTA_MAX:.2f}' if a["min"] <= _CUOTA_MAX
              else "No compensa dentro de tu rango de cuota")
-    return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad estimada</span></span>'
+    return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span>{chip}</span>'
             f'<span class="pr-hbar"><i style="width:{p * 100:.0f}%"></i></span>'
-            f'<span class="pr-hfs">{f}</span><span class="pr-hn">💰 {aviso}</span>')
+            f'<span class="pr-hfs">{f}</span>{ex}<span class="pr-hn">💰 {aviso}</span>')
 
 
 def _nota_alt(a):
@@ -3207,7 +3365,8 @@ def _html_pron(j, pr, logos=None) -> str:
         filas = [("Nuestro margen", f'{rl if gana_l else rv} -{m:.1f}' if round(m, 1) > 0 else "Parejo")]
         if lec:
             filas.append(("Casas", f'{lec["ab"]} {lec["v"]:+g}'))
-        tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}', _sub_pick(alt, filas)))
+        tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
+                      _sub_pick(alt, filas, alt.get("etq"), alt.get("filas"))))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     if pr.get("p_sorpresa") is not None:
