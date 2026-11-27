@@ -775,6 +775,8 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 
 # --- Pronóstico: puntos de cada equipo según su rendimiento reciente y sus bajas ---------------------------------
 _VENTANA = 15            # últimos partidos de cada equipo
+_DECAY_EQUIPO = 0.95     # cada partido anterior pesa un 5 % menos (antes 10 %: una mala racha corta movía demasiado)
+_VERSION_MODELO = 2      # se guarda con cada pronóstico: el sesgo y el error se miden solo con la misma versión
 _VENTAJA_LOCAL = 1.2     # puntos que se suman al local y se restan a la visita (≈ 2.4 de diferencia)
 _SD_MARGEN = 12.0        # desviación típica del margen de un partido NBA (para pasar de margen a probabilidad)
 _SD_TOTAL = 18.0         # desviación típica del total de puntos de un partido (para la probabilidad de Más/Menos)
@@ -782,9 +784,9 @@ _PROB_BAJA = {"out": 1.0, "doubtful": 0.85, "questionable": 0.5, "day-to-day": 0
 
 
 def _pond(serie, clave):
-    """Promedio donde el partido más reciente pesa 1 y cada anterior un 10 % menos; None si no hay dato."""
+    """Promedio donde el partido más reciente pesa 1 y cada anterior un poco menos (_DECAY_EQUIPO); None si no hay dato."""
     n = len(serie)
-    pares = [(g[clave], 0.9 ** (n - 1 - i)) for i, g in enumerate(serie) if g.get(clave) is not None]
+    pares = [(g[clave], _DECAY_EQUIPO ** (n - 1 - i)) for i, g in enumerate(serie) if g.get(clave) is not None]
     return sum(v * w for v, w in pares) / sum(w for _, w in pares) if pares else None
 
 
@@ -1009,36 +1011,18 @@ _TOPE_AJ_TOTAL = 5.0     # los ajustes de «partido de más / menos puntos» no 
 
 
 def _ajuste_total(sl, sv, hist_l, hist_v, aj_l, aj_v):
-    """(puntos extra al total, motivos en texto, residuos reales de totales) a partir de lo que de verdad pasó.
+    """(puntos extra al total, motivos en texto, residuos reales de totales).
 
-    · tendencia: si los últimos 5 partidos de los dos equipos tuvieron más (o menos) puntos que su promedio de 15, se sigue
-      una parte (30 %).
-    · línea: si los dos equipos vienen pasándose (o quedándose cortos) de la línea del mercado en sus últimos 10, se suma una parte.
     · cansancio: el equipo cansado ataca peor, pero también defiende peor: el rival se lleva un poco de esos puntos.
+    La racha de los últimos 5 y las veces que pasaron la línea ya no mueven el total: lo reciente ya pesa más en el promedio
+    y la línea del mercado ya conoce esas rachas, así que se contaban dos veces.
     Los residuos son «total de cada partido − promedio de su equipo»: la forma real (con sus partidos de 250) de cómo varía el total."""
     extra, motivos, res = 0.0, [], []
-    tend = []
-    for nom, serie in (("local", sl), ("visita", sv)):
+    for serie in (sl, sv):
         tots = [g["pf"] + g["pc"] for g in serie if g.get("pf") is not None and g.get("pc") is not None]
         if len(tots) >= 8:
             m = sum(tots) / len(tots)
             res += [x - m for x in tots]
-            if len(tots) >= 10:
-                tend.append(sum(tots[-5:]) / 5 - m)
-    if len(tend) == 2:
-        x = 0.30 * (sum(tend) / 2)
-        extra += x
-        if abs(x) >= 0.8:
-            motivos.append(f'sus últimos 5 partidos tuvieron {abs(sum(tend) / 2):.0f} puntos {"más" if x > 0 else "menos"} que su promedio '
-                           f'({x:+.1f} al total)')
-    (o1, n1), (o2, n2) = hist_l["over"], hist_v["over"]
-    if n1 >= 6 and n2 >= 6:
-        tasa = (o1 / n1 + o2 / n2) / 2
-        x = 0.6 * (tasa - 0.5) * 10
-        extra += x
-        if abs(x) >= 0.8:
-            motivos.append(f'en sus últimos 10 partidos pasaron la línea de total {o1}/{n1} (local) y {o2}/{n2} (visita) '
-                           f'veces ({x:+.1f} al total)')
     x = 0.4 * (max(0.0, -aj_l) + max(0.0, -aj_v))
     if x >= 0.3:
         extra += x
@@ -1860,10 +1844,10 @@ def _html_paliza(rl, rv, pr) -> str:
 
 
 # --- Anclar el pronóstico al mercado y no olvidar a los underdogs ---------------------------------------------------
-# El mercado ya sabe de alineaciones, lesiones y descanso, y acierta más que un modelo de 15 partidos. Por eso el margen
+# El mercado ya sabe de alineaciones, lesiones y descanso, y suele acertar más que un modelo de 15 partidos. Por eso el margen
 # final mezcla ambos, y del desvío del modelo en el total solo se conserva una parte (_ENCOGE_TOTAL).
-_PESO_MERCADO = 0.40         # cuánto pesa el hándicap del mercado en el margen final (el resto es el modelo)
-_ENCOGE_TOTAL = 0.55         # del desvío «modelo − línea» del total, se conserva este %
+_PESO_MERCADO = 0.65         # cuánto pesa el hándicap del mercado en el margen final (el resto es el modelo)
+_ENCOGE_TOTAL = 0.35         # del desvío «modelo − línea» del total, se conserva este %
 _P_SORPRESA_ALERTA = 0.38    # desde esta probabilidad de que gane el underdog, se muestra la alerta
 _SESGO_MIN_PARTIDOS = 10     # con tantos partidos resueltos en el historial se aprende el sesgo real del modelo
 
@@ -1880,7 +1864,7 @@ def _sesgo_total(difs):
     jugados. Si no, el de la jornada (mediana de «modelo − línea» de 4+ partidos), aplicado al 80 %."""
     reg = _cargar_registro()
     res = [sum(r["final"]) - r["total_modelo"] for r in reg.values()
-           if r.get("cerrado") and r.get("final") and r.get("total_modelo") is not None]
+           if r.get("final") and r.get("total_modelo") is not None and r.get("v_modelo") == _VERSION_MODELO]
     if len(res) >= _SESGO_MIN_PARTIDOS:
         n = len(res)
         return -(sum(res) / n) * n / (n + 10)          # modelo − real, encogido con pocos partidos
@@ -3111,10 +3095,13 @@ def _html_pron(j, pr, logos=None) -> str:
             img = f'<img class="pr-esc" src="{_e(logo)}" alt="" width="16" height="16">'
         return f"{img}{_e(ab)}"
 
-    tiles = [("", "Margen proyectado", f'{esc(rl if gana_l else rv)} +{m:.1f}', fuerza)]
-
     cu = j.get("cuotas") or {}
     lec = _lectura_handicap(pr, j)
+    # mismo formato que las casas: el ganador proyectado lleva el signo menos
+    nuestro = f'{esc(rl if gana_l else rv)} -{m:.1f}' if round(m, 1) > 0 else "Parejo"
+    casas = f' · casas: {_e(lec["ab"])} {lec["v"]:+g}' if lec else ""
+    tiles = [("", "Nuestro hándicap", nuestro, fuerza + casas)]
+
     if lec:
         # siempre se elige un lado: si la línea del favorito no cubre, el pick es el underdog (con sus puntos de ventaja)
         tiles.append(("med" if lec["p"] < 0.58 else "ok", "Hándicap", f'{esc(lec["pick"])} {lec["pick_v"]:+g}',
@@ -3290,7 +3277,7 @@ def _registro_partido(j, pr, dia) -> dict:
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
-            "picks": picks, "cerrado": False,
+            "picks": picks, "cerrado": False, "v_modelo": _VERSION_MODELO,
             "sim": pr.get("sim_jug")}      # simulación de jugadores de antes del partido, para verla en el historial
 
 
@@ -3858,6 +3845,17 @@ def _copia_seguridad_historial():
                                file_name="picks.json", mime="application/json", key="nba_hist_bajar")
 
 
+def _error_puntos(reg):
+    """(n, error medio de nuestro total, error medio de la línea, error medio de nuestro margen) con la versión actual; None sin datos."""
+    filas = [r for r in reg.values() if r.get("v_modelo") == _VERSION_MODELO and r.get("final") and r.get("linea_total")]
+    if not filas:
+        return None
+    n = len(filas)
+    return (n, sum(abs(sum(r["final"]) - r["total"]) for r in filas) / n,
+            sum(abs(sum(r["final"]) - r["linea_total"]) for r in filas) / n,
+            sum(abs(r["final"][0] - r["final"][1] - r["margen"]) for r in filas) / n)
+
+
 def _panel_historial():
     """Desplegable con cuánto aciertan los picks y el pronóstico, comparado con la confianza que prometían."""
     _copia_seguridad_historial()      # primero: si se importa algo, todo lo de abajo ya lo ve
@@ -3870,6 +3868,15 @@ def _panel_historial():
     c_cap.caption(f"{res_t} picks resueltos" + (f" · {pend_j} partidos guardados sin cerrar ({pen_t} picks pendientes)" if pend_j else ""))
     c_btn.button("🔄 Buscar resultados", key="nba_hist_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_hist_forzar", True))
+    err = _error_puntos(reg_total)
+    if err:
+        n_e, e_tot, e_lin, e_mar = err
+        k = st.columns(3)
+        k[0].metric("Error medio · nuestro total", f"{e_tot:.1f} pts")
+        k[1].metric("Error medio · línea de las casas", f"{e_lin:.1f} pts")
+        k[2].metric("Error medio · nuestro margen", f"{e_mar:.1f} pts")
+        st.caption(f"{n_e} partidos terminados con el modelo actual. Mientras menor, mejor."
+                   + (" Con menos de 50 partidos todavía no se puede sacar una conclusión." if n_e < 50 else ""))
     _est = st.session_state.get("nba_pk_estados") or {}
     if pend_j:
         with st.expander(f"Ver los {pend_j} partidos sin cerrar y por qué", expanded=True):
