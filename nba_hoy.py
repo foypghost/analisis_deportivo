@@ -596,16 +596,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t.ok b{color:#047857}.pr-t.med b{color:#b45309}
 .pr-t em{display:block;font-style:normal;font-size:.66rem;line-height:1.8;word-spacing:.14em;letter-spacing:.01em;color:#64748b}
 .pr-t em .pr-cu{display:block;margin-top:6px;font-weight:700;color:#334155}
-.pr-t em .pr-hp{display:flex;align-items:baseline;gap:7px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
-.pr-t em .pr-hp strong{font-size:1.45rem;font-weight:800;color:#b45309;font-variant-numeric:tabular-nums}
-.pr-t em .pr-hp .pr-hp-t{font-size:.68rem;font-weight:600;color:#64748b}
+.pr-t em .pr-hp{display:flex;flex-wrap:wrap;align-items:center;column-gap:7px;row-gap:5px;margin-top:8px;line-height:1.1;word-spacing:0;letter-spacing:0}
+.pr-t em .pr-hp strong{flex:none;font-size:1.45rem;font-weight:800;line-height:1;color:#b45309;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr-t em .pr-hp .pr-hp-t{flex:none;font-size:.68rem;font-weight:600;line-height:1;color:#64748b;white-space:nowrap}
 .pr-t em .pr-hbar{display:block;height:5px;margin:7px 0 9px;border-radius:99px;overflow:hidden;background:#fde9b8}
 .pr-t em .pr-hbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#fbbf24,#d97706)}
 .pr-t em .pr-hfs{display:block;padding-top:7px;border-top:1px dashed #f3d9a0}
 .pr-t em .pr-hf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;line-height:1.75;word-spacing:0;letter-spacing:0}
 .pr-t em .pr-hf i{font-style:normal;font-weight:600;color:#64748b}
 .pr-t em .pr-hf span{font-weight:800;color:#1e293b;font-variant-numeric:tabular-nums;text-align:right}
-.pr-t em .pr-hc{margin-left:auto;align-self:center;padding:2px 8px;border-radius:99px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.4;word-spacing:0}
+.pr-t em .pr-hc{flex:none;margin-left:auto;align-self:center;white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.4;word-spacing:0}
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
@@ -2175,7 +2175,6 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
     if h2h:
         mx = [(x["pl"] - x["pv"]) if es_loc else (x["pv"] - x["pl"]) for x in h2h]
         filas.append((f"Cara a cara · {ab} {h:+g}", f"{sum(1 for m in mx if m + h > 0)} de {len(mx)}"))
-        filas.append(("Margen medio cara a cara", f"{ab} {sum(mx) / len(mx):+.1f}"))
     # sorpresas: el favorito de hoy (según las casas) y el no favorito de hoy
     fav_ab, dog_ab = lec["fav"], lec["dog"]
     h_fav = (pr.get("mh_l") if fav_ab == rl else pr.get("mh_v")) or []
