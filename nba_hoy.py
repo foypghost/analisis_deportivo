@@ -5191,9 +5191,7 @@ def _proximos_cuerpo():
         return
     en_vivo = cuando == "En vivo"
     dia = _hoy_et() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
-    mostrar = st.toggle("📊 Pronóstico por equipo (rendimiento reciente y bajas)", value=True, key="nba_prox_pron",
-                        help="Proyecta los puntos de cada equipo con sus últimos partidos (ritmo, ataque y defensa), la ventaja de local "
-                             "y el peso de los lesionados. La primera vez descarga box scores y tarda; después queda guardado.")
+    mostrar = True      # el pronóstico por equipo (rendimiento reciente y bajas) va siempre; ya no hay interruptor
     try:
         juegos = [j for j in nba.scoreboard(f"{dia:%Y%m%d}") if j["estado"] == ("in" if en_vivo else "pre")]
         nombres = nba.equipos().set_index("id")["Equipo"].to_dict()
