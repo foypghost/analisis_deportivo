@@ -2330,12 +2330,10 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
     ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(k, v) for k, v in extra) + "</span>"
           if extra else "")
     chip = f'<span class="pr-hc {conf[1]}">Confianza {_e(conf[0].lower())}</span>' if conf else ""
-    aviso = (f'Tómalo solo si pagan entre {a["min"]:.2f} y {_CUOTA_MAX:.2f}' if a["min"] <= _CUOTA_MAX
-             else "No compensa dentro de tu rango de cuota")
     return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span>{chip}</span>'
             f'<span class="pr-hbar"><i style="width:{p * 100:.0f}%"></i></span>'
             f'{f"<span class=pr-hx>{_e(expl)}</span>" if expl else ""}'
-            f'<span class="pr-hfs">{f}</span>{ex}<span class="pr-hn">💰 {aviso}</span>')
+            f'<span class="pr-hfs">{f}</span>{ex}')
 
 
 def _nota_alt(a):
