@@ -609,6 +609,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
+.pr-t em .pr-hx{display:block;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
 .pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
 .bz-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
@@ -2250,7 +2251,14 @@ def _alt_total(pr, linea):
     return None
 
 
-def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara"):
+def _explica_linea(ab, v) -> str:
+    """Cuándo se cumple el hándicap, en palabras: +13.5 → «pierde por 13 o menos (o gana)»; -5.5 → «gana por 6 o más»."""
+    if v > 0:
+        return f"Se cumple si {ab} gana o pierde por {math.floor(v):.0f} o menos"
+    return f"Se cumple si {ab} gana por {math.ceil(-v):.0f} o más"
+
+
+def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl=""):
     """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
     p = max(0.0, min(1.0, a["p"]))
     def fila(k, v):
@@ -2263,6 +2271,7 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
              else "No compensa dentro de tu rango de cuota")
     return (f'<span class="pr-hp"><strong>{p:.0%}</strong><span class="pr-hp-t">de probabilidad</span>{chip}</span>'
             f'<span class="pr-hbar"><i style="width:{p * 100:.0f}%"></i></span>'
+            f'{f"<span class=pr-hx>{_e(expl)}</span>" if expl else ""}'
             f'<span class="pr-hfs">{f}</span>{ex}<span class="pr-hn">💰 {aviso}</span>')
 
 
@@ -3408,9 +3417,8 @@ def _html_pron(j, pr, logos=None) -> str:
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
-        filas = [("Nuestro hándicap", f'{rl if gana_l else rv} -{_medio(m):.1f}' if round(m, 1) > 0 else "Parejo")]
         tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
-                      _sub_pick(alt, filas, alt.get("etq"), alt.get("filas"))))
+                      _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]))))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     if pr.get("p_sorpresa") is not None:
@@ -3424,7 +3432,9 @@ def _html_pron(j, pr, logos=None) -> str:
         alt = _alt_total(pr, lt)
         if alt:
             tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
-                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')])))
+                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
+                                    expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
+                                         f'o {"más" if alt["mas"] else "menos"}')))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
