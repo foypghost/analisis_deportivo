@@ -307,11 +307,21 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .px-eq.loc b{color:#312e81}
 .px-at{flex:none;margin:0 6px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
   color:#94a3b8;font-weight:700;font-size:.66rem;letter-spacing:.12em;text-transform:uppercase}
-.px-lin{flex:none;margin-left:auto;display:flex;flex-direction:column;gap:3px;padding-left:18px;border-left:1px solid #e2e8f0;font-size:.74rem;line-height:1.3;color:#4b5563;text-align:right}
-.px-lin b{color:#111827}
-.px-lin em{font-style:normal;color:#6b7280}
-.px-lin b.px-mas{color:#047857}
-.px-lin b.px-menos{color:#b91c1c}
+.px-lin{flex:none;margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:stretch;gap:8px;max-width:560px;
+  padding-left:18px;border-left:1px solid #e2e8f0;text-align:left;font-size:.74rem;line-height:1.3;color:#4b5563}
+.px-lin > span:not(.px-k){flex-basis:100%;text-align:right;font-size:.72rem;color:#4b5563}
+.px-lin > span:not(.px-k) b{color:#111827}.px-lin > span:not(.px-k) em{font-style:normal;color:#6b7280}
+.px-k{display:flex;flex-direction:column;gap:2px;min-width:118px;padding:8px 12px 9px;border-radius:12px;background:#f8fafc;
+  border:1px solid #e2e8f0;border-left:3px solid #94a3b8;line-height:1.25}
+.px-k.alta{border-left-color:#22c55e;background:#f4fdf8}.px-k.media{border-left-color:#f59e0b;background:#fffbeb}
+.px-k.baja{border-left-color:#ef4444;background:#fef6f6}.px-k.gan{border-left-color:#6366f1;background:#f5f6ff}
+.px-k.alerta{border-left-color:#ef4444;background:#fef2f2}
+.px-k small{font-size:.54rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
+.px-k b{font-size:1rem;font-weight:800;color:#0f172a;white-space:nowrap;font-variant-numeric:tabular-nums}
+.px-k b.px-mas{color:#047857}.px-k b.px-menos{color:#b91c1c}
+.px-k b.gb{display:flex;gap:12px;font-size:.92rem}.px-k b.gb u{text-decoration:none;color:#4338ca}
+.px-k em{font-style:normal;font-size:.64rem;color:#64748b;white-space:nowrap}
+.px-k em strong{color:#334155;font-weight:800}
 .pr{margin-top:12px;padding:12px 0 2px;border-top:1px dashed #dbe2ee}
 .pr-marc{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
 .pr-eq{display:flex;align-items:baseline;gap:10px;color:#64748b}
@@ -3450,54 +3460,67 @@ def _html_cab_prox(j, logos, pr, hora) -> str:
             f'<div class="px-lin">{_linea_prox(j, pr)}</div></div>')
 
 
+def _tono_p(p) -> str:
+    """Color del recuadro según la probabilidad del pick: verde (alta), ámbar (media) o rojo (baja)."""
+    return "alta" if p >= 0.66 else "media" if p >= 0.60 else "baja"
+
+
 def _linea_prox(j, pr=None) -> str:
-    """Dos renglones: hándicap (con el equipo al que corresponde) y total de puntos de ambos equipos."""
+    """Resumen de la fila en recuadros: pick de hándicap, pick de total y cuotas de ganador (con lo que proyecta el modelo)."""
     import re
-    filas = []
+    rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
+
+    def k(tono, rot, val, *subs):
+        return (f'<span class="px-k {tono}"><small>{rot}</small>{val}'
+                + "".join(f"<em>{s}</em>" for s in subs if s) + "</span>")
+
+    # línea de las casas, tal como la publican
+    casas = ""
     txt = str(j.get("linea_txt") or "").strip()
     if txt:
         m = re.match(r"^(\S+)\s+([+-]?\d+(?:\.\d+)?)$", txt)
-        if m:
-            ab, v = m.group(1), float(m.group(2))
-            if v < 0:
-                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>(favorito de las casas)</em>")
-            elif v > 0:
-                filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b>")
-            else:
-                filas.append("🎯 Hándicap <b>parejo</b> <em>(sin favorito)</em>")
-        elif txt.upper() in ("EVEN", "PK", "PICK", "PICK'EM", "PICKEM"):
-            filas.append("🎯 Hándicap <b>parejo</b> <em>(sin favorito)</em>")
+        if m and float(m.group(2)) != 0:
+            casas = f"{_e(m.group(1))} {float(m.group(2)):+g}"
+        elif (m and float(m.group(2)) == 0) or txt.upper() in ("EVEN", "PK", "PICK", "PICK'EM", "PICKEM"):
+            casas = "Parejo"
         else:
-            filas.append(f"🎯 Hándicap <b>{_e(txt)}</b>")
-    if pr:        # lo que proyecta el modelo, aparte de lo que piensan las casas (pueden no coincidir)
-        rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
-        gana_l = pr["margen"] >= 0
-        pl_, pv_ = round(pr["pts_l"]), round(pr["pts_v"])
-        if pl_ == pv_:
-            pl_, pv_ = (pl_ + 1, pv_) if gana_l else (pl_, pv_ + 1)
-        gan, per = (rl_, rv_) if gana_l else (rv_, rl_)
-        pg, pp = (pl_, pv_) if gana_l else (pv_, pl_)
-        filas.append(f'📊 Nuestro pronóstico: gana <b>{_e(gan)}</b> <em>({_e(gan)} {pg} - {_e(per)} {pp})</em>')
+            casas = _e(txt)
+    cards = []
     lec = _lectura_handicap(pr, j) if pr else None
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
-        filas.append(f'Pick <b>{_e(alt["ab"])} {alt["v"]:+g}</b> <em>({alt["p"]:.0%} · cuota est. {alt["cuota"]:.2f})</em>')
+        tono = (alt.get("etq") or (None, _tono_p(alt["p"])))[1]
+        cards.append(k(tono, "Pick hándicap", f'<b>{_e(alt["ab"])} {alt["v"]:+g}</b>',
+                       f'<strong>{alt["p"]:.0%}</strong> · cuota {alt["cuota"]:.2f}', f"Casas {casas}" if casas else ""))
+    elif casas:
+        cards.append(k("", "Hándicap casas", f"<b>{casas}</b>"))
     if j.get("linea_total"):
         t = float(j["linea_total"])
-        alt = _alt_total(pr, t) if pr else None
-        if alt:
-            filas.append('Pick total ' + (f'<b class="px-mas">▲ Más {alt["v"]:.1f}</b>' if alt["mas"]
-                                          else f'<b class="px-menos">▼ Menos {alt["v"]:.1f}</b>')
-                         + f' <em>({alt["p"]:.0%} · cuota est. {alt["cuota"]:.2f})</em>')
+        at = _alt_total(pr, t) if pr else None
+        if at:
+            cls = "px-mas" if at["mas"] else "px-menos"
+            cards.append(k(_tono_p(at["p"]), "Pick total",
+                           f'<b class="{cls}">{"▲ Más" if at["mas"] else "▼ Menos"} {at["v"]:.1f}</b>',
+                           f'<strong>{at["p"]:.0%}</strong> · cuota {at["cuota"]:.2f}',
+                           f'Línea {t:.1f} · proy. {pr["total"]:.0f}'))
         else:
-            filas.append(f'Total de puntos <em>(ambos)</em> <b>{t:.1f}</b> <em>pts</em>')
+            cards.append(k("", "Total de puntos", f"<b>{t:.1f}</b>", "ambos equipos"))
     ml = (j.get("cuotas") or {}).get("ml") or {}
     if ml.get("local") and ml.get("visita"):
-        rl_, rv_ = j["local"]["abrev"] or "LOC", j["visita"]["abrev"] or "VIS"
-        filas.append(f'💵 Cuota para ganar <b>{_e(rl_)} {ml["local"]:.2f}</b> · <b>{_e(rv_)} {ml["visita"]:.2f}</b>')
+        modelo = ""
+        if pr:
+            gana_l = pr["margen"] >= 0
+            p_gan = pr["p_local"] if gana_l else 1 - pr["p_local"]
+            pl_, pv_ = round(pr["pts_l"]), round(pr["pts_v"])
+            if pl_ == pv_:
+                pl_, pv_ = (pl_ + 1, pv_) if gana_l else (pl_, pv_ + 1)
+            modelo = f'Modelo: <strong>{_e(rl_ if gana_l else rv_)} {p_gan:.0%}</strong> · {pl_}-{pv_}'
+        cards.append(k("gan", "Cuota ganador",
+                       f'<b class="gb"><span>{_e(rl_)} <u>{ml["local"]:.2f}</u></span><span>{_e(rv_)} <u>{ml["visita"]:.2f}</u></span></b>',
+                       modelo))
     if pr and (pr.get("p_sorpresa") or 0) >= _P_SORPRESA_ALERTA:
-        filas.append(f'<b class="px-menos">⚠ Sorpresa posible:</b> {_e(pr["dog_ab"])} gana {pr["p_sorpresa"]:.0%} <em>(contra las casas)</em>')
-    return "".join(f"<span>{f}</span>" for f in filas) or "<span><em>sin línea aún</em></span>"
+        cards.append(k("alerta", "⚠ Sorpresa posible", f'<b>{_e(pr["dog_ab"])} {pr["p_sorpresa"]:.0%}</b>', "contra las casas"))
+    return "".join(cards) or "<span><em>sin línea aún</em></span>"
 
 
 # --- Registro de picks: se guardan al verlos y se corrigen solos cuando el partido termina --------------------------
