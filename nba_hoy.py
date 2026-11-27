@@ -613,6 +613,16 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
+.pr-t.anc{grid-column:1/-1}
+.pr-t em .mj-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 22px;margin-top:8px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.4}
+.pr-t em .mj-c{display:block}
+.pr-t em .mj-h{display:block;margin-bottom:3px;padding-bottom:3px;border-bottom:1px dashed #cbd5e1;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b;text-align:center}
+.pr-t em .mj-f{display:grid;grid-template-columns:1fr auto 38px;align-items:baseline;gap:8px;padding:2px 0}
+.pr-t em .mj-n{font-weight:700;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-t em .mj-s{color:#64748b;white-space:nowrap}
+.pr-t em .mj-p{font-weight:800;text-align:right;color:#b45309;font-variant-numeric:tabular-nums}
+.pr-t em .mj-p.alto{color:#047857}
+.pr-t em .mj-v{display:block;text-align:center;color:#94a3b8}
 .pr-t em .pr-hx{display:block;text-align:center;margin:-2px 0 8px;font-size:.68rem;font-weight:600;line-height:1.35;word-spacing:0;color:#78716c}
 .pr-t em .pr-hn{display:block;margin-top:8px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.12);font-weight:700;line-height:1.4;word-spacing:0;color:#92400e}
 .pr-t img.pr-esc{display:inline-block !important;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 6px 0 0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;vertical-align:-3px}
@@ -3443,6 +3453,28 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None) -> str:
     return f'<div class="cx"><div class="cx-tit">🧭 Contexto del partido</div><div class="cx-grid">{"".join(bloques)}</div></div>'
 
 
+def _mejor_por_jugador(picks):
+    """La estadística con mayor probabilidad de cada jugador (una por jugador), de más a menos segura."""
+    mejor = {}
+    for c in sorted(picks or [], key=lambda c: -c["conf"]):
+        mejor.setdefault(c["nombre"], c)
+    return list(mejor.values())
+
+
+def _html_mejor_jugador(equipos) -> str:
+    """Dos columnas (una por equipo): cada jugador con su mejor estadística y su % de acierto."""
+    cols = []
+    for ab, picks in equipos:
+        filas = "".join(
+            f'<span class="mj-f"><span class="mj-n">{_e(c["nombre"])}</span>'
+            f'<span class="mj-s">Más de {c["linea"]:.1f} {_NOM_STAT[c["stat"]]}</span>'
+            f'<span class="mj-p{" alto" if c["conf"] >= 0.9 else ""}">{c["conf"]:.0%}</span></span>'
+            for c in _mejor_por_jugador(picks))
+        cols.append(f'<span class="mj-c"><span class="mj-h">{_e(ab)}</span>'
+                    f'{filas or "<span class=mj-v>Sin jugadores con suficiente confianza</span>"}</span>')
+    return f'<span class="mj-g">{"".join(cols)}</span>'
+
+
 def _html_pron(j, pr, logos=None) -> str:
     """Bloque del pronóstico dentro de la tarjeta: marcador proyectado, ganador (aunque no sea el favorito) y lectura de las líneas."""
     L, V = j["local"], j["visita"]
@@ -3496,12 +3528,6 @@ def _html_pron(j, pr, logos=None) -> str:
             cf, fallos = desc
             tiles.append(("", "Favorito sin pick", f'{esc(cf["ab"])} {cf["v"]:+g}',
                           f'{cf["p"]:.0%} de probabilidad · no se ofrece: ' + _e("; ".join(f.lower() for f in fallos))))
-    if pr.get("p_sorpresa") is not None:
-        p_up = pr["p_sorpresa"]
-        alerta = p_up >= _P_SORPRESA_ALERTA
-        tiles.append(("med" if alerta else "", "⚠ Sorpresa posible" if alerta else "Sorpresa", f'{esc(pr["dog_ab"])} gana {p_up:.0%}',
-                      ("tiene opción real de ganar" if alerta else "es poco probable")
-                      + _txt_cuota((cu.get("ml") or {}).get("local" if pr["dog_ab"] == rl else "visita"), p_up)))
     lt = j.get("linea_total")
     if lt:
         alt = _alt_total(pr, lt)
@@ -3510,6 +3536,8 @@ def _html_pron(j, pr, logos=None) -> str:
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}')))
+    tiles.append(("anc", "Mejor estadística de cada jugador", "Lo más probable de este partido",
+                  _html_mejor_jugador([(rl, pr.get("picks_l")), (rv, pr.get("picks_v"))])))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     def nombre_eq(ab, tid):
