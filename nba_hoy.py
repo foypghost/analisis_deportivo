@@ -2198,22 +2198,24 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
     return p, filas, etq
 
 
-def _alt_handicap(pr, j):
-    """UN solo pick de hándicap: el lado (local o visita) y la línea con más probabilidad de cubrirse, con cuota ESTIMADA
-    dentro del rango [_CUOTA_MIN, _CUOTA_MAX]; None sin línea.
+# --- Pick de hándicap del FAVORITO: solo se ofrece si pasa una revisión a fondo ------------------------------------
+_FAV_P_MIN = 0.62          # probabilidad mínima (ya mezclada con historial y cara a cara) para ofrecer al favorito
+_FAV_DISC_MAX = 0.08       # modelo e historial no pueden diferir más que esto en el favorito
+_FAV_BAJA_PTS = 3.0        # una baja dudosa del favorito que reste esto o más (juega o no juega) lo descarta
+_FAV_FORMA_MIN = -4.0      # si rinde 4+ pts de margen por debajo de su promedio en los últimos 5, se descarta
 
-    Para cada lado se toma la línea que más puntos de ventaja da sin que la cuota estimada baje de _CUOTA_MIN (la cuota se
-    calcula desde la línea principal de las casas). La probabilidad parte de nuestro margen (bajas, descanso, viaje, ritmo,
-    ventaja de local) corregido por el rendimiento actual de ambos equipos, y se mezcla con el historial real de esa línea
-    y las sorpresas de los últimos 20 partidos. Se queda el lado con mayor probabilidad."""
-    lec = _lectura_handicap(pr, j)
-    if not lec:
-        return None
+
+def _cands_handicap(pr, j, lec):
+    """Un candidato por lado (local y visita): la línea con más ventaja cuya cuota estimada no baje de _CUOTA_MIN.
+
+    La cuota se calcula desde la línea principal de las casas. La probabilidad parte de nuestro margen (bajas, descanso,
+    viaje, ritmo, ventaja de local) corregido por la racha de ambos equipos, y se mezcla con el historial real de esa
+    línea y las sorpresas de los últimos 20 partidos."""
     rl = j["local"]["abrev"] or j["local"]["nombre"][:3].upper()
     rv = j["visita"]["abrev"] or j["visita"]["nombre"][:3].upper()
     sd = _sd_handicap(pr)
     f_l, f_v = _forma(pr.get("mh_l") or []), _forma(pr.get("mh_v") or [])
-    mejor = None
+    out = []
     for ab, margen in ((rl, pr["margen"]), (rv, -pr["margen"])):
         base = lec["v"] if ab == lec["ab"] else -lec["v"]       # hándicap principal de las casas para este lado
         fx, fy = (f_l, f_v) if ab == rl else (f_v, f_l)
@@ -2226,14 +2228,61 @@ def _alt_handicap(pr, j):
                     p_mod = _phi((margen_f + h) / sd)
                     prob, filas, etq = _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy)
                     h = math.floor(h) + 0.5                              # el hándicap siempre termina en .5
-                    cand = {"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
-                            "lado": "local" if ab == rl else "visita", "p_modelo": p_mod, "filas": filas, "etq": etq,
-                            "ajuste_forma": margen_f - margen}
-                    if mejor is None or cand["p"] > mejor["p"]:
-                        mejor = cand
+                    out.append({"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
+                                "lado": "local" if ab == rl else "visita", "p_modelo": p_mod, "filas": filas, "etq": etq,
+                                "ajuste_forma": margen_f - margen, "fav": ab == lec["fav"]})
                 break
             h -= 1
-    return mejor
+    return out
+
+
+def _revision_favorito(pr, j, c):
+    """Revisión a fondo del pick del favorito: lista de (qué se comprobó, ¿pasó?). Se ofrece solo si pasan TODAS."""
+    rl = j["local"]["abrev"] or j["local"]["nombre"][:3].upper()
+    es_loc = c["ab"] == rl
+    mm = pr.get("margen_modelo", pr["margen"])                   # margen del modelo puro, sin mezclar con el mercado
+    mm_lado = mm if es_loc else -mm
+    bajas = pr.get("bajas_l" if es_loc else "bajas_v") or []
+    graves = [n for n, est, pts in bajas if "out" not in str(est).lower() and pts >= _FAV_BAJA_PTS]
+    f = _forma((pr.get("mh_l") if es_loc else pr.get("mh_v")) or [])
+    dif_forma = (f["rec"] - f["base"]) if f else None
+    return [
+        (f"Probabilidad de al menos {_FAV_P_MIN:.0%}", c["p"] >= _FAV_P_MIN),
+        ("El modelo puro (sin mercado) también lo cubre", mm_lado + c["v"] > 0),
+        ("Modelo e historial coinciden", abs(c["p"] - c["p_modelo"]) <= _FAV_DISC_MAX),
+        ("Sin baja dudosa de peso en el favorito", not graves),
+        ("Racha reciente estable", dif_forma is None or dif_forma >= _FAV_FORMA_MIN),
+        ("Sorpresa del rival poco probable", (pr.get("p_sorpresa") or 0) < _P_SORPRESA_ALERTA),
+    ]
+
+
+def _picks_handicap(pr, j):
+    """(pick principal, pick del favorito). El principal es el lado con más probabilidad (casi siempre el underdog con
+    puntos de ventaja). El del favorito es None si no hay línea, si ya es el principal o si no pasa la revisión a fondo."""
+    lec = _lectura_handicap(pr, j)
+    if not lec:
+        return None, None
+    cands = _cands_handicap(pr, j, lec)
+    mejor = max(cands, key=lambda c: c["p"], default=None)
+    fav = next((c for c in cands if c["fav"]), None)
+    if not fav or fav is mejor:
+        return mejor, None
+    pruebas = _revision_favorito(pr, j, fav)
+    if not all(ok for _, ok in pruebas):
+        return mejor, None
+    fav = dict(fav, filas=list(fav["filas"]) + [("Revisión a fondo", f"{len(pruebas)} de {len(pruebas)} ✔")])
+    return mejor, fav
+
+
+def _alt_handicap(pr, j):
+    """UN solo pick de hándicap: el lado (local o visita) y la línea con más probabilidad de cubrirse, con cuota ESTIMADA
+    dentro del rango [_CUOTA_MIN, _CUOTA_MAX]; None sin línea."""
+    return _picks_handicap(pr, j)[0]
+
+
+def _alt_handicap_fav(pr, j):
+    """Hándicap del favorito, solo si su probabilidad es buena y pasa la revisión a fondo; si no, None (no se ofrece)."""
+    return _picks_handicap(pr, j)[1]
 
 
 def _alt_total(pr, linea):
@@ -3421,6 +3470,10 @@ def _html_pron(j, pr, logos=None) -> str:
                       _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]))))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
+    altf = _alt_handicap_fav(pr, j) if lec else None
+    if altf:
+        tiles.append(("med", "Pick favorito", f'{esc(altf["ab"])} {altf["v"]:+g}',
+                      _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]))))
     if pr.get("p_sorpresa") is not None:
         p_up = pr["p_sorpresa"]
         alerta = p_up >= _P_SORPRESA_ALERTA
@@ -3525,6 +3578,11 @@ def _linea_prox(j, pr=None) -> str:
                        f'<strong>{alt["p"]:.0%}</strong> · cuota {alt["cuota"]:.2f}', f"Casas {casas}" if casas else ""))
     elif casas:
         cards.append(k("", "Hándicap casas", f"<b>{casas}</b>"))
+    altf = _alt_handicap_fav(pr, j) if lec else None
+    if altf:
+        tonof = (altf.get("etq") or (None, _tono_p(altf["p"])))[1]
+        cards.append(k(tonof, "Pick favorito", f'<b>{_e(altf["ab"])} {altf["v"]:+g}</b>',
+                       f'<strong>{altf["p"]:.0%}</strong> · cuota {altf["cuota"]:.2f}', "Revisado a fondo ✔"))
     if j.get("linea_total"):
         t = float(j["linea_total"])
         at = _alt_total(pr, t) if pr else None
@@ -3603,9 +3661,9 @@ def _registro_partido(j, pr, dia) -> dict:
              for eq, lista in ((L, pr.get("picks_l")), (V, pr.get("picks_v"))) for c in lista or []]
     lt = j.get("linea_total")
     fav = pr.get("fav_local")
-    ah = _alt_handicap(pr, j)
+    ah, af = _picks_handicap(pr, j)
     at = _alt_total(pr, lt) if lt else None
-    return {"alt_hand": ah and {"ab": ah["ab"], "v": ah["v"]}, "alt_total": at and {"mas": bool(at["mas"]), "v": at["v"]},
+    return {"alt_hand": ah and {"ab": ah["ab"], "v": ah["v"]}, "alt_fav": af and {"ab": af["ab"], "v": af["v"]}, "alt_total": at and {"mas": bool(at["mas"]), "v": at["v"]},
             "fecha": f"{dia:%Y%m%d}", "ab_l": rl, "ab_v": rv, "margen": round(pr["margen"], 2), "total": round(pr["total"], 1),
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
@@ -3665,6 +3723,9 @@ def _resolver_partido(gid, r, x) -> bool:
         ah, at = r.get("alt_hand"), r.get("alt_total")
         if ah:
             r["ok_alt_hand"] = ((pl - pv) if ah["ab"] == r["ab_l"] else (pv - pl)) + ah["v"] > 0
+        af = r.get("alt_fav")
+        if af:
+            r["ok_alt_fav"] = ((pl - pv) if af["ab"] == r["ab_l"] else (pv - pl)) + af["v"] > 0
         if at:
             r["ok_alt_total"] = ((pl + pv) > at["v"]) == at["mas"]
         cambio = True
@@ -4237,7 +4298,7 @@ def _panel_historial():
             st.info({"Hoy": "No hay partidos guardados de hoy.", "Mañana": "No hay partidos guardados de mañana.",
                      "En vivo": "No hay partidos en vivo guardados ahora mismo."}.get(vista, "Todavía no hay partidos guardados."))
             return
-        filas, juegos = [], {"ok_gana": [], "ok_total": [], "ok_hand": [], "ok_alt_hand": [], "ok_alt_total": []}
+        filas, juegos = [], {"ok_gana": [], "ok_total": [], "ok_hand": [], "ok_alt_hand": [], "ok_alt_fav": [], "ok_alt_total": []}
         for r in reg.values():
             for k in juegos:
                 if k in r:
@@ -4279,7 +4340,7 @@ def _panel_historial():
         if any(juegos.values()):
             st.markdown('<div class="hp-tit">Pronóstico del partido</div>', unsafe_allow_html=True)
             nombres = {"ok_gana": "Ganador", "ok_hand": "Hándicap (cubre o no)", "ok_total": "Total de puntos (más / menos)",
-                       "ok_alt_hand": "Pick hándicap alternativo", "ok_alt_total": "Pick total alternativo"}
+                       "ok_alt_hand": "Pick hándicap alternativo", "ok_alt_fav": "Pick hándicap del favorito", "ok_alt_total": "Pick total alternativo"}
             tabla = [{"Mercado": nombres[k], "Partidos": len(v), "Aciertos": sum(v), "Acierto": f"{sum(v) / len(v):.0%}"}
                      for k, v in juegos.items() if v]
             st.dataframe(pd.DataFrame(tabla), hide_index=True, use_container_width=True)
