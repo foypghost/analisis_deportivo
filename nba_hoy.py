@@ -624,7 +624,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .mj-fc img{position:absolute;left:0;top:1px;width:26px !important;height:26px !important;min-width:0 !important;max-width:none !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:cover;object-position:top center}
 .pr-t em .mj-t{flex:1;min-width:0;display:block}
 .pr-t em .mj-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72rem;font-weight:800;color:#1e293b}
-.pr-t em .mj-s{display:block;margin-top:1px;font-size:.62rem;font-weight:600;color:#78716c;white-space:nowrap}
+.pr-t em .mj-s{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:.62rem;font-weight:600;color:#78716c;white-space:nowrap}
+.pr-t em .mj-ls{position:relative;display:block;flex:none;width:14px;height:14px;overflow:hidden}
+.pr-t em .mj-ls img{position:absolute;left:0;top:0;width:14px !important;height:14px !important;min-width:0 !important;max-width:14px !important;max-height:14px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.pr-t em .mj-ab{font-style:normal;font-size:.56rem;font-weight:800;letter-spacing:.05em;color:#64748b}
 .pr-t em .mj-p{flex:none;min-width:38px;padding:2px 0;border-radius:99px;text-align:center;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pr-t em .mj-p.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .mj-p.alto{background:#dcfce7;color:#166534}.pr-t em .mj-p.med{background:#fef3c7;color:#92400e}
@@ -3523,26 +3526,36 @@ def _cara_mj(nombre, url) -> str:
     return f'<span class="mj-fc">{_e(ini) if not url else ""}{img}</span>'
 
 
-def _html_mejor_jugador(equipos, logos=None) -> str:
-    """Un solo bloque con los dos equipos: escudo, y por jugador su rostro, su mejor estadística y su % de acierto.
+_MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
-    `equipos` = [(sigla, id del equipo, picks)]."""
+
+def _html_mejor_jugador(equipos, logos=None) -> str:
+    """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
+
+    `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
+    Los que no llegan a _MJ_MIN no se listan; solo se cuenta cuántos quedaron fuera."""
     logos = logos or {}
-    bloques = []
+    todos = []
     for ab, tid, picks in equipos:
         logo = str(logos.get(str(tid), ""))
-        esc = (f'<span class="mj-lg"><img src="{_e(logo)}" alt=""></span>'
-               if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else "")
+        esc = (f'<span class="mj-ls"><img src="{_e(logo)}" alt=""></span>'
+               if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else f'<i class="mj-ab">{_e(ab)}</i>')
         fotos = _fotos_plantel(tid) if tid else {}
-        filas = "".join(
-            f'<span class="mj-f">{_cara_mj(c["nombre"], fotos.get(normalizar(c["nombre"])))}'
-            f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
-            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med" if c["conf"] >= 0.6 else "baja"}">{c["conf"]:.0%}</span></span>'
-            for c in _mejor_por_jugador(picks))
-        bloques.append(f'<span class="mj-c"><span class="mj-h">{esc}<span>{_e(ab)}</span></span>'
-                       f'{filas or "<span class=mj-v>Sin jugadores con suficiente confianza</span>"}</span>')
-    return f'<span class="mj-g">{"".join(bloques)}</span>'
+        for c in _mejor_por_jugador(picks):
+            todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
+    todos.sort(key=lambda x: -x[0]["conf"])
+    buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN]
+    filas = "".join(
+        f'<span class="mj-f">{_cara_mj(c["nombre"], foto)}'
+        f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
+        f'<span class="mj-s">{esc}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span></span>'
+        f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>'
+        for c, esc, foto in buenos)
+    if not filas:
+        filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
+    resto = len(todos) - len(buenos)
+    pie = f'<span class="mj-v">{resto} más por debajo del {_MJ_MIN:.0%}</span>' if resto and buenos else ""
+    return f'<span class="mj-g"><span class="mj-c">{filas}{pie}</span></span>'
 
 
 def _html_pron(j, pr, logos=None) -> str:
@@ -3606,7 +3619,7 @@ def _html_pron(j, pr, logos=None) -> str:
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}')))
-    tiles.append(("med", "Mejor estadística por jugador", "Lo más probable",
+    tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
