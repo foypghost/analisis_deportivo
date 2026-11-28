@@ -52,6 +52,10 @@ MARCA_V = ((189, 185, 222), None, (180, 175, 225, 82))
 MARCA_B = ((217, 200, 152), (214, 192, 140, 30), (214, 192, 140, 77))
 
 
+UNIDADES = {"PTS": "pts", "REB": "reb", "AST": "ast", "3PM": "triples", "STL": "robos", "BLK": "tapones",
+            "REB+AST": "r+a", "PTS+REB": "p+r", "PTS+AST": "p+a", "P+R+A": "pra"}
+
+
 @dataclass
 class Historia:
     """Todo lo que lleva la imagen (ya calculado por la tarjeta, así la imagen coincide con lo que ves en pantalla)."""
@@ -384,7 +388,7 @@ def generar(h: Historia) -> bytes:
     while px_riv_u > 13 and siglas and max(L.ancho(t_, px_riv_u) for t_ in siglas) > hueco - 8:
         px_riv_u -= 1
     apilar = hueco < 92                  # sin sitio para L y BTB lado a lado: BTB va debajo
-    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (26 if (hay_btb and hay_sede and apilar) else 0)
+    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (44 if (hay_btb and hay_sede and apilar) else 0)
     alto_riv = (14 + d_esc + 8 + px_riv_u + 8 + alto_marcas) if hay_riv else 24
     mostrar_eje = n >= 2 and hay_riv
     alto_eje = 46 if mostrar_eje else 0
@@ -508,7 +512,13 @@ def generar(h: Historia) -> bytes:
             xa = 60 + i * (tw + gap)
             L.rect((xa, ty0, xa + tw, ty0 + 100), fill=(255, 255, 255, 16), radio=24)
             L.texto(xa + tw / 2, ty0 + 28, et, 17, APAGADO, ancla="mm")
-            L.texto(xa + tw / 2, ty0 + 66, val, 42, (VERDE if fav else ROJO if fav is False else CLARO), ancla="mm")
+            col_v = VERDE if fav else ROJO if fav is False else CLARO
+            unidad = UNIDADES.get(h.stat, "") if not val.startswith("±") else ""
+            wv_, wu_ = L.ancho(val, 42), (L.ancho(unidad, 20, False) + 8 if unidad else 0)
+            xv = xa + tw / 2 - (wv_ + wu_) / 2            # número y unidad centrados como un solo bloque
+            L.texto(xv, ty0 + 66, val, 42, col_v, ancla="lm")
+            if unidad:
+                L.texto(xv + wv_ + 8, ty0 + 74, unidad, 20, APAGADO, negrita=False, ancla="lm")
         pie_y = ty0 + 100 + 30
     L.texto(W / 2, pie_y, "Frecuencia histórica, no una predicción del partido", 20, (120, 134, 165), negrita=False, ancla="mm")
 
