@@ -2542,17 +2542,32 @@ def _fav_descartado(pr, j):
     return (fav, fallos) if fallos else None
 
 
-def _alt_total(pr, linea):
-    """Total alternativo (Más o Menos según nuestro total) con cuota ESTIMADA dentro del rango."""
+_PESO_MODELO_TOTAL = 0.5    # la proyección del pick de total = 50 % modelo + 50 % línea de la casa (la casa suele acertar más)
+_MAX_DESVIO_TOTAL = 6.0     # si el modelo se aleja más de esto de la línea, no se recomienda: ahí suele fallar el modelo
+
+
+def _total_mezclado(pr, linea):
+    """(proyección mezclada con la línea de la casa, desvío del modelo respecto a la línea)."""
     lt = float(linea)
-    mas = pr["total"] > lt
+    desv = pr["total"] - lt
+    return lt + _PESO_MODELO_TOTAL * desv, desv
+
+
+def _alt_total(pr, linea):
+    """Total alternativo (Más o Menos) con cuota ESTIMADA dentro del rango. Usa la proyección mezclada con la línea de la
+    casa y no da pick si el modelo se aleja demasiado de ella."""
+    lt = float(linea)
+    tot, desv = _total_mezclado(pr, lt)
+    if abs(desv) > _MAX_DESVIO_TOTAL:
+        return None
+    mas = tot > lt
     signo = 1 if mas else -1
     x = math.floor(lt) + 0.5 - signo * 18          # parte en la línea más fácil y se acerca a la principal
     for _ in range(40):
         cuota = _cuota_estimada(_phi(signo * (lt - x) / _SD_TOTAL))
         if cuota >= _CUOTA_MIN:
-            prob = _phi(signo * (pr["total"] - x) / _SD_TOTAL)
-            return {"mas": mas, "v": x, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob)} if cuota <= _CUOTA_MAX else None
+            prob = _phi(signo * (tot - x) / _SD_TOTAL)
+            return {"mas": mas, "v": x, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob), "tot_mezcla": tot} if cuota <= _CUOTA_MAX else None
         x += signo
     return None
 
@@ -4160,9 +4175,14 @@ def _html_pron(j, pr, logos=None) -> str:
     lt = j.get("linea_total")
     if lt:
         alt = _alt_total(pr, lt)
+        if not alt and abs(_total_mezclado(pr, lt)[1]) > _MAX_DESVIO_TOTAL:
+            dv = pr["total"] - float(lt)
+            tiles.append(("", "Total sin pick", f'Línea {float(lt):.1f}',
+                          f'Proyectamos {pr["total"]:.0f}, {abs(dv):.0f} pts {"por encima" if dv > 0 else "por debajo"} de la línea. '
+                          f'Cuando el modelo se aleja más de {_MAX_DESVIO_TOTAL:.0f} pts de la casa, suele fallar el modelo: no se recomienda.'))
         if alt:
             tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
-                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
+                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Mezcla con línea", f'{alt["tot_mezcla"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos)))
     tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
