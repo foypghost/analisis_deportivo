@@ -27,6 +27,7 @@ import estilos
 import confederaciones
 import ficha_equipos as fe
 import football_recientes as fr
+import football_historia
 import football_tarjeta
 import selecciones
 from common import get_json, normalizar
@@ -1696,7 +1697,7 @@ def render(liga, comparativa, jugador=False):
     if not h2h:
         for u in dict.fromkeys(e["_u"] for e in (eq_a, eq_b) if e):
             proximos.update(_proximos_de(ctxs[u]["liga_espn"], [e for e in (eq_a, eq_b) if e and e["_u"] == u]))
-    for col, (eq, serie, ln, sede, rival) in zip(st.columns(len(cards)), cards):
+    for col_i, (col, (eq, serie, ln, sede, rival)) in enumerate(zip(st.columns(len(cards)), cards)):
         umbral = -ln if modo == "handicap" else abs(ln)
         # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
         etiqueta = mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
@@ -1707,6 +1708,9 @@ def render(liga, comparativa, jugador=False):
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
             col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)
             continue
+        with col:   # 📸 imagen para historias (mismo diseño que en Jugadores y NBA)
+            football_historia.boton(f"ff_{eq['id']}_{col_i}", eq, serie, m, umbral, lado, mercado, sede, hand=ln, h2h=h2h,
+                                    proximo=proximos.get(eq["id"]), catalogo=todos)
         col.markdown(html, unsafe_allow_html=True)
 
     _boton_auto(eq_a, eq_b, grupos_f, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t_h2h, abbr)
