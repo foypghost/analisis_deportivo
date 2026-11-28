@@ -1200,6 +1200,22 @@ def _nstat(h):
     return h.stat_txt or NOMBRES_LARGOS.get(h.stat, h.stat)
 
 
+# Unidad de las fichas de equipo según el nombre del mercado (gana la primera palabra que aparezca, por eso el orden importa)
+_UNIDADES_EQUIPO = (("%", "%"), ("puntos de tarjetas", "pts"), ("rend.", "pts"), ("ritmo", "pos."), ("triples", "triples"),
+                    ("tiros libres", "TL"), ("tiros de 2", "dobles"), ("rebotes", "reb"), ("asistencias", "ast"), ("robos", "robos"),
+                    ("tapones", "tapones"), ("pérdidas", "pérd."), ("faltas", "faltas"), ("tarjeta", "tarj."), ("fueras de juego", "f. juego"),
+                    ("córners", "córners"), ("esquina", "córners"), ("tiro", "tiros"), ("gol", "goles"), ("puntos", "pts"))
+
+
+def _unidad(h):
+    """«pts», «goles», «córners»…: lo que miden el promedio, la mediana, el mínimo y el máximo."""
+    if not h.equipo:
+        return UNIDADES.get(h.stat, "")
+    nombre = _nstat(h).lower()
+    # sin palabra clave («Hándicap», «Ganador…»): goles en fútbol (marca poco descanso en días) y puntos en la NBA
+    return next((u for clave, u in _UNIDADES_EQUIPO if clave in nombre), "goles" if h.btb_max else "pts")
+
+
 def _fv(v, signo=False):
     """Valor de una barra: «12» o, con signo, «+12» / «−3»."""
     return f"{v:+g}".replace("-", "−") if signo and v != 0 else f"{v:g}"
@@ -1447,8 +1463,6 @@ def generar(h: Historia) -> bytes:
         chip = f"LÍNEA  {_fv(h.linea, h.signo)}"
         wc = L.pastilla(0, 0, chip, 22, None, pad=16, alto=40, dibujar=False)
         L.pastilla(W - 92 - wc, cy0 + 20, chip, 22, (*LILA, 245), (30, 27, 75), pad=16, alto=40)
-        for xg in range(int(W - 92 - wc - 52), int(W - 92 - wc - 12), 15):      # muestra de la línea punteada
-            L.d.line([L.r(xg), L.r(cy0 + 40), L.r(xg + 9), L.r(cy0 + 40)], fill=(*LILA, 190), width=L.r(3))
     veredicto = (h.veredicto or f"{'Superó' if mas else 'Quedó bajo'} la línea en {h.k} de {h.n_validos}").upper()
     orden = "ANTIGUO → RECIENTE" if n >= 2 and hay_riv else ""
     wo = L.ancho(orden, 16, False) if orden else 0
@@ -1579,6 +1593,8 @@ def generar(h: Historia) -> bytes:
             L.grad_rect((xa + 26, ty_s + 66, xa + 26 + (tw_s - 52) * pj / 100, ty_s + 73),
                         VERDE_A if pj >= 50 else ROJO_A, col_j, radio=4, vertical=False)
             prom = f"{m_:+.1f}".replace("-", "−") if h.signo else f"{m_:.1f}"
+            u_ = _unidad(h)
+            prom += u_ if u_ == "%" else (f" {u_}" if u_ else "")
             L.texto(xa + 26, ty_s + 96, f"{pj}%" if h.si_no else f"{pj}% · promedio {prom}", 21, CLARO, negrita=False, ancla="lm")
             if n_ < 3:
                 L.texto(xa + tw_s - 26, ty_s + 96, "pocos partidos", 18, (251, 191, 36), negrita=False, ancla="rm")
@@ -1597,7 +1613,7 @@ def generar(h: Historia) -> bytes:
             L.rect((xa, ty0, xa + tw, ty0 + 100), fill=(255, 255, 255, 16), radio=24)
             L.texto(xa + tw / 2, ty0 + 28, et, 17, APAGADO, ancla="mm")
             col_v = VERDE if fav else ROJO if fav is False else CLARO
-            unidad = UNIDADES.get(h.stat, "") if not val.startswith("±") else ""
+            unidad = _unidad(h) if not val.startswith("±") else ""
             wv_, wu_ = L.ancho(val, 42), (L.ancho(unidad, 20, False) + 8 if unidad else 0)
             xv = xa + tw / 2 - (wv_ + wu_) / 2            # número y unidad centrados como un solo bloque
             L.texto(xv, ty0 + 66, val, 42, col_v, ancla="lm")
