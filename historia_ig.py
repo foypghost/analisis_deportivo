@@ -1202,7 +1202,7 @@ def _nstat(h):
 
 def _fv(v, signo=False):
     """Valor de una barra: «12» o, con signo, «+12» / «−3»."""
-    return f"{v:+g}".replace("-", "−") if signo else f"{v:g}"
+    return f"{v:+g}".replace("-", "−") if signo and v != 0 else f"{v:g}"
 
 
 def _dif(v):
@@ -1235,9 +1235,116 @@ def generar(h: Historia) -> bytes:
         alto_logo = round(ancho_logo * marca.height / marca.width)
         m = marca.resize((L.r(ancho_logo), L.r(alto_logo)), Image.LANCZOS)
         L.pegar(m, (W - ancho_logo) / 2, y_logo)
-    FY, FW = (y_logo + alto_logo + 4, 570) if marca is not None else (110, 660)
+    FY = y_logo + alto_logo + 4 if marca is not None else 110
+
+    # ---------- medidas: se calculan antes de dibujar para que todo quepa dentro de la tarjeta sin apretarse
+    # chips: si no caben en una fila con letra legible, pasan a dos filas (nunca se achican hasta no leerse)
+    fichas = []     # (texto, fondo, color, escudo, prefijo)
+    if h.sigla and not h.equipo:
+        fichas.append((h.sigla, (255, 255, 255, 30), CLARO, logo, None))
+    fichas.append((_nstat(h).upper(), (*VIOLETA, 255), (255, 255, 255), None, None))
+    if h.proximo:
+        fichas.append((h.proximo.upper(), (255, 255, 255, 30), CLARO, logo_prox, "PRÓXIMO"))
+
+    def _ancho_fila(fila, px_):
+        return sum(L.pastilla(0, 0, t, px_, None, logo=lg, prefijo=pf, dibujar=False) for t, _, _, lg, pf in fila) + 16 * (len(fila) - 1)
+
+    px_chip = 26
+    while px_chip > 22 and _ancho_fila(fichas, px_chip) > W - 140:
+        px_chip -= 2
+    filas_chips = [fichas]
+    if _ancho_fila(fichas, px_chip) > W - 140 and len(fichas) > 1:
+        px_chip = 24
+        filas_chips = [fichas[:-1], fichas[-1:]]
+    while px_chip > 16 and max(_ancho_fila(f_, px_chip) for f_ in filas_chips) > W - 140:
+        px_chip -= 2
+    paso_chips = round(px_chip * 1.9) + 14
+
+    # columnas del gráfico: usan todo el ancho de la tabla (el valor de la línea va en el encabezado)
+    n = len(h.valores)
+    x0, x1 = 80, W - 80
+    hueco = (x1 - x0) / max(n, 1)
+    bw = min(hueco * 0.70, 72)
+    hay_riv = bool(h.rivales) and len(h.rivales) == n
+    sedes = []
+    if hay_riv:
+        for i_, r_ in enumerate(h.rivales):
+            m_ = _RIVAL.match(str(r_).strip())
+            sedes.append((h.sede_l[i_] if i_ < len(h.sede_l) else (m_.group(1) if m_ else None)) if h.sede_l else (m_.group(1) if m_ else None))
+    hay_sede = any(sedes)
+    pocos = [i < len(h.descansos) and h.descansos[i] is not None and h.descansos[i] <= h.btb_max for i in range(n)]
+    hay_btb = any(pocos)
+    d_esc = min(46, hueco * .80)
+    px_riv = 19 if n <= 10 else (17 if n <= 15 else 15)
+    siglas = []
+    for r_ in (h.rivales if hay_riv else []):
+        m_r = _RIVAL.match(str(r_).strip())
+        siglas.append((m_r.group(2) if m_r else str(r_).replace("vs", "").replace("@", "")).strip().upper())
+    px_riv_u = px_riv
+    while px_riv_u > 11 and siglas and max(L.ancho(t_, px_riv_u) for t_ in siglas) > hueco - 7:
+        px_riv_u -= 1
+
+    # etiquetas bajo cada barra: si la columna es angosta se usa una versión corta (la leyenda muestra la misma)
+    px_m = 15 if n <= 15 else 13
+    cabe_m = lambda t_: L.ancho(t_, px_m) + 10 <= hueco - 5
+    txt_btb = h.btb_txt if cabe_m(h.btb_txt) else {"BTB": "B2B", "DESC": "D"}.get(h.btb_txt, h.btb_txt[:2])
+    txt_baja = "BAJA" if cabe_m("BAJA") else "BJ"
+    ancho_par = L.ancho("V", px_m) + L.ancho(txt_btb, px_m) + 14 * 2 + 6
+    apilar = ancho_par > hueco - 10                  # sin sitio para L y BTB lado a lado: BTB va debajo
+    # equipos: además de L / V y BTB, marcas de tiempo extra («OT») y de estrella ausente («BAJA»), una debajo de otra
+    extras = [[(t_, e_) for t_, e_, lista in (("OT", MARCA_O, h.ots), (txt_baja, MARCA_E, h.bajas))
+               if h.equipo and i < len(lista) and lista[i]] for i in range(n)]
+    hay_ot = any(i < len(h.ots) and h.ots[i] for i in range(n)) and h.equipo
+    hay_baja = any(i < len(h.bajas) and h.bajas[i] for i in range(n)) and h.equipo
+    PASO_M = 32
+    filas_i = []
+    for i in range(n):
+        sd_, bt_ = bool(hay_sede and sedes[i]), pocos[i]
+        filas_i.append((1 if (sd_ and bt_ and not apilar) else int(sd_) + int(bt_)) + len(extras[i]))
+    mf = max(filas_i or [0]) if hay_riv else 0
+    alto_marcas = (22 + PASO_M * (mf - 1)) if mf else 0
+    alto_riv = (14 + d_esc + 10 + px_riv_u + 14 + alto_marcas) if hay_riv else 24
+
+    # leyenda: en una o dos filas, con aire entre elementos
+    items = []
+    if hay_riv:
+        if hay_sede:
+            items += [("L", MARCA_L, "Local"), ("V", MARCA_V, "Visita")]
+        if hay_btb:
+            items.append((txt_btb, MARCA_B, h.btb_ley))
+        if hay_ot:
+            items.append(("OT", MARCA_O, "Tiempo extra"))
+        if hay_baja:
+            items.append((txt_baja, MARCA_E, "Faltó una estrella"))
+    SEP_LEY = 26
+    filas_ley = []
+    for it in items:
+        a_ = L.ancho(it[0], 15) + 14 + 8 + L.ancho(it[2], 17, False)
+        if filas_ley and sum(w_ for _, w_ in filas_ley[-1]) + SEP_LEY * len(filas_ley[-1]) + a_ <= W - 180:
+            filas_ley[-1].append((it, a_))
+        else:
+            filas_ley.append([(it, a_)])
+    alto_eje = 18 + 34 * len(filas_ley) if filas_ley else 0
+
+    hay_sedes_blq = bool(h.equipo and h.sedes and any(h.sedes))
+    CAB_PANEL, CAB_GRAF = 318, 138
+    # alto de todo lo que va debajo del nombre, sin contar las barras
+    resto = (108 + paso_chips * len(filas_chips) + 10 + CAB_PANEL + 20 + CAB_GRAF + alto_riv + alto_eje + 16 + 20
+             + ((40 + 118 + 20) if hay_sedes_blq else 0) + ((100 + 8) if h.resumen else 0) + 34)
+    FIN = H - 86                                   # nada pasa de aquí (la tarjeta termina en H − 70)
+    libre = FIN - FY - 8 - resto                   # se reparte entre las barras y la imagen de arriba
+    arte_max = 414 if foto is not None else (230 if h.equipo else 360)
+    alto_plot = int(max(170, min(250, libre - 190)))
+    arte = int(max(100, min(arte_max, libre - alto_plot)))
+    sobra = max(libre - alto_plot - arte, 0)
+    extra_gap = min(sobra / 4, 40)                 # si sobra alto, se reparte como aire entre los bloques
+
+    # --- foto del jugador (borde inferior fundido con el fondo), escudo del equipo o silueta
     if foto is not None:
-        fh = int(FW * foto.height / foto.width)
+        fh = arte + 40
+        FW = fh * foto.width / foto.height
+        if FW > 660:
+            FW, fh = 660, 660 * foto.height / foto.width
         g = foto.resize((L.r(FW), L.r(fh)), Image.LANCZOS)
         fade = Image.new("L", g.size, 255)
         fd = ImageDraw.Draw(fade)
@@ -1246,143 +1353,112 @@ def generar(h: Historia) -> bytes:
             fd.line([(0, yy), (g.width, yy)], fill=int(255 * (1 - (yy - ini) / (g.height - ini))))
         g.putalpha(ImageChops.multiply(g.getchannel("A"), fade))
         L.pegar(g, (W - FW) / 2, FY)
-        y_nombre = FY + fh - 40
     elif h.equipo:   # equipo: escudo grande sobre su chapa blanca (no hay foto)
-        d_h = 230
+        d_h = arte
         if logo is not None:
             L.chapa(W / 2, FY + 8 + d_h / 2, d_h, logo)
         else:   # sin escudo descargable: círculo con las iniciales
             ini = (h.sigla or "".join(w[0] for w in re.findall(r"[^\W_]+", h.nombre)[:3])).upper()[:4] or "?"
             cx_h, cy_h = W / 2, FY + 8 + d_h / 2
             L.d.ellipse([L.r(cx_h - d_h / 2), L.r(cy_h - d_h / 2), L.r(cx_h + d_h / 2), L.r(cy_h + d_h / 2)], fill=(255, 255, 255, 235))
-            L.texto(cx_h, cy_h + 4, ini, L.ajustado(ini, d_h * .7, 96, 40), (49, 46, 129), ancla="mm")
-        y_nombre = FY + d_h + 8
+            L.texto(cx_h, cy_h + 4, ini, L.ajustado(ini, d_h * .7, int(96 * d_h / 230), 30), (49, 46, 129), ancla="mm")
     else:  # silueta
-        cx, cy = W / 2, FY + 210
-        L.d.ellipse([L.r(cx - 110), L.r(cy - 210), L.r(cx + 110), L.r(cy + 10)], fill=(255, 255, 255, 38))
-        L.d.pieslice([L.r(cx - 240), L.r(cy + 40), L.r(cx + 240), L.r(cy + 400)], 180, 360, fill=(255, 255, 255, 38))
-        y_nombre = FY + 430
+        k_ = arte / 360
+        cx, cy = W / 2, FY + 190 * k_
+        L.d.ellipse([L.r(cx - 100 * k_), L.r(cy - 180 * k_), L.r(cx + 100 * k_), L.r(cy + 20 * k_)], fill=(255, 255, 255, 38))
+        L.d.pieslice([L.r(cx - 210 * k_), L.r(cy + 40 * k_), L.r(cx + 210 * k_), L.r(cy + 300 * k_)], 180, 360, fill=(255, 255, 255, 38))
+    y_nombre = FY + 8 + arte + sobra / 2 - extra_gap * 2 if sobra else FY + 8 + arte
 
     # --- nombre
     nombre = h.nombre.upper()
-    px = L.ajustado(nombre, 960, 100)
-    L.texto(W / 2, y_nombre + 46, nombre, px, ancla="mm")
+    px = L.ajustado(nombre, 940, 92)
+    L.texto(W / 2, y_nombre + 52, nombre, px, ancla="mm")
 
     # --- chips: equipo (con escudo) · estadística · próximo rival (con escudo e iniciales)
-    y_chips = y_nombre + 96
-    fichas = []     # (texto, fondo, color, escudo, prefijo)
-    if h.sigla and not h.equipo:
-        fichas.append((h.sigla, (255, 255, 255, 30), CLARO, logo, None))
-    fichas.append((_nstat(h).upper(), (*VIOLETA, 255), (255, 255, 255), None, None))
-    if h.proximo:
-        fichas.append((h.proximo.upper(), (255, 255, 255, 30), CLARO, logo_prox, "PRÓXIMO"))
-    px_chip = 26
-    anchos = [L.pastilla(0, 0, t, px_chip, None, logo=lg, prefijo=pf, dibujar=False) for t, _, _, lg, pf in fichas]
-    while px_chip > 16 and sum(anchos) + 14 * (len(fichas) - 1) > W - 120:      # nombres de mercado largos: se achican
-        px_chip -= 2
-        anchos = [L.pastilla(0, 0, t, px_chip, None, logo=lg, prefijo=pf, dibujar=False) for t, _, _, lg, pf in fichas]
-    x = (W - (sum(anchos) + 14 * (len(fichas) - 1))) / 2
-    for (t, fondo, color, lg, pf), wch in zip(fichas, anchos):
-        L.pastilla(x, y_chips, t, px_chip, fondo, color, logo=lg, prefijo=pf)
-        x += wch + 14
+    y_chips = y_nombre + 108
+    for j_, fila in enumerate(filas_chips):
+        x = (W - _ancho_fila(fila, px_chip)) / 2
+        for t, fondo, color, lg, pf in fila:
+            x += L.pastilla(x, y_chips + j_ * paso_chips, t, px_chip, fondo, color, logo=lg, prefijo=pf) + 16
 
     # --- panel principal: lado + línea | historial y simulación
-    py0 = y_chips + 94
-    py1 = py0 + 300
+    py0 = y_chips + paso_chips * len(filas_chips) + 10 + extra_gap
+    py1 = py0 + CAB_PANEL
     L.rect((60, py0, W - 60, py1), fill=(255, 255, 255, 18), radio=36, borde=(165, 180, 252, 70), ancho=2)
     ok_lado = VERDE if mas else (251, 146, 60)
     lin_txt = h.linea_txt or f"{h.linea:g}"
-    L.pastilla(100, py0 + 20, (h.tag or h.lado).upper(), 30, (*ok_lado, 255), (6, 20, 12), pad=26)
-    L.texto(100, py0 + 158, lin_txt, L.ajustado(lin_txt, 400, 140, 90), CLARO, ancla="lm")
-    nst, tope_w = _nstat(h).upper(), (330 if h.equipo else 760)
-    px_nst = L.ajustado(nst, tope_w, 28, 18)
-    while len(nst) > 4 and L.ancho(nst, px_nst) > tope_w:        # aun achicado no cabe: se recorta con «…»
-        nst = nst[:-2].rstrip() + "…" if not nst.endswith("…") else nst[:-2].rstrip() + "…"
-    L.texto(100, py1 - 44, nst, px_nst, APAGADO, ancla="ls")
-    base_pct = py0 + 150
+    px_lin = L.ajustado(lin_txt, 360, 136, 80)
+    L.pastilla(100, py0 + 24, (h.tag or h.lado).upper(), 28, (*ok_lado, 255), (6, 20, 12), pad=26)
+    L.texto(100, py0 + 156, lin_txt, px_lin, CLARO, ancla="lm")
+    nst = _nstat(h).upper()                          # tiene su propia fila a todo el ancho: ya no se corta
+    px_nst = L.ajustado(nst, W - 200, 26, 16)
+    L.texto(100, py1 - 48, nst, px_nst, APAGADO, ancla="ls")
+    tope_der = (W - 100) - (100 + L.ancho(lin_txt, px_lin)) - 44     # ancho libre a la derecha del número grande
+    base_pct = py0 + 142
     if h.sim is not None:
         txt_s = f"{round(h.sim)}%"
-        px_s = 96
-        ws = max(L.ancho(txt_s, px_s), L.ancho("SIMULACIÓN", 22))
+        px_s = 88
+        ws = max(L.ancho(txt_s, px_s), L.ancho("SIMULACIÓN", 21))
         xs = W - 100 - ws                        # borde izquierdo del bloque de simulación
-        L.rect((xs - 30, py0 + 38, xs - 28, base_pct), fill=(255, 255, 255, 36))
-        L.texto(W - 100, py0 + 44, "SIMULACIÓN", 22, (*LILA,), ancla="rm")
+        L.rect((xs - 26, py0 + 34, xs - 24, base_pct), fill=(255, 255, 255, 36))
+        L.texto(W - 100, py0 + 40, "SIMULACIÓN", 21, (*LILA,), ancla="rm")
         L.texto(W - 100, base_pct, txt_s, px_s, LILA, ancla="rs")
-        x_hist = xs - 62
-        px_h = 130                                  # el % del historial se achica si no cabe junto al número de la línea
-        while px_h > 80 and x_hist - L.ancho(f"{h.pct}%", px_h) < 100 + L.ancho(lin_txt, L.ajustado(lin_txt, 400, 160, 90)) + 36:
+        x_hist = xs - 52
+        px_h = 112                                  # el % del historial se achica si no cabe junto al número de la línea
+        while px_h > 60 and L.ancho(f"{h.pct}%", px_h) > x_hist - (W - 100 - tope_der):
             px_h -= 4
-        L.texto(x_hist, py0 + 44, "HISTORIAL", 22, APAGADO, ancla="rm")
+        L.texto(x_hist, py0 + 40, "HISTORIAL", 21, APAGADO, ancla="rm")
         L.texto(x_hist, base_pct, f"{h.pct}%", px_h, col_pct, ancla="rs")
     else:
-        L.texto(W - 100, py0 + 44, "FRECUENCIA", 22, APAGADO, ancla="rm")
-        L.texto(W - 100, base_pct, f"{h.pct}%", 118, col_pct, ancla="rs")
+        L.texto(W - 100, py0 + 40, "FRECUENCIA", 21, APAGADO, ancla="rm")
+        L.texto(W - 100, base_pct, f"{h.pct}%", 100, col_pct, ancla="rs")
     sub = f"{h.k} de {h.n_validos} · {h.etiqueta}" if h.etiqueta else f"{h.k} de {h.n_validos} partidos"
-    L.texto(W - 100, py0 + 190, sub, 25, CLARO, negrita=False, ancla="rm")
+    lineas = [(sub, 24, CLARO)]
+    if L.ancho(sub, 24, False) > tope_der and " · " in sub:
+        lineas = [(t_, 24, CLARO) for t_ in sub.split(" · ", 1)]
     extra = []
     if h.rango:
         extra.append(f"Rango probable {h.rango[0]}–{h.rango[1]}%")
     if h.pond is not None:
         extra.append(f"Reciente {h.pond}%")
     if extra:
-        L.texto(W - 100, py0 + 226, "  ·  ".join(extra), 22, APAGADO, negrita=False, ancla="rm")
+        junto = "  ·  ".join(extra)
+        if len(lineas) > 1 or L.ancho(junto, 21, False) <= tope_der:     # como máximo 3 renglones
+            lineas.append((junto, 21, APAGADO))
+        else:
+            lineas += [(t_, 21, APAGADO) for t_ in extra]
+    paso_l = 34 if len(lineas) <= 2 else 29
+    for j_, (t_, p_, c_) in enumerate(lineas):
+        L.texto(W - 100, py0 + 174 + paso_l * j_, t_, L.ajustado(t_, tope_der, p_, 16, False), c_, negrita=False, ancla="rm")
     # medidor
-    L.rect((100, py1 - 24, W - 100, py1 - 16), fill=(255, 255, 255, 30), radio=4)
-    L.grad_rect((100, py1 - 24, 100 + (W - 200) * max(min(h.pct, 100), 0) / 100, py1 - 16), col_pct_a, col_pct, radio=4, vertical=False)
+    L.rect((100, py1 - 26, W - 100, py1 - 18), fill=(255, 255, 255, 30), radio=4)
+    L.grad_rect((100, py1 - 26, 100 + (W - 200) * max(min(h.pct, 100), 0) / 100, py1 - 18), col_pct_a, col_pct, radio=4, vertical=False)
 
     # --- gráfico de barras (como en la tarjeta de la app)
-    cy0 = py1 + 30
-    n = len(h.valores)
-    x0, x1 = 100, W - 100 - 56          # a la derecha queda sitio para el chip de la línea
-    hueco = (x1 - x0) / max(n, 1)
-    bw = min(hueco * 0.70, 72)
-    alto_plot = 235
-    hay_riv = bool(h.rivales) and len(h.rivales) == n
-    sedes = []
-    if hay_riv:
-        for i_, r_ in enumerate(h.rivales):
-            m_ = _RIVAL.match(str(r_).strip())
-            sedes.append((h.sede_l[i_] if i_ < len(h.sede_l) else (m_.group(1) if m_ else None)) if h.sede_l else (m_.group(1) if m_ else None))
-    hay_sede = any(sedes)
-    hay_btb = bool(h.descansos) and any(d is not None and d <= h.btb_max for d in h.descansos[:n])
-    d_esc = min(46, hueco * .80)
-    px_riv = 19 if n <= 10 else (17 if n <= 15 else 15)
-    siglas = []
-    for r_ in (h.rivales if hay_riv else []):
-        m_r = _RIVAL.match(str(r_).strip())
-        siglas.append((m_r.group(2) if m_r else str(r_).replace("vs", "").replace("@", "")).strip().upper())
-    px_riv_u = px_riv
-    while px_riv_u > 13 and siglas and max(L.ancho(t_, px_riv_u) for t_ in siglas) > hueco - 8:
-        px_riv_u -= 1
-    apilar = hueco < 92                  # sin sitio para L y BTB lado a lado: BTB va debajo
-    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (52 if (hay_btb and hay_sede and apilar) else 0)
-    # equipos: además de L / V y BTB, marcas de tiempo extra («OT») y de estrella ausente («BAJA»), una debajo de otra
-    extras = [[(t_, e_) for t_, e_, lista in (("OT", MARCA_O, h.ots), ("BAJA", MARCA_E, h.bajas))
-               if h.equipo and i < len(lista) and lista[i]] for i in range(n)]
-    hay_ot = any("OT" == t_ for ex in extras for t_, _ in ex)
-    hay_baja = any("BAJA" == t_ for ex in extras for t_, _ in ex)
-    if h.equipo and hay_riv:
-        filas_i = []
-        for i in range(n):
-            sd_, bt_ = bool(sedes[i]) if hay_sede else False, (i < len(h.descansos) and h.descansos[i] is not None and h.descansos[i] <= h.btb_max)
-            base_f = 1 if (sd_ and bt_ and not apilar) else (int(sd_) + int(bt_))
-            filas_i.append(base_f + len(extras[i]))
-        mf = max(filas_i or [0])
-        alto_marcas = (24 + 36 * (mf - 1)) if mf else 0
-    alto_riv = (14 + d_esc + 8 + px_riv_u + 8 + alto_marcas) if hay_riv else 24
-    mostrar_eje = n >= 2 and hay_riv
-    alto_eje = 46 if mostrar_eje else 0
-    base = cy0 + 60 + 22 + alto_plot
-    cy1 = base + alto_riv + alto_eje + 22
+    cy0 = py1 + 20 + extra_gap
+    base = cy0 + CAB_GRAF + alto_plot
+    cy1 = base + alto_riv + alto_eje + 16
     L.rect((60, cy0, W - 60, cy1), fill=(255, 255, 255, 14), radio=36, borde=(165, 180, 252, 45), ancho=2)
 
+    # fila 1: título y valor de la línea · fila 2: veredicto y sentido del tiempo (así nunca chocan)
     directos = h.equipo and "directos" in h.etiqueta
-    L.texto(100, cy0 + 42, f"{n} ENFRENTAMIENTOS DIRECTOS" if directos else f"SUS ÚLTIMOS {n} PARTIDOS", 22, APAGADO, ancla="lm")
+    L.texto(92, cy0 + 40, f"{n} ENFRENTAMIENTOS DIRECTOS" if directos else f"SUS ÚLTIMOS {n} PARTIDOS", 23, APAGADO, ancla="lm")
+    if not h.si_no:
+        chip = f"LÍNEA  {_fv(h.linea, h.signo)}"
+        wc = L.pastilla(0, 0, chip, 22, None, pad=16, alto=40, dibujar=False)
+        L.pastilla(W - 92 - wc, cy0 + 20, chip, 22, (*LILA, 245), (30, 27, 75), pad=16, alto=40)
+        for xg in range(int(W - 92 - wc - 52), int(W - 92 - wc - 12), 15):      # muestra de la línea punteada
+            L.d.line([L.r(xg), L.r(cy0 + 40), L.r(xg + 9), L.r(cy0 + 40)], fill=(*LILA, 190), width=L.r(3))
     veredicto = (h.veredicto or f"{'Superó' if mas else 'Quedó bajo'} la línea en {h.k} de {h.n_validos}").upper()
-    wv = L.ancho(veredicto, 22)
-    L.texto(W - 100, cy0 + 42, veredicto, 22, col_pct, ancla="rm")
+    orden = "ANTIGUO → RECIENTE" if n >= 2 and hay_riv else ""
+    wo = L.ancho(orden, 16, False) if orden else 0
+    xv_ = 92
     if cumple:   # punto vivo, como en la app
-        L.d.ellipse([L.r(W - 100 - wv - 30), L.r(cy0 + 35), L.r(W - 100 - wv - 16), L.r(cy0 + 49)], fill=(*col_pct, 255))
+        L.d.ellipse([L.r(92), L.r(cy0 + 83), L.r(106), L.r(cy0 + 97)], fill=(*col_pct, 255))
+        xv_ = 118
+    L.texto(xv_, cy0 + 90, veredicto, L.ajustado(veredicto, W - 92 - wo - 24 - xv_, 22, 15), col_pct, ancla="lm")
+    if orden:
+        L.texto(W - 92, cy0 + 90, orden, 16, APAGADO, negrita=False, ancla="rm")
 
     piso = h.piso
     tope = h.techo if h.techo is not None else max(max(h.valores or [0]), h.linea, 1) * 1.08
@@ -1390,11 +1466,10 @@ def generar(h: Historia) -> bytes:
     # línea punteada (detrás de las barras) y su chip lila
     yl = base - (h.linea - piso) / rango_y * alto_plot
     if not h.si_no:
-        xx = 84
-        while xx < W - 84 - 58:
-            L.d.line([L.r(xx), L.r(yl), L.r(min(xx + 14, W - 142)), L.r(yl)], fill=(*LILA, 190), width=L.r(3))
+        xx = x0
+        while xx < x1:
+            L.d.line([L.r(xx), L.r(yl), L.r(min(xx + 14, x1)), L.r(yl)], fill=(*LILA, 190), width=L.r(3))
             xx += 24
-        L.pastilla(W - 84 - 58, yl - 21, _fv(h.linea, h.signo and h.linea != 0), 23, (*LILA, 245), (30, 27, 75), pad=12, alto=42)
 
     px_val = 30 if n <= 10 else (24 if n <= 15 else 19)
     px_dif = 19 if n <= 10 else (15 if n <= 15 else 12)
@@ -1414,17 +1489,17 @@ def generar(h: Historia) -> bytes:
             tinta, tinta_d = TINTA_ROJA, (*TINTA_ROJA, 200)
         if not h.si_no:
             pv = px_val                          # el texto se achica si no cabe en el ancho de la barra
-            while pv > 14 and L.ancho(_fv(v, h.signo), pv) > bw - 4:
+            while pv > 12 and L.ancho(_fv(v, h.signo), pv) > bw - 6:
                 pv -= 1
             pd_ = px_dif
-            while pd_ > 11 and L.ancho(_dif(v - h.linea), pd_) > bw - 2:
+            while pd_ > 11 and L.ancho(_dif(v - h.linea), pd_) > bw - 6:
                 pd_ -= 1
-            dif_cabe = L.ancho(_dif(v - h.linea), pd_) <= bw - 2
-            if dif_cabe and alt >= pv + pd_ + 26:      # cabe el valor y, debajo, la diferencia con la línea
+            dif_cabe = L.ancho(_dif(v - h.linea), pd_) <= bw - 6
+            if dif_cabe and alt >= pv + pd_ + 27:      # cabe el valor y, debajo, la diferencia con la línea
+                L.texto(cx, top + 11, _fv(v, h.signo), pv, tinta, ancla="mt")
+                L.texto(cx, top + 11 + pv + 6, _dif(v - h.linea), pd_, tinta_d, ancla="mt")
+            elif alt >= pv + 18:                 # solo el valor, dentro
                 L.texto(cx, top + 10, _fv(v, h.signo), pv, tinta, ancla="mt")
-                L.texto(cx, top + 10 + pv + 3, _dif(v - h.linea), pd_, tinta_d, ancla="mt")
-            elif alt >= pv + 16:                 # solo el valor, dentro
-                L.texto(cx, top + 9, _fv(v, h.signo), pv, tinta, ancla="mt")
             else:                                # barra baja: el valor va encima
                 L.d.text((L.r(cx), L.r(top - 8)), _fv(v, h.signo), font=L.fuente(pv), fill=CLARO, anchor="ms",
                          stroke_width=L.r(4), stroke_fill=(30, 27, 75, 255))
@@ -1435,93 +1510,65 @@ def generar(h: Historia) -> bytes:
             esc = _abrir(url) if url else None
             if esc is not None:
                 L.chapa(cx, yr + d_esc / 2, d_esc, esc)
-                yt = yr + d_esc + 8
+                yt = yr + d_esc + 10
             else:
                 yt = yr + 2
-            m_r = _RIVAL.match(str(h.rivales[i]).strip())
-            txt = (m_r.group(2) if m_r else str(h.rivales[i]).replace("vs", "").replace("@", "")).strip().upper()
-            px_t = px_riv_u                  # misma letra para todos: solo las iniciales (la sede la dicen las marcas L / V)
-            L.texto(cx, yt, txt, px_t, APAGADO, ancla="ma")
-            ym = yt + px_riv_u + 10
-            ym0 = ym
-            btb = i < len(h.descansos) and h.descansos[i] is not None and h.descansos[i] <= h.btb_max
-            sede = sedes[i]
-            if sede and btb and not apilar:
-                wl = L.ancho("L", 15) + 14
-                wb = L.ancho(h.btb_txt, 15) + 14
-                x_ini = cx - (wl + wb + 4) / 2
-                L.marca(x_ini + wl / 2, ym, "L" if sede == "vs" else "V", MARCA_L if sede == "vs" else MARCA_V)
-                L.marca(x_ini + wl + 4 + wb / 2, ym, h.btb_txt, MARCA_B)
-            else:
-                if sede:
-                    L.marca(cx, ym, "L" if sede == "vs" else "V", MARCA_L if sede == "vs" else MARCA_V)
-                    ym += 36            # aire entre la L / V y el BTB de abajo
-                if btb:
-                    L.marca(cx, ym, h.btb_txt, MARCA_B)
-            if extras[i]:
-                filas = 1 if (sede and btb and not apilar) else (int(bool(sede)) + int(bool(btb)))
-                ye_ = ym0 + 36 * filas
-                for t_, e_ in extras[i]:
-                    L.marca(cx, ye_, t_, e_)
-                    ye_ += 36
+            L.texto(cx, yt, siglas[i], px_riv_u, APAGADO, ancla="ma")   # solo las iniciales (la sede la dicen las marcas L / V)
+            ym = yt + px_riv_u + 14
+            sede = sedes[i] if hay_sede else None
+            pila = []
+            if sede:
+                pila.append(("L", MARCA_L) if sede == "vs" else ("V", MARCA_V))
+            if pocos[i]:
+                pila.append((txt_btb, MARCA_B))
+            if len(pila) == 2 and not apilar:
+                wl = L.ancho(pila[0][0], px_m) + 14
+                wb = L.ancho(txt_btb, px_m) + 14
+                x_ini = cx - (wl + wb + 6) / 2
+                L.marca(x_ini + wl / 2, ym, *pila[0], px=px_m)
+                L.marca(x_ini + wl + 6 + wb / 2, ym, *pila[1], px=px_m)
+                ym += PASO_M
+                pila = []
+            for t_, e_ in pila + extras[i]:
+                w_m = L.ancho(t_, px_m) + 14
+                if w_m > hueco - 4:                # columna muy angosta: la etiqueta se ajusta para no tocar la vecina
+                    px_a = L.ajustado(t_, hueco - 14, px_m, 9)
+                    L.marca(cx, ym, t_, e_, px=px_a)
+                else:
+                    L.marca(cx, ym, t_, e_, px=px_m)
+                ym += PASO_M
 
-    # --- eje del tiempo con la leyenda de las marcas
-    if mostrar_eje:
-        ye = cy1 - 22 - alto_eje / 2 + 6
-        izq, der = "MÁS ANTIGUO", "MÁS RECIENTE"
-        items = []
-        if hay_sede:
-            items += [("L", MARCA_L, "Local"), ("V", MARCA_V, "Visita")]
-        if hay_btb:
-            items.append((h.btb_txt, MARCA_B, h.btb_ley))
-        if hay_ot:
-            items.append(("OT", MARCA_O, "Tiempo extra"))
-        if hay_baja:
-            items.append(("BAJA", MARCA_E, "Faltó una estrella"))
-        anch = [L.ancho(m, 15) + 14 + 8 + L.ancho(t, 16, False) for m, _, t in items]
-        sep = 22
-        total = sum(anch) + sep * max(len(items) - 1, 0)
-        xi = W / 2 - total / 2
-        xl, xr = 100 + L.ancho(izq, 16, False) + 16, W - 100 - L.ancho(der, 16, False) - 16
-        con_extremos = total + 2 * 40 <= xr - xl          # ¿caben la leyenda y las etiquetas de los extremos?
-        if con_extremos:
-            L.texto(100, ye, izq, 16, APAGADO, negrita=False, ancla="lm")
-            L.texto(W - 100, ye, der, 16, APAGADO, negrita=False, ancla="rm")
-        else:
-            xl, xr = 100, W - 100
-            if total > xr - xl:                            # ni sola cabe: se junta un poco más
-                total = sum(anch) + 12 * max(len(items) - 1, 0)
-                sep = 12
-            xi = W / 2 - total / 2
-        if items:
-            L.d.line([L.r(xl), L.r(ye), L.r(xi - 16), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
-            L.d.line([L.r(xi + total + 16), L.r(ye), L.r(xr), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
-            for (m, est, t), a in zip(items, anch):
-                wm = L.marca(xi + (L.ancho(m, 15) + 14) / 2, ye - 11, m, est)
-                L.texto(xi + wm + 8, ye, t, 16, APAGADO, negrita=False, ancla="lm")
-                xi += a + sep
-        else:
-            L.d.line([L.r(xl), L.r(ye), L.r(xr), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
+    # --- leyenda de las marcas
+    if filas_ley:
+        yley = base + alto_riv + 30
+        L.rect((92, yley - 22, W - 92, yley - 21), fill=(255, 255, 255, 30))
+        for fila in filas_ley:
+            xi = (W - sum(a_ for _, a_ in fila) - SEP_LEY * (len(fila) - 1)) / 2
+            for (m, est, t), a_ in fila:
+                wm = L.marca(xi + (L.ancho(m, 15) + 14) / 2, yley - 11, m, est)
+                L.texto(xi + wm + 8, yley, t, 17, APAGADO, negrita=False, ancla="lm")
+                xi += a_ + SEP_LEY
+            yley += 34
 
     # --- resumen: casillas como las de la tarjeta (el promedio va en verde o rojo según favorezca al lado elegido)
-    y_sig = cy1 + 22
-    if h.equipo and h.sedes and any(h.sedes):
-        L.texto(60, y_sig + 18, "LOCAL VS VISITA", 22, APAGADO, ancla="lm")
+    y_sig = cy1 + 20 + extra_gap
+    if hay_sedes_blq:
+        L.texto(70, y_sig + 14, "LOCAL VS VISITA", 22, APAGADO, ancla="lm")
         if h.sedes_txt:
-            L.texto(W - 60, y_sig + 18, h.sedes_txt, 20, CLARO, negrita=False, ancla="rm")
+            L.texto(W - 70, y_sig + 14, h.sedes_txt, L.ajustado(h.sedes_txt, 650, 20, 14, False), CLARO, negrita=False, ancla="rm")
         pcts = [round(100 * d_[0] / d_[1]) if d_ else None for d_ in h.sedes]
         mejor = None
         if all(p_ is not None for p_ in pcts) and abs(pcts[0] - pcts[1]) >= 15:
             mejor = 0 if pcts[0] > pcts[1] else 1
         gap_s = 14
         tw_s = (W - 120 - gap_s) / 2
-        ty_s = y_sig + 44
+        ty_s = y_sig + 40
         for j, (et, d_) in enumerate((("LOCAL", h.sedes[0]), ("VISITA", h.sedes[1]))):
             xa = 60 + j * (tw_s + gap_s)
             pj = pcts[j]
             col_j = (VERDE if (pj or 0) >= 50 else ROJO)
             borde_j = (*col_j, 130) if mejor == j else (165, 180, 252, 40)
-            L.rect((xa, ty_s, xa + tw_s, ty_s + 124), fill=(255, 255, 255, 16), radio=24, borde=borde_j, ancho=2)
+            L.rect((xa, ty_s, xa + tw_s, ty_s + 118), fill=(255, 255, 255, 16), radio=24, borde=borde_j, ancho=2)
             L.texto(xa + 26, ty_s + 30, et, 20, APAGADO, ancla="lm")
             if d_ is None:
                 L.texto(xa + 26, ty_s + 84, "sin partidos", 26, APAGADO, negrita=False, ancla="lm")
@@ -1532,11 +1579,11 @@ def generar(h: Historia) -> bytes:
             L.grad_rect((xa + 26, ty_s + 66, xa + 26 + (tw_s - 52) * pj / 100, ty_s + 73),
                         VERDE_A if pj >= 50 else ROJO_A, col_j, radio=4, vertical=False)
             prom = f"{m_:+.1f}".replace("-", "−") if h.signo else f"{m_:.1f}"
-            L.texto(xa + 26, ty_s + 100, f"{pj}%" if h.si_no else f"{pj}% · promedio {prom}", 21, CLARO, negrita=False, ancla="lm")
+            L.texto(xa + 26, ty_s + 96, f"{pj}%" if h.si_no else f"{pj}% · promedio {prom}", 21, CLARO, negrita=False, ancla="lm")
             if n_ < 3:
-                L.texto(xa + tw_s - 26, ty_s + 100, "pocos partidos", 18, (251, 191, 36), negrita=False, ancla="rm")
-        y_sig = ty_s + 124 + 22
-    pie_y = y_sig + 2
+                L.texto(xa + tw_s - 26, ty_s + 96, "pocos partidos", 18, (251, 191, 36), negrita=False, ancla="rm")
+        y_sig = ty_s + 118 + 20
+    pie_y = y_sig + 6
     if h.resumen:
         mu, med, mn, mx, sd = h.resumen
         ty0 = y_sig
@@ -1556,7 +1603,7 @@ def generar(h: Historia) -> bytes:
             L.texto(xv, ty0 + 66, val, 42, col_v, ancla="lm")
             if unidad:
                 L.texto(xv + wv_ + 8, ty0 + 74, unidad, 20, APAGADO, negrita=False, ancla="lm")
-        pie_y = ty0 + 100 + 30
+        pie_y = ty0 + 100 + 24
     L.texto(W / 2, pie_y, "Frecuencia histórica, no una predicción del partido", 20, (120, 134, 165), negrita=False, ancla="mm")
 
     salida = L.img.resize((W, H), Image.LANCZOS)
