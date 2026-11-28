@@ -1,83 +1,179 @@
-"""Marca y panel lateral de ScoreLine.
+"""Marca y panel lateral de ScoreLine (v2).
 
-  marca.sidebar()   tarjetón con el logo (reflejo en suelo + destello que cruza cada pocos segundos) y rótulo «Navegación».
-  marca.estilo()    estilos elegantes del menú lateral; llamarlo DESPUÉS de pulido.aplicar y movimiento.aplicar
-                    para que gane a las capas anteriores.
+  marca.sidebar()      tarjeta de marca (logo + nombre) y rótulo «Navegación», arriba del menú lateral.
+  marca.navegacion()   menú: una fila por sección y, bajo la activa, sus subsecciones en forma de árbol.
+  marca.estilo()       estilos del panel; llamarlo DESPUÉS de pulido.aplicar y movimiento.aplicar (gana a esas capas).
 
-El logo es un SVG en línea (con el destello animado dentro del propio SVG), así no depende de imágenes ni de CSS externo.
+Diseño
+  · El menú toma el color del deporte activo de `--pl-sport` (lo define pulido.aplicar: naranja en NBA, verde en fútbol,
+    rojo en vivo, índigo en el resto). Si esa variable no existe, usa el índigo de siempre.
+  · Las flechas y marcas se dibujan con CSS (no con caracteres de texto), así no dependen de la fuente ni de los
+    estilos globales de los botones: diseno.py pone un destello ::after con left:0 en TODOS los botones, y eso era
+    lo que mandaba la flecha «⌄» al borde izquierdo.
+  · La tarjeta de marca es HTML + CSS (texto real, nítido y seleccionable) en vez de un SVG con el texto dentro y un
+    «reflejo en suelo» que se veía cortado.
+  · Se respeta prefers-reduced-motion.
+
+API estable: sidebar(), estilo(), navegacion(secciones, submenus, saltos) y CLAVE_SECCION no cambian.
 """
+import html
+import inspect
+
 import streamlit as st
 
-_SVG = '''<svg viewBox="0 0 264 124" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ScoreLine" style="display:block;width:100%;height:auto;overflow:visible"> <defs> <linearGradient id="slBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2B237F"/><stop offset=".55" stop-color="#17124F"/><stop offset="1" stop-color="#0C0A2D"/></linearGradient> <radialGradient id="slG1" cx="50" cy="46" r="95" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8B5CF6" stop-opacity=".55"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></radialGradient> <radialGradient id="slG2" cx="250" cy="96" r="110" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#D946EF" stop-opacity=".32"/><stop offset="1" stop-color="#D946EF" stop-opacity="0"/></radialGradient> <linearGradient id="slTile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4A3FC4"/><stop offset="1" stop-color="#1A1458"/></linearGradient> <linearGradient id="slSym" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#A99CF2"/></linearGradient> <linearGradient id="slTxt" gradientUnits="userSpaceOnUse" x1="92" y1="0" x2="252" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".55" stop-color="#CFC4FF"/><stop offset="1" stop-color="#F5A8FF"/></linearGradient> <linearGradient id="slGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".02"/></linearGradient> <linearGradient id="slEdge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient> <linearGradient id="slSheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".38"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient> <linearGradient id="slFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient> <clipPath id="slClip"><rect x="0" y="0" width="264" height="92" rx="18"/></clipPath> <mask id="slMask" maskUnits="userSpaceOnUse" x="0" y="94" width="264" height="30"><rect x="0" y="94" width="264" height="30" fill="url(#slFade)"/></mask> <path id="slSw" d="M318 425 L242 460 C222 469 216 486 226 494 C232 499 242 497 250 489 C240 488 238 478 250 471 Z"/> <g id="slCard"> <rect width="264" height="92" rx="18" fill="url(#slBg)"/> <g clip-path="url(#slClip)"><rect width="264" height="92" fill="url(#slG1)"/><rect width="264" height="92" fill="url(#slG2)"/></g> <rect x=".5" y=".5" width="263" height="91" rx="17.5" fill="none" stroke="#fff" stroke-opacity=".14"/> <rect x="22" y=".8" width="220" height="1.2" fill="url(#slEdge)"/> <rect x="16" y="16" width="60" height="60" rx="16" fill="url(#slTile)" stroke="#fff" stroke-opacity=".22"/> <g transform="translate(46 47) scale(.34) translate(-268 -493)" fill="url(#slSym)"><use href="#slSw"/><use href="#slSw" transform="rotate(180 268 493)"/><circle cx="268" cy="493" r="13"/></g> <path d="M16 36 Q46 49 76 36 V32 A16 16 0 0 0 60 16 H32 A16 16 0 0 0 16 32 Z" fill="url(#slGloss)"/> <text x="92" y="50" font-family="'Plus Jakarta Sans','Inter','Segoe UI',Arial,sans-serif" font-size="29" font-weight="800" font-style="italic" letter-spacing="-.9" fill="url(#slTxt)">ScoreLine</text> <text x="93" y="69" font-family="'Inter','Segoe UI',Arial,sans-serif" font-size="8.6" font-weight="600" letter-spacing="2.1" fill="#A9A3E6">NBA · FÚTBOL · TENIS</text> </g> </defs> <use href="#slCard"/> <g clip-path="url(#slClip)"><g><animateTransform attributeName="transform" type="translate" values="-90 0;330 0;330 0" keyTimes="0;.28;1" dur="7s" begin="1s" repeatCount="indefinite"/> <rect x="0" y="-10" width="46" height="120" fill="url(#slSheen)" transform="skewX(-20)"/></g></g> <g mask="url(#slMask)"><g transform="translate(0 188) scale(1 -1)"><use href="#slCard"/></g></g> </svg>'''
+# Streamlit nuevo usa width="stretch"; el anterior, use_container_width=True. Se detecta una vez, sin avisos de obsolescencia.
+_ANCHO = {"width": "stretch"} if "width" in inspect.signature(st.button).parameters else {"use_container_width": True}
 
-_CSS = '''<style> /* ===== ScoreLine · panel lateral (va al final: gana a pulido.py y diseno.py) ===== */ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child { background: radial-gradient(420px 260px at 10% -4%, rgba(139,92,246,.13), transparent 62%), linear-gradient(180deg, #FFFFFF 0%, #F7F8FE 55%, #EFF1FB 100%) !important; border-right: 1px solid #E3E7F3 !important; box-shadow: 8px 0 30px -22px rgba(30,20,90,.35) !important; } /* Sin espacio libre arriba: el encabezado (botón de colapsar) pasa a flotar sobre la esquina y ya no reserva altura */
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { position: absolute !important; top: .55rem !important; right: .55rem !important; z-index: 20 !important;
-  height: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; width: auto !important; background: transparent !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { color: #475069 !important; background: rgba(79,70,229,.08) !important;
-  border-radius: 9px !important; width: 1.9rem !important; height: 1.9rem !important; min-height: 0 !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: rgba(79,70,229,.18) !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] svg, [data-testid="stSidebar"] [data-testid="stSidebarHeader"] button * { color: #475069 !important; fill: currentColor; }
-[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-top: .8rem !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding-top: 0 !important; height: 100% !important; max-height: 100vh !important; overflow-y: auto !important; overflow-x: hidden !important; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9CFE6 transparent; }
-[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { height: auto !important; max-height: none !important; overflow: visible !important; padding-bottom: 4rem !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar { width: 6px; } [data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb { background: #CBD1E8; border-radius: 6px; }
+# ---------------------------------------------------------------- marca
+_MARCA = (
+    '<div class="sl-brand" role="img" aria-label="ScoreLine">'
+    '<span class="sl-mark"><svg viewBox="193 418 150 150" aria-hidden="true">'
+    '<defs><linearGradient id="sl-sym" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#B7ABFF"/></linearGradient>'
+    '<path id="sl-sw" d="M318 425 L242 460 C222 469 216 486 226 494 C232 499 242 497 250 489 C240 488 238 478 250 471 Z"/></defs>'
+    '<g fill="url(#sl-sym)"><use href="#sl-sw"/><use href="#sl-sw" transform="rotate(180 268 493)"/><circle cx="268" cy="493" r="13"/></g></svg></span>'
+    '<span class="sl-word"><b>ScoreLine</b><small>NBA · FÚTBOL · TENIS</small></span></div>'
+    '<div class="sl-sec">Navegación</div>'
+)
+
+# Selectores reutilizados (se sustituyen en _CSS): botones de sección y de subsección.
+_OFF = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"])'          # sección inactiva (m = tiene submenú)
+_ON = ':is([class*="st-key-navon_"], [class*="st-key-navmon_"])'             # sección activa
+_SEC = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"], [class*="st-key-navon_"], [class*="st-key-navmon_"])'
+_SUB = ':is([class*="st-key-suboff_"], [class*="st-key-subon_"])'
+
+_CSS = """<style>
+/* ===== ScoreLine · panel lateral v2 (va al final: gana a diseno.py, estilos.py, efectos.py y pulido.py) ===== */
+[data-testid="stSidebar"] {
+  --sl-ac: var(--pl-sport, #4F46E5); --sl-ink: #0F172A; --sl-txt: #3A4361; --sl-suave: #6B7590; --sl-linea: #E3E7F3; --sl-riel: #D9DEEC;
+  --sl-soft: #EEF0FF; --sl-anillo: rgba(79,70,229,.26); --sl-glow: rgba(79,70,229,.14); --sl-glow2: rgba(79,70,229,.42); --sl-hover: rgba(15,23,42,.055);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  [data-testid="stSidebar"] {
+    --sl-soft: color-mix(in srgb, var(--sl-ac) 10%, #fff); --sl-anillo: color-mix(in srgb, var(--sl-ac) 28%, transparent);
+    --sl-glow: color-mix(in srgb, var(--sl-ac) 15%, transparent); --sl-glow2: color-mix(in srgb, var(--sl-ac) 44%, transparent);
+  }
+}
+
+/* ---------- Panel: fondo claro con un resplandor del color del deporte ---------- */
+section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
+  background: radial-gradient(380px 240px at 0% -4%, var(--sl-glow), transparent 70%), linear-gradient(180deg, #FFFFFF 0%, #F7F8FD 60%, #EFF1FA 100%) !important;
+  border-right: 1px solid var(--sl-linea) !important; box-shadow: 10px 0 32px -24px rgba(30,20,90,.35) !important; backdrop-filter: none !important; }
+
+/* Sin hueco arriba: el botón de colapsar flota sobre la esquina de la tarjeta y ya no reserva altura */
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { position: absolute !important; top: 1.05rem !important; right: 1.1rem !important; z-index: 20 !important;
+  height: auto !important; min-height: 0 !important; width: auto !important; padding: 0 !important; margin: 0 !important; background: transparent !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { width: 1.8rem !important; height: 1.8rem !important; min-height: 0 !important; border-radius: 9px !important;
+  background: rgba(255,255,255,.92) !important; color: #1B1560 !important; box-shadow: 0 2px 8px rgba(10,8,40,.25) !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: #fff !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] :is(svg, button *) { color: #1B1560 !important; fill: currentColor; }
+
+/* Desplazamiento propio: barra fina y desvanecido abajo (se nota que hay más menú) */
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding-top: 0 !important; height: 100% !important; max-height: 100vh !important; overflow-x: hidden !important; overflow-y: auto !important;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9CFE6 transparent;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar { width: 6px; }
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb { background: #CBD1E8; border-radius: 6px; }
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { height: auto !important; max-height: none !important; overflow: visible !important; padding-top: .8rem !important; padding-bottom: 4.5rem !important; }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div:first-child, [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] { padding-top: 0 !important; margin-top: 0 !important; }
 
-.sl-sec { margin: .1rem .35rem .45rem; font-size: .66rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #8A93AB; display: flex; align-items: center; gap: .6rem; } .sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #DDE2F0, transparent); } /* ===== Navegación: botones (sin círculos). Secciones arriba; las subsecciones cuelgan del deporte activo ===== */
-.st-key-nav_root, .st-key-nav_root > [data-testid="stVerticalBlock"] { gap: 3px !important; }
-.st-key-nav_root [data-testid="stElementContainer"] { margin: 0 !important; }
-[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"]) button {
-  position: relative !important; width: 100% !important; min-height: 0 !important; justify-content: flex-start !important; text-align: left !important;
-  padding: .56rem 2rem .56rem 1rem !important; border-radius: 12px !important; border: 1px solid transparent !important; box-shadow: none !important;
-  background: transparent !important; background-image: none !important; transform: none !important; filter: none !important; animation: none !important;
-  transition: background-color .22s ease, box-shadow .22s ease !important; }
-[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"]) button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
-[data-testid="stSidebar"] [class*="st-key-navoff_"] button p { font-size: .95rem !important; font-weight: 600 !important; color: #475069 !important; }
-[data-testid="stSidebar"] [class*="st-key-navoff_"] button:hover { background-color: rgba(79,70,229,.075) !important; }
-[data-testid="stSidebar"] [class*="st-key-navoff_"] button:hover p { color: #2E2793 !important; }
-/* Sección activa: píldora de color con brillo, texto blanco y flecha */
-[data-testid="stSidebar"] [class*="st-key-navon_"] button {
-  background-color: #4F46E5 !important; background-image: linear-gradient(120deg, #4338CA 0%, #6D4AF0 55%, #A14BE8 100%) !important;
-  border-color: rgba(255,255,255,.18) !important; box-shadow: 0 12px 24px -12px rgba(79,70,229,.85), inset 0 1px 0 rgba(255,255,255,.32) !important; }
-[data-testid="stSidebar"] [class*="st-key-navon_"] button p { font-size: .95rem !important; font-weight: 700 !important; color: #fff !important; }
-[data-testid="stSidebar"] [class*="st-key-navon_"] button::after { content: "⌄" !important; display: block !important; position: absolute; right: 15px; top: 50%; transform: translateY(-62%) !important;
-  font-size: 1.1rem; line-height: 1; color: rgba(255,255,255,.85); background: none !important; width: auto; height: auto; animation: none !important; }
-
+/* ---------- Tarjeta de marca ---------- */
+@keyframes sl-brillo { 0%, 62% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(430%) skewX(-18deg); } }
 @keyframes sl-baja { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-[data-testid="stSidebar"] :is([class*="st-key-navoff_"], [class*="st-key-navon_"], [class*="st-key-suboff_"], [class*="st-key-subon_"]) button { overflow: hidden !important; }
-[data-testid="stSidebar"] [class*="st-key-navoff_"] button:focus-visible, [data-testid="stSidebar"] [class*="st-key-suboff_"] button:focus-visible { outline: 2px solid rgba(79,70,229,.5) !important; outline-offset: 1px; }
+.sl-brand { position: relative; display: flex; align-items: center; gap: .8rem; margin: 0 0 1.1rem; padding: .8rem 2.8rem .85rem .85rem; border-radius: 18px; overflow: hidden; isolation: isolate;
+  background: radial-gradient(170px 96px at 100% 0, var(--sl-glow2), transparent 72%), linear-gradient(135deg, #251D76 0%, #15104A 56%, #0C0A2D 100%);
+  box-shadow: 0 14px 28px -16px rgba(20,12,80,.7), inset 0 0 0 1px rgba(255,255,255,.10); }
+.sl-brand::before { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--sl-ac), transparent); }
+.sl-brand::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 36%; pointer-events: none; z-index: 1;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.15), transparent); transform: translateX(-140%) skewX(-18deg); animation: sl-brillo 7s ease-in-out 1.2s infinite; }
+.sl-mark { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px;
+  background: linear-gradient(145deg, #5547D8, #1B1560); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.3), 0 6px 14px -6px rgba(0,0,0,.55); }
+.sl-mark svg { width: 27px; height: 27px; display: block; }
+.sl-word { min-width: 0; }
+.sl-word b { display: block; font: 800 italic 1.5rem/1 'Plus Jakarta Sans', 'Inter', 'Segoe UI', Arial, sans-serif; letter-spacing: -.04em;
+  background: linear-gradient(90deg, #fff 0%, #D9D0FF 62%, #F7B8FF 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.sl-word small { display: block; margin-top: .4rem; font: 600 .58rem/1 'Inter', 'Segoe UI', Arial, sans-serif; letter-spacing: .2em; color: #ABA5E8; white-space: nowrap; }
 
-/* Subsecciones: sangría con un riel lateral */
-[class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 2px !important; }
-[class*="st-key-submenu_"] { animation: sl-baja .28s ease both; margin: .15rem 0 .55rem 1.35rem !important; padding: .1rem 0 .1rem .65rem !important; border-left: 2px solid #DDE2F3 !important; width: auto !important; }
-[class*="st-key-submenu_"] [data-testid="stElementContainer"] { margin: 0 !important; }
-[class*="st-key-submenu_"] [data-testid="stMarkdown"], [class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] { height: auto !important; min-height: 1.6rem !important; margin: 0 !important; overflow: visible !important; }
+.sl-sec { margin: 0 .35rem .5rem; display: flex; align-items: center; gap: .6rem; font-size: .64rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #8A93AB; }
+.sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #DDE2F0, transparent); }
+
+/* ---------- Secciones ---------- */
+.st-key-nav_root, .st-key-nav_root > [data-testid="stVerticalBlock"] { gap: 2px !important; }
+.st-key-nav_root [data-testid="stElementContainer"] { margin: 0 !important; }
+[data-testid="stSidebar"] __SEC__ button {
+  position: relative !important; width: 100% !important; min-height: 2.5rem !important; justify-content: flex-start !important; text-align: left !important; overflow: hidden !important;
+  padding: .45rem 2.1rem .45rem .95rem !important; border: 0 !important; border-radius: 12px !important; background: transparent !important; background-image: none !important;
+  box-shadow: none !important; transform: none !important; filter: none !important; animation: none !important; transition: background-color .2s ease, box-shadow .2s ease !important; }
+[data-testid="stSidebar"] __SEC__ button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
+[data-testid="stSidebar"] __SEC__ button p { font-size: .94rem !important; line-height: 1.25 !important; }
+[data-testid="stSidebar"] __SEC__ button:active { transform: scale(.985) !important; }
+/* Sin el destello ::after de diseno.py; las flechas se redefinen más abajo */
+[data-testid="stSidebar"] __SEC__ button::after { content: none !important; display: none !important; }
+
+[data-testid="stSidebar"] __OFF__ button p { font-weight: 600 !important; color: var(--sl-txt) !important; }
+[data-testid="stSidebar"] __OFF__ button:hover { background-color: var(--sl-hover) !important; }
+[data-testid="stSidebar"] __OFF__ button:hover p { color: var(--sl-ink) !important; }
+
+/* Sección activa: fondo con el tono del deporte, aro fino y marca lateral */
+[data-testid="stSidebar"] __ON__ button { background-color: var(--sl-soft) !important; box-shadow: inset 0 0 0 1px var(--sl-anillo) !important; }
+[data-testid="stSidebar"] __ON__ button p { font-weight: 700 !important; color: var(--sl-ink) !important; }
+[data-testid="stSidebar"] __ON__ button::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac); }
+
+/* Flechas dibujadas con CSS: ⌄ abierta (activa) y › cerrada (con submenú) */
+[data-testid="stSidebar"] :is([class*="st-key-navmon_"], [class*="st-key-navoffm_"]) button::after {
+  content: "" !important; display: block !important; position: absolute !important; left: auto !important; top: 50% !important; right: 17px !important; bottom: auto !important;
+  width: 7px !important; height: 7px !important; margin: 0 !important; background: none !important; animation: none !important; border: solid var(--sl-suave) !important; border-width: 0 2px 2px 0 !important; }
+[data-testid="stSidebar"] [class*="st-key-navoffm_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; opacity: .55; }
+[data-testid="stSidebar"] [class*="st-key-navoffm_"] button:hover::after { opacity: 1; }
+[data-testid="stSidebar"] [class*="st-key-navmon_"] button::after { transform: translateY(-75%) rotate(45deg) !important; border-color: var(--sl-ac) !important; opacity: 1; }
+[data-testid="stSidebar"] :is(__SEC__, __SUB__) button:focus-visible { outline: 2px solid var(--sl-ac) !important; outline-offset: 1px; }
+
+/* ---------- Subsecciones: árbol con riel y ramas ---------- */
+[class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 1px !important; }
+[class*="st-key-submenu_"] { animation: sl-baja .26s ease both; width: auto !important; margin: .1rem 0 .55rem 1.5rem !important; padding: .05rem 0 .05rem .95rem !important; border-left: 1.5px solid var(--sl-riel) !important; }
+[class*="st-key-submenu_"] [data-testid="stElementContainer"] { position: relative; margin: 0 !important; }
+[class*="st-key-submenu_"] :is([data-testid="stMarkdown"], [data-testid="stMarkdownContainer"]) { height: auto !important; min-height: 0 !important; margin: 0 !important; overflow: visible !important; }
 [class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
-.sl-subh { font-size: .62rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
-[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button {
-  position: relative !important; width: 100% !important; min-height: 0 !important; justify-content: flex-start !important; text-align: left !important;
-  padding: .4rem .75rem !important; border-radius: 9px !important; border: none !important; box-shadow: none !important; background: transparent !important; background-image: none !important;
-  transform: none !important; animation: none !important; transition: background-color .2s ease !important; }
-[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
-[data-testid="stSidebar"] [class*="st-key-suboff_"] button p { font-size: .87rem !important; font-weight: 550 !important; color: #5B6580 !important; }
-[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover { background-color: rgba(79,70,229,.07) !important; }
-[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: #2E2793 !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: rgba(79,70,229,.11) !important; box-shadow: inset 3px 0 0 #6D4AF0 !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-size: .87rem !important; font-weight: 700 !important; color: #3730A3 !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button::before { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #6D4AF0; box-shadow: 0 0 0 3px rgba(109,74,240,.2); }
-[data-testid="stSidebar"] :is([class*="st-key-suboff_"], [class*="st-key-subon_"]) button::after { display: none !important; }
+.sl-subh { display: block; margin: 0; padding: .65rem 0 .25rem .15rem; font-size: .62rem; line-height: 1.4; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
+[class*="st-key-suboff_"]::before, [class*="st-key-subon_"]::before { content: ""; position: absolute; left: -.95rem; top: 50%; width: .62rem; height: 1.5px; background: var(--sl-riel); pointer-events: none; }
+[class*="st-key-subon_"]::before { background: var(--sl-ac); width: .8rem; }
 
-/* Descripción de la sección */ [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .4rem .1rem .1rem; padding: .5rem .75rem; border-radius: 12px; background: rgba(255,255,255,.7); border: 1px solid #E6EAF4; } [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; } /* Separador y alertas */ [data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; } [data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; overflow: visible !important; } [data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; } [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; } </style>'''
+[data-testid="stSidebar"] __SUB__ button {
+  position: relative !important; width: 100% !important; min-height: 2rem !important; justify-content: flex-start !important; text-align: left !important; overflow: hidden !important;
+  padding: .32rem 1.7rem .32rem .7rem !important; border: 0 !important; border-radius: 9px !important; background: transparent !important; background-image: none !important;
+  box-shadow: none !important; transform: none !important; animation: none !important; transition: background-color .2s ease !important; }
+[data-testid="stSidebar"] __SUB__ button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
+[data-testid="stSidebar"] __SUB__ button p { font-size: .86rem !important; line-height: 1.25 !important; }
+[data-testid="stSidebar"] __SUB__ button::after { content: none !important; display: none !important; }
+[data-testid="stSidebar"] __SUB__ button:active { transform: scale(.985) !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button p { font-weight: 550 !important; color: #5B6580 !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover { background-color: var(--sl-hover) !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: var(--sl-ink) !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: var(--sl-soft) !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-weight: 700 !important; color: var(--sl-ink) !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button::before { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--sl-ac); box-shadow: 0 0 0 3px var(--sl-anillo); }
+
+/* ---------- Descripción de la sección, separador y alertas ---------- */
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .45rem .1rem .1rem; padding: .55rem .8rem; border-radius: 12px; background: rgba(255,255,255,.72); border: 1px solid #E6EAF4; border-left: 3px solid var(--sl-ac); }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; }
+[data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; overflow: visible !important;
+  box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; }
+
+@media (prefers-reduced-motion: reduce) { .sl-brand::after, [class*="st-key-submenu_"] { animation: none !important; } }
+</style>"""
 
 
 def sidebar():
-    """Logo ScoreLine arriba del menú lateral."""
-    st.sidebar.markdown(f'<div style="margin:0 0 .9rem">{_SVG}</div><div class="sl-sec">Navegación</div>', unsafe_allow_html=True)
+    """Tarjeta de marca ScoreLine y rótulo «Navegación», arriba del menú lateral."""
+    st.sidebar.markdown(_MARCA, unsafe_allow_html=True)
 
 
 def estilo():
-    """Estilo del panel lateral (fondo, navegación, descripción, alertas)."""
-    st.markdown(_CSS, unsafe_allow_html=True)
+    """Estilo del panel lateral (fondo, marca, navegación, descripción, alertas)."""
+    css = (_CSS.replace("__SEC__", _SEC).replace("__OFF__", _OFF).replace("__ON__", _ON).replace("__SUB__", _SUB))
+    st.markdown(css, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- navegación
@@ -112,12 +208,11 @@ def _submenu(prefijo, vistas):
     with st.container(key=f"submenu_{prefijo}"):
         for gi, (g, lista) in enumerate(vistas.items()):
             if len(vistas) > 1:
-                st.markdown(f'<div class="sl-subh" style="display:block;line-height:1.5;padding:.6rem 0 .3rem .2rem;margin:0">{g}</div>',
-                            unsafe_allow_html=True)
+                st.markdown(f'<span class="sl-subh">{html.escape(g)}</span>', unsafe_allow_html=True)
             for vi, v in enumerate(lista):
                 activo = g == g_act and v == v_act
                 st.button(v, key=f"{'subon' if activo else 'suboff'}_{prefijo}_{gi}_{vi}", on_click=_elegir,
-                          args=(prefijo, g, v), use_container_width=True)
+                          args=(prefijo, g, v), **_ANCHO)
 
 
 def _claves(submenus):
@@ -171,6 +266,9 @@ def navegacion(secciones, submenus=None, saltos=None):
     saltos:    {bandera de session_state: (prefijo, grupo, vista)}; p. ej. el botón «Analizar» de Próximos
                levanta una bandera y el menú ya marca «Líneas» en esa misma ejecución.
     Devuelve la sección activa.
+
+    Las claves de los botones indican su estado y si cuelga un submenú (lo usa el CSS para dibujar la flecha):
+    navoff_i / navoffm_i (inactiva, sin / con submenú) y navon_i / navmon_i (activa, sin / con submenú).
     """
     submenus = submenus or {}
     ss = st.session_state
@@ -190,10 +288,10 @@ def navegacion(secciones, submenus=None, saltos=None):
     actual = ss[CLAVE_SECCION]
     with st.sidebar.container(key="nav_root"):
         for i, nombre in enumerate(secciones):
-            activo = nombre == actual
-            st.button(nombre, key=f"{'navon' if activo else 'navoff'}_{i}", on_click=_ir, args=(nombre,),
-                      use_container_width=True)
-            if activo and nombre in submenus:
+            activo, con_sub = nombre == actual, nombre in submenus
+            estado = ("navmon" if con_sub else "navon") if activo else ("navoffm" if con_sub else "navoff")
+            st.button(nombre, key=f"{estado}_{i}", on_click=_ir, args=(nombre,), **_ANCHO)
+            if activo and con_sub:
                 _submenu(*submenus[nombre])
     copia.update({k: ss[k] for k in claves if k in ss})
     _guardar_url(actual, submenus)
