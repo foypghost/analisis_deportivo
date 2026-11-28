@@ -674,9 +674,46 @@ def _barra(lz, va, vb, alto):
 
 
 # Tamaños de salida (ancho, alto) y supersampling de cada formato
-TAMANOS = {"tiktok": (1080, 1920), "cuadrado": (1080, 1080), "banner": (ANCHO, ALTO)}
-FORMATOS = {"tiktok": "TikTok / Reels vertical (1080 × 1920)", "cuadrado": "Cuadrado Instagram / X (1080 × 1080)",
+TAMANOS = {"plantilla": (736, 1298), "tiktok": (1080, 1920), "cuadrado": (1080, 1080), "banner": (ANCHO, ALTO)}
+FORMATOS = {"plantilla": "Plantilla L'ELITE vertical (736 × 1298)",
+            "tiktok": "TikTok / Reels vertical (1080 × 1920)", "cuadrado": "Cuadrado Instagram / X (1080 × 1080)",
             "banner": "Banner horizontal (736 × 187, HD 1472 × 374)"}
+
+# Plantilla: foto de fondo vertical 736 × 1298 (con el logo L'ELITE, la cancha y el @usuario ya incluidos) y, encima, la franja
+# del banner en la misma posición de siempre. Guarda tu imagen como plantillas/fondo.png (o .jpg / .jpeg / .webp).
+PLANTILLA_Y = 476                # y (px) donde empieza la franja del banner (alto 187)
+CARPETA_PLANTILLAS = CARPETA / "plantillas"
+
+
+def _fondo_plantilla():
+    """(imagen 736 × 1298, encontrada). Si no hay plantillas/fondo.*, un degradado oscuro para que nunca falle."""
+    W, H = TAMANOS["plantilla"]
+    for n in ("fondo.png", "fondo.jpg", "fondo.jpeg", "fondo.webp"):
+        p = CARPETA_PLANTILLAS / n
+        if p.is_file():
+            try:
+                im = Image.open(p)
+                im.load()
+                return ImageOps.fit(im.convert("RGB"), (W, H), Image.LANCZOS), True
+            except Exception:  # noqa: BLE001
+                continue
+    grad = Image.linear_gradient("L").resize((W, H))
+    return ImageOps.colorize(grad, (20, 26, 54), (11, 16, 32)).convert("RGB"), False
+
+
+def plantilla_ok() -> bool:
+    return _fondo_plantilla()[1]
+
+
+def _componer_plantilla(a, b, etiqueta, subtitulo, escudo) -> bytes:
+    """Fondo de la plantilla + franja VS (la versión horizontal normal, 736 × 187) pegada en PLANTILLA_Y."""
+    franja = Image.open(io.BytesIO(banner(a, b, etiqueta, subtitulo, formato="banner", hd=False, escudo=escudo,
+                                          compacto=False))).convert("RGB")
+    fondo, _ = _fondo_plantilla()
+    fondo.paste(franja, (0, PLANTILLA_Y))
+    buf = io.BytesIO()
+    fondo.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
 
 
 def _dibujar(a, b, etiqueta, subtitulo, logo_a, logo_b, formato, hd, compacto=False, ancho=None) -> bytes:
@@ -771,6 +808,13 @@ def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", 
         raise ValueError(f"Formato desconocido «{formato}». Usa: {', '.join(TAMANOS)}.")
     ea, eb = equipo(a), equipo(b)
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
+    if formato == "plantilla":
+        clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, la is not None, lb is not None, plantilla_ok())
+        if clave not in _MEMO:
+            if len(_MEMO) > 12:
+                _MEMO.clear()
+            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo)
+        return _MEMO[clave]
     clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None,
              bool(compacto), ancho)
     if clave not in _MEMO:
@@ -924,8 +968,12 @@ def pagina(escudo=None, key="bvs") -> None:
         st.caption(f"⚠️ No se pudo descargar el logo de {faltan}: se dibujó una insignia con sus iniciales. "
                    "Revisa la conexión y vuelve a elegir el equipo.")
     w, h = TAMANOS[formato]
-    izq, der, _ = st.columns([2, 3, 2]) if formato == "tiktok" else (None, st.container(), None)
-    (der if formato == "tiktok" else st).image(png, use_container_width=(formato != "tiktok"))
+    if formato == "plantilla" and not plantilla_ok():
+        st.warning("Falta la imagen de fondo: guárdala como **plantillas/fondo.png** (junto a banner_vs.py, 736 × 1298, "
+                   "con la franja central libre). Mientras tanto se usa un fondo oscuro.")
+    vertical = formato in ("tiktok", "plantilla")
+    izq, der, _ = st.columns([2, 3, 2]) if vertical else (None, st.container(), None)
+    (der if vertical else st).image(png, use_container_width=not vertical)
     suf = f"{w * 2}x{h * 2}" if formato == "banner" else f"{w}x{h}"
     ida = a.get("slug") or a["sigla"] if futbol else a
     idb = b.get("slug") or b["sigla"] if futbol else b
