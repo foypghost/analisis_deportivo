@@ -44,8 +44,8 @@ _TXT_CUERPO = ", ".join(f'[data-testid="stSidebar"] [data-testid="stExpander"] {
 
 # Selectores reutilizados (se sustituyen en _CSS): botones de sección y de subsección.
 _OFF = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"])'          # sección inactiva (m = tiene submenú)
-_ON = ':is([class*="st-key-navon_"], [class*="st-key-navmon_"])'             # sección activa
-_SEC = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"], [class*="st-key-navon_"], [class*="st-key-navmon_"])'
+_ON = ':is([class*="st-key-navon_"], [class*="st-key-navmon_"], [class*="st-key-navmoc_"])'             # sección activa
+_SEC = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"], [class*="st-key-navon_"], [class*="st-key-navmon_"], [class*="st-key-navmoc_"])'
 _SUB = ':is([class*="st-key-suboff_"], [class*="st-key-subon_"])'
 
 _CSS = """<style>
@@ -131,12 +131,13 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 [data-testid="stSidebar"] __ON__ button::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac-claro); box-shadow: 0 0 10px var(--sl-ac); }
 
 /* Flechas dibujadas con CSS: ⌄ abierta (activa) y › cerrada (con submenú) */
-[data-testid="stSidebar"] :is([class*="st-key-navmon_"], [class*="st-key-navoffm_"]) button::after {
+[data-testid="stSidebar"] :is([class*="st-key-navmon_"], [class*="st-key-navmoc_"], [class*="st-key-navoffm_"]) button::after {
   content: "" !important; display: block !important; position: absolute !important; left: auto !important; top: 50% !important; right: 17px !important; bottom: auto !important;
   width: 7px !important; height: 7px !important; margin: 0 !important; background: none !important; animation: none !important; border: solid var(--sl-suave) !important; border-width: 0 2px 2px 0 !important; }
 [data-testid="stSidebar"] [class*="st-key-navoffm_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; opacity: .7; }
 [data-testid="stSidebar"] [class*="st-key-navoffm_"] button:hover::after { opacity: 1; border-color: #fff !important; }
 [data-testid="stSidebar"] [class*="st-key-navmon_"] button::after { transform: translateY(-75%) rotate(45deg) !important; border-color: var(--sl-ac-claro) !important; opacity: 1; }
+[data-testid="stSidebar"] [class*="st-key-navmoc_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; border-color: var(--sl-ac-claro) !important; opacity: 1; }
 [data-testid="stSidebar"] :is(__SEC__, __SUB__) button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
 
 /* ---------- Subsecciones: árbol con riel y ramas ---------- */
@@ -190,6 +191,11 @@ __TXT_CUERPO__ { color: #31333F !important; }
 </style>"""
 
 
+# El CSS final se arma una sola vez al importar el módulo: estilo() corre en CADA rerun de la app y solo debe inyectar el texto ya listo.
+_CSS_FINAL = (_CSS.replace("__TXT_CUERPO__", _TXT_CUERPO).replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
+              .replace("__ON__", _ON).replace("__SUB__", _SUB))
+
+
 def sidebar():
     """Tarjeta de marca ScoreLine y rótulo «Navegación», arriba del menú lateral."""
     st.sidebar.markdown(_MARCA, unsafe_allow_html=True)
@@ -197,9 +203,7 @@ def sidebar():
 
 def estilo():
     """Estilo del panel lateral (fondo, marca, navegación, descripción, alertas)."""
-    css = (_CSS.replace("__TXT_CUERPO__", _TXT_CUERPO).replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
-           .replace("__ON__", _ON).replace("__SUB__", _SUB))
-    st.markdown(css, unsafe_allow_html=True)
+    st.markdown(_CSS_FINAL, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- navegación
@@ -207,10 +211,21 @@ def estilo():
 # dibujar un widget (antes eran las de los radios y el menú «olvidaba» dónde estabas). Además se guarda una copia de respaldo.
 CLAVE_SECCION = "sl_seccion"
 _COPIA = "sl_nav_copia"
+CLAVE_CERRADO = "sl_cerrado"          # sección activa cuyo submenú está plegado (None = abierto); solo vale para la sección activa
 
 
 def _ir(nombre):
     st.session_state[CLAVE_SECCION] = nombre
+
+
+def _click_seccion(nombre, con_sub):
+    """Clic en una sección. Si ya es la activa y tiene submenú, lo pliega o lo despliega; si no, navega a ella (con el submenú abierto)."""
+    ss = st.session_state
+    if con_sub and ss.get(CLAVE_SECCION) == nombre:
+        ss[CLAVE_CERRADO] = None if ss.get(CLAVE_CERRADO) == nombre else nombre
+    else:
+        ss[CLAVE_SECCION] = nombre
+        ss[CLAVE_CERRADO] = None
 
 
 def _elegir(prefijo, grupo, vista):
@@ -242,7 +257,7 @@ def _submenu(prefijo, vistas):
 
 
 def _claves(submenus):
-    ks = [CLAVE_SECCION]
+    ks = [CLAVE_SECCION, CLAVE_CERRADO]
     for prefijo, vistas in submenus.values():
         ks.append(f"{prefijo}_grupo")
         ks += [f"{prefijo}_vista_{g}" for g in vistas]
@@ -285,6 +300,7 @@ def _guardar_url(actual, submenus):
 
 def navegacion(secciones, submenus=None, saltos=None):
     """Menú lateral: una fila por sección y, bajo la sección activa, sus subsecciones (grupos y vistas).
+    La sección activa funciona como acordeón: al apretarla se pliega su submenú y al apretarla otra vez se abre.
 
     secciones: {nombre: descripción} en el orden del menú.
     submenus:  {nombre de sección: (prefijo, {grupo: [vistas]})}; el prefijo es el de las claves de session_state
@@ -294,7 +310,8 @@ def navegacion(secciones, submenus=None, saltos=None):
     Devuelve la sección activa.
 
     Las claves de los botones indican su estado y si cuelga un submenú (lo usa el CSS para dibujar la flecha):
-    navoff_i / navoffm_i (inactiva, sin / con submenú) y navon_i / navmon_i (activa, sin / con submenú).
+    navoff_i / navoffm_i (inactiva, sin / con submenú), navon_i (activa, sin submenú) y navmon_i / navmoc_i
+    (activa con submenú abierto / plegado). Apretar la sección activa pliega o despliega su submenú.
     """
     submenus = submenus or {}
     ss = st.session_state
@@ -311,13 +328,17 @@ def navegacion(secciones, submenus=None, saltos=None):
     for bandera, (prefijo, grupo, vista) in (saltos or {}).items():
         if ss.get(bandera):
             _elegir(prefijo, grupo, vista)
+            ss[CLAVE_CERRADO] = None       # un salto debe verse: abre el submenú
     actual = ss[CLAVE_SECCION]
+    if ss.get(CLAVE_CERRADO) != actual:    # el pliegue solo aplica a la sección activa (si se cambió de sección por otro lado, se abre)
+        ss[CLAVE_CERRADO] = None
     with st.sidebar.container(key="nav_root"):
         for i, nombre in enumerate(secciones):
             activo, con_sub = nombre == actual, nombre in submenus
-            estado = ("navmon" if con_sub else "navon") if activo else ("navoffm" if con_sub else "navoff")
-            st.button(nombre, key=f"{estado}_{i}", on_click=_ir, args=(nombre,), **_ANCHO)
-            if activo and con_sub:
+            plegada = activo and con_sub and ss.get(CLAVE_CERRADO) == nombre
+            estado = (("navmoc" if plegada else "navmon") if con_sub else "navon") if activo else ("navoffm" if con_sub else "navoff")
+            st.button(nombre, key=f"{estado}_{i}", on_click=_click_seccion, args=(nombre, con_sub), **_ANCHO)
+            if activo and con_sub and not plegada:     # plegado: no se dibuja ningún botón del submenú
                 _submenu(*submenus[nombre])
     copia.update({k: ss[k] for k in claves if k in ss})
     _guardar_url(actual, submenus)
