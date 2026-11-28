@@ -752,167 +752,16 @@ def _marca_plantilla(fondo) -> None:
         fondo.paste(capa, (0, 0), capa)
 
 
-# ---- Texto libre sobre la imagen (todo editable desde la página: tamaño, letras, fondo, negrita, cursiva, posición) ----
-# Desde código se pasa un diccionario con estas claves (las que falten toman el valor de TEXTO_DEF).
-TEXTO_DEF = dict(tam=50, color="#FFFFFF", fondo="cajas", fondo_color="#000000", fondo_alpha=92, negrita=True, cursiva=False,
-                 fuente="moderna", sombra=True, x=368, y=880)
-# «Estilos rápidos»: solo cambian colores y fondo; tamaño, posición y letra se quedan como estén.
-PRESETS_TEXTO = {
-    "blanco": dict(color="#000000", fondo="cajas", fondo_color="#FFFFFF", fondo_alpha=100, sombra=False),
-    "negro": dict(color="#FFFFFF", fondo="cajas", fondo_color="#000000", fondo_alpha=92, sombra=False),
-    "verde": dict(color="#FFFFFF", fondo="cajas", fondo_color="#4ADE80", fondo_alpha=100, sombra=False),
-    "vidrio": dict(color="#FFFFFF", fondo="cajas", fondo_color="#000000", fondo_alpha=47, sombra=False),
-    "sin": dict(color="#FFFFFF", fondo="ninguno", sombra=True),
-}
-NOMBRES_PRESET = {"blanco": "⬜ Blanco", "negro": "⬛ Negro", "verde": "🟩 Verde", "vidrio": "🔲 Translúcido", "sin": "✨ Sin fondo"}
-FONDOS_TEXTO = {"cajas": "Una cajita por línea", "bloque": "Un solo recuadro", "ninguno": "Sin fondo"}
-FUENTES_TEXTO = {"moderna": "Moderna", "clasica": "Clásica (serif)", "impacto": "Impacto"}
-POS_TEXTO = {"arriba": ("⬆ Arriba", 770), "centro": ("🎯 Centro", 880), "abajo": ("⬇ Abajo", 1160)}
-
-# Archivos de letra por familia y estilo (negrita, cursiva). Se buscan en fuentes/, junto a este archivo y en el sistema.
-# Si falta la variante pedida (p. ej. cursiva), se usa la normal y la cursiva/negrita se simula.
-_TEXTO_FUENTES = {
-    "moderna": {
-        (False, False): ["Poppins-Medium.ttf", "Montserrat-Medium.ttf", "segoeui.ttf", "arial.ttf", "DejaVuSans.ttf",
-                         "LiberationSans-Regular.ttf"],
-        (True, False): ["Poppins-ExtraBold.ttf", "Poppins-Bold.ttf", "Montserrat-ExtraBold.ttf", "seguibl.ttf", "arialbd.ttf",
-                        "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"],
-        (False, True): ["Poppins-MediumItalic.ttf", "Montserrat-MediumItalic.ttf", "segoeuii.ttf", "ariali.ttf",
-                        "DejaVuSans-Oblique.ttf", "LiberationSans-Italic.ttf"],
-        (True, True): ["Poppins-ExtraBoldItalic.ttf", "Poppins-BoldItalic.ttf", "Montserrat-ExtraBoldItalic.ttf", "seguibli.ttf",
-                       "arialbi.ttf", "DejaVuSans-BoldOblique.ttf", "LiberationSans-BoldItalic.ttf"],
-    },
-    "clasica": {
-        (False, False): ["georgia.ttf", "times.ttf", "DejaVuSerif.ttf", "LiberationSerif-Regular.ttf"],
-        (True, False): ["georgiab.ttf", "timesbd.ttf", "DejaVuSerif-Bold.ttf", "LiberationSerif-Bold.ttf"],
-        (False, True): ["georgiai.ttf", "timesi.ttf", "DejaVuSerif-Italic.ttf", "LiberationSerif-Italic.ttf"],
-        (True, True): ["georgiaz.ttf", "timesbi.ttf", "DejaVuSerif-BoldItalic.ttf", "LiberationSerif-BoldItalic.ttf"],
-    },
-}
-_ANTON = ["Anton-Regular.ttf", "impact.ttf", "Impact.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"]
-_TEXTO_FUENTES["impacto"] = {(b, i): _ANTON for b in (False, True) for i in (False, True)}
-
-
-@lru_cache(maxsize=64)
-def _fuente_texto(familia: str, negrita: bool, cursiva: bool, px: int):
-    """(fuente, negrita_simulada, cursiva_simulada) para el estilo pedido."""
-    tabla = _TEXTO_FUENTES.get(familia, _TEXTO_FUENTES["moderna"])
-
-    def buscar(b, i):
-        for n in tabla[(b, i)]:
-            for base in (CARPETA / "fuentes", CARPETA):
-                p = base / n
-                if p.is_file():
-                    return ImageFont.truetype(str(p), px)
-            try:
-                return ImageFont.truetype(n, px)
-            except OSError:
-                continue
-        return None
-
-    for b, i in ((negrita, cursiva), (negrita, False), (False, cursiva), (False, False)):
-        f = buscar(b, i)
-        if f is not None:
-            # «Impacto» ya es muy gruesa: la negrita no se simula encima
-            return f, bool(negrita and not b and familia != "impacto"), bool(cursiva and not i)
-    return _fuente("fuerte", px), False, bool(cursiva)
-
-
-def _pintar_linea(capa, cx, cy, ln, f, fill, neg_falsa, cur_falsa, px_s, sombra) -> None:
-    """Una línea de texto centrada en (cx, cy) de `capa` (coordenadas ya a escala S), con negrita/cursiva simuladas si hace falta."""
-    tw = ImageDraw.Draw(capa).textlength(ln, font=f)
-    aw, ah = int(tw + px_s * 1.2), int(px_s * 1.8)
-    tmp = Image.new("RGBA", (aw, ah), (0, 0, 0, 0))
-    dt = ImageDraw.Draw(tmp)
-    sw = max(1, int(px_s * 0.03)) if neg_falsa else 0
-    mid = (aw / 2, ah / 2)
-    if sombra:
-        sc = (0, 0, 0, 150)
-        dt.text((mid[0] + px_s * 0.06, mid[1] + px_s * 0.06), ln, font=f, fill=sc, anchor="mm", stroke_width=sw, stroke_fill=sc)
-    dt.text(mid, ln, font=f, fill=fill, anchor="mm", stroke_width=sw, stroke_fill=fill)
-    if cur_falsa:                                        # cursiva simulada: se inclina la línea hacia la derecha
-        k = 0.2
-        tmp = tmp.transform(tmp.size, Image.AFFINE, (1, k, -k * ah / 2, 0, 1, 0), resample=Image.BICUBIC)
-    capa.alpha_composite(tmp, (int(cx - aw / 2), int(cy - ah / 2)))
-
-
-def _texto_plantilla(fondo, texto, cfg=None) -> None:
-    """Texto libre sobre la imagen. `cfg` (ver TEXTO_DEF): tam, color, fondo («cajas», «bloque», «ninguno»), fondo_color,
-    fondo_alpha (0-100), negrita, cursiva, fuente, sombra, x e y (px; centro del texto sobre la imagen de 736 × 1298)."""
-    texto = (texto or "").strip()
-    if not texto:
-        return
-    c = dict(TEXTO_DEF)
-    c.update(cfg or {})
-    W, S = fondo.width, 3
-    px = max(12, min(200, int(c["tam"])))
-    familia, neg, cur = str(c["fuente"]), bool(c["negrita"]), bool(c["cursiva"])
-    d0 = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
-    while True:                                          # si una palabra sola no cabe en el ancho, se achica
-        padx = px * 0.44
-        ancho_max = W - 40 - 2 * padx
-        f, neg_f, cur_f = _fuente_texto(familia, neg, cur, int(round(px * S)))
-        if px <= 12 or all(d0.textlength(p, font=f) <= ancho_max * S for p in texto.split()):
-            break
-        px -= 2
-    pady = px * 0.18
-    lineas = []
-    for par in texto.split("\n"):
-        actual = ""
-        for p in par.split():
-            prueba = f"{actual} {p}".strip()
-            if actual and d0.textlength(prueba, font=f) > ancho_max * S:
-                lineas.append(actual)
-                actual = p
-            else:
-                actual = prueba
-        if actual:
-            lineas.append(actual)
-    lineas = lineas[:10]
-    if not lineas:
-        return
-    n, modo = len(lineas), c["fondo"]
-    lh = px * 1.2
-    bh, gap = lh + 2 * pady, 5
-    tws = [d0.textlength(ln, font=f) / S for ln in lineas]
-    total = {"cajas": n * bh + (n - 1) * gap, "bloque": n * lh + 2 * pady}.get(modo, n * lh)
-    mx = px * 0.5 + 8                                    # margen para sombra, cursiva y bordes
-    ancho_blq = max(tws) + 2 * padx
-    capa = Image.new("RGBA", (int((ancho_blq + 2 * mx) * S), int((total + 2 * mx) * S)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(capa)
-    cx = capa.width / 2
-    bg = _hex(c["fondo_color"]) + (int(255 * max(0, min(100, c["fondo_alpha"])) / 100),)
-    tx = _hex(c["color"]) + (255,)
-    if modo == "bloque":
-        d.rounded_rectangle([cx - ancho_blq * S / 2, mx * S, cx + ancho_blq * S / 2, (mx + total) * S],
-                            radius=bh * 0.28 * S, fill=bg)
-    for i, ln in enumerate(lineas):
-        if modo == "cajas":
-            y0 = mx + i * (bh + gap)
-            ancho_b = tws[i] + 2 * padx
-            d.rounded_rectangle([cx - ancho_b * S / 2, y0 * S, cx + ancho_b * S / 2, (y0 + bh) * S], radius=bh * 0.28 * S, fill=bg)
-            cy = y0 + bh / 2
-        elif modo == "bloque":
-            cy = mx + pady + i * lh + lh / 2
-        else:
-            cy = mx + i * lh + lh / 2
-        _pintar_linea(capa, cx, (cy + px * 0.03) * S, ln, f, tx, neg_f, cur_f, px * S, bool(c["sombra"]) and modo == "ninguno")
-    # se reduce con alfa premultiplicada para que los bordes no queden con un halo oscuro
-    capa = capa.convert("RGBa").resize((capa.width // S, capa.height // S), Image.LANCZOS).convert("RGBA")
-    fondo.paste(capa, (int(c["x"] - capa.width / 2), int(c["y"] - capa.height / 2)), capa)
-
-
 def plantilla_ok(deporte=None) -> bool:
     return _fondo_plantilla(deporte)[1]
 
 
-def _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte=None, texto="", texto_cfg=None) -> bytes:
+def _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte=None) -> bytes:
     """Fondo de la plantilla + franja VS (la versión horizontal normal, 736 × 187) pegada en PLANTILLA_Y."""
     franja = Image.open(io.BytesIO(banner(a, b, etiqueta, subtitulo, formato="banner", hd=False, escudo=escudo,
                                           compacto=False))).convert("RGB")
     fondo, _ = _fondo_plantilla(deporte)
     _marca_plantilla(fondo)
-    _texto_plantilla(fondo, texto, texto_cfg)
     fondo.paste(franja, (0, PLANTILLA_Y))
     buf = io.BytesIO()
     fondo.save(buf, format="PNG", optimize=True)
@@ -995,7 +844,7 @@ def _firma(e: dict):
 
 
 def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None,
-           compacto=False, ancho=None, deporte=None, texto="", texto_cfg=None) -> bytes:
+           compacto=False, ancho=None, deporte=None) -> bytes:
     """PNG (bytes) del banner «A vs B». `deporte` ("nba", "futbol", "tenis") elige el fondo del formato «plantilla».
 
     a, b       sigla, nombre o diccionario (ver arriba). En el vertical, A va arriba y B abajo; en los demás, A a la izquierda.
@@ -1013,11 +862,11 @@ def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", 
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
     if formato == "plantilla":
         clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, la is not None, lb is not None, deporte,
-                 plantilla_ok(deporte), texto, tuple(sorted((texto_cfg or {}).items())))
+                 plantilla_ok(deporte))
         if clave not in _MEMO:
             if len(_MEMO) > 12:
                 _MEMO.clear()
-            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte, texto, texto_cfg)
+            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte)
         return _MEMO[clave]
     clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None,
              bool(compacto), ancho)
@@ -1159,76 +1008,13 @@ def pagina(escudo=None, key="bvs") -> None:
                              help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS, FINAL.")
     subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", sub_def, max_chars=30, key=sub_key,
                               help="Por ejemplo: NBA · 9:30 PM, LALIGA, ATP · ROLAND GARROS.")
-    texto, cfg_t = "", None
-    if formato == "plantilla":
-        kt = lambda n: f"{key}_tx_{n}"                       # noqa: E731  (claves de los controles del texto)
-        for n, v in (("tam", TEXTO_DEF["tam"]), ("color", TEXTO_DEF["color"]), ("fuente", TEXTO_DEF["fuente"]),
-                     ("neg", TEXTO_DEF["negrita"]), ("cur", TEXTO_DEF["cursiva"]), ("som", TEXTO_DEF["sombra"]),
-                     ("fondo", TEXTO_DEF["fondo"]), ("fcolor", TEXTO_DEF["fondo_color"]), ("falpha", TEXTO_DEF["fondo_alpha"]),
-                     ("x", TEXTO_DEF["x"]), ("y", TEXTO_DEF["y"])):
-            ss.setdefault(kt(n), v)
-        PW, PH = TAMANOS["plantilla"]
-
-        def _preset(nombre):
-            m = {"color": "color", "fondo": "fondo", "fondo_color": "fcolor", "fondo_alpha": "falpha", "sombra": "som"}
-            for k, v in PRESETS_TEXTO[nombre].items():
-                ss[kt(m[k])] = v
-
-        def _mover(dx, dy):
-            ss[kt("x")] = max(0, min(PW, ss[kt("x")] + dx))
-            ss[kt("y")] = max(0, min(PH, ss[kt("y")] + dy))
-
-        def _ir(x=None, y=None):
-            if x is not None:
-                ss[kt("x")] = x
-            if y is not None:
-                ss[kt("y")] = y
-
-        texto = st.text_area("Texto sobre la imagen (vacío = sin texto)", "", max_chars=200, height=90, key=f"{key}_txt",
-                             placeholder="Por ejemplo: Hoy se juega el clásico 🔥\nEscribe en varias líneas si quieres.",
-                             help="Aparece sobre la imagen. Abajo puedes cambiar su tamaño, letras, fondo y posición.")
-        if texto.strip():
-            st.caption("Estilos rápidos")
-            for col, nombre in zip(st.columns(len(PRESETS_TEXTO)), PRESETS_TEXTO):
-                col.button(NOMBRES_PRESET[nombre], on_click=_preset, args=(nombre,), key=f"{key}_pre_{nombre}",
-                           use_container_width=True)
-            with st.expander("🎨 Personalizar el texto", expanded=True):
-                e1, e2, e3 = st.columns(3)
-                e1.slider("Tamaño", 16, 140, key=kt("tam"))
-                e2.selectbox("Tipo de letra", list(FUENTES_TEXTO), format_func=FUENTES_TEXTO.get, key=kt("fuente"))
-                e3.color_picker("Color de las letras", key=kt("color"))
-                s1, s2, s3 = st.columns(3)
-                s1.toggle("**Negrita**", key=kt("neg"))
-                s2.toggle("*Cursiva*", key=kt("cur"))
-                if ss[kt("fondo")] == "ninguno":
-                    s3.toggle("Sombra", key=kt("som"))
-                st.radio("Fondo del texto", list(FONDOS_TEXTO), format_func=FONDOS_TEXTO.get, horizontal=True, key=kt("fondo"))
-                if ss[kt("fondo")] != "ninguno":
-                    f1, f2 = st.columns([1, 2])
-                    f1.color_picker("Color del fondo", key=kt("fcolor"))
-                    f2.slider("Opacidad del fondo (%)", 0, 100, key=kt("falpha"))
-                st.markdown("**Posición** (centro del texto sobre la imagen)")
-                p1, p2 = st.columns(2)
-                p1.slider("Horizontal (← →)", 0, PW, step=2, key=kt("x"))
-                p2.slider("Vertical (↑ ↓)", 0, PH, step=2, key=kt("y"))
-                for col, (lbl, dx, dy) in zip(st.columns(4), (("◀ 10 px", -10, 0), ("▶ 10 px", 10, 0), ("▲ 10 px", 0, -10), ("▼ 10 px", 0, 10))):
-                    col.button(lbl, on_click=_mover, args=(dx, dy), key=f"{key}_mv_{lbl}", use_container_width=True)
-                q = st.columns(4)
-                q[0].button("↔ Centrar", on_click=_ir, kwargs=dict(x=PW // 2), key=f"{key}_ctr_x", use_container_width=True,
-                            help="Centra el texto de lado a lado.")
-                for col, (k, (lbl, yy)) in zip(q[1:], POS_TEXTO.items()):
-                    col.button(lbl, on_click=_ir, kwargs=dict(y=yy), key=f"{key}_pos_{k}", use_container_width=True)
-            cfg_t = dict(tam=ss[kt("tam")], color=ss[kt("color")], fuente=ss[kt("fuente")], negrita=ss[kt("neg")],
-                         cursiva=ss[kt("cur")], sombra=ss[kt("som")], fondo=ss[kt("fondo")], fondo_color=ss[kt("fcolor")],
-                         fondo_alpha=ss[kt("falpha")], x=ss[kt("x")], y=ss[kt("y")])
     if a_id == b_id:
         st.warning("Elige dos equipos distintos.")
         return
 
     with st.spinner("Generando la imagen…"):
         dep = "tenis" if tenis else ("futbol" if futbol else "nba")
-        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo, deporte=dep,
-                     texto=texto, texto_cfg=cfg_t)
+        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo, deporte=dep)
         oka, okb = logos_ok(a, b, None if futbol else escudo)
     if not (oka and okb):
         nom = (lambda e: e["nombre"]) if futbol else (lambda e: e["sigla"])
