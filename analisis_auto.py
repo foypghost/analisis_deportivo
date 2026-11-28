@@ -321,8 +321,19 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
     fv = fl = None
     nv, nl = _corto(vis), _corto(loc)
     Lv, Ll = f"Los {nv}", f"Los {nl}"
-    cortos["_gancho"] = elige(f"{nv} vs {nl}: mira esto antes del partido", f"{nv} contra {nl}: los números hablan",
-                              f"Ojo con {nv} y {nl} esta noche", f"{nv} vs {nl}: lo que casi nadie mira")
+    # el gancho gira en torno a TU jugada: es la pregunta que hace que la gente se quede hasta el final
+    ph = next((p for p in picks if p.get("mercado") == "Handicap" and _num(p.get("linea")) is not None
+               and _equipo_de(p.get("seleccion", ""), vis, loc)), None)
+    pick_nm = None
+    if ph:
+        lado_ph = _equipo_de(ph["seleccion"], vis, loc)
+        pick_nm = nv if lado_ph == "v" else nl
+        lin_ph = f"{pick_nm} {_num(ph['linea']):+g}"
+        cortos["_gancho"] = elige(f"{lin_ph}: ¿sale o no sale?", f"{lin_ph} esta noche: mira esto antes",
+                                  f"Ojo con {lin_ph}: te cuento por qué")
+    else:
+        cortos["_gancho"] = elige(f"{nv} vs {nl}: mira esto antes del partido", f"{nv} contra {nl}: los números hablan",
+                                  f"Ojo con {nv} y {nl} esta noche")
     if t is not None and len(t):
         fv, fl = forma(t, vis["id"], hoy), forma(t, loc["id"], hoy)
     if fv is None or fl is None:
@@ -349,8 +360,11 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
         else:
             corto = f"{am} llegan {_tono(fm[k], n_(fm))}: {txt_tr(fm)}. {ap} vienen con {fp[k]}."
         cortos["forma"] = "Forma: " + corto
-        cortos["_v_forma"] = "Forma: " + elige(f"{_sn(am)} {fm[k]} de {n_(fm)}. {_sn(ap)} {fp[k]} de {n_(fp)}.",
-                                               f"{_sn(am)} gana {fm[k]} de {n_(fm)}; {_sn(ap)}, {fp[k]}.")
+        racha = f", con racha de {fm['racha']}" if fm["racha"] >= 3 and fm["racha_gana"] else ""
+        cola_f = f" {_sn(ap)} no levanta." if fp[k] / max(n_(fp), 1) <= 0.4 else ""
+        cortos["_v_forma"] = "Forma: " + elige(
+            f"{_sn(am)} llega {fm[k]}-{n_(fm) - fm[k]}{racha}. {_sn(ap)}, {fp[k]}-{n_(fp) - fp[k]}.{cola_f}",
+            f"{_sn(am)} viene {fm[k]}-{n_(fm) - fm[k]}{racha}; {_sn(ap)}, {fp[k]}-{n_(fp) - fp[k]}.{cola_f}")
 
         for e, f, art in ((vis, fv, Lv), (loc, fl, Ll)):
             g, nn = (f["g10"], f["n10"]) if f["n10"] >= 5 else (f["g"], f["n"])
@@ -398,10 +412,10 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                 cortos["descanso"] = "Descanso: " + elige(f"{cans} {frase}, y eso pesa. {descanso}.",
                                                           f"Ojo: {_min(cans)} {frase}. {descanso}.")
             if pv_ and pl_:
-                cortos["_v_descanso"] = "Descanso: Los dos llegan cansados."
+                cortos["_v_descanso"] = "Descanso: Los dos vienen de jugar anoche: nadie llega fresco."
             else:
-                cortos["_v_descanso"] = "Descanso: " + (f"{_sn(cans)} juegan segunda noche seguida." if "segunda" in frase
-                                                       else f"{_sn(cans)}: 3 partidos en 4 noches.")
+                cortos["_v_descanso"] = "Descanso: " + (f"{_sn(cans)} juega anoche y hoy: piernas cargadas." if "segunda" in frase
+                                                       else f"{_sn(cans)}: tercer partido en cuatro noches. Se nota.")
             pts.append(cortos["descanso"])
         elif abs(dv - dl) >= 2:
             fres, d1, otro, d2 = (Lv, dv, Ll, dl) if dv > dl else (Ll, dl, Lv, dv)
@@ -468,11 +482,19 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
         else:
             cortos["bajas"] = "Bajas: " + frases_baja[0] + "."
         def _bv(n_, a_, f_, p_):
-            return f"{n_} sin {a_}" + (f": -{_n(p_)} pts" if (f_ and p_) else "" if f_ else " (duda)")
+            if f_ and p_:
+                return elige(f"Sin {a_}, {n_} pierde {_n(p_)} puntos por noche.", f"{a_} fuera: {n_} pierde {_n(p_)} puntos.")
+            if f_:
+                return f"{n_} sin {a_}."
+            return f"{a_} es duda en {n_}."
         if len(partes_corto) == 2:
-            cortos["_v_bajas"] = "Bajas: " + f"{_bv(*partes_corto[0])}. {_bv(*partes_corto[1])}."
+            cortos["_v_bajas"] = "Bajas: " + f"Bajas en los dos lados: {partes_corto[0][0]} sin {partes_corto[0][1]}, {partes_corto[1][0]} sin {partes_corto[1][1]}."
         else:
-            cortos["_v_bajas"] = "Bajas: " + _bv(*partes_corto[0]) + "."
+            n0, a0, f0, p0 = partes_corto[0]
+            cola_b = ""
+            if pick_nm and f0:
+                cola_b = " Ojo con eso." if n0 == pick_nm else f" Respira {pick_nm}."
+            cortos["_v_bajas"] = "Bajas: " + _bv(n0, a0, f0, p0) + cola_b
     elif les is not None and js and not any(resumen_bajas(v)[0] for v in js.values()):
         cortos["bajas"] = "Bajas: sin bajas de peso, los dos equipos llegan completos."
         cortos["_v_bajas"] = "Bajas: Sin bajas: los dos llegan completos."
@@ -558,9 +580,18 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     cola = f"faltan {_pts(colchon)}"
                 corto_h = f"{linea_h} {_veredicto(colchon)}: {esp}, {cola}."
                 cortos["handicap"] = "Handicap: " + corto_h
-                cortos["_v_handicap"] = "Handicap: " + (f"{linea_h}: te sobran {_n(max(1, round(colchon)))} puntos." if colchon >= 1 else
-                                                        f"{linea_h}: margen justo." if colchon > -1 else
-                                                        f"{linea_h}: ojo, faltan {_n(round(-colchon))} puntos.")
+                half = val != int(val)
+                if val > 0:
+                    umbral = f"cubren aunque pierdan por {int(val)}" if half else f"cubren si pierden por menos de {int(val)}"
+                elif val < 0:
+                    umbral = f"necesitan ganar por {int(abs(val)) + 1}" if half else f"necesitan ganar por más de {int(abs(val))}"
+                else:
+                    umbral = "solo necesitan ganar"
+                esp_v = (f"ganando por {_n(abs(marg_eq))}" if marg_eq >= 0.5 else f"perdiendo por {_n(abs(marg_eq))}" if marg_eq <= -0.5
+                         else "en un partido cerrado")
+                cola_h = ("Sobra margen." if colchon >= 3 else "Hay margen." if colchon >= 1 else "Va justa." if colchon > -1
+                          else "Ojo: cuesta arriba.")
+                cortos["_v_handicap"] = f"Handicap: {linea_h}: {umbral}. Los vemos {esp_v}. {cola_h}"
                 pts.append("Handicap: " + corto_h[:-1] + f". Lo cubrió en {cubre} de sus últimos {len(f_eq['mar10'])} partidos.")
                 lecturas.append(("el handicap", colchon))
             elif m == "Total" and val is not None:
@@ -579,9 +610,10 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     cola = f"faltan {_pts(ventaja)}"
                 corto_t = f"{lado} de {lt:g} {_veredicto(ventaja)}: {prom}, {cola}."
                 cortos["total"] = "Total: " + corto_t
-                cortos["_v_total"] = "Total: " + (f"{lado} de {lt:g}: da {_n(pr['total'])}, sobran {_n(max(1, round(ventaja)))}." if ventaja >= 1 else
-                                                  f"{lado} de {lt:g}: da {_n(pr['total'])}, muy justo." if ventaja > -1 else
-                                                  f"{lado} de {lt:g}: da {_n(pr['total'])}, ojo.")
+                sup, tot_n = sum(ov), sum(ns)
+                dato = (f"Solo se pasó en {sup} de {tot_n} partidos." if (not over and tot_n and sup / tot_n < 0.4) else
+                        f"Se pasó en {sup} de {tot_n} partidos." if tot_n else "")
+                cortos["_v_total"] = f"Total: {lado} de {lt:g}: el cálculo da {_n(pr['total'])}. {dato}".strip()
                 pts.append("Total: " + corto_t[:-1] + f". Esa línea se pasó en {ov[0]} de {ns[0]} partidos de los {nv} y en {ov[1]} de {ns[1]} de los {nl}.")
                 lecturas.append(("el total", ventaja))
             elif m == "Moneyline":
@@ -599,6 +631,15 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
             sol = [n for n, v in lecturas if v >= 3]
             jus = [n for n, v in lecturas if -1 < v < 3]
             mal = [n for n, v in lecturas if v <= -1]
+            nm_ = lambda lst: " y ".join(x.replace("el ", "") for x in lst)
+            if mal:
+                cortos["_cierre"] = (f"Mi lectura: cuidado, {' y '.join(mal)} {'va' if len(mal) == 1 else 'van'} contra los números. ¿Tú qué ves?")
+            elif len(sol) == len(lecturas):
+                cortos["_cierre"] = elige("Mi lectura: los datos la respaldan. ¿Tú qué ves?", "Mi lectura: tiene respaldo. ¿La ves igual?")
+            elif sol:
+                cortos["_cierre"] = f"Mi lectura: {nm_(sol)} sólido, {nm_(jus)} más justo. ¿Tú qué ves?"
+            else:
+                cortos["_cierre"] = "Mi lectura: posible, pero con poco margen. ¿Tú qué ves?"
             if mal:
                 res = f"cuidado, {' y '.join(mal)} {'va' if len(mal) == 1 else 'van'} en contra de los números."
                 avisos.append("Alguna jugada queda en contra de la proyección: revisa o quita ese punto antes de publicar.")
@@ -625,10 +666,10 @@ def elegir_cortos(cortos: dict, n: int = 4) -> list[str]:
     return [cortos[k] for k in orden_video if k in elegidos]
 
 
-def elegir_virales(cortos: dict, n: int = 4) -> list[str]:
+def elegir_virales(cortos: dict, n: int = 5) -> list[str]:
     """Versión TikTok: líneas de unas 6 a 9 palabras. Prioridad: bajas, tus jugadas, forma, cansancio."""
-    prioridad = ["_v_bajas", "_v_handicap", "_v_total", "_v_moneyline", "_v_forma", "_v_descanso"]
-    orden_video = ["_v_bajas", "_v_forma", "_v_descanso", "_v_handicap", "_v_moneyline", "_v_total"]
+    prioridad = ["_v_handicap", "_v_bajas", "_v_total", "_v_moneyline", "_v_forma", "_v_descanso"]
+    orden_video = ["_v_bajas", "_v_forma", "_v_handicap", "_v_moneyline", "_v_total", "_v_descanso"]
     elegidos = [k for k in prioridad if cortos.get(k)][:n]
     return [cortos[k] for k in orden_video if k in elegidos]
 
@@ -678,4 +719,4 @@ def generar(vis: dict, loc: dict, picks: list[dict], fecha=None) -> dict:
                   "Confirma las bajas antes de publicar.")
     return {"texto": "\n".join(pts[:12]), "texto_corto": "\n".join(elegir_cortos(cortos)),
             "texto_claves": "\n".join(elegir_claves(cortos)), "texto_viral": "\n".join(elegir_virales(cortos)),
-            "gancho": cortos.get("_gancho"), "jugadores": cortos.get("_jug", []), "proyeccion": cortos.get("_proy"), "avisos": avisos}
+            "gancho": cortos.get("_gancho"), "cierre": cortos.get("_cierre"), "jugadores": cortos.get("_jug", []), "proyeccion": cortos.get("_proy"), "avisos": avisos}

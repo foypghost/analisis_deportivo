@@ -61,6 +61,7 @@ class _CtxP(V._Ctx):
         self.jugador = d.get("jugador") or None
         self.jugadores = [j for j in (d.get("jugadores") or []) if j and j.get("nombre")]
         self.gancho = (d.get("gancho") or "").strip()
+        self.cierre = (d.get("cierre") or "").strip()
         self._fotos = {}
         self.fondo_luz = ImageEnhance.Brightness(self.fondo).enhance(1.45)
 
@@ -796,7 +797,9 @@ def _armar(c, narrar):
                              narr, cap, sfx, [tc + 1.0] if c.cuota_total else [])
     # cierre
     cap = f"¿{nv} o {nl}? Comenta." if c.vis and c.loc else "¿Y tú qué opinas? Escríbelo en los comentarios."
-    obl["cta"] = _EscP("cta", 2.6, _s_cta, cap, cap, [(0, "whoosh"), (0.1, "hit"), (0.15, "crowd"), (0.5, "pop")], [0.1])
+    if c.cierre:
+        cap = c.cierre
+    obl["cta"] = _EscP("cta", 2.6, _s_cta, _voz_texto(cap), cap, [(0, "whoosh"), (0.1, "hit"), (0.15, "crowd"), (0.5, "pop")], [0.1])
 
     # opcionales, por prioridad
     if p:
@@ -846,8 +849,14 @@ def _armar(c, narrar):
     def est(e):
         return _dur_est(e.base, e.narr, e.caption, narrar)
 
-    prio = {"fav": 0, "baja0": 1, "duelo": 2, "clave0": 3, "baja1": 4, "marc": 5, "jug": 6}
-    opc.sort(key=lambda kv: prio.get(kv[0], 10 + int(re.sub(r"\D", "", kv[0]) or 0)))
+    def _prio(kv):
+        k, e = kv
+        if k.startswith("clave"):                    # tus jugadas (handicap, total) son lo que más importa: van antes que la forma
+            n = V._norm((e.data or {}).get("titulo", ""))
+            base = 2.0 if any(x in n for x in ("handicap", "total", "moneyline")) else 3.5 if "forma" in n else 3.7
+            return base + 0.01 * int(re.sub(r"\D", "", k) or 0)
+        return {"fav": 0, "baja0": 1, "duelo": 3, "baja1": 6, "marc": 7, "jug": 8}.get(k, 9)
+    opc.sort(key=_prio)
 
     total = sum(est(e) for e in obl.values())
     elegidas = []

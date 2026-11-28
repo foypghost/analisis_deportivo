@@ -1215,6 +1215,7 @@ def render():
                 else:
                     st.session_state["vid_expl"] = r["texto_claves"] if estilo == "dinamico" else r["texto_corto"]
                 st.session_state["vid_gancho"] = r.get("gancho") or ""
+                st.session_state["vid_cierre"] = r.get("cierre") or ""
                 st.session_state["vid_jug_auto"] = r.get("jugadores") or []
                 if r.get("proyeccion"):
                     pr_ = r["proyeccion"]
@@ -1241,12 +1242,14 @@ def render():
     st.caption("Cada línea se vuelve un punto que aparece en pantalla. Si escribes un párrafo, se parte por oraciones.")
 
     # ---- gancho y jugadores que salen en el video
-    gancho = ""
+    gancho = cierre = ""
     jugadores = []
     with st.expander("👤 Jugadores y gancho de la portada", expanded=False):
         gancho = st.text_input("Frase de gancho (portada)", key="vid_gancho",
                                placeholder="Ej.: Celtics contra Hawks: los números hablan",
                                help="Es lo primero que se ve y se oye. Vacío = «Esta noche, X contra Y».")
+        cierre = st.text_input("Frase de cierre", key="vid_cierre", placeholder="Ej.: Mi lectura: tiene respaldo. ¿Tú qué ves?",
+                               help="Lo último que se dice. Vacío = «¿X o Y? Comenta.».")
         auto = st.session_state.get("vid_jug_auto") or []
         if not auto:
             st.caption("Pulsa 🧠 Analizar el partido: se añaden solas la figura de cada equipo y las bajas clave, con su foto.")
@@ -1278,7 +1281,7 @@ def render():
 
     proyeccion = {"pts_v": pts_v, "pts_l": pts_l, "prob_l": prob_l or None} if pts_v > 0 and pts_l > 0 else None
     datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "cine": cine, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
-             "confianza": confianza, "firma": firma, "jugadores": jugadores, "gancho": gancho, "viral": viral,
+             "confianza": confianza, "firma": firma, "jugadores": jugadores, "gancho": gancho, "cierre": cierre, "viral": viral,
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
 
