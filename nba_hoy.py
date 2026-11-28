@@ -684,7 +684,13 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t .lg-gk{font-size:.58rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
 .pr-t .lg-gv{font-size:1.02rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pr-t .lg-res.lg-ok .lg-gv{color:#047857}.pr-t .lg-res.lg-no .lg-gv{color:#b91c1c}
-.pr-t .lg-gc{font-size:.68rem;color:#94a3b8}
+.pr-t.lg-ok,.pr-t.lg-no{position:relative}
+.pr-t .lg-cu{position:absolute;top:10px;right:10px;display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:4px 9px 5px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#4338ca);color:#fff;line-height:1;box-shadow:0 6px 12px -6px rgba(67,56,202,.7)}
+.pr-t .lg-cuk{font-size:.5rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.pr-t .lg-cuv{font-size:.86rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t em .lg-cu.sm{position:static;flex-direction:row;align-items:baseline;gap:5px;padding:3px 9px;border-radius:99px;box-shadow:none}
+.pr-t em .lg-cu.sm .lg-cuv{font-size:.74rem}
+.pr-t em .lg-hzf{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 .pr-t em .lg-hz{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:7px;line-height:1.3;word-spacing:0;letter-spacing:0}
 .pr-t em .lg-hzt{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.68rem;font-weight:800;white-space:nowrap}
 .pr-t em .lg-hz.lg-ok .lg-hzt{background:#d1fae5;color:#047857}
@@ -5353,18 +5359,20 @@ def _marcar_resultados(html, r) -> str:
                 return m.group(0)
             ok, badge, nota = res if res else (ok_guardado, None, None)
             c = "lg-ok" if ok else "lg-no"
-            caja = ""
+            caja, chip = "", ""
+            mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if apuesta else None
+            if mc:       # la cuota va en una ficha propia, arriba a la derecha, sin tocar los textos
+                chip = f'<span class="lg-cu"><span class="lg-cuk">Cuota</span><span class="lg-cuv">{float(mc.group(1)):.2f}</span></span>'
             if badge:
                 gan = ""
-                mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if apuesta else None
                 if mc:       # pick real con cuota: cuenta para la ganancia del partido
                     cu = float(mc.group(1))
                     apuestas.append((ok, cu))
                     gan = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
-                           f'<span class="lg-gv">{u((cu - 1) if ok else -1.0)}</span><span class="lg-gc">cuota {cu:g}</span></span>')
+                           f'<span class="lg-gv">{u((cu - 1) if ok else -1.0)}</span></span>')
                 caja = (f'<span class="lg-res {c}"><span class="lg-badge">{"✓" if ok else "✕"} {_e(badge)}</span>'
                         f'<span class="lg-note">{_e(nota)}</span>{gan}</span>')
-            return f'<div class="pr-t{m.group(2)} {c}">{m.group(3)}{caja}</div>'
+            return f'<div class="pr-t{m.group(2)} {c}">{chip}{m.group(3)}{caja}</div>'
         return pat.sub(rep, html, count=1)
 
     html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"), True)
@@ -5392,7 +5400,8 @@ def _marcar_resultados(html, r) -> str:
                 apuestas.append((ok, cu))
                 pill = (f'<span class="lg-hz {"lg-ok" if ok else "lg-no"}"><span class="lg-hzt">{"✓" if ok else "✕"} '
                         f'Hizo {m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span>'
-                        f'<span class="lg-hzg">{u((cu - 1) if ok else -1.0)}<span class="lg-hzc">cuota {cu:.2f}</span></span></span>')
+                        f'<span class="lg-hzf"><span class="lg-hzg">{u((cu - 1) if ok else -1.0)}</span>'
+                        f'<span class="lg-cu sm"><span class="lg-cuk">Cuota</span><span class="lg-cuv">{cu:.2f}</span></span></span></span>')
                 cls = f' {"lg-ok" if ok else "lg-no"}'
             parte = parte.replace('</span><span class="mj-p', pill + '</span><span class="mj-p', 1)
             out += f'<span class="mj-f{cls}"' + parte
