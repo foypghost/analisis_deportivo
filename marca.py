@@ -1,4 +1,4 @@
-"""Marca y panel lateral de ScoreLine (v2).
+"""Marca y panel lateral de ScoreLine (v3, oscuro).
 
   marca.sidebar()      tarjeta de marca (logo + nombre) y rótulo «Navegación», arriba del menú lateral.
   marca.navegacion()   menú: una fila por sección y, bajo la activa, sus subsecciones en forma de árbol.
@@ -35,6 +35,13 @@ _MARCA = (
     '<div class="sl-sec">Navegación</div>'
 )
 
+# Texto de los controles que Streamlit pinta con su color por defecto (oscuro): se aclara en el panel y se restaura dentro del cuerpo del expander.
+_TXT_SEL = ('[data-testid="stWidgetLabel"] :is(p, span, label)', '[data-testid="stCheckbox"] :is(p, span, label)', '[data-testid="stToggle"] :is(p, span, label)',
+            '[data-testid="stSliderThumbValue"]', '[data-testid="stTickBarMin"]', '[data-testid="stTickBarMax"]',
+            '[data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] :is(p, li, strong, em)')
+_TXT = ", ".join(f"[data-testid=\"stSidebar\"] {s}" for s in _TXT_SEL)
+_TXT_CUERPO = ", ".join(f'[data-testid="stSidebar"] [data-testid="stExpander"] {s}' for s in _TXT_SEL)
+
 # Selectores reutilizados (se sustituyen en _CSS): botones de sección y de subsección.
 _OFF = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"])'          # sección inactiva (m = tiene submenú)
 _ON = ':is([class*="st-key-navon_"], [class*="st-key-navmon_"])'             # sección activa
@@ -42,59 +49,64 @@ _SEC = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"], [class*="st-k
 _SUB = ':is([class*="st-key-suboff_"], [class*="st-key-subon_"])'
 
 _CSS = """<style>
-/* ===== ScoreLine · panel lateral v2 (va al final: gana a diseno.py, estilos.py, efectos.py y pulido.py) ===== */
+/* ===== ScoreLine · panel lateral v3 · oscuro (va al final: gana a diseno.py, estilos.py, efectos.py y pulido.py) ===== */
 [data-testid="stSidebar"] {
-  --sl-ac: var(--pl-sport, #4F46E5); --sl-ink: #0F172A; --sl-txt: #3A4361; --sl-suave: #6B7590; --sl-linea: #E3E7F3; --sl-riel: #D9DEEC;
-  --sl-soft: #EEF0FF; --sl-anillo: rgba(79,70,229,.26); --sl-glow: rgba(79,70,229,.14); --sl-glow2: rgba(79,70,229,.42); --sl-hover: rgba(15,23,42,.055);
+  --sl-ac: var(--pl-sport, #4F46E5); --sl-ac-claro: var(--sl-ac);
+  --sl-txt: #D3D8FA; --sl-txt2: #A9AFE0; --sl-suave: #8A90C6; --sl-linea: rgba(255,255,255,.12); --sl-riel: rgba(255,255,255,.17);
+  --sl-sel: rgba(79,70,229,.26); --sl-anillo: rgba(129,120,255,.5); --sl-glow: rgba(79,70,229,.22); --sl-glow2: rgba(79,70,229,.46); --sl-hover: rgba(255,255,255,.07);
 }
 @supports (color: color-mix(in srgb, red, blue)) {
   [data-testid="stSidebar"] {
-    --sl-soft: color-mix(in srgb, var(--sl-ac) 10%, #fff); --sl-anillo: color-mix(in srgb, var(--sl-ac) 28%, transparent);
-    --sl-glow: color-mix(in srgb, var(--sl-ac) 15%, transparent); --sl-glow2: color-mix(in srgb, var(--sl-ac) 44%, transparent);
+    --sl-sel: color-mix(in srgb, var(--sl-ac) 24%, transparent); --sl-anillo: color-mix(in srgb, var(--sl-ac) 52%, transparent);
+    --sl-glow: color-mix(in srgb, var(--sl-ac) 20%, transparent); --sl-glow2: color-mix(in srgb, var(--sl-ac) 46%, transparent);
+    --sl-ac-claro: color-mix(in srgb, var(--sl-ac) 66%, #fff);
   }
 }
 
-/* ---------- Panel: fondo claro con un resplandor del color del deporte ---------- */
+/* ---------- Panel: azul noche con resplandores del color del deporte ---------- */
 section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
-  background: radial-gradient(380px 240px at 0% -4%, var(--sl-glow), transparent 70%), linear-gradient(180deg, #FFFFFF 0%, #F7F8FD 60%, #EFF1FA 100%) !important;
-  border-right: 1px solid var(--sl-linea) !important; box-shadow: 10px 0 32px -24px rgba(30,20,90,.35) !important; backdrop-filter: none !important; }
+  background: radial-gradient(360px 260px at 100% 0%, var(--sl-glow), transparent 70%), radial-gradient(320px 240px at 0% 100%, var(--sl-glow), transparent 72%),
+    linear-gradient(180deg, #14103F 0%, #0E0B33 55%, #080621 100%) !important;
+  border-right: 1px solid rgba(255,255,255,.08) !important; box-shadow: 10px 0 36px -20px rgba(8,6,33,.7) !important; backdrop-filter: none !important; color-scheme: dark; }
+[data-testid="stSidebar"] ::selection { background: var(--sl-anillo); color: #fff; }
 
 /* Sin hueco arriba: el botón de colapsar flota sobre la esquina de la tarjeta y ya no reserva altura */
 [data-testid="stSidebar"] [data-testid="stSidebarHeader"] { position: absolute !important; top: 1.05rem !important; right: 1.1rem !important; z-index: 20 !important;
   height: auto !important; min-height: 0 !important; width: auto !important; padding: 0 !important; margin: 0 !important; background: transparent !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { width: 1.8rem !important; height: 1.8rem !important; min-height: 0 !important; border-radius: 9px !important;
-  background: rgba(255,255,255,.92) !important; color: #1B1560 !important; box-shadow: 0 2px 8px rgba(10,8,40,.25) !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: #fff !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button { width: 1.8rem !important; height: 1.8rem !important; min-height: 0 !important; border: 0 !important; border-radius: 9px !important;
+  background: rgba(255,255,255,.94) !important; color: #1B1560 !important; box-shadow: 0 2px 8px rgba(5,4,25,.45) !important; transition: transform .15s ease, background .15s ease !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover { background: #fff !important; transform: scale(1.06) !important; }
 [data-testid="stSidebar"] [data-testid="stSidebarHeader"] :is(svg, button *) { color: #1B1560 !important; fill: currentColor; }
 
 /* Desplazamiento propio: barra fina y desvanecido abajo (se nota que hay más menú) */
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding-top: 0 !important; height: 100% !important; max-height: 100vh !important; overflow-x: hidden !important; overflow-y: auto !important;
-  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #C9CFE6 transparent;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent;
   -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
 [data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar { width: 6px; }
-[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb { background: #CBD1E8; border-radius: 6px; }
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 6px; }
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.32); }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { height: auto !important; max-height: none !important; overflow: visible !important; padding-top: .8rem !important; padding-bottom: 4.5rem !important; }
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div:first-child, [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] { padding-top: 0 !important; margin-top: 0 !important; }
 
 /* ---------- Tarjeta de marca ---------- */
 @keyframes sl-brillo { 0%, 62% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(430%) skewX(-18deg); } }
 @keyframes sl-baja { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-.sl-brand { position: relative; display: flex; align-items: center; gap: .8rem; margin: 0 0 1.1rem; padding: .8rem 2.8rem .85rem .85rem; border-radius: 18px; overflow: hidden; isolation: isolate;
-  background: radial-gradient(170px 96px at 100% 0, var(--sl-glow2), transparent 72%), linear-gradient(135deg, #251D76 0%, #15104A 56%, #0C0A2D 100%);
-  box-shadow: 0 14px 28px -16px rgba(20,12,80,.7), inset 0 0 0 1px rgba(255,255,255,.10); }
+.sl-brand { position: relative; display: flex; align-items: center; gap: .8rem; margin: 0 0 1.15rem; padding: .8rem 2.8rem .85rem .85rem; border-radius: 18px; overflow: hidden; isolation: isolate;
+  background: radial-gradient(170px 96px at 100% 0, var(--sl-glow2), transparent 72%), linear-gradient(135deg, #2B2290 0%, #18125A 56%, #0E0B36 100%);
+  box-shadow: 0 14px 30px -16px rgba(0,0,0,.8), inset 0 0 0 1px rgba(255,255,255,.14), inset 0 1px 0 rgba(255,255,255,.12); }
 .sl-brand::before { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--sl-ac), transparent); }
 .sl-brand::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 36%; pointer-events: none; z-index: 1;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,.15), transparent); transform: translateX(-140%) skewX(-18deg); animation: sl-brillo 7s ease-in-out 1.2s infinite; }
 .sl-mark { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px;
-  background: linear-gradient(145deg, #5547D8, #1B1560); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.3), 0 6px 14px -6px rgba(0,0,0,.55); }
+  background: linear-gradient(145deg, #5547D8, #1B1560); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.3), 0 6px 14px -6px rgba(0,0,0,.6); }
 .sl-mark svg { width: 27px; height: 27px; display: block; }
 .sl-word { min-width: 0; }
 .sl-word b { display: block; font: 800 italic 1.5rem/1 'Plus Jakarta Sans', 'Inter', 'Segoe UI', Arial, sans-serif; letter-spacing: -.04em;
   background: linear-gradient(90deg, #fff 0%, #D9D0FF 62%, #F7B8FF 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .sl-word small { display: block; margin-top: .4rem; font: 600 .58rem/1 'Inter', 'Segoe UI', Arial, sans-serif; letter-spacing: .2em; color: #ABA5E8; white-space: nowrap; }
 
-.sl-sec { margin: 0 .35rem .5rem; display: flex; align-items: center; gap: .6rem; font-size: .64rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #8A93AB; }
-.sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #DDE2F0, transparent); }
+.sl-sec { margin: 0 .35rem .5rem; display: flex; align-items: center; gap: .6rem; font-size: .64rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--sl-suave); }
+.sl-sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.16), transparent); }
 
 /* ---------- Secciones ---------- */
 .st-key-nav_root, .st-key-nav_root > [data-testid="stVerticalBlock"] { gap: 2px !important; }
@@ -111,21 +123,21 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 
 [data-testid="stSidebar"] __OFF__ button p { font-weight: 600 !important; color: var(--sl-txt) !important; }
 [data-testid="stSidebar"] __OFF__ button:hover { background-color: var(--sl-hover) !important; }
-[data-testid="stSidebar"] __OFF__ button:hover p { color: var(--sl-ink) !important; }
+[data-testid="stSidebar"] __OFF__ button:hover p { color: #fff !important; }
 
-/* Sección activa: fondo con el tono del deporte, aro fino y marca lateral */
-[data-testid="stSidebar"] __ON__ button { background-color: var(--sl-soft) !important; box-shadow: inset 0 0 0 1px var(--sl-anillo) !important; }
-[data-testid="stSidebar"] __ON__ button p { font-weight: 700 !important; color: var(--sl-ink) !important; }
-[data-testid="stSidebar"] __ON__ button::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac); }
+/* Sección activa: tono del deporte sobre el azul noche, aro fino y marca lateral */
+[data-testid="stSidebar"] __ON__ button { background-color: var(--sl-sel) !important; box-shadow: inset 0 0 0 1px var(--sl-anillo), 0 10px 22px -14px var(--sl-glow2) !important; }
+[data-testid="stSidebar"] __ON__ button p { font-weight: 700 !important; color: #fff !important; }
+[data-testid="stSidebar"] __ON__ button::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac-claro); box-shadow: 0 0 10px var(--sl-ac); }
 
 /* Flechas dibujadas con CSS: ⌄ abierta (activa) y › cerrada (con submenú) */
 [data-testid="stSidebar"] :is([class*="st-key-navmon_"], [class*="st-key-navoffm_"]) button::after {
   content: "" !important; display: block !important; position: absolute !important; left: auto !important; top: 50% !important; right: 17px !important; bottom: auto !important;
   width: 7px !important; height: 7px !important; margin: 0 !important; background: none !important; animation: none !important; border: solid var(--sl-suave) !important; border-width: 0 2px 2px 0 !important; }
-[data-testid="stSidebar"] [class*="st-key-navoffm_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; opacity: .55; }
-[data-testid="stSidebar"] [class*="st-key-navoffm_"] button:hover::after { opacity: 1; }
-[data-testid="stSidebar"] [class*="st-key-navmon_"] button::after { transform: translateY(-75%) rotate(45deg) !important; border-color: var(--sl-ac) !important; opacity: 1; }
-[data-testid="stSidebar"] :is(__SEC__, __SUB__) button:focus-visible { outline: 2px solid var(--sl-ac) !important; outline-offset: 1px; }
+[data-testid="stSidebar"] [class*="st-key-navoffm_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; opacity: .7; }
+[data-testid="stSidebar"] [class*="st-key-navoffm_"] button:hover::after { opacity: 1; border-color: #fff !important; }
+[data-testid="stSidebar"] [class*="st-key-navmon_"] button::after { transform: translateY(-75%) rotate(45deg) !important; border-color: var(--sl-ac-claro) !important; opacity: 1; }
+[data-testid="stSidebar"] :is(__SEC__, __SUB__) button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
 
 /* ---------- Subsecciones: árbol con riel y ramas ---------- */
 [class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 1px !important; }
@@ -133,9 +145,9 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 [class*="st-key-submenu_"] [data-testid="stElementContainer"] { position: relative; margin: 0 !important; }
 [class*="st-key-submenu_"] :is([data-testid="stMarkdown"], [data-testid="stMarkdownContainer"]) { height: auto !important; min-height: 0 !important; margin: 0 !important; overflow: visible !important; }
 [class*="st-key-submenu_"] [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
-.sl-subh { display: block; margin: 0; padding: .65rem 0 .25rem .15rem; font-size: .62rem; line-height: 1.4; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #98A1B8; }
+.sl-subh { display: block; margin: 0; padding: .65rem 0 .25rem .15rem; font-size: .62rem; line-height: 1.4; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--sl-suave); }
 [class*="st-key-suboff_"]::before, [class*="st-key-subon_"]::before { content: ""; position: absolute; left: -.95rem; top: 50%; width: .62rem; height: 1.5px; background: var(--sl-riel); pointer-events: none; }
-[class*="st-key-subon_"]::before { background: var(--sl-ac); width: .8rem; }
+[class*="st-key-subon_"]::before { background: var(--sl-ac-claro); width: .8rem; box-shadow: 0 0 8px var(--sl-ac); }
 
 [data-testid="stSidebar"] __SUB__ button {
   position: relative !important; width: 100% !important; min-height: 2rem !important; justify-content: flex-start !important; text-align: left !important; overflow: hidden !important;
@@ -145,21 +157,34 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 [data-testid="stSidebar"] __SUB__ button p { font-size: .86rem !important; line-height: 1.25 !important; }
 [data-testid="stSidebar"] __SUB__ button::after { content: none !important; display: none !important; }
 [data-testid="stSidebar"] __SUB__ button:active { transform: scale(.985) !important; }
-[data-testid="stSidebar"] [class*="st-key-suboff_"] button p { font-weight: 550 !important; color: #5B6580 !important; }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button p { font-weight: 550 !important; color: var(--sl-txt2) !important; }
 [data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover { background-color: var(--sl-hover) !important; }
-[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: var(--sl-ink) !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: var(--sl-soft) !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-weight: 700 !important; color: var(--sl-ink) !important; }
-[data-testid="stSidebar"] [class*="st-key-subon_"] button::before { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--sl-ac); box-shadow: 0 0 0 3px var(--sl-anillo); }
+[data-testid="stSidebar"] [class*="st-key-suboff_"] button:hover p { color: #fff !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button { background-color: var(--sl-sel) !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button p { font-weight: 700 !important; color: #fff !important; }
+[data-testid="stSidebar"] [class*="st-key-subon_"] button::before { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--sl-ac-claro); box-shadow: 0 0 0 3px var(--sl-anillo); }
 
-/* ---------- Descripción de la sección, separador y alertas ---------- */
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .45rem .1rem .1rem; padding: .55rem .8rem; border-radius: 12px; background: rgba(255,255,255,.72); border: 1px solid #E6EAF4; border-left: 3px solid var(--sl-ac); }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: #6B7590 !important; }
-[data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, #D5DBEC, transparent) !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid #E3E7F3 !important; background: #fff !important; overflow: visible !important;
-  box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 22px -16px rgba(30,20,90,.35) !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #2B3350; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: #F6F7FD !important; }
+/* ---------- Descripción de la sección y separador ---------- */
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { margin: .45rem .1rem .1rem; padding: .55rem .8rem; border-radius: 12px; background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.1); border-left: 3px solid var(--sl-ac-claro); }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { font-size: .76rem !important; line-height: 1.45; color: var(--sl-txt2) !important; }
+[data-testid="stSidebar"] hr { border: none !important; height: 1px !important; margin: .7rem 0 !important; background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent) !important; }
+
+/* ---------- Controles sueltos del panel (p. ej. «Actualización» en En vivo): texto claro sobre el fondo oscuro ---------- */
+/* Gris casi neutro a propósito: pulido.py aplica hue-rotate a [data-baseweb="checkbox"] y un tono lavanda se volvería verdoso */
+__TXT__ { color: #E6E8F1 !important; }
+[data-testid="stSidebar"] [data-testid="stSliderThumbValue"] { color: #fff !important; }
+
+/* ---------- Alertas (expander): cabecera oscura y cuerpo en tarjeta clara, así cualquier control de dentro sigue legible ---------- */
+[data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid rgba(255,255,255,.12) !important; background: rgba(255,255,255,.05) !important;
+  overflow: hidden !important; box-shadow: none !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #E8EAFF !important; transition: background-color .2s ease; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: rgba(255,255,255,.07) !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(p, span) { color: inherit !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary svg { color: var(--sl-txt2) !important; fill: currentColor; }
+[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) { background: #fff; color: #31333F; margin: 0 .4rem .4rem; padding: .85rem .8rem !important; border-radius: 10px; }
+__TXT_CUERPO__ { color: #31333F !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stSliderThumbValue"] { color: #31333F !important; }
 
 @media (prefers-reduced-motion: reduce) { .sl-brand::after, [class*="st-key-submenu_"] { animation: none !important; } }
 </style>"""
@@ -172,7 +197,8 @@ def sidebar():
 
 def estilo():
     """Estilo del panel lateral (fondo, marca, navegación, descripción, alertas)."""
-    css = (_CSS.replace("__SEC__", _SEC).replace("__OFF__", _OFF).replace("__ON__", _ON).replace("__SUB__", _SUB))
+    css = (_CSS.replace("__TXT_CUERPO__", _TXT_CUERPO).replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
+           .replace("__ON__", _ON).replace("__SUB__", _SUB))
     st.markdown(css, unsafe_allow_html=True)
 
 
