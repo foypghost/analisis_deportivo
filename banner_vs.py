@@ -752,16 +752,70 @@ def _marca_plantilla(fondo) -> None:
         fondo.paste(capa, (0, 0), capa)
 
 
+ESTILOS_TEXTO = {"blanco": "Fondo blanco", "negro": "Fondo negro", "vidrio": "Fondo translúcido", "sin": "Sin fondo"}
+POS_TEXTO = {"arriba": ("Arriba de la cancha", 770), "centro": ("Centro de la cancha", 880), "abajo": ("Abajo", 1160)}
+
+
+def _texto_plantilla(fondo, texto, estilo="blanco", pos="centro") -> None:
+    """Texto libre centrado en la imagen, al estilo de TikTok: una cajita redondeada por línea (o sin fondo, con sombra)."""
+    texto = (texto or "").strip()
+    if not texto:
+        return
+    W, S, padx, pady = fondo.width, 3, 22, 9
+    ancho_max = W - 110 - 2 * padx
+    d0 = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    for px in range(54, 21, -2):                        # el tamaño más grande con el que ninguna palabra se sale
+        f = _fuente("fuerte", px * S)
+        if all(d0.textlength(p, font=f) <= ancho_max * S for p in texto.split()):
+            break
+    lineas = []
+    for par in texto.split("\n"):
+        actual = ""
+        for p in par.split():
+            prueba = f"{actual} {p}".strip()
+            if actual and d0.textlength(prueba, font=f) > ancho_max * S:
+                lineas.append(actual)
+                actual = p
+            else:
+                actual = prueba
+        if actual:
+            lineas.append(actual)
+    lineas = lineas[:8]
+    if not lineas:
+        return
+    bh, gap = px * 1.2 + 2 * pady, 5
+    total = len(lineas) * bh + (len(lineas) - 1) * gap
+    capa = Image.new("RGBA", (W * S, int(total * S) + S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(capa)
+    bg, tc = {"blanco": ((255, 255, 255, 255), (0, 0, 0, 255)), "negro": ((0, 0, 0, 235), (255, 255, 255, 255)),
+              "vidrio": ((0, 0, 0, 120), (255, 255, 255, 255)), "sin": (None, (255, 255, 255, 255))}.get(estilo, (None, (255, 255, 255, 255)))
+    for i, ln in enumerate(lineas):
+        y0 = i * (bh + gap)
+        cy = (y0 + bh / 2 + px * 0.03) * S
+        tw = d.textlength(ln, font=f) / S
+        if bg:
+            x0 = (W - tw - 2 * padx) / 2
+            d.rounded_rectangle([x0 * S, y0 * S, (x0 + tw + 2 * padx) * S, (y0 + bh) * S], radius=bh * 0.28 * S, fill=bg)
+        else:
+            d.text((W * S / 2 + 3 * S, cy + 3 * S), ln, font=f, fill=(0, 0, 0, 150), anchor="mm")
+        d.text((W * S / 2, cy), ln, font=f, fill=tc, anchor="mm")
+    capa = capa.resize((W, max(1, capa.height // S)), Image.LANCZOS)
+    y = int(POS_TEXTO.get(pos, POS_TEXTO["centro"])[1] - capa.height / 2)
+    fondo.paste(capa, (0, y), capa)
+
+
 def plantilla_ok(deporte=None) -> bool:
     return _fondo_plantilla(deporte)[1]
 
 
-def _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte=None) -> bytes:
+def _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte=None, texto="", estilo_texto="blanco",
+                        pos_texto="centro") -> bytes:
     """Fondo de la plantilla + franja VS (la versión horizontal normal, 736 × 187) pegada en PLANTILLA_Y."""
     franja = Image.open(io.BytesIO(banner(a, b, etiqueta, subtitulo, formato="banner", hd=False, escudo=escudo,
                                           compacto=False))).convert("RGB")
     fondo, _ = _fondo_plantilla(deporte)
     _marca_plantilla(fondo)
+    _texto_plantilla(fondo, texto, estilo_texto, pos_texto)
     fondo.paste(franja, (0, PLANTILLA_Y))
     buf = io.BytesIO()
     fondo.save(buf, format="PNG", optimize=True)
@@ -844,7 +898,7 @@ def _firma(e: dict):
 
 
 def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None,
-           compacto=False, ancho=None, deporte=None) -> bytes:
+           compacto=False, ancho=None, deporte=None, texto="", estilo_texto="blanco", pos_texto="centro") -> bytes:
     """PNG (bytes) del banner «A vs B». `deporte` ("nba", "futbol", "tenis") elige el fondo del formato «plantilla».
 
     a, b       sigla, nombre o diccionario (ver arriba). En el vertical, A va arriba y B abajo; en los demás, A a la izquierda.
@@ -862,11 +916,11 @@ def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", 
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
     if formato == "plantilla":
         clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, la is not None, lb is not None, deporte,
-                 plantilla_ok(deporte))
+                 plantilla_ok(deporte), texto, estilo_texto, pos_texto)
         if clave not in _MEMO:
             if len(_MEMO) > 12:
                 _MEMO.clear()
-            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte)
+            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte, texto, estilo_texto, pos_texto)
         return _MEMO[clave]
     clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None,
              bool(compacto), ancho)
@@ -1008,13 +1062,22 @@ def pagina(escudo=None, key="bvs") -> None:
                              help="Por ejemplo: HOY, MAÑANA, 21:30, PLAYOFFS, FINAL.")
     subtitulo = c4.text_input("Texto bajo el VS (vacío = sin texto)", sub_def, max_chars=30, key=sub_key,
                               help="Por ejemplo: NBA · 9:30 PM, LALIGA, ATP · ROLAND GARROS.")
+    texto, est_t, pos_t = "", "blanco", "centro"
+    if formato == "plantilla":
+        texto = st.text_area("Texto sobre la imagen (vacío = sin texto)", "", max_chars=160, height=90, key=f"{key}_txt",
+                             placeholder="Por ejemplo: Hoy se juega el clásico 🔥\nEscribe en varias líneas si quieres.",
+                             help="Se centra solo. Cada línea sale en su propia cajita, como los textos de TikTok.")
+        t1, t2 = st.columns(2)
+        est_t = t1.radio("Estilo del texto", list(ESTILOS_TEXTO), format_func=ESTILOS_TEXTO.get, horizontal=True, key=f"{key}_est_t")
+        pos_t = t2.radio("Posición", list(POS_TEXTO), format_func=lambda k: POS_TEXTO[k][0], horizontal=True, key=f"{key}_pos_t")
     if a_id == b_id:
         st.warning("Elige dos equipos distintos.")
         return
 
     with st.spinner("Generando la imagen…"):
         dep = "tenis" if tenis else ("futbol" if futbol else "nba")
-        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo, deporte=dep)
+        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo, deporte=dep,
+                     texto=texto, estilo_texto=est_t, pos_texto=pos_t)
         oka, okb = logos_ok(a, b, None if futbol else escudo)
     if not (oka and okb):
         nom = (lambda e: e["nombre"]) if futbol else (lambda e: e["sigla"])
