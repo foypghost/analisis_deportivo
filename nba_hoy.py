@@ -657,27 +657,42 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2x-s b{display:block;font-size:.95rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
 .h2x-s em{display:block;margin-top:2px;font-style:normal;font-size:.58rem;color:#94a3b8}
 .h2x-s small{display:block;margin-bottom:2px;font-size:.54rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
-.pr-t.lg-ok{border:2px solid #10b981 !important;background:#ecfdf5 !important;box-shadow:0 0 0 3px rgba(16,185,129,.18) !important}
-.pr-t.lg-no{border:2px solid #ef4444 !important;background:#fef2f2 !important;box-shadow:0 0 0 3px rgba(239,68,68,.16) !important}
-.pr-t em .mj-f.lg-ok{padding:6px 8px;margin:4px 0;border-radius:12px;background:#ecfdf5;box-shadow:0 0 0 2px #10b981;border-bottom-color:transparent}
-.pr-t em .mj-f.lg-no{padding:6px 8px;margin:4px 0;border-radius:12px;background:#fef2f2;box-shadow:0 0 0 2px #ef4444;border-bottom-color:transparent}
-.lg-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:2px 0 8px}
-.lg-box{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 12px;border-radius:12px;background:#f8fafc;border:2px solid #e2e8f0;text-align:center;line-height:1.2}
-.lg-box.lg-ok{border-color:#10b981;background:#ecfdf5}.lg-box.lg-no{border-color:#ef4444;background:#fef2f2}
-.lg-bt{font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
-.lg-bv{font-size:1.25rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
-.lg-bs{font-size:.68rem;color:#64748b}
-.pr-t .lg-res{display:block;margin-top:10px;border-radius:10px;overflow:hidden;background:#fff;border:1px solid #e2e8f0;text-align:left}
-.pr-t .lg-res.lg-ok{border-color:#a7f3d0}.pr-t .lg-res.lg-no{border-color:#fecaca}
-.pr-t .lg-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 10px;font-size:.7rem;line-height:1.3}
-.pr-t .lg-r+.lg-r{border-top:1px solid #eef2f7}
-.pr-t .lg-k{color:#64748b;font-weight:600}
-.pr-t .lg-v{font-weight:800;color:#0f172a;text-align:right}
-.pr-t .lg-res.lg-ok .lg-r.lg-hi .lg-v,.pr-t em .lg-hz.lg-ok .lg-v{color:#047857}
-.pr-t .lg-res.lg-no .lg-r.lg-hi .lg-v,.pr-t em .lg-hz.lg-no .lg-v{color:#b91c1c}
-.pr-t em .lg-hz{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:5px;padding:3px 9px;border-radius:8px;background:#fff;border:1px solid #e2e8f0;font-size:.68rem;line-height:1.4;word-spacing:0;letter-spacing:0}
-.pr-t em .lg-hz.lg-ok{border-color:#a7f3d0}.pr-t em .lg-hz.lg-no{border-color:#fecaca}
-.pr-t em .lg-hz .lg-k{color:#64748b;font-weight:600}.pr-t em .lg-hz .lg-v{font-weight:800;color:#334155}
+.pr-t.lg-ok{border:1px solid #a7f3d0 !important;border-left:4px solid #10b981 !important;background:linear-gradient(180deg,#ecfdf5,#fff 62%) !important;box-shadow:0 10px 24px -14px rgba(16,185,129,.65) !important}
+.pr-t.lg-no{border:1px solid #fecaca !important;border-left:4px solid #ef4444 !important;background:linear-gradient(180deg,#fef2f2,#fff 62%) !important;box-shadow:0 10px 24px -14px rgba(239,68,68,.6) !important}
+.pr-t em .mj-f.lg-ok,.pr-t em .mj-f.lg-no{padding:9px 10px;margin:7px 0;border-radius:14px;background:#fff;border:1px solid #e2e8f0;border-left-width:4px;box-shadow:0 6px 14px -10px rgba(15,23,42,.4)}
+.pr-t em .mj-f.lg-ok{border-color:#a7f3d0;border-left-color:#10b981}
+.pr-t em .mj-f.lg-no{border-color:#fecaca;border-left-color:#ef4444}
+.lg-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:4px 0 12px}
+.lg-box{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:16px 14px 13px;border-radius:16px;background:linear-gradient(180deg,#fff,#f8fafc);border:1px solid #e2e8f0;text-align:center;line-height:1.2;overflow:hidden;box-shadow:0 10px 24px -16px rgba(15,23,42,.35)}
+.lg-box::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:#cbd5e1}
+.lg-box.lg-ok{background:linear-gradient(180deg,#ecfdf5,#fff 72%);border-color:#a7f3d0}
+.lg-box.lg-no{background:linear-gradient(180deg,#fef2f2,#fff 72%);border-color:#fecaca}
+.lg-box.lg-ok::before{background:linear-gradient(90deg,#10b981,#34d399)}
+.lg-box.lg-no::before{background:linear-gradient(90deg,#ef4444,#f87171)}
+.lg-bt{font-size:.6rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
+.lg-bv{font-size:1.65rem;font-weight:800;letter-spacing:-.01em;color:#0f172a;font-variant-numeric:tabular-nums;line-height:1.1}
+.lg-box.lg-ok .lg-bv.g{color:#047857}.lg-box.lg-no .lg-bv.g{color:#b91c1c}
+.lg-bs{font-size:.7rem;color:#64748b}
+.lg-chip{margin-top:7px;padding:4px 12px;border-radius:99px;font-size:.66rem;font-weight:700;background:#f1f5f9;color:#475569}
+.lg-box.lg-ok .lg-chip{background:#d1fae5;color:#047857}.lg-box.lg-no .lg-chip{background:#fee2e2;color:#b91c1c}
+.pr-t .lg-res{display:flex;flex-direction:column;align-items:center;gap:7px;margin-top:14px;padding:12px 10px 10px;border-radius:14px;background:rgba(255,255,255,.88);border:1px solid #e2e8f0;box-shadow:0 8px 18px -14px rgba(15,23,42,.45);text-align:center;line-height:1.3}
+.pr-t .lg-badge{display:inline-block;padding:5px 14px;border-radius:99px;font-size:.76rem;font-weight:800;line-height:1.2}
+.pr-t .lg-res.lg-ok .lg-badge{background:#d1fae5;color:#047857}
+.pr-t .lg-res.lg-no .lg-badge{background:#fee2e2;color:#b91c1c}
+.pr-t .lg-note{font-size:.7rem;font-weight:600;color:#64748b}
+.pr-t .lg-gan{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:2px 8px;width:100%;margin-top:2px;padding-top:9px;border-top:1px dashed #dbe3ee}
+.pr-t .lg-gk{font-size:.58rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
+.pr-t .lg-gv{font-size:1.02rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t .lg-res.lg-ok .lg-gv{color:#047857}.pr-t .lg-res.lg-no .lg-gv{color:#b91c1c}
+.pr-t .lg-gc{font-size:.68rem;color:#94a3b8}
+.pr-t em .lg-hz{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:7px;line-height:1.3;word-spacing:0;letter-spacing:0}
+.pr-t em .lg-hzt{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.68rem;font-weight:800;white-space:nowrap}
+.pr-t em .lg-hz.lg-ok .lg-hzt{background:#d1fae5;color:#047857}
+.pr-t em .lg-hz.lg-no .lg-hzt{background:#fee2e2;color:#b91c1c}
+.pr-t em .lg-hz.lg-dnp .lg-hzt{background:#f1f5f9;color:#64748b}
+.pr-t em .lg-hzg{font-size:.74rem;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pr-t em .lg-hz.lg-ok .lg-hzg{color:#047857}.pr-t em .lg-hz.lg-no .lg-hzg{color:#b91c1c}
+.pr-t em .lg-hzc{margin-left:4px;font-size:.62rem;font-weight:600;color:#94a3b8}
 .pr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:2px}
 .pr-t{padding:9px 12px 10px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #cbd5e1;line-height:1.2}
 .pr-t.ok{background:#f2fdf7;border-color:#bbf7d0;border-left-color:#22c55e}.pr-t.med{background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b}
@@ -5291,8 +5306,8 @@ def _panel_cuotas(juegos, pron):
 
 # ───────────────────────── 📁 Líneas guardadas ─────────────────────────
 def _marcar_resultados(html, r) -> str:
-    """Tarjeta guardada + resultado real: rodea de verde (se dio) o rojo (falló) cada línea y añade, cada dato en su caja,
-    quién ganó, el total de puntos, por cuánto se dio o falló cada línea y lo que hizo cada jugador."""
+    """Tarjeta guardada + resultado real: rodea de verde (se dio) o rojo (falló) cada línea y añade quién ganó, el total
+    de puntos, por cuánto se dio o falló cada línea, lo que hizo cada jugador y la ganancia según las cuotas."""
     pl, pv = r["final"]
     ab_l, ab_v = r["ab_l"], r["ab_v"]
 
@@ -5302,10 +5317,10 @@ def _marcar_resultados(html, r) -> str:
     def margen(ab):
         return (pl - pv) if ab == ab_l else (pv - pl)
 
-    apuestas = []        # (¿se dio?, cuota) de cada pick con cuota: 1 unidad por pick
+    def u(x):
+        return f"{x:+.2f}".replace("-", "−") + " u"
 
-    def fila(k, v, hi=False):
-        return f'<span class="lg-r{" lg-hi" if hi else ""}"><span class="lg-k">{_e(k)}</span><span class="lg-v">{_e(v)}</span></span>'
+    apuestas = []        # (¿se dio?, cuota) de cada pick con cuota: 1 unidad por pick
 
     def pie_hand(v):
         m = _RE_HANDICAP.match(v)
@@ -5317,7 +5332,7 @@ def _marcar_resultados(html, r) -> str:
         if cubre == 0:
             return None
         quien = f"{ab} ganó por {mg:g}" if mg > 0 else f"{ab} perdió por {abs(mg):g}"
-        return cubre > 0, [fila("Resultado", quien), fila("Hándicap", f'{"Se dio" if cubre > 0 else "Falló"} por {abs(cubre):g} pts', True)]
+        return cubre > 0, f'{"Se dio" if cubre > 0 else "Falló"} por {abs(cubre):g} pts', quien
 
     def pie_total(v):
         m = re.search(r"(Más|Menos)\s+(\d+(?:\.\d+)?)", v)
@@ -5327,7 +5342,7 @@ def _marcar_resultados(html, r) -> str:
         if tot == linea:
             return None
         ok = (tot > linea) == (m.group(1) == "Más")
-        return ok, [fila("Total real", f"{tot} pts"), fila(f"Frente a {linea:g}", f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts', True)]
+        return ok, f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts', f"Total real {tot} pts · línea {linea:g}"
 
     def tile(html, rot, fn, ok_guardado=None, apuesta=False):
         pat = re.compile(rf'(<div class="pr-t([^"]*)">)(<small>{re.escape(rot)}</small><b>(.*?)</b>.*?)</div>', re.S)
@@ -5336,14 +5351,20 @@ def _marcar_resultados(html, r) -> str:
             res = fn(txt(m.group(4))) if fn else None
             if res is None and ok_guardado is None:
                 return m.group(0)
-            ok, filas = res if res else (ok_guardado, [])
-            mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if (apuesta and filas) else None
-            if mc:       # pick real con cuota: cuenta para la ganancia del partido
-                cu = float(mc.group(1))
-                apuestas.append((ok, cu))
-                filas = filas + [fila("Ganancia", f'{(cu - 1) if ok else -1.0:+.2f} u · cuota {cu:g}', True)]
-            caja = f'<span class="lg-res {"lg-ok" if ok else "lg-no"}">{"".join(filas)}</span>' if filas else ""
-            return f'<div class="pr-t{m.group(2)} {"lg-ok" if ok else "lg-no"}">{m.group(3)}{caja}</div>'
+            ok, badge, nota = res if res else (ok_guardado, None, None)
+            c = "lg-ok" if ok else "lg-no"
+            caja = ""
+            if badge:
+                gan = ""
+                mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if apuesta else None
+                if mc:       # pick real con cuota: cuenta para la ganancia del partido
+                    cu = float(mc.group(1))
+                    apuestas.append((ok, cu))
+                    gan = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
+                           f'<span class="lg-gv">{u((cu - 1) if ok else -1.0)}</span><span class="lg-gc">cuota {cu:g}</span></span>')
+                caja = (f'<span class="lg-res {c}"><span class="lg-badge">{"✓" if ok else "✕"} {_e(badge)}</span>'
+                        f'<span class="lg-note">{_e(nota)}</span>{gan}</span>')
+            return f'<div class="pr-t{m.group(2)} {c}">{m.group(3)}{caja}</div>'
         return pat.sub(rep, html, count=1)
 
     html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"), True)
@@ -5352,7 +5373,7 @@ def _marcar_resultados(html, r) -> str:
     html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"), True)
     html = tile(html, "Nuestro hándicap", None, r.get("ok_hand"))
 
-    # jugadores: borde verde/rojo y, en su caja, lo que hizo
+    # jugadores: borde verde/rojo, lo que hizo y su ganancia
     res = {_e(m["jug"]): m for m in (r.get("mejores") or []) if m.get("res") in ("ok", "no", "dnp")}
     if res:
         partes = html.split('<span class="mj-f"')
@@ -5364,36 +5385,39 @@ def _marcar_resultados(html, r) -> str:
                 out += '<span class="mj-f"' + parte
                 continue
             if m["res"] == "dnp":
-                pill, cls = '<span class="lg-hz lg-dnp"><span class="lg-k">Hizo</span><span class="lg-v">No jugó</span></span>', ""
+                pill, cls = '<span class="lg-hz lg-dnp"><span class="lg-hzt">No jugó</span></span>', ""
             else:
-                pill = (f'<span class="lg-hz {"lg-ok" if m["res"] == "ok" else "lg-no"}"><span class="lg-k">Hizo</span>'
-                        f'<span class="lg-v">{m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span></span>')
-                cls = f' {"lg-ok" if m["res"] == "ok" else "lg-no"}'
-            if m["res"] != "dnp":
-                cu = _cuota_estimada(m.get("conf") or 0.5)         # no hay cuota real de jugadores: precio típico de casa para esa probabilidad
-                gan_j = (cu - 1) if m["res"] == "ok" else -1.0
-                apuestas.append((m["res"] == "ok", cu))
-                pill += (f'<span class="lg-hz {"lg-ok" if m["res"] == "ok" else "lg-no"}"><span class="lg-k">Ganancia</span>'
-                         f'<span class="lg-v">{gan_j:+.2f} u · cuota {cu:.2f}</span></span>')
+                ok = m["res"] == "ok"
+                cu = _cuota_estimada(m.get("conf") or 0.5)      # no hay cuota real de jugadores: precio típico de casa para esa probabilidad
+                apuestas.append((ok, cu))
+                pill = (f'<span class="lg-hz {"lg-ok" if ok else "lg-no"}"><span class="lg-hzt">{"✓" if ok else "✕"} '
+                        f'Hizo {m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span>'
+                        f'<span class="lg-hzg">{u((cu - 1) if ok else -1.0)}<span class="lg-hzc">cuota {cu:.2f}</span></span></span>')
+                cls = f' {"lg-ok" if ok else "lg-no"}'
             parte = parte.replace('</span><span class="mj-p', pill + '</span><span class="mj-p', 1)
             out += f'<span class="mj-f{cls}"' + parte
         html = out
 
-    # quién ganó y total de puntos, en sus cajas, justo encima de las líneas
+    # cajas de arriba: quién ganó, total de puntos y ganancia de los picks
     gan = ab_l if pl > pv else ab_v
     c = "lg-ok" if r.get("ok_gana") is True else "lg-no" if r.get("ok_gana") is False else ""
-    marca = " · acertado" if c == "lg-ok" else " · fallado" if c == "lg-no" else ""
-    franja = (f'<div class="lg-strip"><div class="lg-box {c}"><span class="lg-bt">Ganador{marca}</span><span class="lg-bv">{_e(gan)}</span>'
-              f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span></div>'
-              f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
-              f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span></div></div>')
+    chip = ('<span class="lg-chip">✓ Pronóstico acertado</span>' if c == "lg-ok" else
+            '<span class="lg-chip">✕ Pronóstico fallado</span>' if c == "lg-no" else "")
+    lt = r.get("linea_total")
+    chip_t = f'<span class="lg-chip">Línea {lt:g} · salió {"Más" if pl + pv > lt else "Menos"}</span>' if lt and pl + pv != lt else ""
+    cajas = [f'<div class="lg-box {c}"><span class="lg-bt">Ganador</span><span class="lg-bv">{_e(gan)}</span>'
+             f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span>{chip}</div>',
+             f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
+             f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span>{chip_t}</div>']
     if apuestas:
         uni = sum((cu - 1) if ok else -1.0 for ok, cu in apuestas)
         n_a, n_ok = len(apuestas), sum(1 for ok, _ in apuestas if ok)
-        cls = "lg-ok" if uni > 0.005 else "lg-no" if uni < -0.005 else ""
-        tit = "Hubo ganancia" if cls == "lg-ok" else "No hubo ganancia" if cls == "lg-no" else "Sin ganancia ni pérdida"
-        franja = franja[:-len("</div>")] + (f'<div class="lg-box {cls}"><span class="lg-bt">{tit}</span><span class="lg-bv">{uni:+.2f} u</span>'
-                                             f'<span class="lg-bs">{n_ok} de {n_a} picks · 1 u por pick · ROI {uni / n_a:+.0%}</span></div></div>')
+        cg = "lg-ok" if uni > 0.005 else "lg-no" if uni < -0.005 else ""
+        tit = "Hubo ganancia" if cg == "lg-ok" else "No hubo ganancia" if cg == "lg-no" else "Sin ganancia ni pérdida"
+        cajas.append(f'<div class="lg-box {cg}"><span class="lg-bt">{tit}</span><span class="lg-bv g">{u(uni)}</span>'
+                     f'<span class="lg-bs">{n_ok} de {n_a} picks · 1 u por pick</span>'
+                     f'<span class="lg-chip">ROI {f"{uni / n_a:+.0%}".replace("-", "−")}</span></div>')
+    franja = f'<div class="lg-strip">{"".join(cajas)}</div>'
     return html.replace('<div class="pr-tiles">', franja + '<div class="pr-tiles">', 1)
 
 
