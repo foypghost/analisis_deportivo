@@ -789,7 +789,7 @@ def _texto_plantilla(fondo, texto, estilo="blanco", pos="centro") -> None:
     capa = Image.new("RGBA", (W * S, int(total * S) + S), (0, 0, 0, 0))
     d = ImageDraw.Draw(capa)
     bg, tc = {"blanco": ((255, 255, 255, 255), (0, 0, 0, 255)), "negro": ((0, 0, 0, 235), (255, 255, 255, 255)),
-              "verde": ((74, 222, 128, 255), (0, 0, 0, 255)),
+              "verde": ((74, 222, 128, 255), (255, 255, 255, 255)),
               "vidrio": ((0, 0, 0, 120), (255, 255, 255, 255)), "sin": (None, (255, 255, 255, 255))}.get(estilo, (None, (255, 255, 255, 255)))
     for i, ln in enumerate(lineas):
         y0 = i * (bh + gap)
