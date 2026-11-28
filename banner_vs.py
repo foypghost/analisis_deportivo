@@ -701,6 +701,54 @@ def _fondo_plantilla():
     return ImageOps.colorize(grad, (20, 26, 54), (11, 16, 32)).convert("RGB"), False
 
 
+USUARIO = "@L_ELITEEEE"          # texto sobre la cancha (cámbialo aquí)
+USUARIO_Y = 1025                  # centro vertical del texto
+LOGO_CAJA = (374, 298, 250, 215)  # logo: centro x, centro y, ancho y alto máximos (plantillas/logo.png, PNG con transparencia)
+
+
+def _fuente_serif(px: int):
+    for n in ("DejaVuSerif.ttf", "georgia.ttf", "times.ttf", "Times New Roman.ttf", "LiberationSerif-Regular.ttf"):
+        try:
+            return ImageFont.truetype(n, px)
+        except OSError:
+            continue
+    return _fuente("semi", px)
+
+
+def _marca_plantilla(fondo) -> None:
+    """Dibuja sobre el fondo el logo (plantillas/logo.png, si existe) y el @usuario con letras espaciadas."""
+    W = fondo.width
+    for n in ("logo.png", "logo.webp"):
+        p = CARPETA_PLANTILLAS / n
+        if p.is_file():
+            try:
+                lg = Image.open(p).convert("RGBA")
+                if lg.split()[3].getextrema()[0] == 255:   # logo blanco sobre fondo negro, sin transparencia: lo negro pasa a transparente
+                    lum = lg.convert("L").point(lambda v: 0 if v < 40 else min(255, int((v - 40) * 255 / 175)))
+                    lg = Image.merge("RGBA", (*Image.new("RGB", lg.size, (244, 241, 234)).split(), lum))
+                caja = lg.split()[3].getbbox()
+                if caja:
+                    lg = lg.crop(caja)
+                cx, cy, mw, mh = LOGO_CAJA
+                k = min(mw / lg.width, mh / lg.height)
+                lg = lg.resize((max(1, int(lg.width * k)), max(1, int(lg.height * k))), Image.LANCZOS)
+                fondo.paste(lg, (int(cx - lg.width / 2), int(cy - lg.height / 2)), lg)
+            except Exception:  # noqa: BLE001
+                pass
+            break
+    if USUARIO:
+        capa = Image.new("RGBA", fondo.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(capa)
+        f, track = _fuente_serif(44), 9
+        total = sum(d.textlength(ch, font=f) for ch in USUARIO) + track * (len(USUARIO) - 1)
+        x = (W - total) / 2
+        for ch in USUARIO:
+            d.text((x + 2, USUARIO_Y + 2), ch, font=f, fill=(0, 0, 0, 90), anchor="lm")
+            d.text((x, USUARIO_Y), ch, font=f, fill=(255, 255, 255, 235), anchor="lm")
+            x += d.textlength(ch, font=f) + track
+        fondo.paste(capa, (0, 0), capa)
+
+
 def plantilla_ok() -> bool:
     return _fondo_plantilla()[1]
 
@@ -710,6 +758,7 @@ def _componer_plantilla(a, b, etiqueta, subtitulo, escudo) -> bytes:
     franja = Image.open(io.BytesIO(banner(a, b, etiqueta, subtitulo, formato="banner", hd=False, escudo=escudo,
                                           compacto=False))).convert("RGB")
     fondo, _ = _fondo_plantilla()
+    _marca_plantilla(fondo)
     fondo.paste(franja, (0, PLANTILLA_Y))
     buf = io.BytesIO()
     fondo.save(buf, format="PNG", optimize=True)
