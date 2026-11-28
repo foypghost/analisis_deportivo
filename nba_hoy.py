@@ -4315,7 +4315,11 @@ def _registro_partido(j, pr, dia) -> dict:
     fav = pr.get("fav_local")
     ah, af = _picks_handicap(pr, j)
     at = _alt_total(pr, lt) if lt else None
-    return {"alt_hand": ah and {"ab": ah["ab"], "v": ah["v"]}, "alt_fav": af and {"ab": af["ab"], "v": af["v"]}, "alt_total": at and {"mas": bool(at["mas"]), "v": at["v"]},
+    ml = ((j.get("cuotas") or {}).get("ml")) or {}
+    return {"alt_hand": ah and {"ab": ah["ab"], "v": ah["v"], "p": round(ah.get("p") or 0, 3), "cuota": round(ah.get("cuota") or 0, 2)},
+            "alt_fav": af and {"ab": af["ab"], "v": af["v"], "p": round(af.get("p") or 0, 3), "cuota": round(af.get("cuota") or 0, 2)},
+            "alt_total": at and {"mas": bool(at["mas"]), "v": at["v"], "p": round(at.get("p") or 0, 3), "cuota": round(at.get("cuota") or 0, 2)},
+            "cuota_ml": {"l": ml.get("local"), "v": ml.get("visita")},       # cuotas de ganador del mercado, para medir el ROI del ganador
             "fecha": f"{dia:%Y%m%d}", "ab_l": rl, "ab_v": rv, "margen": round(pr["margen"], 2), "total": round(pr["total"], 1),
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
@@ -5264,19 +5268,236 @@ def _panel_cuotas(juegos, pron):
             st.caption("Apuesta sugerida = ¼ de Kelly con tope de 2 % del banco. Con valor esperado negativo no se sugiere apostar.")
 
 
+# ───────────────────────── 📁 Líneas guardadas: análisis y rentabilidad del sistema ─────────────────────────
+def _apuestas_guardadas(reg, c_casa=1.91, c_jug=1.85):
+    """Una fila por línea simulada ya resuelta, apostando 1 unidad a cada una. Cuota: la estimada que se guardó con la
+    línea; si no se guardó (líneas de la casa, jugadores, registros viejos) se usa la cuota supuesta de los controles."""
+    out = []
+    for gid, r in reg.items():
+        if not r.get("final"):
+            continue
+        base = {"gid": gid, "fecha": r["fecha"], "partido": f'{r["ab_l"]} vs {r["ab_v"]}'}
+
+        def add(mercado, pick, p, cuota, ok, usa_roi=True, c_sup=None):
+            if ok is None:
+                return
+            sup = not cuota
+            c = (float(cuota) if cuota else (c_sup or c_casa)) if usa_roi else float("nan")
+            out.append(dict(base, mercado=mercado, pick=pick, p=p or None, cuota=c, supuesta=sup and usa_roi, ok=bool(ok),
+                            unidades=((c - 1) if ok else -1.0) if usa_roi else float("nan")))
+
+        ah, af, at = r.get("alt_hand"), r.get("alt_fav"), r.get("alt_total")
+        if ah:
+            add("Hándicap (pick)", f'{ah["ab"]} {ah["v"]:+g}', ah.get("p"), ah.get("cuota"), r.get("ok_alt_hand"))
+        if af:
+            add("Hándicap del favorito", f'{af["ab"]} {af["v"]:+g}', af.get("p"), af.get("cuota"), r.get("ok_alt_fav"))
+        if at:
+            add("Total (pick)", f'{"Más" if at["mas"] else "Menos"} {at["v"]:g}', at.get("p"), at.get("cuota"), r.get("ok_alt_total"))
+        m = _RE_HANDICAP.match(str(r.get("linea_txt") or "").strip())
+        if m and "ok_hand" in r and m.group(1) in (r["ab_l"], r["ab_v"]):
+            ab_h, v_h = m.group(1), float(m.group(2))
+            otro = r["ab_v"] if ab_h == r["ab_l"] else r["ab_l"]
+            pred = (r["margen"] if ab_h == r["ab_l"] else -r["margen"]) + v_h
+            add("Hándicap (línea de la casa)", f"{ab_h} {v_h:+g}" if pred > 0 else f"{otro} {-v_h:+g}", None, None, r["ok_hand"])
+        if r.get("linea_total") and "ok_total" in r:
+            add("Total (línea de la casa)", f'{"Más" if r["total"] >= r["linea_total"] else "Menos"} {r["linea_total"]:g}',
+                None, None, r["ok_total"])
+        if "ok_gana" in r:
+            g_ab = r["ab_l"] if r["margen"] >= 0 else r["ab_v"]
+            cml = (r.get("cuota_ml") or {}).get("l" if r["margen"] >= 0 else "v")
+            try:
+                cml = float(cml) if cml else None
+            except (TypeError, ValueError):
+                cml = None
+            add("Ganador", g_ab, None, cml, r["ok_gana"], usa_roi=bool(cml))
+        for mj in r.get("mejores") or []:
+            if mj.get("res") in ("ok", "no"):
+                add("Jugadores (mejores picks)", f'{mj["jug"]} {math.ceil(mj["linea"]):.0f}+ {_ETQ_STAT.get(mj["stat"], mj["stat"])}',
+                    mj.get("conf"), None, mj["res"] == "ok", c_sup=c_jug)
+    return out
+
+
+def _veredicto_sistema(n, aciertos, esperado, roi):
+    """(titulo, explicacion) honesto: con pocas apuestas no se puede decir si el sistema es rentable o fue suerte."""
+    if n < 30:
+        return "⏳ Todavía no concluyente", f"Hay {n} apuestas resueltas; con menos de 30 el resultado puede ser puro azar. Sigue guardando partidos."
+    z = (aciertos / n - esperado) / math.sqrt(max(esperado * (1 - esperado), 1e-9) / n)
+    if roi > 0 and z >= 1.64:
+        return "✅ Rentable (con evidencia)", f"Acierta bastante más de lo que exigen las cuotas (z = {z:.1f}): es poco probable que sea suerte."
+    if roi > 0:
+        return "🟡 Positivo, pero aún no demostrado", f"Va ganando, pero la ventaja (z = {z:.1f}) todavía cabe dentro del azar. Hacen falta más partidos."
+    if z <= -1.64:
+        return "❌ No rentable", f"Acierta menos de lo que exigen las cuotas (z = {z:.1f}): con estas cuotas pierde dinero de forma consistente."
+    return "⚪ Sin ventaja clara", f"Está cerca del punto de equilibrio (z = {z:.1f}); no se distingue de apostar al azar."
+
+
+def _texto_partido(r, bs):
+    """Lectura corta de un partido: marcador, qué se proyectó y qué líneas se dieron o fallaron."""
+    pl_f, pv_f = r["final"]
+    tot_p, mar_p = r.get("total"), r.get("margen")
+    partes = [f'{r["ab_l"]} {pl_f} – {pv_f} {r["ab_v"]}']
+    if tot_p is not None and mar_p is not None:
+        partes.append(f'proyectado {r["ab_l"]} {(tot_p + mar_p) / 2:.0f} – {(tot_p - mar_p) / 2:.0f} {r["ab_v"]} '
+                      f'(total {tot_p:.0f} vs real {pl_f + pv_f}, {pl_f + pv_f - tot_p:+.0f})')
+    ok_m, no_m, mix = [], [], []
+    for mer in sorted({b["mercado"] for b in bs}):
+        gs = [b["ok"] for b in bs if b["mercado"] == mer]
+        (ok_m if all(gs) else no_m if not any(gs) else mix).append(mer if len(gs) == 1 or all(gs) or not any(gs) else f"{mer} ({sum(gs)} de {len(gs)})")
+    if ok_m:
+        partes.append("se dio: " + ", ".join(ok_m))
+    if no_m:
+        partes.append("falló: " + ", ".join(no_m))
+    if mix:
+        partes.append("mixto: " + ", ".join(mix))
+    return " · ".join(partes)
+
+
+def _panel_lineas_guardadas():
+    """Pestaña «Líneas guardadas»: todo lo que la app simuló (hándicap, total, favorito, ganador y picks de jugadores) se
+    guarda al verlo; aquí se compara con lo que pasó y se mide si el sistema habría ganado dinero."""
+    _resolver_registro(forzar=bool(st.session_state.pop("nba_lg_forzar", False)))
+    reg = _cargar_registro()
+    c_cap, c_btn = st.columns([5, 2], vertical_alignment="center")
+    c_cap.caption("Cada vez que abres Hoy o Mañana, las líneas simuladas de cada partido se guardan aquí tal como se vieron, "
+                  "y al terminar el partido se comparan con el resultado real.")
+    c_btn.button("🔄 Buscar resultados", key="nba_lg_btn", use_container_width=True,
+                 on_click=lambda: st.session_state.__setitem__("nba_lg_forzar", True))
+    if not reg:
+        st.info("Todavía no hay líneas guardadas. Abre «Hoy» o «Mañana» para que se guarden.")
+        return
+    with st.expander("⚙️ Supuestos de cuota", expanded=False):
+        k1, k2 = st.columns(2)
+        c_casa = k1.number_input("Cuota supuesta · líneas de la casa y registros viejos", 1.20, 3.00, 1.91, 0.01, key="nba_lg_c_casa",
+                                 help="Hándicap y total de la casa suelen pagar ~1.91 (−110). Se usa cuando la línea no guardó su propia cuota.")
+        c_jug = k2.number_input("Cuota supuesta · picks de jugadores", 1.20, 3.00, 1.85, 0.01, key="nba_lg_c_jug",
+                                help="Los picks de jugadores no guardan cuota; cambia este valor para ver cómo cambia el ROI.")
+        st.caption("Las cuotas de «Hándicap (pick)», «Total (pick)» y «Hándicap del favorito» son las estimadas que mostraba la tarjeta; "
+                   "no son precios reales de una casa, así que el ROI es una aproximación.")
+    ap = _apuestas_guardadas(reg, c_casa, c_jug)
+    pend = [(g, r) for g, r in reg.items() if not r.get("final")]
+    df = pd.DataFrame(ap)
+    n_fin = sum(1 for r in reg.values() if r.get("final"))
+    if df.empty:
+        st.info(f"Hay {len(reg)} partidos guardados ({len(pend)} pendientes) pero ninguna línea resuelta todavía.")
+    else:
+        dr = df.dropna(subset=["unidades"])
+        n, uni = len(dr), dr.unidades.sum()
+        roi = uni / n if n else 0.0
+        acc = (dr.ok.sum() / n) if n else 0.0
+        esperado = float((1 / dr.cuota).mean()) if n else 0.5
+        titulo, expl = _veredicto_sistema(n, int(dr.ok.sum()), esperado, roi)
+        st.markdown(f"### {titulo}")
+        st.caption(expl)
+        k = st.columns(4)
+        k[0].metric("Partidos resueltos", n_fin)
+        k[1].metric("Líneas apostadas", n)
+        k[2].metric("Unidades (1u por línea)", f"{uni:+.2f}")
+        k[3].metric("ROI", f"{roi:+.1%}")
+        st.caption(f"Aciertas {acc:.0%} y las cuotas exigían {esperado:.0%} para no perder. "
+                   f"Sin contar el ganador sin cuota: {len(df) - n} líneas solo cuentan para el % de acierto.")
+
+        # por mercado
+        filas = []
+        for mer, g in df.groupby("mercado"):
+            gu = g.dropna(subset=["unidades"])
+            pm = g.p.dropna()
+            filas.append({"Mercado": mer, "Líneas": len(g), "Aciertos": int(g.ok.sum()), "Acierto": g.ok.mean(),
+                          "Prometido": pm.mean() if len(pm) else None,
+                          "Acierto necesario": (1 / gu.cuota).mean() if len(gu) else None,
+                          "Cuota media": gu.cuota.mean() if len(gu) else None,
+                          "Unidades": gu.unidades.sum() if len(gu) else None,
+                          "ROI": (gu.unidades.sum() / len(gu)) if len(gu) else None,
+                          "Cuota": "supuesta" if g.supuesta.all() else "mixta" if g.supuesta.any() else "estimada"})
+        tm = pd.DataFrame(filas).sort_values("ROI", ascending=False, na_position="last")
+        st.markdown("**Por tipo de línea**")
+        st.dataframe(tm, hide_index=True, use_container_width=True, column_config={
+            "Acierto": st.column_config.NumberColumn(format="percent"), "Prometido": st.column_config.NumberColumn(format="percent"),
+            "Acierto necesario": st.column_config.NumberColumn(format="percent"), "Cuota media": st.column_config.NumberColumn(format="%.2f"),
+            "Unidades": st.column_config.NumberColumn(format="%+.2f"), "ROI": st.column_config.NumberColumn(format="percent")})
+
+        # lectura general en palabras
+        con_roi = tm.dropna(subset=["ROI"])
+        notas = [f"El sistema lleva **{uni:+.2f} unidades** en {n} líneas (ROI {roi:+.1%})."]
+        if len(con_roi) >= 2:
+            mejor, peor = con_roi.iloc[0], con_roi.iloc[-1]
+            notas.append(f"Mejor tipo de línea: **{mejor['Mercado']}** ({mejor['ROI']:+.1%} en {mejor['Líneas']} líneas). "
+                         f"El más flojo: **{peor['Mercado']}** ({peor['ROI']:+.1%} en {peor['Líneas']}).")
+        cp = df.dropna(subset=["p"])
+        if len(cp) >= 10:
+            dif = cp.ok.mean() - cp.p.mean()
+            notas.append(f"Prometía acertar {cp.p.mean():.0%} y acertó {cp.ok.mean():.0%}: "
+                         + ("sobreestima sus probabilidades, hay que desconfiar de los % altos." if dif < -0.04 else
+                            "subestima un poco sus probabilidades." if dif > 0.04 else "sus porcentajes están bien calibrados."))
+        for t in notas:
+            st.markdown(f"- {t}")
+
+        # curva de unidades acumuladas
+        cur = dr.groupby("fecha").unidades.sum().sort_index().cumsum()
+        if len(cur) >= 2:
+            cur.index = pd.to_datetime(cur.index, format="%Y%m%d")
+            st.markdown("**Unidades acumuladas**")
+            st.line_chart(cur.rename("Unidades"), height=200)
+
+        # por partido
+        st.markdown("**Análisis de cada partido**")
+        res_p = []
+        for gid, g in df.groupby("gid"):
+            r = reg[gid]
+            gu = g.dropna(subset=["unidades"])
+            res_p.append({"Fecha": r["fecha"], "Partido": g.partido.iloc[0], "Marcador": f'{r["final"][0]}–{r["final"][1]}',
+                          "Líneas": len(g), "Aciertos": int(g.ok.sum()),
+                          "Unidades": float(gu.unidades.sum()) if len(gu) else None, "_gid": gid})
+        tp = pd.DataFrame(res_p).sort_values("Fecha", ascending=False)
+        st.dataframe(tp.drop(columns="_gid"), hide_index=True, use_container_width=True,
+                     column_config={"Unidades": st.column_config.NumberColumn(format="%+.2f")})
+        for _, row in tp.head(15).iterrows():
+            g = df[df.gid == row["_gid"]]
+            r = reg[row["_gid"]]
+            etq = f'{row["Partido"]} · {row["Marcador"]} · {row["Aciertos"]}/{row["Líneas"]}' + \
+                  (f' · {row["Unidades"]:+.2f}u' if row["Unidades"] is not None and not pd.isna(row["Unidades"]) else "")
+            with st.expander(etq):
+                st.caption(_texto_partido(r, g.to_dict("records")))
+                det = g[["mercado", "pick", "p", "cuota", "ok", "unidades"]].rename(columns={
+                    "mercado": "Línea", "pick": "Pick", "p": "Prob.", "cuota": "Cuota", "ok": "Se dio", "unidades": "Unidades"})
+                st.dataframe(det, hide_index=True, use_container_width=True, column_config={
+                    "Prob.": st.column_config.NumberColumn(format="percent"), "Cuota": st.column_config.NumberColumn(format="%.2f"),
+                    "Unidades": st.column_config.NumberColumn(format="%+.2f")})
+
+    # pendientes: lo que ya está simulado y guardado pero aún no se juega
+    if pend:
+        with st.expander(f"📌 Líneas guardadas pendientes de jugarse ({len(pend)})"):
+            filas = []
+            for g, r in sorted(pend, key=lambda kv: kv[1]["fecha"]):
+                ah, af, at = r.get("alt_hand"), r.get("alt_fav"), r.get("alt_total")
+                filas.append({"Fecha": r["fecha"], "Partido": f'{r["ab_l"]} vs {r["ab_v"]}',
+                              "Proyección": f'{(r["total"] + r["margen"]) / 2:.0f}–{(r["total"] - r["margen"]) / 2:.0f}',
+                              "Hándicap": f'{ah["ab"]} {ah["v"]:+g} ({ah.get("p", 0):.0%})' if ah else "—",
+                              "Total": f'{"Más" if at["mas"] else "Menos"} {at["v"]:g} ({at.get("p", 0):.0%})' if at else "—",
+                              "Favorito": f'{af["ab"]} {af["v"]:+g}' if af else "—",
+                              "Jugadores": len(r.get("mejores") or [])})
+            st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
+
+
 def _proximos_cuerpo():
     from datetime import timedelta
 
     import ficha_equipos
 
     st.subheader("📅 Próximos partidos")
-    cuando = st.radio("Día", ["Hoy", "Mañana", "En vivo", "📊 Historial"], horizontal=True, key="nba_prox_dia",
+    cuando = st.radio("Día", ["Hoy", "Mañana", "En vivo", "📊 Historial", "📁 Líneas guardadas"], horizontal=True, key="nba_prox_dia",
                       label_visibility="collapsed")
     if cuando == "📊 Historial":
         try:
             _panel_historial()
         except Exception as e:  # noqa: BLE001
             st.caption(f"No se pudo leer el historial de picks: {e}")
+        return
+    if cuando == "📁 Líneas guardadas":
+        try:
+            _panel_lineas_guardadas()
+        except Exception as e:  # noqa: BLE001
+            log.exception("líneas guardadas")
+            st.caption(f"No se pudieron leer las líneas guardadas: {type(e).__name__}: {e}")
         return
     en_vivo = cuando == "En vivo"
     dia = _hoy_et() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
