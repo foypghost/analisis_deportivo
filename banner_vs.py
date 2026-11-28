@@ -685,10 +685,13 @@ PLANTILLA_Y = 476                # y (px) donde empieza la franja del banner (al
 CARPETA_PLANTILLAS = CARPETA / "plantillas"
 
 
-def _fondo_plantilla():
-    """(imagen 736 × 1298, encontrada). Si no hay plantillas/fondo.*, un degradado oscuro para que nunca falle."""
+def _fondo_plantilla(deporte=None):
+    """(imagen 736 × 1298, encontrada). Busca plantillas/fondo_<deporte>.* («nba», «futbol», «tenis»); si no existe, plantillas/fondo.*;
+    si tampoco, un degradado oscuro para que nunca falle."""
     W, H = TAMANOS["plantilla"]
-    for n in ("fondo.png", "fondo.jpg", "fondo.jpeg", "fondo.webp"):
+    nombres = [f"fondo_{deporte}.{e}" for e in ("png", "jpg", "jpeg", "webp")] if deporte else []
+    nombres += [f"fondo.{e}" for e in ("png", "jpg", "jpeg", "webp")]
+    for n in nombres:
         p = CARPETA_PLANTILLAS / n
         if p.is_file():
             try:
@@ -749,15 +752,15 @@ def _marca_plantilla(fondo) -> None:
         fondo.paste(capa, (0, 0), capa)
 
 
-def plantilla_ok() -> bool:
-    return _fondo_plantilla()[1]
+def plantilla_ok(deporte=None) -> bool:
+    return _fondo_plantilla(deporte)[1]
 
 
-def _componer_plantilla(a, b, etiqueta, subtitulo, escudo) -> bytes:
+def _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte=None) -> bytes:
     """Fondo de la plantilla + franja VS (la versión horizontal normal, 736 × 187) pegada en PLANTILLA_Y."""
     franja = Image.open(io.BytesIO(banner(a, b, etiqueta, subtitulo, formato="banner", hd=False, escudo=escudo,
                                           compacto=False))).convert("RGB")
-    fondo, _ = _fondo_plantilla()
+    fondo, _ = _fondo_plantilla(deporte)
     _marca_plantilla(fondo)
     fondo.paste(franja, (0, PLANTILLA_Y))
     buf = io.BytesIO()
@@ -841,8 +844,8 @@ def _firma(e: dict):
 
 
 def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", hd=True, escudo=None,
-           compacto=False, ancho=None) -> bytes:
-    """PNG (bytes) del banner «A vs B».
+           compacto=False, ancho=None, deporte=None) -> bytes:
+    """PNG (bytes) del banner «A vs B». `deporte` ("nba", "futbol", "tenis") elige el fondo del formato «plantilla».
 
     a, b       sigla, nombre o diccionario (ver arriba). En el vertical, A va arriba y B abajo; en los demás, A a la izquierda.
     etiqueta   texto de la píldora superior (HOY, MAÑANA, 21:30…); "" la quita.
@@ -858,11 +861,12 @@ def banner(a="CHA", b="CHI", etiqueta="HOY", subtitulo="NBA", formato="tiktok", 
     ea, eb = equipo(a), equipo(b)
     la, lb = _logo(ea, escudo), _logo(eb, escudo)
     if formato == "plantilla":
-        clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, la is not None, lb is not None, plantilla_ok())
+        clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, la is not None, lb is not None, deporte,
+                 plantilla_ok(deporte))
         if clave not in _MEMO:
             if len(_MEMO) > 12:
                 _MEMO.clear()
-            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo)
+            _MEMO[clave] = _componer_plantilla(a, b, etiqueta, subtitulo, escudo, deporte)
         return _MEMO[clave]
     clave = (_firma(ea), _firma(eb), etiqueta, subtitulo, formato, bool(hd), la is not None, lb is not None,
              bool(compacto), ancho)
@@ -1009,7 +1013,8 @@ def pagina(escudo=None, key="bvs") -> None:
         return
 
     with st.spinner("Generando la imagen…"):
-        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo)
+        dep = "tenis" if tenis else ("futbol" if futbol else "nba")
+        png = banner(a, b, etiqueta, subtitulo, formato=formato, escudo=None if futbol else escudo, deporte=dep)
         oka, okb = logos_ok(a, b, None if futbol else escudo)
     if not (oka and okb):
         nom = (lambda e: e["nombre"]) if futbol else (lambda e: e["sigla"])
@@ -1017,9 +1022,9 @@ def pagina(escudo=None, key="bvs") -> None:
         st.caption(f"⚠️ No se pudo descargar el logo de {faltan}: se dibujó una insignia con sus iniciales. "
                    "Revisa la conexión y vuelve a elegir el equipo.")
     w, h = TAMANOS[formato]
-    if formato == "plantilla" and not plantilla_ok():
-        st.warning("Falta la imagen de fondo: guárdala como **plantillas/fondo.png** (junto a banner_vs.py, 736 × 1298, "
-                   "con la franja central libre). Mientras tanto se usa un fondo oscuro.")
+    if formato == "plantilla" and not plantilla_ok(dep):
+        st.warning(f"Falta la imagen de fondo de este deporte: guárdala como **plantillas/fondo_{dep}.png** "
+                   "(o una general como plantillas/fondo.png). Mientras tanto se usa un fondo oscuro.")
     vertical = formato in ("tiktok", "plantilla")
     izq, der, _ = st.columns([2, 3, 2]) if vertical else (None, st.container(), None)
     (der if vertical else st).image(png, use_container_width=not vertical)
