@@ -4755,7 +4755,7 @@ def _html_historial(reg, limite, con_sim=True) -> str:
                         for c, et, val, det, eq in _veredictos(r))
         out.append(f'<div class="hx-g"><div class="hx-h"><div class="hx-f">{fecha}</div>'
                    f'<div class="hx-r">Picks: {aciertos} de {len(valid)} se dieron</div></div>'
-                   f'{marc}<div class="hx-v">{chips}</div><div class="pk-cols">{cuerpo}</div>{_html_mejores_res(r)}'
+                   f'{marc}<div class="hx-v">{chips}</div><div class="pk-cols">{cuerpo}</div>'
                    + (_plegar_sim(sj.html(ab_l, ab_v, {"sim_jug": r["sim"]}, {ab_l: id_l, ab_v: id_v}, logos))
                       if (con_sim and r.get("sim")) else "") + '</div>')
     return "".join(out)
@@ -4860,7 +4860,7 @@ def _html_resultado_guardado(r, logos, abr_id) -> str:
                     f'<b>{_escudo_hist(eq, ids.get(eq), logos) if eq else ""}{_e(val)}</b><em>{_e(det)}</em></span></div>'
                     for c, et, val, det, eq in _veredictos(r))
     pie = f'<div class="hx-r">Picks de jugadores: {aciertos} de {len(valid)} se dieron</div>' if valid else ""
-    return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>{_html_mejores_res(r)}'
+    return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>'
 
 
 def _pronosticos_guardados(reg_total, con_sim):
@@ -4885,7 +4885,6 @@ def _pronosticos_guardados(reg_total, con_sim):
         with st.container(key=f"nba_prox_fila_{g}"):
             st.markdown(v.get("cab", ""), unsafe_allow_html=True)
             st.markdown(v.get("pron", ""), unsafe_allow_html=True)
-        st.markdown(_html_resultado_guardado(r, logos, abr_id), unsafe_allow_html=True)
 
 
 def _fusionar_registro(actual: dict, otro: dict) -> tuple[dict, int]:
