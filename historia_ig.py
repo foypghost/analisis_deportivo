@@ -1308,7 +1308,7 @@ def generar(h: Historia) -> bytes:
     while px_riv_u > 13 and siglas and max(L.ancho(t_, px_riv_u) for t_ in siglas) > hueco - 8:
         px_riv_u -= 1
     apilar = hueco < 92                  # sin sitio para L y BTB lado a lado: BTB va debajo
-    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (44 if (hay_btb and hay_sede and apilar) else 0)
+    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (52 if (hay_btb and hay_sede and apilar) else 0)
     alto_riv = (14 + d_esc + 8 + px_riv_u + 8 + alto_marcas) if hay_riv else 24
     mostrar_eje = n >= 2 and hay_riv
     alto_eje = 46 if mostrar_eje else 0
@@ -1389,7 +1389,7 @@ def generar(h: Historia) -> bytes:
             else:
                 if sede:
                     L.marca(cx, ym, "L" if sede == "vs" else "V", MARCA_L if sede == "vs" else MARCA_V)
-                    ym += 26
+                    ym += 36            # aire entre la L / V y el BTB de abajo
                 if btb:
                     L.marca(cx, ym, "BTB", MARCA_B)
 
