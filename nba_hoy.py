@@ -659,8 +659,25 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .h2x-s small{display:block;margin-bottom:2px;font-size:.54rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
 .pr-t.lg-ok{border:2px solid #10b981 !important;background:#ecfdf5 !important;box-shadow:0 0 0 3px rgba(16,185,129,.18) !important}
 .pr-t.lg-no{border:2px solid #ef4444 !important;background:#fef2f2 !important;box-shadow:0 0 0 3px rgba(239,68,68,.16) !important}
-.mj-f.lg-ok{border-radius:12px;background:#ecfdf5;box-shadow:0 0 0 2px #10b981;margin:3px 2px}
-.mj-f.lg-no{border-radius:12px;background:#fef2f2;box-shadow:0 0 0 2px #ef4444;margin:3px 2px}
+.pr-t em .mj-f.lg-ok{padding:6px 8px;margin:4px 0;border-radius:12px;background:#ecfdf5;box-shadow:0 0 0 2px #10b981;border-bottom-color:transparent}
+.pr-t em .mj-f.lg-no{padding:6px 8px;margin:4px 0;border-radius:12px;background:#fef2f2;box-shadow:0 0 0 2px #ef4444;border-bottom-color:transparent}
+.lg-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:2px 0 8px}
+.lg-box{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 12px;border-radius:12px;background:#f8fafc;border:2px solid #e2e8f0;text-align:center;line-height:1.2}
+.lg-box.lg-ok{border-color:#10b981;background:#ecfdf5}.lg-box.lg-no{border-color:#ef4444;background:#fef2f2}
+.lg-bt{font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.lg-bv{font-size:1.25rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.lg-bs{font-size:.68rem;color:#64748b}
+.pr-t .lg-res{display:block;margin-top:10px;border-radius:10px;overflow:hidden;background:#fff;border:1px solid #e2e8f0;text-align:left}
+.pr-t .lg-res.lg-ok{border-color:#a7f3d0}.pr-t .lg-res.lg-no{border-color:#fecaca}
+.pr-t .lg-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 10px;font-size:.7rem;line-height:1.3}
+.pr-t .lg-r+.lg-r{border-top:1px solid #eef2f7}
+.pr-t .lg-k{color:#64748b;font-weight:600}
+.pr-t .lg-v{font-weight:800;color:#0f172a;text-align:right}
+.pr-t .lg-res.lg-ok .lg-r:last-child .lg-v,.pr-t em .lg-hz.lg-ok .lg-v{color:#047857}
+.pr-t .lg-res.lg-no .lg-r:last-child .lg-v,.pr-t em .lg-hz.lg-no .lg-v{color:#b91c1c}
+.pr-t em .lg-hz{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:5px;padding:3px 9px;border-radius:8px;background:#fff;border:1px solid #e2e8f0;font-size:.68rem;line-height:1.4;word-spacing:0;letter-spacing:0}
+.pr-t em .lg-hz.lg-ok{border-color:#a7f3d0}.pr-t em .lg-hz.lg-no{border-color:#fecaca}
+.pr-t em .lg-hz .lg-k{color:#64748b;font-weight:600}.pr-t em .lg-hz .lg-v{font-weight:800;color:#334155}
 .pr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:2px}
 .pr-t{padding:9px 12px 10px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #cbd5e1;line-height:1.2}
 .pr-t.ok{background:#f2fdf7;border-color:#bbf7d0;border-left-color:#22c55e}.pr-t.med{background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b}
@@ -5274,25 +5291,90 @@ def _panel_cuotas(juegos, pron):
 
 # ───────────────────────── 📁 Líneas guardadas ─────────────────────────
 def _marcar_resultados(html, r) -> str:
-    """Rodea de verde (se dio) o rojo (falló) cada línea guardada de la tarjeta: hándicap, favorito, total y cada jugador."""
-    def clase(ok):
-        return "lg-ok" if ok else "lg-no"
+    """Tarjeta guardada + resultado real: rodea de verde (se dio) o rojo (falló) cada línea y añade, cada dato en su caja,
+    quién ganó, el total de puntos, por cuánto se dio o falló cada línea y lo que hizo cada jugador."""
+    pl, pv = r["final"]
+    ab_l, ab_v = r["ab_l"], r["ab_v"]
 
-    for rot, ok in (("Pick hándicap", r.get("ok_alt_hand")), ("Nuestro hándicap", r.get("ok_hand")),
-                    ("Pick favorito", r.get("ok_alt_fav")), ("Pick total", r.get("ok_alt_total"))):
-        if ok is not None:
-            html = re.sub(rf'<div class="pr-t( [^"]*)?"><small>{re.escape(rot)}</small>',
-                          lambda m, c=clase(ok): f'<div class="pr-t{m.group(1) or ""} {c}"><small>{rot}</small>', html, count=1)
-    res = {_e(m["jug"]): m.get("res") for m in (r.get("mejores") or []) if m.get("res") in ("ok", "no")}
+    def txt(h):
+        return re.sub(r"<[^>]+>", "", h).strip()
+
+    def margen(ab):
+        return (pl - pv) if ab == ab_l else (pv - pl)
+
+    def fila(k, v):
+        return f'<span class="lg-r"><span class="lg-k">{_e(k)}</span><span class="lg-v">{_e(v)}</span></span>'
+
+    def pie_hand(v):
+        m = _RE_HANDICAP.match(v)
+        if not m or m.group(1) not in (ab_l, ab_v):
+            return None
+        ab, linea = m.group(1), float(m.group(2))
+        mg = margen(ab)
+        cubre = mg + linea
+        if cubre == 0:
+            return None
+        quien = f"{ab} ganó por {mg:g}" if mg > 0 else f"{ab} perdió por {abs(mg):g}"
+        return cubre > 0, [fila("Resultado", quien), fila("Hándicap", f'{"Se dio" if cubre > 0 else "Falló"} por {abs(cubre):g} pts')]
+
+    def pie_total(v):
+        m = re.search(r"(Más|Menos)\s+(\d+(?:\.\d+)?)", v)
+        if not m:
+            return None
+        linea, tot = float(m.group(2)), pl + pv
+        if tot == linea:
+            return None
+        ok = (tot > linea) == (m.group(1) == "Más")
+        return ok, [fila("Total real", f"{tot} pts"), fila(f"Frente a {linea:g}", f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts')]
+
+    def tile(html, rot, fn, ok_guardado=None):
+        pat = re.compile(rf'(<div class="pr-t([^"]*)">)(<small>{re.escape(rot)}</small><b>(.*?)</b>.*?)</div>', re.S)
+
+        def rep(m):
+            res = fn(txt(m.group(4))) if fn else None
+            if res is None and ok_guardado is None:
+                return m.group(0)
+            ok, filas = res if res else (ok_guardado, [])
+            caja = f'<span class="lg-res {"lg-ok" if ok else "lg-no"}">{"".join(filas)}</span>' if filas else ""
+            return f'<div class="pr-t{m.group(2)} {"lg-ok" if ok else "lg-no"}">{m.group(3)}{caja}</div>'
+        return pat.sub(rep, html, count=1)
+
+    html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"))
+    html = tile(html, "Pick favorito", pie_hand, r.get("ok_alt_fav"))
+    html = tile(html, "Favorito sin pick", pie_hand)          # no se ofreció, pero también cuenta como acertado o fallado
+    html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"))
+    html = tile(html, "Nuestro hándicap", None, r.get("ok_hand"))
+
+    # jugadores: borde verde/rojo y, en su caja, lo que hizo
+    res = {_e(m["jug"]): m for m in (r.get("mejores") or []) if m.get("res") in ("ok", "no", "dnp")}
     if res:
         partes = html.split('<span class="mj-f"')
         out = partes[0]
         for parte in partes[1:]:
             nm = re.search(r'<span class="mj-n">(.*?)</span>', parte)
-            est = res.get(nm.group(1)) if nm else None
-            out += f'<span class="mj-f {clase(est == "ok")}"' + parte if est else '<span class="mj-f"' + parte
+            m = res.get(nm.group(1)) if nm else None
+            if not m:
+                out += '<span class="mj-f"' + parte
+                continue
+            if m["res"] == "dnp":
+                pill, cls = '<span class="lg-hz lg-dnp"><span class="lg-k">Hizo</span><span class="lg-v">No jugó</span></span>', ""
+            else:
+                pill = (f'<span class="lg-hz {"lg-ok" if m["res"] == "ok" else "lg-no"}"><span class="lg-k">Hizo</span>'
+                        f'<span class="lg-v">{m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span></span>')
+                cls = f' {"lg-ok" if m["res"] == "ok" else "lg-no"}'
+            parte = parte.replace('</span><span class="mj-p', pill + '</span><span class="mj-p', 1)
+            out += f'<span class="mj-f{cls}"' + parte
         html = out
-    return html
+
+    # quién ganó y total de puntos, en sus cajas, justo encima de las líneas
+    gan = ab_l if pl > pv else ab_v
+    c = "lg-ok" if r.get("ok_gana") is True else "lg-no" if r.get("ok_gana") is False else ""
+    marca = " · acertado" if c == "lg-ok" else " · fallado" if c == "lg-no" else ""
+    franja = (f'<div class="lg-strip"><div class="lg-box {c}"><span class="lg-bt">Ganador{marca}</span><span class="lg-bv">{_e(gan)}</span>'
+              f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span></div>'
+              f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
+              f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span></div></div>')
+    return html.replace('<div class="pr-tiles">', franja + '<div class="pr-tiles">', 1)
 
 
 def _panel_lineas_guardadas():
