@@ -3,6 +3,9 @@
 Lo usa ficha_linea.py: junto a «Línea» y «Cuota» aparece el botón «📸 Historia». Al pulsarlo se abre una ventana con la
 vista previa, el botón de descarga (PNG) y la opción de generar TODAS las estadísticas en un ZIP.
 
+El diseño sigue el de la tarjeta de la app: barras en degradado (verde = cumple, rojo = no) con el valor y la diferencia
+frente a la línea, escudo del rival en una chapa blanca bajo cada barra con su sede (L / V) y BTB, y casillas de resumen.
+
 Fuentes: busca primero en una carpeta «fuentes/» junto a este archivo (Inter-Bold.ttf, Inter-Regular.ttf, o cualquier
 *Bold*.ttf / *Regular*.ttf) y después en las del sistema (Inter, Poppins, DejaVu, Liberation, Arial). Si no hay ninguna,
 usa la fuente interna de Pillow.
@@ -36,8 +39,17 @@ _RUTAS = {
 NOMBRES_LARGOS = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "3PM": "Triples", "STL": "Robos", "BLK": "Tapones",
                   "REB+AST": "Rebotes + asist.", "PTS+REB": "Puntos + rebotes", "PTS+AST": "Puntos + asist.", "P+R+A": "Pts + reb + ast"}
 
-VERDE, ROJO, GRIS = (34, 197, 94), (248, 113, 113), (71, 85, 105)
-VIOLETA, CLARO, APAGADO = (139, 92, 246), (241, 245, 249), (148, 163, 184)
+# Paleta de la app (la misma de la tarjeta de ficha_linea.py)
+VERDE, ROJO = (74, 222, 128), (248, 113, 113)
+VERDE_A, ROJO_A = (167, 243, 196), (252, 165, 165)          # parte alta de las barras (degradado hacia VERDE / ROJO)
+VIOLETA, INDIGO, CIELO = (139, 92, 246), (99, 102, 241), (56, 189, 248)
+CLARO, APAGADO, LILA = (241, 245, 249), (170, 182, 210), (165, 180, 252)
+TINTA_VERDE, TINTA_ROJA = (5, 46, 22), (69, 10, 10)          # texto sobre las barras verdes / rojas
+
+# Marcas L / V / BTB (tonos apagados, como en la tarjeta): (texto, relleno RGBA, borde RGBA)
+MARCA_L = ((168, 213, 207), (125, 190, 180, 36), (125, 190, 180, 77))
+MARCA_V = ((189, 185, 222), None, (180, 175, 225, 82))
+MARCA_B = ((217, 200, 152), (214, 192, 140, 30), (214, 192, 140, 77))
 
 
 @dataclass
@@ -56,10 +68,15 @@ class Historia:
     foto_url: str = ""
     logo_url: str = ""
     sigla: str = ""
-    proximo: str = ""              # «vs MIA» del próximo rival, si se conoce
+    proximo: str = ""              # «@ NY» / «vs NY»: sede e iniciales del próximo rival, si se conoce
+    proximo_logo_url: str = ""     # escudo del próximo rival
     sim: float | None = None       # % de la simulación, si hay
     resumen: tuple | None = None   # (promedio, mediana, mínimo, máximo, desviación)
     etiqueta: str = ""             # texto de la ventana: «últimos 10 partidos»
+    escudos: list = field(default_factory=list)      # URL del escudo de cada rival, alineada con valores (o vacío)
+    descansos: list = field(default_factory=list)    # días de descanso por partido (0 = back-to-back), alineada con valores
+    pond: int | None = None        # % ponderado (más peso a lo reciente)
+    rango: tuple | None = None     # rango probable del % (Wilson 95 %): (bajo, alto)
 
 
 # ---------------------------------------------------------------------------------------------- recursos
@@ -68,7 +85,7 @@ def _ruta_fuente(negrita):
     carpeta = os.path.join(_DIR, "fuentes")
     candidatas = [os.path.join(carpeta, r) if not os.path.isabs(r) and ":" not in r else r for r in _RUTAS[negrita]]
     patron = "*Bold*.[ot]tf" if negrita else "*Regular*.[ot]tf"
-    candidatas = candidatas[:0] + [p for p in candidatas if p.startswith(carpeta)] + sorted(glob.glob(os.path.join(carpeta, patron))) \
+    candidatas = [p for p in candidatas if p.startswith(carpeta)] + sorted(glob.glob(os.path.join(carpeta, patron))) \
         + [p for p in candidatas if not p.startswith(carpeta)]
     return next((p for p in candidatas if os.path.isfile(p)), None)
 
@@ -117,25 +134,69 @@ class _Lienzo:
     def r(self, v):
         return int(round(v * S))
 
-    def fondo(self, color_a=None):
-        # degradado vertical de tres tonos
-        paradas = [(0.0, (11, 16, 32)), (0.55, (30, 27, 75)), (1.0, (43, 29, 102))]
-        col = Image.new("RGB", (1, H))
-        for y in range(H):
-            t = y / (H - 1)
+    @staticmethod
+    def _degradado_vertical(ancho, alto, paradas):
+        col = Image.new("RGB", (1, alto))
+        for y in range(alto):
+            t = y / max(alto - 1, 1)
             for (t0, c0), (t1, c1) in zip(paradas, paradas[1:]):
                 if t0 <= t <= t1:
                     u = (t - t0) / (t1 - t0)
                     col.putpixel((0, y), tuple(int(a + (b - a) * u) for a, b in zip(c0, c1)))
                     break
-        self.img.paste(col.resize((W * S, H * S)))
-        # dos luces suaves (se dibujan pequeñas y se agrandan: el desenfoque sale barato)
-        luz = Image.new("RGBA", (W // 4, H // 4), (0, 0, 0, 0))
+        return col.resize((ancho, alto))
+
+    def fondo(self, caja=(36, 70, W - 36, H - 70), radio=56):
+        """Fondo oscuro y, encima, la tarjeta de la app: degradado índigo, luces de color, filete superior y borde de cristal."""
+        self.img.paste(self._degradado_vertical(W * S, H * S, [(0.0, (7, 9, 22)), (1.0, (12, 10, 32))]))
+        x0, y0, x1, y1 = [self.r(v) for v in caja]
+        cw, ch = x1 - x0, y1 - y0
+        tarjeta = self._degradado_vertical(cw, ch, [(0.0, (15, 23, 42)), (0.55, (30, 27, 75)), (1.0, (43, 29, 102))])
+        # luces: índigo arriba a la izquierda, violeta abajo a la derecha y un toque de cielo arriba a la derecha
+        luz = Image.new("RGBA", (cw // (S * 4), ch // (S * 4)), (0, 0, 0, 0))
         ld = ImageDraw.Draw(luz)
-        ld.ellipse([-60, 40, 230, 260], fill=(99, 102, 241, 120))
-        ld.ellipse([120, 300, 340, 520], fill=(*(color_a or (139, 92, 246)), 90))
-        luz = luz.filter(ImageFilter.GaussianBlur(32)).resize((W * S, H * S), Image.BICUBIC)
-        self.img.paste(luz, (0, 0), luz)
+        lw, lh = luz.size
+        ld.ellipse([-lw * .45, -lh * .20, lw * .75, lh * .26], fill=(*INDIGO, 118))
+        ld.ellipse([lw * .30, lh * .74, lw * 1.40, lh * 1.22], fill=(*VIOLETA, 96))
+        ld.ellipse([lw * .55, -lh * .12, lw * 1.25, lh * .20], fill=(*CIELO, 36))
+        luz = luz.filter(ImageFilter.GaussianBlur(lw * .07)).resize((cw, ch), Image.BICUBIC)
+        tarjeta.paste(luz, (0, 0), luz)
+        # filete de color en el borde superior (el mismo de la tarjeta de la app)
+        alto_filete = self.r(7)
+        filete = Image.new("RGB", (cw, alto_filete))
+        fd = ImageDraw.Draw(filete)
+        for x in range(cw):
+            t = x / max(cw - 1, 1)
+            a, b, u = (INDIGO, VIOLETA, t / .55) if t < .55 else (VIOLETA, CIELO, (t - .55) / .45)
+            fd.line([(x, 0), (x, alto_filete)], fill=tuple(int(p + (q - p) * u) for p, q in zip(a, b)))
+        tarjeta.paste(filete, (0, 0))
+        mascara = Image.new("L", (cw, ch), 0)
+        ImageDraw.Draw(mascara).rounded_rectangle([0, 0, cw - 1, ch - 1], radius=self.r(radio), fill=255)
+        self.img.paste(tarjeta, (x0, y0), mascara)
+        self.d.rounded_rectangle([x0, y0, x1 - 1, y1 - 1], radius=self.r(radio), outline=(*LILA, 64), width=self.r(2))
+
+    def grad_rect(self, caja, c0, c1, radio=0, vertical=True):
+        """Rectángulo redondeado con degradado de c0 a c1 (de arriba abajo, o de izquierda a derecha)."""
+        x0, y0, x1, y1 = [self.r(v) for v in caja]
+        w, h = x1 - x0, y1 - y0
+        if w <= 0 or h <= 0:
+            return
+        g = Image.linear_gradient("L")
+        g = (g if vertical else g.rotate(90, expand=True).transpose(Image.FLIP_LEFT_RIGHT)).resize((w, h))
+        pieza = Image.composite(Image.new("RGB", (w, h), c1), Image.new("RGB", (w, h), c0), g)
+        mascara = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mascara).rounded_rectangle([0, 0, w - 1, h - 1], radius=min(self.r(radio), w // 2, h // 2), fill=255)
+        self.img.paste(pieza, (x0, y0), mascara)
+
+    def chapa(self, cx, cy, d, logo):
+        """Escudo sobre una chapa blanca redonda (como en la app). Sin escudo no dibuja nada."""
+        if logo is None:
+            return
+        self.d.ellipse([self.r(cx - d / 2 + 1.5), self.r(cy - d / 2 + 3), self.r(cx + d / 2 + 1.5), self.r(cy + d / 2 + 3)], fill=(2, 6, 23, 70))
+        self.d.ellipse([self.r(cx - d / 2), self.r(cy - d / 2), self.r(cx + d / 2), self.r(cy + d / 2)], fill=(255, 255, 255, 240))
+        lado = d * .74
+        ic = logo.resize((max(self.r(lado), 1), max(self.r(lado), 1)), Image.LANCZOS)
+        self.img.paste(ic, (self.r(cx - lado / 2), self.r(cy - lado / 2)), ic)
 
     def rect(self, caja, fill=None, radio=0, borde=None, ancho=1):
         self.d.rounded_rectangle([self.r(v) for v in caja], radius=self.r(radio), fill=fill, outline=borde, width=self.r(ancho))
@@ -155,18 +216,34 @@ class _Lienzo:
             px -= 2
         return px
 
-    def pastilla(self, x, y, t, px, fill, color=CLARO, pad=22, alto=None, logo=None, borde=None):
-        """Píldora con texto (y un escudo opcional a la izquierda). Devuelve su ancho."""
+    def pastilla(self, x, y, t, px, fill, color=CLARO, pad=22, alto=None, logo=None, borde=None, prefijo=None, dibujar=True):
+        """Píldora con texto, un prefijo pequeño opcional («PRÓXIMO») y un escudo en chapa blanca. Devuelve su ancho."""
         alto = alto or px * 1.9
-        lg = alto - 16 if logo is not None else 0
-        w = self.ancho(t, px) + pad * 2 + (lg + 10 if logo is not None else 0)
+        d = alto - 14
+        px_p = px * .76
+        izq = pad - (8 if logo is not None else 0)
+        w_p = self.ancho(prefijo, px_p) + 12 if prefijo else 0
+        w_l = d + 10 if logo is not None else 0
+        w = izq + w_p + w_l + self.ancho(t, px) + pad
+        if not dibujar:
+            return w
         self.rect((x, y, x + w, y + alto), fill=fill, radio=alto / 2, borde=borde, ancho=2)
-        tx = x + pad
+        cx = x + izq
+        if prefijo:
+            self.texto(cx, y + alto / 2, prefijo, px_p, APAGADO, ancla="lm")
+            cx += w_p
         if logo is not None:
-            ic = logo.resize((self.r(lg), self.r(lg)), Image.LANCZOS)
-            self.img.paste(ic, (self.r(x + 10), self.r(y + 8)), ic)
-            tx = x + pad + lg + 4
-        self.texto(tx, y + alto / 2, t, px, color, ancla="lm")
+            self.chapa(cx + d / 2, y + alto / 2, d, logo)
+            cx += w_l
+        self.texto(cx, y + alto / 2, t, px, color, ancla="lm")
+        return w
+
+    def marca(self, cx, y, texto, estilo, px=15, alto=22):
+        """Etiqueta pequeña centrada en cx: L (local), V (visita) o BTB. Devuelve su ancho."""
+        color, fondo, borde = estilo
+        w = self.ancho(texto, px) + 14
+        self.rect((cx - w / 2, y, cx + w / 2, y + alto), fill=fondo, radio=6, borde=borde, ancho=1.5)
+        self.texto(cx, y + alto / 2 + 1, texto, px, color, ancla="mm")
         return w
 
     def pegar(self, im, x, y):
@@ -183,32 +260,29 @@ def nombre_archivo(h):
     return f"{_slug(h.nombre)}_{_slug(h.stat)}_{'mas' if h.lado == 'Más de' else 'menos'}_{linea}.png"
 
 
+def _dif(v):
+    """Diferencia con la línea, como en la tarjeta: «+4.5» / «−2.5»."""
+    return "0" if v == 0 else f"{v:+g}".replace("-", "−")
+
+
+_RIVAL = re.compile(r"^(vs|@)\s*([A-Za-z]{2,5})$")
+
+
 # ---------------------------------------------------------------------------------------------- imagen
 def generar(h: Historia) -> bytes:
     """PNG de 1080 × 1920 con la estadística elegida."""
     L = _Lienzo()
     mas = h.lado == "Más de"
     cumple = h.pct >= 50
-    col_pct = VERDE if cumple else ROJO
+    col_pct, col_pct_a = (VERDE, VERDE_A) if cumple else (ROJO, ROJO_A)
     L.fondo()
 
-    foto, logo = _abrir(h.foto_url) if h.foto_url else None, _abrir(h.logo_url) if h.logo_url else None
+    foto = _abrir(h.foto_url) if h.foto_url else None
+    logo = _abrir(h.logo_url) if h.logo_url else None
+    logo_prox = _abrir(h.proximo_logo_url) if h.proximo_logo_url else None
 
-    # --- marca (arriba, dentro de la zona segura de Instagram)
-    ancho_marca = L.ancho("SCORELINE", 34)
-    xm = W / 2 - (ancho_marca + 44) / 2
-    L.d.polygon([(L.r(xm + dx), L.r(112 + dy)) for dx, dy in ((14, 0), (0, 18), (9, 18), (4, 32), (24, 10), (14, 10), (20, 0))],
-                fill=(250, 204, 21, 255))
-    L.texto(xm + 44, 128, "SCORELINE", 34, (199, 210, 254), ancla="lm")
-
-    # --- escudo grande y muy tenue detrás de la foto
-    if logo is not None:
-        marca = logo.resize((L.r(640), L.r(640)), Image.LANCZOS)
-        marca.putalpha(marca.getchannel("A").point(lambda a: int(a * 0.10)))
-        L.pegar(marca, (W - 640) / 2, 170)
-
-    # --- foto del jugador, con el borde inferior fundido con el fondo
-    FY, FW = 170, 680
+    # --- foto del jugador, con el borde inferior fundido con el fondo (sin escudo ni marca detrás)
+    FY, FW = 110, 660
     if foto is not None:
         fh = int(FW * foto.height / foto.width)
         g = foto.resize((L.r(FW), L.r(fh)), Image.LANCZOS)
@@ -221,98 +295,221 @@ def generar(h: Historia) -> bytes:
         L.pegar(g, (W - FW) / 2, FY)
         y_nombre = FY + fh - 40
     else:  # silueta
-        cx, cy = W / 2, FY + 230
-        L.d.ellipse([L.r(cx - 120), L.r(cy - 230), L.r(cx + 120), L.r(cy + 10)], fill=(255, 255, 255, 38))
-        L.d.pieslice([L.r(cx - 260), L.r(cy + 40), L.r(cx + 260), L.r(cy + 520)], 180, 360, fill=(255, 255, 255, 38))
-        y_nombre = FY + 470
+        cx, cy = W / 2, FY + 210
+        L.d.ellipse([L.r(cx - 110), L.r(cy - 210), L.r(cx + 110), L.r(cy + 10)], fill=(255, 255, 255, 38))
+        L.d.pieslice([L.r(cx - 240), L.r(cy + 40), L.r(cx + 240), L.r(cy + 400)], 180, 360, fill=(255, 255, 255, 38))
+        y_nombre = FY + 430
 
     # --- nombre
     nombre = h.nombre.upper()
-    px = L.ajustado(nombre, 960, 104)
-    L.texto(W / 2, y_nombre + 50, nombre, px, ancla="mm")
+    px = L.ajustado(nombre, 960, 100)
+    L.texto(W / 2, y_nombre + 46, nombre, px, ancla="mm")
 
-    # --- chips: equipo · estadística · próximo rival
-    y_chips = y_nombre + 100
-    fichas = []
+    # --- chips: equipo (con escudo) · estadística · próximo rival (con escudo e iniciales)
+    y_chips = y_nombre + 96
+    fichas = []     # (texto, fondo, color, escudo, prefijo)
     if h.sigla:
-        fichas.append((h.sigla, (255, 255, 255, 30), CLARO, logo))
-    fichas.append((NOMBRES_LARGOS.get(h.stat, h.stat).upper(), (*VIOLETA, 255), (255, 255, 255), None))
+        fichas.append((h.sigla, (255, 255, 255, 30), CLARO, logo, None))
+    fichas.append((NOMBRES_LARGOS.get(h.stat, h.stat).upper(), (*VIOLETA, 255), (255, 255, 255), None, None))
     if h.proximo:
-        fichas.append((f"PRÓXIMO {h.proximo.upper()}", (255, 255, 255, 30), CLARO, None))
+        fichas.append((h.proximo.upper(), (255, 255, 255, 30), CLARO, logo_prox, "PRÓXIMO"))
     px_chip = 26
-    ancho_total = sum(L.ancho(t, px_chip) + 44 + (px_chip * 1.9 - 16 + 14 if lg is not None else 0) for t, _, _, lg in fichas) + 14 * (len(fichas) - 1)
-    x = (W - ancho_total) / 2
-    for t, fondo, color, lg in fichas:
-        x += L.pastilla(x, y_chips, t, px_chip, fondo, color, logo=lg) + 14
+    anchos = [L.pastilla(0, 0, t, px_chip, None, logo=lg, prefijo=pf, dibujar=False) for t, _, _, lg, pf in fichas]
+    x = (W - (sum(anchos) + 14 * (len(fichas) - 1))) / 2
+    for (t, fondo, color, lg, pf), wch in zip(fichas, anchos):
+        L.pastilla(x, y_chips, t, px_chip, fondo, color, logo=lg, prefijo=pf)
+        x += wch + 14
 
-    # --- panel principal: lado + línea + porcentaje
-    py0 = y_chips + 100
+    # --- panel principal: lado + línea | historial y simulación
+    py0 = y_chips + 94
     py1 = py0 + 300
     L.rect((60, py0, W - 60, py1), fill=(255, 255, 255, 18), radio=36, borde=(165, 180, 252, 70), ancho=2)
     ok_lado = VERDE if mas else (251, 146, 60)
     L.pastilla(100, py0 + 26, h.lado.upper(), 30, (*ok_lado, 255), (6, 20, 12), pad=26)
-    L.texto(100, py0 + 150, f"{h.linea:g}", L.ajustado(f"{h.linea:g}", 420, 160, 90), CLARO, ancla="lm")
-    L.texto(100, py1 - 56, NOMBRES_LARGOS.get(h.stat, h.stat).upper(), 28, APAGADO, ancla="ls")
-    # derecha: porcentaje
-    L.texto(W - 100, py0 + 42, "FRECUENCIA", 24, APAGADO, ancla="rm")
-    L.texto(W - 100, py0 + 140, f"{h.pct}%", 140, col_pct, ancla="rm")
-    sub = f"{h.k} de {h.n_validos} · {h.etiqueta}" if h.etiqueta else f"{h.k} de {h.n_validos} partidos"
-    L.texto(W - 100, py0 + 224, sub, 26, CLARO, negrita=False, ancla="rm")
+    L.texto(100, py0 + 148, f"{h.linea:g}", L.ajustado(f"{h.linea:g}", 400, 160, 90), CLARO, ancla="lm")
+    L.texto(100, py1 - 54, NOMBRES_LARGOS.get(h.stat, h.stat).upper(), 28, APAGADO, ancla="ls")
+    base_pct = py0 + 150
     if h.sim is not None:
-        L.texto(W - 100, py0 + 258, f"Simulación {round(h.sim)}%", 26, (196, 181, 253), ancla="rm")
+        txt_s = f"{round(h.sim)}%"
+        px_s = 96
+        ws = max(L.ancho(txt_s, px_s), L.ancho("SIMULACIÓN", 22))
+        xs = W - 100 - ws                        # borde izquierdo del bloque de simulación
+        L.rect((xs - 30, py0 + 38, xs - 28, base_pct), fill=(255, 255, 255, 36))
+        L.texto(W - 100, py0 + 44, "SIMULACIÓN", 22, (*LILA,), ancla="rm")
+        L.texto(W - 100, base_pct, txt_s, px_s, LILA, ancla="rs")
+        x_hist = xs - 62
+        px_h = 130                                  # el % del historial se achica si no cabe junto al número de la línea
+        while px_h > 80 and x_hist - L.ancho(f"{h.pct}%", px_h) < 100 + L.ancho(f"{h.linea:g}", L.ajustado(f"{h.linea:g}", 400, 160, 90)) + 36:
+            px_h -= 4
+        L.texto(x_hist, py0 + 44, "HISTORIAL", 22, APAGADO, ancla="rm")
+        L.texto(x_hist, base_pct, f"{h.pct}%", px_h, col_pct, ancla="rs")
+    else:
+        L.texto(W - 100, py0 + 44, "FRECUENCIA", 22, APAGADO, ancla="rm")
+        L.texto(W - 100, base_pct, f"{h.pct}%", 118, col_pct, ancla="rs")
+    sub = f"{h.k} de {h.n_validos} · {h.etiqueta}" if h.etiqueta else f"{h.k} de {h.n_validos} partidos"
+    L.texto(W - 100, py0 + 190, sub, 25, CLARO, negrita=False, ancla="rm")
+    extra = []
+    if h.rango:
+        extra.append(f"Rango probable {h.rango[0]}–{h.rango[1]}%")
+    if h.pond is not None:
+        extra.append(f"Reciente {h.pond}%")
+    if extra:
+        L.texto(W - 100, py0 + 226, "  ·  ".join(extra), 22, APAGADO, negrita=False, ancla="rm")
     # medidor
-    L.rect((100, py1 - 22, W - 100, py1 - 14), fill=(255, 255, 255, 30), radio=4)
-    L.rect((100, py1 - 22, 100 + (W - 200) * max(min(h.pct, 100), 0) / 100, py1 - 14), fill=(*col_pct, 255), radio=4)
+    L.rect((100, py1 - 24, W - 100, py1 - 16), fill=(255, 255, 255, 30), radio=4)
+    L.grad_rect((100, py1 - 24, 100 + (W - 200) * max(min(h.pct, 100), 0) / 100, py1 - 16), col_pct_a, col_pct, radio=4, vertical=False)
 
-    # --- gráfico de barras
-    cy0 = py1 + 36
-    cy1 = cy0 + 370
-    L.rect((60, cy0, W - 60, cy1), fill=(255, 255, 255, 14), radio=36, borde=(165, 180, 252, 45), ancho=2)
+    # --- gráfico de barras (como en la tarjeta de la app)
+    cy0 = py1 + 30
     n = len(h.valores)
-    L.texto(100, cy0 + 40, f"SUS ÚLTIMOS {n} PARTIDOS", 24, APAGADO, ancla="lm")
-    L.texto(W - 100, cy0 + 40, ("SUPERÓ" if mas else "QUEDÓ BAJO") + f" LA LÍNEA {h.k}/{h.n_validos}", 24, col_pct, ancla="rm")
-    base = cy1 - (66 if h.rivales else 30)
-    alto_plot = 190
-    tope = max(max(h.valores or [0]), h.linea, 1) * 1.08
-    x0, x1 = 96, W - 96 - 70           # a la derecha queda sitio para el chip de la línea
+    x0, x1 = 100, W - 100 - 56          # a la derecha queda sitio para el chip de la línea
     hueco = (x1 - x0) / max(n, 1)
-    bw = min(hueco * 0.66, 70)
-    px_val = 26 if n <= 10 else (22 if n <= 15 else 18)
+    bw = min(hueco * 0.70, 72)
+    alto_plot = 250
+    hay_riv = bool(h.rivales) and len(h.rivales) == n
+    sedes = []
+    if hay_riv:
+        for r_ in h.rivales:
+            m_ = _RIVAL.match(str(r_).strip())
+            sedes.append(m_.group(1) if m_ else None)
+    hay_sede = any(sedes)
+    hay_btb = bool(h.descansos) and any(d == 0 for d in h.descansos[:n])
+    d_esc = min(46, hueco * .80)
     px_riv = 19 if n <= 10 else (17 if n <= 15 else 15)
-    # línea punteada y su chip
+    apilar = hueco < 92                  # sin sitio para L y BTB lado a lado: BTB va debajo
+    alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (26 if (hay_btb and hay_sede and apilar) else 0)
+    alto_riv = (14 + d_esc + 8 + px_riv + 8 + alto_marcas) if hay_riv else 24
+    mostrar_eje = n >= 2 and hay_riv
+    alto_eje = 46 if mostrar_eje else 0
+    base = cy0 + 66 + 24 + alto_plot
+    cy1 = base + alto_riv + alto_eje + 22
+    L.rect((60, cy0, W - 60, cy1), fill=(255, 255, 255, 14), radio=36, borde=(165, 180, 252, 45), ancho=2)
+
+    L.texto(100, cy0 + 42, f"SUS ÚLTIMOS {n} PARTIDOS", 22, APAGADO, ancla="lm")
+    veredicto = f"{'SUPERÓ' if mas else 'QUEDÓ BAJO'} LA LÍNEA EN {h.k} DE {h.n_validos}"
+    wv = L.ancho(veredicto, 22)
+    L.texto(W - 100, cy0 + 42, veredicto, 22, col_pct, ancla="rm")
+    if cumple:   # punto vivo, como en la app
+        L.d.ellipse([L.r(W - 100 - wv - 30), L.r(cy0 + 35), L.r(W - 100 - wv - 16), L.r(cy0 + 49)], fill=(*col_pct, 255))
+
+    tope = max(max(h.valores or [0]), h.linea, 1) * 1.08
+    # línea punteada (detrás de las barras) y su chip lila
     yl = base - h.linea / tope * alto_plot
     xx = 84
-    while xx < W - 84 - 74:
-        L.d.line([L.r(xx), L.r(yl), L.r(min(xx + 14, W - 158)), L.r(yl)], fill=(250, 204, 21, 230), width=L.r(3))
+    while xx < W - 84 - 58:
+        L.d.line([L.r(xx), L.r(yl), L.r(min(xx + 14, W - 142)), L.r(yl)], fill=(*LILA, 190), width=L.r(3))
         xx += 24
-    L.pastilla(W - 84 - 74, yl - 22, f"{h.linea:g}", 24, (250, 204, 21, 255), (30, 20, 0), pad=12, alto=44)
+    L.pastilla(W - 84 - 58, yl - 21, f"{h.linea:g}", 23, (*LILA, 245), (30, 27, 75), pad=12, alto=42)
 
+    px_val = 30 if n <= 10 else (24 if n <= 15 else 19)
+    px_dif = 19 if n <= 10 else (15 if n <= 15 else 12)
     for i, (v, e) in enumerate(zip(h.valores, h.estados)):
         cx = x0 + hueco * (i + .5)
         alt = max(v / tope * alto_plot, 5)
-        col = {"ok": VERDE, "push": (250, 204, 21)}.get(e, GRIS)
-        L.rect((cx - bw / 2, base - alt, cx + bw / 2, base), fill=(*col, 255), radio=min(bw / 4, 12))
-        L.d.text((L.r(cx), L.r(base - alt - 8)), f"{v:g}", font=L.fuente(px_val), fill=CLARO, anchor="ms",
-                 stroke_width=L.r(4), stroke_fill=(30, 27, 75, 255))
-        if h.rivales:
-            r = str(h.rivales[i]).replace("vs ", "").replace("@ ", "@").strip()
-            L.texto(cx, base + 12, r, px_riv, APAGADO, negrita=False, ancla="ma")
-    # --- resumen
+        top = base - alt
+        radio = min(bw / 4, 14)
+        if e == "ok":
+            L.grad_rect((cx - bw / 2, top, cx + bw / 2, base), VERDE_A, VERDE, radio)
+            tinta, tinta_d = TINTA_VERDE, (*TINTA_VERDE, 185)
+        elif e == "push":
+            L.rect((cx - bw / 2, top, cx + bw / 2, base), fill=(255, 255, 255, 40), radio=radio, borde=(255, 255, 255, 170), ancho=2)
+            tinta, tinta_d = CLARO, (255, 255, 255, 180)
+        else:
+            L.grad_rect((cx - bw / 2, top, cx + bw / 2, base), ROJO_A, ROJO, radio)
+            tinta, tinta_d = TINTA_ROJA, (*TINTA_ROJA, 200)
+        pv = px_val                          # el texto se achica si no cabe en el ancho de la barra
+        while pv > 14 and L.ancho(f"{v:g}", pv) > bw - 4:
+            pv -= 1
+        pd_ = px_dif
+        while pd_ > 11 and L.ancho(_dif(v - h.linea), pd_) > bw - 2:
+            pd_ -= 1
+        dif_cabe = L.ancho(_dif(v - h.linea), pd_) <= bw - 2
+        if dif_cabe and alt >= pv + pd_ + 26:      # cabe el valor y, debajo, la diferencia con la línea
+            L.texto(cx, top + 10, f"{v:g}", pv, tinta, ancla="mt")
+            L.texto(cx, top + 10 + pv + 3, _dif(v - h.linea), pd_, tinta_d, ancla="mt")
+        elif alt >= pv + 16:                 # solo el valor, dentro
+            L.texto(cx, top + 9, f"{v:g}", pv, tinta, ancla="mt")
+        else:                                # barra baja: el valor va encima
+            L.d.text((L.r(cx), L.r(top - 8)), f"{v:g}", font=L.fuente(pv), fill=CLARO, anchor="ms",
+                     stroke_width=L.r(4), stroke_fill=(30, 27, 75, 255))
+
+        if hay_riv:
+            yr = base + 14
+            url = h.escudos[i] if i < len(h.escudos) else ""
+            esc = _abrir(url) if url else None
+            if esc is not None:
+                L.chapa(cx, yr + d_esc / 2, d_esc, esc)
+                yt = yr + d_esc + 8
+            else:
+                yt = yr + 2
+            txt = str(h.rivales[i]).strip()
+            px_t = px_riv
+            while px_t > 15 and L.ancho(txt, px_t, False) > hueco - 4:
+                px_t -= 1
+            if L.ancho(txt, px_t, False) > hueco - 4:       # aun así no cabe: se quita el espacio y, si hace falta, el «vs»
+                for cand in (txt.replace(" ", ""), txt.replace("vs ", "").replace("vs", "")):
+                    txt = cand
+                    if L.ancho(txt, px_t, False) <= hueco - 4:
+                        break
+            L.texto(cx, yt, txt, px_t, APAGADO, ancla="ma")
+            ym = yt + px_riv + 10
+            btb = i < len(h.descansos) and h.descansos[i] == 0
+            sede = sedes[i]
+            if sede and btb and not apilar:
+                wl = L.ancho("L", 15) + 14
+                wb = L.ancho("BTB", 15) + 14
+                x_ini = cx - (wl + wb + 4) / 2
+                L.marca(x_ini + wl / 2, ym, "L" if sede == "vs" else "V", MARCA_L if sede == "vs" else MARCA_V)
+                L.marca(x_ini + wl + 4 + wb / 2, ym, "BTB", MARCA_B)
+            else:
+                if sede:
+                    L.marca(cx, ym, "L" if sede == "vs" else "V", MARCA_L if sede == "vs" else MARCA_V)
+                    ym += 26
+                if btb:
+                    L.marca(cx, ym, "BTB", MARCA_B)
+
+    # --- eje del tiempo con la leyenda de las marcas
+    if mostrar_eje:
+        ye = cy1 - 22 - alto_eje / 2 + 6
+        izq, der = "MÁS ANTIGUO", "MÁS RECIENTE"
+        L.texto(100, ye, izq, 16, APAGADO, negrita=False, ancla="lm")
+        L.texto(W - 100, ye, der, 16, APAGADO, negrita=False, ancla="rm")
+        items = []
+        if hay_sede:
+            items += [("L", MARCA_L, "Local"), ("V", MARCA_V, "Visita")]
+        if hay_btb:
+            items.append(("BTB", MARCA_B, "Back-to-back"))
+        anch = [L.ancho(m, 15) + 14 + 8 + L.ancho(t, 16, False) for m, _, t in items]
+        total = sum(anch) + 22 * max(len(items) - 1, 0)
+        xi = W / 2 - total / 2
+        xl, xr = 100 + L.ancho(izq, 16, False) + 16, W - 100 - L.ancho(der, 16, False) - 16
+        if items:
+            L.d.line([L.r(xl), L.r(ye), L.r(xi - 16), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
+            L.d.line([L.r(xi + total + 16), L.r(ye), L.r(xr), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
+            for (m, est, t), a in zip(items, anch):
+                wm = L.marca(xi + (L.ancho(m, 15) + 14) / 2, ye - 11, m, est)
+                L.texto(xi + wm + 8, ye, t, 16, APAGADO, negrita=False, ancla="lm")
+                xi += a + 22
+        else:
+            L.d.line([L.r(xl), L.r(ye), L.r(xr), L.r(ye)], fill=(255, 255, 255, 40), width=L.r(2))
+
+    # --- resumen: casillas como las de la tarjeta (el promedio va en verde o rojo según favorezca al lado elegido)
+    pie_y = cy1 + 24
     if h.resumen:
-        mu, med, mn, mx, _sd = h.resumen
-        ty0 = cy1 + 30
-        celdas = [("PROMEDIO", f"{mu:.1f}", (mu > h.linea) == mas and mu != h.linea), ("MEDIANA", f"{med:g}", None),
-                  ("MÍNIMO", f"{mn:g}", None), ("MÁXIMO", f"{mx:g}", None)]
-        tw = (W - 120 - 3 * 18) / 4
+        mu, med, mn, mx, sd = h.resumen
+        ty0 = cy1 + 22
+        favor = (mu > h.linea) if mas else (mu < h.linea)
+        celdas = [("PROMEDIO", f"{mu:.1f}", None if mu == h.linea else favor), ("MEDIANA", f"{med:g}", None),
+                  ("MÍNIMO", f"{mn:g}", None), ("MÁXIMO", f"{mx:g}", None), ("DESVIACIÓN", f"±{sd:.1f}", None)]
+        gap = 12
+        tw = (W - 120 - gap * (len(celdas) - 1)) / len(celdas)
         for i, (et, val, fav) in enumerate(celdas):
-            xa = 60 + i * (tw + 18)
-            L.rect((xa, ty0, xa + tw, ty0 + 112), fill=(255, 255, 255, 18), radio=24, borde=(165, 180, 252, 45), ancho=2)
-            L.texto(xa + tw / 2, ty0 + 30, et, 20, APAGADO, ancla="mm")
-            L.texto(xa + tw / 2, ty0 + 72, val, 46, (VERDE if fav else ROJO if fav is False else CLARO), ancla="mm")
-        pie = ty0 + 112 + 38
-    else:
-        pie = cy1 + 50
-    L.texto(W / 2, pie, "Frecuencia histórica, no una predicción del partido", 22, (100, 116, 139), negrita=False, ancla="mm")
+            xa = 60 + i * (tw + gap)
+            L.rect((xa, ty0, xa + tw, ty0 + 100), fill=(255, 255, 255, 16), radio=24)
+            L.texto(xa + tw / 2, ty0 + 28, et, 17, APAGADO, ancla="mm")
+            L.texto(xa + tw / 2, ty0 + 66, val, 42, (VERDE if fav else ROJO if fav is False else CLARO), ancla="mm")
+        pie_y = ty0 + 100 + 30
+    L.texto(W / 2, pie_y, "Frecuencia histórica, no una predicción del partido", 20, (120, 134, 165), negrita=False, ancla="mm")
 
     salida = L.img.resize((W, H), Image.LANCZOS)
     buf = io.BytesIO()

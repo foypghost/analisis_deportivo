@@ -1589,6 +1589,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         return
     etq_ventana = "partidos filtrados" if filtrado else f"últimos {n} partidos"
     prox_txt = f"{proximo.get('sede') or 'vs'} {proximo['rival']}".strip() if proximo and proximo.get("rival") else ""
+    try:   # escudo del próximo rival (se muestra junto a sus iniciales en el chip «Próximo»)
+        prox_logo = _url_segura(escudo(str(proximo["rival"]).strip())) if (escudo and proximo and proximo.get("rival")) else ""
+    except Exception:  # noqa: BLE001
+        prox_logo = ""
 
     def _historia(s, ln):
         """Historia de la estadística `s` con la línea `ln` (mismo lado, ventana y filtros que la tarjeta)."""
@@ -1604,10 +1608,22 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             sim_s = simulacion(s, ln, mas) if simulacion else None
         except Exception:  # noqa: BLE001
             sim_s = None
+        # escudo de cada rival (alineado con las barras), días de descanso (0 = back-to-back), % ponderado y rango probable
+        escs = []
+        if rv and escudo:
+            for r_ in rv:
+                m_ = _RIVAL.match(str(r_).strip())
+                try:
+                    escs.append(_url_segura(escudo(m_.group(2))) if m_ else "")
+                except Exception:  # noqa: BLE001 - un escudo que falla no debe romper la imagen
+                    escs.append("")
+        desc = [d.get("descanso") for d in det_lista] if len(det_lista) == len(vals) else []
+        rng = intervalo_wilson(kk, nv)
         return historia_ig.Historia(
             nombre=nombre, stat=s, lado=lado, linea=ln, valores=vals, estados=est, pct=pp, k=kk, n_validos=nv, rivales=rv,
-            foto_url=foto, logo_url=logo, sigla=sigla or "", proximo=prox_txt, sim=sim_s, resumen=resumen_stats(vals),
-            etiqueta=etq_ventana)
+            foto_url=foto, logo_url=logo, sigla=sigla or "", proximo=prox_txt, proximo_logo_url=prox_logo, sim=sim_s,
+            resumen=resumen_stats(vals), etiqueta=etq_ventana, escudos=escs, descansos=desc,
+            pond=pct_ponderado(vals, ln, mas), rango=tuple(rng) if rng else None)
 
     def _todas():
         out = []
