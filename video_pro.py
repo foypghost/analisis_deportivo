@@ -855,6 +855,12 @@ def _masterizar(ff, entrada, salida):
     V._correr([ff, "-y", "-loglevel", "error", "-i", str(entrada), "-af", cadena, "-ar", "44100", "-ac", "2", str(salida)], "masterizar la voz")
 
 
+def _acelerar_wav(ff, ruta, factor, destino):
+    """Acelera un audio sin cambiar el tono y lo deja en WAV (PCM): es el formato que se vuelve a leer sin problemas al mezclar."""
+    V._correr([ff, "-y", "-loglevel", "error", "-i", str(ruta), "-filter:a", f"atempo={factor:.3f}", "-c:a", "pcm_s16le",
+               "-ar", "44100", "-ac", "2", str(destino)], "acelerar voz")
+
+
 def _voz_continua(ff, tmp, esc, voz, c, avisos, say):
     """Una sola toma de voz para todo el video (entonación y respiración continuas), cortada por escenas en las pausas.
     Devuelve (ok, motor). Si algo falla, el llamador usa la voz por escenas."""
@@ -884,6 +890,8 @@ def _voz_continua(ff, tmp, esc, voz, c, avisos, say):
         ruta = tmp / f"seg{i}.wav"
         fade = f"afade=t=in:d=0.012,afade=t=out:st={max(0.0, b - a - 0.012):.3f}:d=0.012"
         V._correr([ff, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(maestra), "-af", fade, str(ruta)], "cortar la voz")
+        if not V._duracion(ff, ruta):
+            return False, None
         segs.append((e, ruta, b - a))
     anim = lambda e: getattr(e, "anim", e.base)
     f = 1.0
@@ -894,7 +902,7 @@ def _voz_continua(ff, tmp, esc, voz, c, avisos, say):
     for i, (e, ruta, d) in enumerate(segs):
         if f > 1.0:
             nuevo = tmp / f"seg{i}f.wav"
-            V._acelerar(ff, ruta, f, nuevo)
+            _acelerar_wav(ff, ruta, f, nuevo)
             ruta, d = nuevo, V._duracion(ff, nuevo) or d / f
         e.audio, e.dur_a, e.lead = ruta, d, 0.0
         e.min = max(anim(e), d + 0.05)
@@ -1533,8 +1541,16 @@ def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
         try:
             final = _mezclar(ff, tmp, unido, esc, c.total, bool(motor), avisos)
         except Exception as ex:  # noqa: BLE001
-            avisos.append(f"No se pudo mezclar el audio ({str(ex)[:160]}). El video sale sin sonido.")
-            final = unido
+            try:
+                for e in esc:
+                    e.audio = None
+                final = _mezclar(ff, tmp, unido, esc, c.total, False, avisos)
+                avisos.append(f"No se pudo mezclar la voz ({str(ex)[:120]}). El video sale con música y efectos, sin narración.")
+                motor = None
+            except Exception as ex2:  # noqa: BLE001
+                avisos.append(f"No se pudo mezclar el audio ({str(ex2)[:160]}). El video sale sin sonido.")
+                final = unido
+                motor = None
         datos_mp4 = Path(final).read_bytes()
         say(1.0, "Listo")
         return {"bytes": datos_mp4, "duracion": c.total, "narracion": motor, "avisos": avisos}
