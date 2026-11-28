@@ -425,6 +425,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
   background:#f8fafc;border:1px solid #e2e8f0;color:#334155}
 .pk-it b{color:#111827}
 .pk-it .pk-p{flex:none;font-weight:800;font-variant-numeric:tabular-nums}
+.pk-it .pk-rc{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.pk-it .pk-cu{display:inline-flex;align-items:baseline;gap:4px;padding:2px 9px 3px;border-radius:99px;background:linear-gradient(135deg,#4f46e5,#4338ca);color:#fff;font-size:.58rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;line-height:1.3;white-space:nowrap;box-shadow:0 4px 8px -5px rgba(67,56,202,.7)}
+.pk-it .pk-cu b{color:#fff;font-size:.74rem;letter-spacing:0;font-variant-numeric:tabular-nums}
+.pk-it .pk-cu.est{background:#e2e8f0;color:#64748b;box-shadow:none}.pk-it .pk-cu.est b{color:#334155}
 .pk-it.alto{background:#ecfdf5;border-color:#a7f3d0}.pk-it.alto .pk-p{color:#047857}
 .pk-it.med{background:#fffbeb;border-color:#fde68a}.pk-it.med .pk-p{color:#b45309}
 .pk-it.riesgo{background:#fef2f2;border-color:#fecaca}.pk-it.riesgo .pk-p{color:#b91c1c}
@@ -2775,11 +2779,36 @@ def _html_escenario(rl, rv, pr) -> str:
             f'(80 % de los casos)</summary><div class="esc-b">{cuerpo}</div></details>')
 
 
+def _picks_a_casa(picks):
+    """Los picks más seguros llevados a la línea de la casa: línea real (con su cuota) si la hay; si no, una estimada (marcada
+    con «~»). La probabilidad se recalcula para esa línea y solo quedan los que siguen con al menos _MJ_MIN."""
+    casa, out = _lineas_casa(), []
+    for c in picks or []:
+        st_, lc = c["stat"].upper(), casa.get(normalizar(c["nombre"]))
+        if lc is not None:
+            if st_ not in lc:
+                continue            # la casa no ofrece esa estadística para este jugador
+            c2 = _con_linea_casa(c, lc[st_])
+            if c2 is None:
+                continue
+            c2 = dict(c2, linea_real=True, cuota_casa=lc.get("$" + st_))
+        else:
+            est = _linea_estimada(c)
+            c2 = _con_linea_casa(c, est) if est is not None else c
+            if c2 is None:
+                continue
+            c2 = dict(c2, linea_est=True)
+        if c2["conf"] >= _MJ_MIN:
+            out.append(c2)
+    return sorted(out, key=lambda x: -x["conf"])
+
+
 def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
     """Dos columnas (local y visita) con los picks más seguros de puntos, rebotes, asistencias y triples."""
     ids, logos = ids or {}, logos or {}
 
     def col(ab, picks, notas, corr):
+        picks = _picks_a_casa(picks)
         if picks:
             items = []
             for c in picks:
@@ -2791,11 +2820,16 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
                 a = c.get("asist")
                 sub = (f'<span class="pk-as {a["nivel"]}">🅰 {_e(a["txt"])}'
                        + (' · la probabilidad ya lo descuenta' if a["nivel"] != "ok" else "") + '</span>') if a else ""
-                items.append(f'<div class="pk-it {clase}"><span><b>{_e(c["nombre"])}</b>{aviso} · Más de {c["linea"]:.1f} '
-                             f'{_NOM_STAT[c["stat"]]}{sube}{enlace}{sub}{_html_analisis(c)}</span><span class="pk-p">{c["conf"]:.0%}</span></div>')
+                real = bool(c.get("cuota_casa"))
+                cu = c["cuota_casa"] if real else _cuota_estimada(c["conf"])
+                nota = "Línea y cuota reales de la casa" if real else "Línea y cuota estimadas (sin línea real de la casa)"
+                ficha = f'<span class="pk-cu{"" if real else " est"}" title="{nota}">cuota <b>{"" if real else "~"}{cu:.2f}</b></span>'
+                items.append(f'<div class="pk-it {clase}" title="{nota}"><span><b>{_e(c["nombre"])}</b>{aviso} · Más de {"~" if c.get("linea_est") else ""}{c["linea"]:.1f} '
+                             f'{_NOM_STAT[c["stat"]]}{sube}{enlace}{sub}{_html_analisis(c)}</span>'
+                             f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span>{ficha}</span></div>')
             cuerpo = f'<div class="pk-lista">{"".join(items)}</div>'
         else:
-            cuerpo = '<div class="pk-vacio">Sin picks con suficiente confianza.</div>'
+            cuerpo = '<div class="pk-vacio">Sin picks con suficiente confianza a la línea de la casa.</div>'
         cuerpo += "".join(f'<div class="pk-nota">{n}</div>' for n in notas)
         cuerpo += "".join(f'<div class="pk-nota cor">{n}</div>' for n in corr)
         esc = _escudo_hist(ab, ids.get(ab), logos) if logos else ""     # escudo al lado del nombre (el mismo del historial)
@@ -3778,7 +3812,7 @@ def _odds_get(ruta, **params):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _lineas_api(clave: str) -> dict:
-    """{nombre normalizado: {estadística: línea más baja de «Más de» que ofrece alguna casa}} desde The Odds API.
+    """{nombre normalizado: {estadística: línea más baja de «Más de» que ofrece alguna casa, "$estadística": su mejor cuota}} desde The Odds API.
 
     Mira los mercados normales y los alternativos (la escalera de líneas) de puntos, rebotes, asistencias y triples de
     los partidos de las próximas ~30 h. Cuesta ~8 créditos por partido cada 15 min. {} si no hay clave o falla."""
@@ -3813,7 +3847,15 @@ def _lineas_api(clave: str) -> dict:
                     if str(o.get("name")).lower() != "over" or o.get("point") is None or not o.get("description"):
                         continue
                     d_ = out.setdefault(normalizar(o["description"]), {})
-                    d_[st_] = min(d_.get(st_, 1e9), float(o["point"]))
+                    pt, pre = float(o["point"]), o.get("price")
+                    try:
+                        pre = float(pre) if pre else None
+                    except (TypeError, ValueError):
+                        pre = None
+                    if pt < d_.get(st_, 1e9):                      # línea más baja: se queda con su precio
+                        d_[st_], d_["$" + st_] = pt, pre
+                    elif pt == d_.get(st_) and pre and pre > (d_.get("$" + st_) or 0):
+                        d_["$" + st_] = pre                          # misma línea en otra casa: el mejor precio
     return out
 
 
