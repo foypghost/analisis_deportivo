@@ -662,6 +662,25 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .mj-f.lg-ok,.pr-t em .mj-f.lg-no{padding:9px 10px;margin:7px 0;border-radius:14px;background:#fff;border:1px solid #e2e8f0;border-left-width:4px;box-shadow:0 6px 14px -10px rgba(15,23,42,.4)}
 .pr-t em .mj-f.lg-ok{border-color:#a7f3d0;border-left-color:#10b981}
 .pr-t em .mj-f.lg-no{border-color:#fecaca;border-left-color:#ef4444}
+.rs-hero{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px 16px 16px;border-radius:18px;background:linear-gradient(180deg,#f8fafc,#fff);border:1px solid #e2e8f0;text-align:center;box-shadow:0 14px 30px -20px rgba(15,23,42,.45)}
+.rs-hero.ok{background:linear-gradient(180deg,#ecfdf5,#fff 75%);border-color:#a7f3d0}.rs-hero.no{background:linear-gradient(180deg,#fef2f2,#fff 75%);border-color:#fecaca}
+.rs-t{font-size:.62rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
+.rs-big{font-size:2.3rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;color:#0f172a;font-variant-numeric:tabular-nums}
+.rs-hero.ok .rs-big{color:#047857}.rs-hero.no .rs-big{color:#b91c1c}
+.rs-sub{font-size:.78rem;color:#64748b}
+.rs-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:8px}
+.rs-chip{padding:4px 12px;border-radius:99px;background:#f1f5f9;color:#475569;font-size:.7rem;font-weight:700}
+.rs-v{display:flex;flex-direction:column;gap:3px;margin:12px 0;padding:12px 14px;border-radius:14px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #94a3b8}
+.rs-v.ok{background:#ecfdf5;border-color:#a7f3d0;border-left-color:#10b981}.rs-v.no{background:#fef2f2;border-color:#fecaca;border-left-color:#ef4444}
+.rs-vt{font-size:.9rem;font-weight:800;color:#0f172a}.rs-vx{font-size:.76rem;line-height:1.4;color:#64748b}
+.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.rs-m{display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px 8px;border-radius:14px;background:#fff;border:1px solid #e2e8f0;border-top:3px solid #cbd5e1;text-align:center;box-shadow:0 8px 18px -14px rgba(15,23,42,.4)}
+.rs-m.ok{border-top-color:#10b981}.rs-m.no{border-top-color:#ef4444}
+.rs-mn{font-size:.6rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.rs-mv{font-size:1.05rem;font-weight:800;font-variant-numeric:tabular-nums;color:#0f172a}
+.rs-m.ok .rs-mv{color:#047857}.rs-m.no .rs-mv{color:#b91c1c}
+.rs-ms{font-size:.68rem;color:#94a3b8}
+.rs-nota{margin-top:12px;font-size:.66rem;line-height:1.45;color:#94a3b8;text-align:center}
 .lg-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:4px 0 12px}
 .lg-box{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:16px 14px 13px;border-radius:16px;background:linear-gradient(180deg,#fff,#f8fafc);border:1px solid #e2e8f0;text-align:center;line-height:1.2;overflow:hidden;box-shadow:0 10px 24px -16px rgba(15,23,42,.35)}
 .lg-box::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:#cbd5e1}
@@ -5322,7 +5341,7 @@ def _panel_cuotas(juegos, pron):
 
 
 # ───────────────────────── 📁 Líneas guardadas ─────────────────────────
-def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
+def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) -> str:
     """Tarjeta guardada + resultado real: rodea de verde (se dio) o rojo (falló) cada línea y añade quién ganó, el total
     de puntos, por cuánto se dio o falló cada línea, lo que hizo cada jugador y la ganancia según las cuotas."""
     pl, pv = r["final"]
@@ -5383,7 +5402,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
             if badge:
                 gan = ""
                 if cu:       # pick con cuota: cuenta para la ganancia del partido
-                    apuestas.append((ok, cu))
+                    apuestas.append((ok, cu, rot))
                     gan = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
                            f'<span class="lg-gv">{u((cu - 1) if ok else -1.0)}</span></span>')
                 caja = (f'<span class="lg-res {c}"><span class="lg-badge">{"✓" if ok else "✕"} {_e(badge)}</span>'
@@ -5413,7 +5432,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
             else:
                 ok = m["res"] == "ok"
                 cu = _cuota_estimada(m.get("conf") or 0.5)      # no hay cuota real de jugadores: precio típico de casa para esa probabilidad
-                apuestas.append((ok, cu))
+                apuestas.append((ok, cu, "Jugadores"))
                 pill = (f'<span class="lg-hz {"lg-ok" if ok else "lg-no"}"><span class="lg-hzt">{"✓" if ok else "✕"} '
                         f'Hizo {m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span>'
                         f'<span class="lg-hzf"><span class="lg-hzg">{u((cu - 1) if ok else -1.0)}</span>'
@@ -5447,7 +5466,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
     if c:
         chips.append(f'<span class="lg-chip">{"✓" if c == "lg-ok" else "✕"} Pronóstico {_e(pred)} {"acertado" if c == "lg-ok" else "fallado"}</span>')
     if cu_g and ok_g is not None:
-        apuestas.append((bool(ok_g), cu_g))
+        apuestas.append((bool(ok_g), cu_g, "Ganador"))
         chips.append(f'<span class="lg-chip cu" title="Cuota de {_e(pred)} (nuestro pronóstico)">Cuota {_e(pred)} <b>{cu_g:.2f}</b></span>')
         gan_g = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
                  f'<span class="lg-gv">{u((cu_g - 1) if ok_g else -1.0)}</span></span>')
@@ -5459,15 +5478,81 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
              f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
              f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span>{chip_t}</div>']
     if apuestas:
-        uni = sum((cu - 1) if ok else -1.0 for ok, cu in apuestas)
-        n_a, n_ok = len(apuestas), sum(1 for ok, _ in apuestas if ok)
+        uni = sum((cu - 1) if ok else -1.0 for ok, cu, _ in apuestas)
+        n_a, n_ok = len(apuestas), sum(1 for ok, *_ in apuestas if ok)
         cg = "lg-ok" if uni > 0.005 else "lg-no" if uni < -0.005 else ""
         tit = "Hubo ganancia" if cg == "lg-ok" else "No hubo ganancia" if cg == "lg-no" else "Sin ganancia ni pérdida"
         cajas.append(f'<div class="lg-box {cg}"><span class="lg-bt">{tit}</span><span class="lg-bv g">{u(uni)}</span>'
                      f'<span class="lg-bs">{n_ok} de {n_a} picks · 1 u por pick</span>'
                      f'<span class="lg-chip">ROI {f"{uni / n_a:+.0%}".replace("-", "−")}</span></div>')
     franja = f'<div class="lg-strip">{"".join(cajas)}</div>'
+    if bets_out is not None:
+        bets_out.extend(apuestas)
     return html.replace('<div class="pr-tiles">', franja + '<div class="pr-tiles">', 1)
+
+
+_MERC_NOMBRE = {"Pick hándicap": "Hándicap", "Pick favorito": "Favorito (pick)", "Favorito sin pick": "Favorito sin pick",
+                "Pick total": "Total de puntos", "Ganador": "Ganador", "Jugadores": "Jugadores"}
+
+
+def _fmt_monto(x, signo=False) -> str:
+    """$1,234 (sin decimales si es entero grande); con signo: +$12.00 / −$12.00."""
+    dec = 0 if abs(x) >= 1000 else 2
+    t = f"${abs(x):,.{dec}f}"
+    return ("−" + t) if x < -0.005 else (("+" + t) if signo and x > 0.005 else t)
+
+
+def _veredicto_rent(n, aciertos, esperado, roi):
+    """(clase, titulo, texto): si seguir las líneas ha sido rentable, sin vender humo con pocos datos."""
+    if n < 30:
+        return "", "⏳ Aún no concluyente", f"Hay {n} picks resueltos; con menos de 30 el resultado puede ser pura suerte. Sigue guardando partidos."
+    z = (aciertos / n - esperado) / math.sqrt(max(esperado * (1 - esperado), 1e-9) / n)
+    if roi > 0 and z >= 1.64:
+        return "ok", "✅ Sí es rentable seguir las líneas", f"Acierta bastante más de lo que exigen las cuotas (z = {z:.1f}); es poco probable que sea suerte."
+    if roi > 0:
+        return "ok", "🟡 Va ganando, aún sin demostrar", f"Hay ganancia, pero cabe dentro del azar (z = {z:.1f}). Hacen falta más partidos."
+    if z <= -1.64:
+        return "no", "❌ No es rentable seguir las líneas", f"Acierta menos de lo que exigen las cuotas (z = {z:.1f}): con estas cuotas se pierde dinero."
+    return "no", "⚪ Sin ventaja clara", f"Está cerca del punto de equilibrio (z = {z:.1f}); no se distingue de apostar al azar."
+
+
+def _cuerpo_rentabilidad(bets, n_juegos):
+    """Suma de todas las líneas guardadas de los partidos ya jugados, apostando el mismo monto a cada una."""
+    monto = st.number_input("Monto por pick", min_value=1.0, value=float(st.session_state.get("nba_lg_monto", 10.0)), step=1.0,
+                            key="nba_lg_monto", help="Cuánto apostarías a cada línea. Todo se calcula con este monto.")
+    if not bets:
+        st.info("Todavía no hay líneas con cuota para sumar.")
+        return
+    n = len(bets)
+    aciertos = sum(1 for ok, *_ in bets if ok)
+    uni = sum((cu - 1) if ok else -1.0 for ok, cu, _ in bets)
+    invertido, neto = n * monto, uni * monto
+    retorno = invertido + neto
+    esperado = sum(1 / cu for _, cu, _ in bets) / n
+    roi = uni / n
+    cls, titulo, texto = _veredicto_rent(n, aciertos, esperado, roi)
+    cg = "ok" if neto > 0.005 else "no" if neto < -0.005 else ""
+    tarjetas = []
+    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Ganador", "Jugadores"):
+        bb = [b for b in bets if b[2] == k]
+        if not bb:
+            continue
+        un = sum((cu - 1) if ok else -1.0 for ok, cu, _ in bb)
+        ac = sum(1 for ok, *_ in bb if ok)
+        c = "ok" if un > 0.005 else "no" if un < -0.005 else ""
+        tarjetas.append(f'<div class="rs-m {c}"><span class="rs-mn">{_MERC_NOMBRE[k]}</span><span class="rs-mv">{_fmt_monto(un * monto, True)}</span>'
+                        f'<span class="rs-ms">{ac} de {len(bb)} · {ac / len(bb):.0%}</span></div>')
+    st.markdown(
+        f'<div class="rs-hero {cg}"><span class="rs-t">Resultado final · {n_juegos} partidos</span>'
+        f'<span class="rs-big">{_fmt_monto(neto, True)}</span>'
+        f'<span class="rs-sub">Invertido {_fmt_monto(invertido)} → Retorno {_fmt_monto(retorno)}</span>'
+        f'<span class="rs-chips"><span class="rs-chip">{aciertos} de {n} picks · {aciertos / n:.0%}</span>'
+        f'<span class="rs-chip">ROI {f"{roi:+.1%}".replace("-", "−")}</span></span></div>'
+        f'<div class="rs-v {cls}"><span class="rs-vt">{titulo}</span><span class="rs-vx">{texto}</span></div>'
+        f'<div class="rs-grid">{"".join(tarjetas)}</div>'
+        f'<div class="rs-nota">Las cuotas de hándicap, total y favorito son las estimadas de cada tarjeta; las del ganador salen del mercado y las de '
+        f'jugadores y favorito sin pick se estiman desde su probabilidad. No son precios reales de una casa: es una aproximación.</div>',
+        unsafe_allow_html=True)
 
 
 def _panel_lineas_guardadas():
@@ -5476,14 +5561,25 @@ def _panel_lineas_guardadas():
     _resolver_registro(forzar=bool(st.session_state.pop("nba_lg_forzar", False)))
     reg = _cargar_registro()
     juegos = sorted(((g, r) for g, r in reg.items() if r.get("vista") and r.get("final")), key=lambda kv: kv[1]["fecha"], reverse=True)
-    c_cap, c_btn = st.columns([5, 2], vertical_alignment="center")
+    c_cap, c_rent, c_btn = st.columns([4, 2, 2], vertical_alignment="center")
     c_cap.caption("Aquí entran los partidos ya jugados. Verde = se dio · Rojo = falló.")
+    abrir = c_rent.button("💰 Rentabilidad", key="nba_lg_rent", use_container_width=True)
     c_btn.button("🔄 Buscar resultados", key="nba_lg_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_lg_forzar", True))
     if not juegos:
         st.info("Todavía no hay partidos jugados con líneas guardadas.")
         return
     logos, abr_id = _mapa_escudos()
+    bets, marcado = [], {}
+    for g, r in juegos:         # todas las líneas de todos los partidos jugados, para el menú de rentabilidad
+        v = r["vista"]
+        marcado[g] = _marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id, bets_out=bets)
+    if abrir:
+        if hasattr(st, "dialog"):
+            st.dialog("💰 ¿Es rentable seguir las líneas?")(_cuerpo_rentabilidad)(bets, len(juegos))
+        else:
+            with st.expander("💰 Rentabilidad", expanded=True):
+                _cuerpo_rentabilidad(bets, len(juegos))
     todas = st.toggle("Ver todas", key="nba_lg_todas", value=len(juegos) <= 10)
     for g, r in (juegos if todas else juegos[:10]):
         v = r["vista"]
@@ -5495,7 +5591,7 @@ def _panel_lineas_guardadas():
         st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
         with st.container(key=f"nba_prox_fila_{g}"):
             st.markdown(v.get("cab", ""), unsafe_allow_html=True)
-            st.markdown(_marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id), unsafe_allow_html=True)
+            st.markdown(marcado[g], unsafe_allow_html=True)
 
 
 def _proximos_cuerpo():
