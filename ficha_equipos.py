@@ -19,6 +19,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import estilos
+import historia_ig
 import nba
 import nba_extra
 from common import _session, normalizar
@@ -923,6 +924,72 @@ def _tarjeta(eq, juegos, mercado, umbral, lado, etiqueta, hand=None, h2h=False, 
     return _html_tarjeta(eq, con_dato, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival)
 
 
+# ---------------------------------------------------------------------------
+# Imagen para historias (botón «📸 Historia»): el mismo diseño 1080 × 1920 que en Jugadores (historia_ig.py)
+# ---------------------------------------------------------------------------
+def _wilson(k, n, z=1.96):
+    """Rango probable (Wilson 95 %) del porcentaje real: (bajo, alto) en enteros; None si no hay partidos."""
+    if n <= 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    centro = (p + z * z / (2 * n)) / d
+    medio = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0, round(100 * (centro - medio))), min(100, round(100 * (centro + medio)))
+
+
+def _frase_sedes(d):
+    """Misma frase del bloque «Local vs visita» de la tarjeta, sin emojis (la fuente de la imagen no los dibuja)."""
+    if len(d) < 2:
+        return "Solo hay partidos de una sede en esta ventana"
+    ph, pa = _pct_sede(d, "home"), _pct_sede(d, "away")
+    if abs(ph - pa) >= 15:
+        return f'Se cumple más {"de local" if ph > pa else "de visita"} ({max(ph, pa)}% vs {min(ph, pa)}%)'
+    return f"Rinde parecido en casa y de visita ({ph}% · {pa}%)"
+
+
+def _historia_equipo(eq, juegos, mercado, umbral, lado, etiqueta, hand=None, h2h=False, ctx=None):
+    """Historia (imagen) con los mismos números que la tarjeta de pantalla. None si no hay datos de este mercado."""
+    clave = mercado.campo
+    con_dato = [g for g in juegos if g.get(clave) is not None]
+    if not con_dato:
+        return None
+    vals = [g[clave] for g in con_dato]
+    est = _estadisticas(vals, umbral, lado, mercado.tipo)
+    modo, n, k = mercado.tipo, est.n, est.k
+    logos = {e["id"]: e["logo"] for e in _equipos()}
+    pesos = [0.9 ** (n - 1 - i) for i in range(n)]                       # mismo peso que «Ponderado»: lo reciente vale más
+    pond = round(100 * sum(p for p, c in zip(pesos, est.cumple) if c) / sum(pesos))
+    por_sede = _por_sede(con_dato, vals, est.cumple)
+    prox = (ctx or {}).get("hoy") or {}
+    extra = {}
+    if modo == "ganador":
+        extra = dict(tag=mercado.tag, linea_txt=mercado.grande, veredicto=f"{mercado.verbo} {k} de {n}")
+    elif modo == "handicap":
+        extra = dict(tag="HÁNDICAP", linea_txt=f"{hand:+g}", veredicto=f"Cubrió el hándicap en {k} de {n}")
+    return historia_ig.Historia(
+        nombre=eq["nombre"], stat=etiqueta, stat_txt=etiqueta, lado=lado, linea=umbral, valores=vals,
+        estados=["ok" if c else "no" for c in est.cumple], pct=est.pct, k=k, n_validos=n,
+        rivales=[g["etq"] for g in con_dato], escudos=[logos.get(str(g.get("rival_id")), "") for g in con_dato],
+        descansos=[g.get("desc") for g in con_dato], logo_url=eq["logo"], equipo=True,
+        proximo=prox.get("etq", ""), proximo_logo_url=logos.get(str(prox.get("rival_id")), "") if prox else "",
+        resumen=(mean(vals), median(vals), min(vals), max(vals), est.sd),
+        etiqueta=f"{n} enfrentamientos directos" if h2h else f"últimos {n} partidos",
+        pond=pond, rango=_wilson(k, n), piso=est.lo, techo=est.hi, signo=modo != "over",
+        ots=[bool(g.get("ot")) for g in con_dato], bajas=[bool(g.get("bajas")) for g in con_dato],
+        sedes=(por_sede.get("home"), por_sede.get("away")), sedes_txt=_frase_sedes(por_sede), **extra)
+
+
+def _boton_historia(key, *args, **kw):
+    """Botón «📸 Historia» de una tarjeta de equipo. Un fallo al preparar la imagen nunca debe romper la página."""
+    try:
+        h = _historia_equipo(*args, **kw)
+    except Exception:  # noqa: BLE001
+        h = None
+    if h is not None:
+        historia_ig.boton(key, h)
+
+
 def _armar_rival(otro, serie_otro, ctx, por_id, temporadas, n, sin_ot):
     """Datos del rival para el bloque «¿lo permite?».
 
@@ -1821,7 +1888,9 @@ def render():
         otro = cards[1 - i][0] if idb else None
         serie_otro = (rec_b if i == 0 else rec_a) if (idb and h2h) else (cards[1 - i][1] if idb else None)
         rival = _armar_rival(otro, serie_otro, ctx, por_id, temporadas, n_rival, sin_ot)
-        col.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
+        with col:
+            _boton_historia(f"fe_{eq['id']}_{i}", eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx)
+            st.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
 
     if idb:
         st.markdown("#### Comparativa")
