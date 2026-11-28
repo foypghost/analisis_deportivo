@@ -5472,25 +5472,11 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
     gan = ab_l if pl > pv else ab_v
     c = "lg-ok" if r.get("ok_gana") is True else "lg-no" if r.get("ok_gana") is False else ""
     pred = ab_l if (r.get("margen") or 0) >= 0 else ab_v          # el equipo que dimos como ganador
-    ml = r.get("cuota_ml") or {}
-    try:
-        cu_g = float(ml.get("l" if pred == ab_l else "v") or 0) or None
-    except (TypeError, ValueError):
-        cu_g = None
-    if not cu_g:                                                  # registros viejos: la cuota está en la cabecera guardada
-        vs = re.findall(r"<strong>(\d+\.\d+)</strong>", cab or "")
-        if len(vs) == 2:
-            cu_g = float(vs[0] if pred == ab_l else vs[1])
-    ok_g = r.get("ok_gana")
-    chips, gan_g = [], ""
+    chips = []
     if c:
         chips.append(f'<span class="lg-chip">{"✓" if c == "lg-ok" else "✕"} Pronóstico {_e(pred)} {"acertado" if c == "lg-ok" else "fallado"}</span>')
-    if cu_g and ok_g is not None:
-        apuestas.append((bool(ok_g), cu_g, "Ganador"))
-        chips.append(f'<span class="lg-chip cu" title="Cuota de {_e(pred)} (nuestro pronóstico)">Cuota {_e(pred)} <b>{cu_g:.2f}</b></span>')
-        gan_g = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
-                 f'<span class="lg-gv">{u((cu_g - 1) if ok_g else -1.0)}</span></span>')
     chip = f'<span class="lg-chips">{"".join(chips)}</span>' if chips else ""
+    gan_g = ""            # el ganador es solo informativo: no tiene cuota ni cuenta en la ganancia
     lt = r.get("linea_total")
     chip_t = f'<span class="lg-chips"><span class="lg-chip">Línea {lt:g} · salió {"Más" if pl + pv > lt else "Menos"}</span></span>' if lt and pl + pv != lt else ""
     cajas = [f'<div class="lg-box {c}"><span class="lg-bt">Ganador</span><span class="lg-bv">{esc(gan)}<span>{_e(gan)}</span></span>'
@@ -5553,7 +5539,7 @@ def _cuerpo_rentabilidad(bets, n_juegos):
     cls, titulo, texto = _veredicto_rent(n, aciertos, esperado, roi)
     cg = "ok" if neto > 0.005 else "no" if neto < -0.005 else ""
     tarjetas = []
-    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Ganador", "Jugadores"):
+    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Jugadores"):
         bb = [b for b in bets if b[2] == k]
         if not bb:
             continue
@@ -5570,7 +5556,7 @@ def _cuerpo_rentabilidad(bets, n_juegos):
         f'<span class="rs-chip">ROI {f"{roi:+.1%}".replace("-", "−")}</span></span></div>'
         f'<div class="rs-v {cls}"><span class="rs-vt">{titulo}</span><span class="rs-vx">{texto}</span></div>'
         f'<div class="rs-grid">{"".join(tarjetas)}</div>'
-        f'<div class="rs-nota">Las cuotas de hándicap, total y favorito son las estimadas de cada tarjeta; las del ganador salen del mercado y las de '
+        f'<div class="rs-nota">No incluye el ganador. Las cuotas de hándicap, total y favorito son las estimadas de cada tarjeta; las de '
         f'jugadores y favorito sin pick se estiman desde su probabilidad. No son precios reales de una casa: es una aproximación.</div>',
         unsafe_allow_html=True)
 
