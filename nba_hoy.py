@@ -5211,13 +5211,19 @@ def _html_vivo(j, logos, pr=None) -> str:
             f'{_eq_prox(V, logos, "Visita")}<div class="px-lin">{_linea_prox(j, pr)}{"".join(extra)}</div></div>')
 
 
-def _vivo_fila(gid, fecha, logos, pr, j0):
-    """Marcador de un partido en juego. Va en un fragmento: se refresca solo sin recalcular pronósticos ni picks."""
+def _vivo_fila(gid, fecha, logos, pr, j0, cuerpo=None):
+    """Marcador de un partido en juego. Va en un fragmento: se refresca solo sin recalcular pronósticos ni picks.
+    Con `cuerpo` (el pronóstico ya armado) la fila se puede abrir, igual que en «Hoy»: el marcador va en el resumen
+    y se actualiza solo; el análisis queda dentro del desplegable."""
     try:
         j = next((x for x in nba.scoreboard(fecha) if str(x["id"]) == str(gid)), j0)
     except Exception:  # noqa: BLE001
         j = j0
-    st.markdown(_html_vivo(j, logos, pr), unsafe_allow_html=True)
+    if cuerpo is None:
+        st.markdown(_html_vivo(j, logos, pr), unsafe_allow_html=True)
+    else:
+        st.markdown(f'<details class="gm"><summary>{_html_vivo(j, logos, pr)}</summary>'
+                    f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
 
 
 def _panel_cuotas(juegos, pron):
@@ -5346,7 +5352,10 @@ def _proximos_cuerpo():
         hora = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
         with st.container(key=f"nba_prox_fila_{j['id']}"):
             if en_vivo:
-                st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pron.get(j["id"]), j)
+                pr = pron.get(j["id"])
+                cuerpo = (_html_pron(j, pr, logos) if pr else
+                          '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>')
+                st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pr, j, cuerpo)
             elif mostrar:
                 # fila cerrada: solo el enfrentamiento (con la hora y las cuotas); al hacer clic se abre su pronóstico y análisis
                 pr = pron.get(j["id"])
