@@ -673,6 +673,17 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .lg-bv{font-size:1.65rem;font-weight:800;letter-spacing:-.01em;color:#0f172a;font-variant-numeric:tabular-nums;line-height:1.1}
 .lg-box.lg-ok .lg-bv.g{color:#047857}.lg-box.lg-no .lg-bv.g{color:#b91c1c}
 .lg-bs{font-size:.7rem;color:#64748b}
+.lg-bv{display:flex;align-items:center;justify-content:center;gap:9px}
+.lg-esc{position:relative;display:block;flex:none;width:28px;height:28px;overflow:hidden}
+.lg-esc img{position:absolute;left:0;top:0;width:28px !important;height:28px !important;min-width:0 !important;max-width:28px !important;max-height:28px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.lg-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:7px}
+.lg-chips .lg-chip{margin-top:0}
+.lg-box .lg-chip.cu,.lg-box.lg-ok .lg-chip.cu,.lg-box.lg-no .lg-chip.cu{background:linear-gradient(135deg,#4f46e5,#4338ca);color:#fff;box-shadow:0 5px 10px -6px rgba(67,56,202,.7)}
+.lg-chip.cu b{margin-left:3px;font-weight:800;font-variant-numeric:tabular-nums}
+.lg-box .lg-gan{display:flex;align-items:baseline;justify-content:center;gap:8px;width:80%;margin-top:9px;padding-top:9px;border-top:1px dashed #dbe3ee}
+.lg-box .lg-gk{font-size:.58rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
+.lg-box .lg-gv{font-size:1rem;font-weight:800;font-variant-numeric:tabular-nums}
+.lg-box.lg-ok .lg-gv{color:#047857}.lg-box.lg-no .lg-gv{color:#b91c1c}
 .lg-chip{margin-top:7px;padding:4px 12px;border-radius:99px;font-size:.66rem;font-weight:700;background:#f1f5f9;color:#475569}
 .lg-box.lg-ok .lg-chip{background:#d1fae5;color:#047857}.lg-box.lg-no .lg-chip{background:#fee2e2;color:#b91c1c}
 .pr-t .lg-res{display:flex;flex-direction:column;align-items:center;gap:7px;margin-top:14px;padding:12px 10px 10px;border-radius:14px;background:rgba(255,255,255,.88);border:1px solid #e2e8f0;box-shadow:0 8px 18px -14px rgba(15,23,42,.45);text-align:center;line-height:1.3}
@@ -685,9 +696,9 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t .lg-gv{font-size:1.02rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pr-t .lg-res.lg-ok .lg-gv{color:#047857}.pr-t .lg-res.lg-no .lg-gv{color:#b91c1c}
 .pr-t.lg-ok,.pr-t.lg-no{position:relative}
-.pr-t .lg-cu{position:absolute;top:10px;right:10px;display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:4px 9px 5px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#4338ca);color:#fff;line-height:1;box-shadow:0 6px 12px -6px rgba(67,56,202,.7)}
-.pr-t .lg-cuk{font-size:.5rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
-.pr-t .lg-cuv{font-size:.86rem;font-weight:800;font-variant-numeric:tabular-nums}
+.lg-cu{position:absolute;top:10px;right:10px;display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:4px 9px 5px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#4338ca);color:#fff;line-height:1;box-shadow:0 6px 12px -6px rgba(67,56,202,.7)}
+.lg-cuk{font-size:.5rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.lg-cuv{font-size:.86rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pr-t em .lg-cu.sm{position:static;flex-direction:row;align-items:baseline;gap:5px;padding:3px 9px;border-radius:99px;box-shadow:none}
 .pr-t em .lg-cu.sm .lg-cuv{font-size:.74rem}
 .pr-t em .lg-hzf{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
@@ -5311,7 +5322,7 @@ def _panel_cuotas(juegos, pron):
 
 
 # ───────────────────────── 📁 Líneas guardadas ─────────────────────────
-def _marcar_resultados(html, r) -> str:
+def _marcar_resultados(html, r, cab="", logos=None, abr_id=None) -> str:
     """Tarjeta guardada + resultado real: rodea de verde (se dio) o rojo (falló) cada línea y añade quién ganó, el total
     de puntos, por cuánto se dio o falló cada línea, lo que hizo cada jugador y la ganancia según las cuotas."""
     pl, pv = r["final"]
@@ -5350,7 +5361,7 @@ def _marcar_resultados(html, r) -> str:
         ok = (tot > linea) == (m.group(1) == "Más")
         return ok, f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts', f"Total real {tot} pts · línea {linea:g}"
 
-    def tile(html, rot, fn, ok_guardado=None, apuesta=False):
+    def tile(html, rot, fn, ok_guardado=None, apuesta=False, desde_prob=False):
         pat = re.compile(rf'(<div class="pr-t([^"]*)">)(<small>{re.escape(rot)}</small><b>(.*?)</b>.*?)</div>', re.S)
 
         def rep(m):
@@ -5360,13 +5371,18 @@ def _marcar_resultados(html, r) -> str:
             ok, badge, nota = res if res else (ok_guardado, None, None)
             c = "lg-ok" if ok else "lg-no"
             caja, chip = "", ""
-            mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if apuesta else None
-            if mc:       # la cuota va en una ficha propia, arriba a la derecha, sin tocar los textos
-                chip = f'<span class="lg-cu"><span class="lg-cuk">Cuota</span><span class="lg-cuv">{float(mc.group(1)):.2f}</span></span>'
+            cu = None
+            if apuesta:
+                mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3))
+                cu = float(mc.group(1)) if mc else None
+            elif desde_prob:      # no se ofrece con precio: se estima desde su probabilidad, como los picks de jugadores
+                mp = re.search(r"<em>\s*(\d+)% de probabilidad", m.group(3))
+                cu = _cuota_estimada(int(mp.group(1)) / 100) if mp else None
+            if cu:       # la cuota va en una ficha propia, arriba a la derecha, sin tocar los textos
+                chip = f'<span class="lg-cu"><span class="lg-cuk">Cuota</span><span class="lg-cuv">{cu:.2f}</span></span>'
             if badge:
                 gan = ""
-                if mc:       # pick real con cuota: cuenta para la ganancia del partido
-                    cu = float(mc.group(1))
+                if cu:       # pick con cuota: cuenta para la ganancia del partido
                     apuestas.append((ok, cu))
                     gan = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
                            f'<span class="lg-gv">{u((cu - 1) if ok else -1.0)}</span></span>')
@@ -5377,7 +5393,7 @@ def _marcar_resultados(html, r) -> str:
 
     html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"), True)
     html = tile(html, "Pick favorito", pie_hand, r.get("ok_alt_fav"), True)
-    html = tile(html, "Favorito sin pick", pie_hand)          # no se ofreció, pero también cuenta como acertado o fallado
+    html = tile(html, "Favorito sin pick", pie_hand, None, False, True)   # no se ofreció, pero cuenta como acertado o fallado y en el registro
     html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"), True)
     html = tile(html, "Nuestro hándicap", None, r.get("ok_hand"))
 
@@ -5408,14 +5424,38 @@ def _marcar_resultados(html, r) -> str:
         html = out
 
     # cajas de arriba: quién ganó, total de puntos y ganancia de los picks
+    def esc(ab):
+        logo = str((logos or {}).get(str((abr_id or {}).get(ab)), ""))
+        if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\"):
+            return f'<span class="lg-esc"><img src="{_e(logo)}" alt=""></span>'
+        return ""
+
     gan = ab_l if pl > pv else ab_v
     c = "lg-ok" if r.get("ok_gana") is True else "lg-no" if r.get("ok_gana") is False else ""
-    chip = ('<span class="lg-chip">✓ Pronóstico acertado</span>' if c == "lg-ok" else
-            '<span class="lg-chip">✕ Pronóstico fallado</span>' if c == "lg-no" else "")
+    pred = ab_l if (r.get("margen") or 0) >= 0 else ab_v          # el equipo que dimos como ganador
+    ml = r.get("cuota_ml") or {}
+    try:
+        cu_g = float(ml.get("l" if pred == ab_l else "v") or 0) or None
+    except (TypeError, ValueError):
+        cu_g = None
+    if not cu_g:                                                  # registros viejos: la cuota está en la cabecera guardada
+        vs = re.findall(r"<strong>(\d+\.\d+)</strong>", cab or "")
+        if len(vs) == 2:
+            cu_g = float(vs[0] if pred == ab_l else vs[1])
+    ok_g = r.get("ok_gana")
+    chips, gan_g = [], ""
+    if c:
+        chips.append(f'<span class="lg-chip">{"✓" if c == "lg-ok" else "✕"} Pronóstico {_e(pred)} {"acertado" if c == "lg-ok" else "fallado"}</span>')
+    if cu_g and ok_g is not None:
+        apuestas.append((bool(ok_g), cu_g))
+        chips.append(f'<span class="lg-chip cu" title="Cuota de {_e(pred)} (nuestro pronóstico)">Cuota {_e(pred)} <b>{cu_g:.2f}</b></span>')
+        gan_g = (f'<span class="lg-gan"><span class="lg-gk">Ganancia</span>'
+                 f'<span class="lg-gv">{u((cu_g - 1) if ok_g else -1.0)}</span></span>')
+    chip = f'<span class="lg-chips">{"".join(chips)}</span>' if chips else ""
     lt = r.get("linea_total")
-    chip_t = f'<span class="lg-chip">Línea {lt:g} · salió {"Más" if pl + pv > lt else "Menos"}</span>' if lt and pl + pv != lt else ""
-    cajas = [f'<div class="lg-box {c}"><span class="lg-bt">Ganador</span><span class="lg-bv">{_e(gan)}</span>'
-             f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span>{chip}</div>',
+    chip_t = f'<span class="lg-chips"><span class="lg-chip">Línea {lt:g} · salió {"Más" if pl + pv > lt else "Menos"}</span></span>' if lt and pl + pv != lt else ""
+    cajas = [f'<div class="lg-box {c}"><span class="lg-bt">Ganador</span><span class="lg-bv">{esc(gan)}<span>{_e(gan)}</span></span>'
+             f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span>{chip}{gan_g}</div>',
              f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
              f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span>{chip_t}</div>']
     if apuestas:
@@ -5443,6 +5483,7 @@ def _panel_lineas_guardadas():
     if not juegos:
         st.info("Todavía no hay partidos jugados con líneas guardadas.")
         return
+    logos, abr_id = _mapa_escudos()
     todas = st.toggle("Ver todas", key="nba_lg_todas", value=len(juegos) <= 10)
     for g, r in (juegos if todas else juegos[:10]):
         v = r["vista"]
@@ -5454,7 +5495,7 @@ def _panel_lineas_guardadas():
         st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
         with st.container(key=f"nba_prox_fila_{g}"):
             st.markdown(v.get("cab", ""), unsafe_allow_html=True)
-            st.markdown(_marcar_resultados(v.get("pron", ""), r), unsafe_allow_html=True)
+            st.markdown(_marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id), unsafe_allow_html=True)
 
 
 def _proximos_cuerpo():
