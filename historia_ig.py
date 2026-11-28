@@ -122,6 +122,24 @@ def _bajar(url):
         return None
 
 
+@lru_cache(maxsize=1)
+def _logo_marca():
+    """Logo de la app (PNG transparente) recortado a su contenido, para centrarlo de verdad. None si no está el archivo.
+
+    Busca «scoreline_logo_transparente.png» junto a este archivo (o en «assets/» / «fuentes/»)."""
+    nombres = ("scoreline_logo_transparente.png", "scoreline_logo.png", "logo.png")
+    for carpeta in (_DIR, os.path.join(_DIR, "assets"), os.path.join(_DIR, "fuentes")):
+        for nombre in nombres:
+            ruta = os.path.join(carpeta, nombre)
+            if os.path.isfile(ruta):
+                try:
+                    im = Image.open(ruta).convert("RGBA")
+                    return im.crop(im.getchannel("A").getbbox() or (0, 0, *im.size))
+                except OSError:
+                    pass
+    return None
+
+
 def _abrir(url):
     datos = _bajar(url)
     return Image.open(io.BytesIO(datos)).convert("RGBA") if datos else None
@@ -286,7 +304,15 @@ def generar(h: Historia) -> bytes:
     logo_prox = _abrir(h.proximo_logo_url) if h.proximo_logo_url else None
 
     # --- foto del jugador, con el borde inferior fundido con el fondo (sin escudo ni marca detrás)
-    FY, FW = 110, 660
+    # --- logo de la app, centrado arriba
+    marca = _logo_marca()
+    y_logo, alto_logo = 104, 0
+    if marca is not None:
+        ancho_logo = 330
+        alto_logo = round(ancho_logo * marca.height / marca.width)
+        m = marca.resize((L.r(ancho_logo), L.r(alto_logo)), Image.LANCZOS)
+        L.pegar(m, (W - ancho_logo) / 2, y_logo)
+    FY, FW = (y_logo + alto_logo + 4, 570) if marca is not None else (110, 660)
     if foto is not None:
         fh = int(FW * foto.height / foto.width)
         g = foto.resize((L.r(FW), L.r(fh)), Image.LANCZOS)
@@ -369,7 +395,7 @@ def generar(h: Historia) -> bytes:
     x0, x1 = 100, W - 100 - 56          # a la derecha queda sitio para el chip de la línea
     hueco = (x1 - x0) / max(n, 1)
     bw = min(hueco * 0.70, 72)
-    alto_plot = 250
+    alto_plot = 235
     hay_riv = bool(h.rivales) and len(h.rivales) == n
     sedes = []
     if hay_riv:
@@ -392,7 +418,7 @@ def generar(h: Historia) -> bytes:
     alto_riv = (14 + d_esc + 8 + px_riv_u + 8 + alto_marcas) if hay_riv else 24
     mostrar_eje = n >= 2 and hay_riv
     alto_eje = 46 if mostrar_eje else 0
-    base = cy0 + 66 + 24 + alto_plot
+    base = cy0 + 60 + 22 + alto_plot
     cy1 = base + alto_riv + alto_eje + 22
     L.rect((60, cy0, W - 60, cy1), fill=(255, 255, 255, 14), radio=36, borde=(165, 180, 252, 45), ancho=2)
 
