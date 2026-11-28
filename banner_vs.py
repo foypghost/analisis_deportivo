@@ -752,7 +752,8 @@ def _marca_plantilla(fondo) -> None:
         fondo.paste(capa, (0, 0), capa)
 
 
-ESTILOS_TEXTO = {"blanco": "Fondo blanco", "negro": "Fondo negro", "vidrio": "Fondo translúcido", "sin": "Sin fondo"}
+ESTILOS_TEXTO = {"blanco": "Fondo blanco", "negro": "Fondo negro", "verde": "Fondo verde", "vidrio": "Fondo translúcido",
+                 "sin": "Sin fondo"}
 POS_TEXTO = {"arriba": ("Arriba de la cancha", 770), "centro": ("Centro de la cancha", 880), "abajo": ("Abajo", 1160)}
 
 
@@ -788,6 +789,7 @@ def _texto_plantilla(fondo, texto, estilo="blanco", pos="centro") -> None:
     capa = Image.new("RGBA", (W * S, int(total * S) + S), (0, 0, 0, 0))
     d = ImageDraw.Draw(capa)
     bg, tc = {"blanco": ((255, 255, 255, 255), (0, 0, 0, 255)), "negro": ((0, 0, 0, 235), (255, 255, 255, 255)),
+              "verde": ((22, 163, 74, 255), (255, 255, 255, 255)),
               "vidrio": ((0, 0, 0, 120), (255, 255, 255, 255)), "sin": (None, (255, 255, 255, 255))}.get(estilo, (None, (255, 255, 255, 255)))
     for i, ln in enumerate(lineas):
         y0 = i * (bh + gap)
