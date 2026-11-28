@@ -325,9 +325,9 @@ def generar(h: Historia) -> bytes:
     py1 = py0 + 300
     L.rect((60, py0, W - 60, py1), fill=(255, 255, 255, 18), radio=36, borde=(165, 180, 252, 70), ancho=2)
     ok_lado = VERDE if mas else (251, 146, 60)
-    L.pastilla(100, py0 + 26, h.lado.upper(), 30, (*ok_lado, 255), (6, 20, 12), pad=26)
-    L.texto(100, py0 + 148, f"{h.linea:g}", L.ajustado(f"{h.linea:g}", 400, 160, 90), CLARO, ancla="lm")
-    L.texto(100, py1 - 54, NOMBRES_LARGOS.get(h.stat, h.stat).upper(), 28, APAGADO, ancla="ls")
+    L.pastilla(100, py0 + 20, h.lado.upper(), 30, (*ok_lado, 255), (6, 20, 12), pad=26)
+    L.texto(100, py0 + 158, f"{h.linea:g}", L.ajustado(f"{h.linea:g}", 400, 140, 90), CLARO, ancla="lm")
+    L.texto(100, py1 - 44, NOMBRES_LARGOS.get(h.stat, h.stat).upper(), 28, APAGADO, ancla="ls")
     base_pct = py0 + 150
     if h.sim is not None:
         txt_s = f"{round(h.sim)}%"
@@ -500,7 +500,7 @@ def generar(h: Historia) -> bytes:
         ty0 = cy1 + 22
         favor = (mu > h.linea) if mas else (mu < h.linea)
         celdas = [("PROMEDIO", f"{mu:.1f}", None if mu == h.linea else favor), ("MEDIANA", f"{med:g}", None),
-                  ("MÍNIMO", f"{mn:g}", None), ("MÁXIMO", f"{mx:g}", None), ("DESVIACIÓN", f"±{sd:.1f}", None)]
+                  ("MÍNIMO", f"{mn:g}", None), ("MÁXIMO", f"{mx:g}", None)]
         gap = 12
         tw = (W - 120 - gap * (len(celdas) - 1)) / len(celdas)
         for i, (et, val, fav) in enumerate(celdas):
