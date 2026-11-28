@@ -376,9 +376,16 @@ def generar(h: Historia) -> bytes:
     hay_btb = bool(h.descansos) and any(d == 0 for d in h.descansos[:n])
     d_esc = min(46, hueco * .80)
     px_riv = 19 if n <= 10 else (17 if n <= 15 else 15)
+    siglas = []
+    for r_ in (h.rivales if hay_riv else []):
+        m_r = _RIVAL.match(str(r_).strip())
+        siglas.append((m_r.group(2) if m_r else str(r_).replace("vs", "").replace("@", "")).strip().upper())
+    px_riv_u = px_riv
+    while px_riv_u > 13 and siglas and max(L.ancho(t_, px_riv_u) for t_ in siglas) > hueco - 8:
+        px_riv_u -= 1
     apilar = hueco < 92                  # sin sitio para L y BTB lado a lado: BTB va debajo
     alto_marcas = (24 if (hay_sede or hay_btb) else 0) + (26 if (hay_btb and hay_sede and apilar) else 0)
-    alto_riv = (14 + d_esc + 8 + px_riv + 8 + alto_marcas) if hay_riv else 24
+    alto_riv = (14 + d_esc + 8 + px_riv_u + 8 + alto_marcas) if hay_riv else 24
     mostrar_eje = n >= 2 and hay_riv
     alto_eje = 46 if mostrar_eje else 0
     base = cy0 + 66 + 24 + alto_plot
@@ -442,17 +449,11 @@ def generar(h: Historia) -> bytes:
                 yt = yr + d_esc + 8
             else:
                 yt = yr + 2
-            txt = str(h.rivales[i]).strip()
-            px_t = px_riv
-            while px_t > 15 and L.ancho(txt, px_t, False) > hueco - 4:
-                px_t -= 1
-            if L.ancho(txt, px_t, False) > hueco - 4:       # aun así no cabe: se quita el espacio y, si hace falta, el «vs»
-                for cand in (txt.replace(" ", ""), txt.replace("vs ", "").replace("vs", "")):
-                    txt = cand
-                    if L.ancho(txt, px_t, False) <= hueco - 4:
-                        break
+            m_r = _RIVAL.match(str(h.rivales[i]).strip())
+            txt = (m_r.group(2) if m_r else str(h.rivales[i]).replace("vs", "").replace("@", "")).strip().upper()
+            px_t = px_riv_u                  # misma letra para todos: solo las iniciales (la sede la dicen las marcas L / V)
             L.texto(cx, yt, txt, px_t, APAGADO, ancla="ma")
-            ym = yt + px_riv + 10
+            ym = yt + px_riv_u + 10
             btb = i < len(h.descansos) and h.descansos[i] == 0
             sede = sedes[i]
             if sede and btb and not apilar:
