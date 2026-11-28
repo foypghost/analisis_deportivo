@@ -5064,14 +5064,6 @@ def _panel_historial():
             st.markdown('<div class="hp-tit">Por estadística</div>', unsafe_allow_html=True)
             est = [{"Estadística": _NOM_STAT[s], "Picks": len(g), "Acierto real": f"{g.ok.mean():.0%}"} for s, g in df.groupby("stat")]
             st.dataframe(pd.DataFrame(est), hide_index=True, use_container_width=True)
-            st.markdown('<div class="hp-tit">Picks resueltos</div>', unsafe_allow_html=True)
-            todos = False
-            if vista == "Todos":
-                todos = st.toggle("Ver todos los partidos", key="hist_todos")
-            limite = 10_000 if (todos or vista != "Todos") else 8
-            if con_sim:
-                _completar_sim(reg_total, limite)
-            st.markdown(_html_historial({g: r for g, r in reg.items() if not (r.get('vista') and r.get('final'))}, limite, con_sim), unsafe_allow_html=True)
         if any(juegos.values()):
             st.markdown('<div class="hp-tit">Pronóstico del partido</div>', unsafe_allow_html=True)
             nombres = {"ok_gana": "Ganador", "ok_hand": "Hándicap (cubre o no)", "ok_total": "Total de puntos (más / menos)",
