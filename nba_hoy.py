@@ -673,8 +673,8 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t .lg-r+.lg-r{border-top:1px solid #eef2f7}
 .pr-t .lg-k{color:#64748b;font-weight:600}
 .pr-t .lg-v{font-weight:800;color:#0f172a;text-align:right}
-.pr-t .lg-res.lg-ok .lg-r:last-child .lg-v,.pr-t em .lg-hz.lg-ok .lg-v{color:#047857}
-.pr-t .lg-res.lg-no .lg-r:last-child .lg-v,.pr-t em .lg-hz.lg-no .lg-v{color:#b91c1c}
+.pr-t .lg-res.lg-ok .lg-r.lg-hi .lg-v,.pr-t em .lg-hz.lg-ok .lg-v{color:#047857}
+.pr-t .lg-res.lg-no .lg-r.lg-hi .lg-v,.pr-t em .lg-hz.lg-no .lg-v{color:#b91c1c}
 .pr-t em .lg-hz{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:5px;padding:3px 9px;border-radius:8px;background:#fff;border:1px solid #e2e8f0;font-size:.68rem;line-height:1.4;word-spacing:0;letter-spacing:0}
 .pr-t em .lg-hz.lg-ok{border-color:#a7f3d0}.pr-t em .lg-hz.lg-no{border-color:#fecaca}
 .pr-t em .lg-hz .lg-k{color:#64748b;font-weight:600}.pr-t em .lg-hz .lg-v{font-weight:800;color:#334155}
@@ -5302,8 +5302,10 @@ def _marcar_resultados(html, r) -> str:
     def margen(ab):
         return (pl - pv) if ab == ab_l else (pv - pl)
 
-    def fila(k, v):
-        return f'<span class="lg-r"><span class="lg-k">{_e(k)}</span><span class="lg-v">{_e(v)}</span></span>'
+    apuestas = []        # (¿se dio?, cuota) de cada pick con cuota: 1 unidad por pick
+
+    def fila(k, v, hi=False):
+        return f'<span class="lg-r{" lg-hi" if hi else ""}"><span class="lg-k">{_e(k)}</span><span class="lg-v">{_e(v)}</span></span>'
 
     def pie_hand(v):
         m = _RE_HANDICAP.match(v)
@@ -5315,7 +5317,7 @@ def _marcar_resultados(html, r) -> str:
         if cubre == 0:
             return None
         quien = f"{ab} ganó por {mg:g}" if mg > 0 else f"{ab} perdió por {abs(mg):g}"
-        return cubre > 0, [fila("Resultado", quien), fila("Hándicap", f'{"Se dio" if cubre > 0 else "Falló"} por {abs(cubre):g} pts')]
+        return cubre > 0, [fila("Resultado", quien), fila("Hándicap", f'{"Se dio" if cubre > 0 else "Falló"} por {abs(cubre):g} pts', True)]
 
     def pie_total(v):
         m = re.search(r"(Más|Menos)\s+(\d+(?:\.\d+)?)", v)
@@ -5325,9 +5327,9 @@ def _marcar_resultados(html, r) -> str:
         if tot == linea:
             return None
         ok = (tot > linea) == (m.group(1) == "Más")
-        return ok, [fila("Total real", f"{tot} pts"), fila(f"Frente a {linea:g}", f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts')]
+        return ok, [fila("Total real", f"{tot} pts"), fila(f"Frente a {linea:g}", f'{"Se dio" if ok else "Falló"} por {abs(tot - linea):g} pts', True)]
 
-    def tile(html, rot, fn, ok_guardado=None):
+    def tile(html, rot, fn, ok_guardado=None, apuesta=False):
         pat = re.compile(rf'(<div class="pr-t([^"]*)">)(<small>{re.escape(rot)}</small><b>(.*?)</b>.*?)</div>', re.S)
 
         def rep(m):
@@ -5335,14 +5337,19 @@ def _marcar_resultados(html, r) -> str:
             if res is None and ok_guardado is None:
                 return m.group(0)
             ok, filas = res if res else (ok_guardado, [])
+            mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3)) if (apuesta and filas) else None
+            if mc:       # pick real con cuota: cuenta para la ganancia del partido
+                cu = float(mc.group(1))
+                apuestas.append((ok, cu))
+                filas = filas + [fila("Ganancia", f'{(cu - 1) if ok else -1.0:+.2f} u · cuota {cu:g}', True)]
             caja = f'<span class="lg-res {"lg-ok" if ok else "lg-no"}">{"".join(filas)}</span>' if filas else ""
             return f'<div class="pr-t{m.group(2)} {"lg-ok" if ok else "lg-no"}">{m.group(3)}{caja}</div>'
         return pat.sub(rep, html, count=1)
 
-    html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"))
-    html = tile(html, "Pick favorito", pie_hand, r.get("ok_alt_fav"))
+    html = tile(html, "Pick hándicap", pie_hand, r.get("ok_alt_hand"), True)
+    html = tile(html, "Pick favorito", pie_hand, r.get("ok_alt_fav"), True)
     html = tile(html, "Favorito sin pick", pie_hand)          # no se ofreció, pero también cuenta como acertado o fallado
-    html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"))
+    html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"), True)
     html = tile(html, "Nuestro hándicap", None, r.get("ok_hand"))
 
     # jugadores: borde verde/rojo y, en su caja, lo que hizo
@@ -5362,6 +5369,12 @@ def _marcar_resultados(html, r) -> str:
                 pill = (f'<span class="lg-hz {"lg-ok" if m["res"] == "ok" else "lg-no"}"><span class="lg-k">Hizo</span>'
                         f'<span class="lg-v">{m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span></span>')
                 cls = f' {"lg-ok" if m["res"] == "ok" else "lg-no"}'
+            if m["res"] != "dnp":
+                cu = _cuota_estimada(m.get("conf") or 0.5)         # no hay cuota real de jugadores: precio típico de casa para esa probabilidad
+                gan_j = (cu - 1) if m["res"] == "ok" else -1.0
+                apuestas.append((m["res"] == "ok", cu))
+                pill += (f'<span class="lg-hz {"lg-ok" if m["res"] == "ok" else "lg-no"}"><span class="lg-k">Ganancia</span>'
+                         f'<span class="lg-v">{gan_j:+.2f} u · cuota {cu:.2f}</span></span>')
             parte = parte.replace('</span><span class="mj-p', pill + '</span><span class="mj-p', 1)
             out += f'<span class="mj-f{cls}"' + parte
         html = out
@@ -5374,6 +5387,13 @@ def _marcar_resultados(html, r) -> str:
               f'<span class="lg-bs">Ganó por {abs(pl - pv)} · {_e(ab_l)} {pl} – {pv} {_e(ab_v)}</span></div>'
               f'<div class="lg-box"><span class="lg-bt">Total de puntos</span><span class="lg-bv">{pl + pv}</span>'
               f'<span class="lg-bs">{_e(ab_l)} {pl} + {_e(ab_v)} {pv}</span></div></div>')
+    if apuestas:
+        uni = sum((cu - 1) if ok else -1.0 for ok, cu in apuestas)
+        n_a, n_ok = len(apuestas), sum(1 for ok, _ in apuestas if ok)
+        cls = "lg-ok" if uni > 0.005 else "lg-no" if uni < -0.005 else ""
+        tit = "Hubo ganancia" if cls == "lg-ok" else "No hubo ganancia" if cls == "lg-no" else "Sin ganancia ni pérdida"
+        franja = franja[:-len("</div>")] + (f'<div class="lg-box {cls}"><span class="lg-bt">{tit}</span><span class="lg-bv">{uni:+.2f} u</span>'
+                                             f'<span class="lg-bs">{n_ok} de {n_a} picks · 1 u por pick · ROI {uni / n_a:+.0%}</span></div></div>')
     return html.replace('<div class="pr-tiles">', franja + '<div class="pr-tiles">', 1)
 
 
