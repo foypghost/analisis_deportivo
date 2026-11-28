@@ -61,8 +61,8 @@ VOCES = {"Locutor deportivo · México (enérgico)": "es-MX-JorgeNeural",
          "Hombre · España": "es-ES-AlvaroNeural",
          "Hombre · Chile": "es-CL-LorenzoNeural", "Mujer · Chile": "es-CL-CatalinaNeural"}
 # (ritmo, tono) que se le pide a edge-tts para cada voz; las que no están aquí hablan normal.
-AJUSTE_VOZ = {"es-MX-JorgeNeural": ("+12%", "+3Hz"), "es-MX-DaliaNeural": ("+12%", "+2Hz"), "es-US-AlonsoNeural": ("+10%", "+2Hz"),
-              "es-AR-TomasNeural": ("+8%", "+0Hz"), "es-CO-GonzaloNeural": ("+8%", "+0Hz")}
+AJUSTE_VOZ = {"es-MX-JorgeNeural": ("+6%", "+0Hz"), "es-MX-DaliaNeural": ("+6%", "+0Hz"), "es-US-AlonsoNeural": ("+4%", "+0Hz"),
+              "es-AR-TomasNeural": ("+4%", "+0Hz"), "es-CO-GonzaloNeural": ("+4%", "+0Hz")}
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Fuentes y piezas de dibujo (todas con caché: un fotograma solo pega capas ya dibujadas)

@@ -728,9 +728,188 @@ def _hablar_pts(s):
     return V._hablar(s)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Voz: guion hablado y toma continua
+# ----------------------------------------------------------------------------------------------------------------------
+def _limpio_voz(t):
+    """Texto listo para que lo lea una voz: marca con pronunciación, sin símbolos raros y siempre con punto final."""
+    t = re.sub(r"\bScore\s?Line\b", "Scor Láin", str(t), flags=re.I)
+    t = re.sub(r"\bJr\.", "junior", t)
+    t = t.replace("back-to-back", "back to back").replace("·", ",").replace("…", "")
+    t = re.sub(r"\s+", " ", t).strip(" ,;")
+    return t if not t or t[-1] in ".?!" else t + "."
+
+
+def _hablado(c, e, k):
+    """Reescribe lo que se NARRA (no lo que se lee en pantalla) como lo diría una persona: con conectores y ritmo."""
+    n, d, t = e.nombre, (e.data or {}), (e.narr or "")
+    try:
+        if n == "baja":
+            j = d["j"]
+            ape, eq = _ape_j(j["nombre"]), str(j.get("equipo", ""))
+            pts = int(round(float(j["ppg"]))) if j.get("ppg") else None
+            if k == 0:
+                t = (f"Ojo con esto: {ape} no juega" if j.get("fuera") else f"Ojo con esto: {ape} es duda") + (f" en {eq}" if eq else "")
+                t += f", y se van {pts} puntos por partido." if pts else "."
+            else:
+                t = f"Y por el otro lado, {ape} " + ("tampoco juega" if j.get("fuera") else "también es duda") + (f": {pts} puntos menos." if pts else ".")
+        elif n == "duelo":
+            a, b = d["a"], d["b"]
+            pa, pb = int(round(float(a.get("ppg") or 0))), int(round(float(b.get("ppg") or 0)))
+            t = (f"Las figuras de la noche: {_ape_j(a['nombre'])}, con {pa} puntos por partido, y {_ape_j(b['nombre'])}, con {pb}." if pa and pb
+                 else f"Las figuras de la noche: {_ape_j(a['nombre'])} y {_ape_j(b['nombre'])}.")
+        elif n == "fav":
+            cap = e.caption or ""
+            if "favorito a " in cap:
+                t = f"Y nuestro cálculo da favorito a {cap.split('favorito a ')[-1].rstrip('.')}."
+            elif "parejo" in cap:
+                t = "Y ojo, que es un partido parejo."
+        elif n == "marc":
+            m = re.match(r"Marcador esperado: (\d+) a (\d+)\. (.+), (\d+) por ciento para ganar\.", t)
+            if m:
+                t = f"Esperamos un {m.group(1)} a {m.group(2)}, y {m.group(3)} tiene {m.group(4)} por ciento de probabilidad."
+        elif n == "clave":
+            tit = V._norm(d.get("titulo", ""))
+            pre = ("Mirando la forma, " if "forma" in tit else "Ahora, tu jugada: " if "handicap" in tit else
+                   "Y en el total: " if "total" in tit else "Ojo con el descanso: " if "descanso" in tit else "")
+            cuerpo = _voz_texto(d.get("detalle", t))
+            if pre and ": " in cuerpo[:40]:
+                cuerpo = cuerpo.replace(": ", ", ", 1)
+            t = pre + cuerpo
+            fr, acum = [], 0
+            for f_ in _dividir_frases(t):          # se dicen las primeras frases hasta ~18 palabras; el veredicto lo da el cierre
+                if fr and acum + len(f_.split()) > 18:
+                    break
+                fr.append(f_)
+                acum += len(f_.split())
+            t = " ".join(fr)
+        elif n == "picks":
+            t = t.replace("La jugada: ", "Entonces, la jugada es: ", 1)
+        elif n == "hook":
+            t = _voz_texto(t)
+    except Exception:  # noqa: BLE001
+        pass
+    return _limpio_voz(t)
+
+
+def _dividir_frases(txt):
+    return [x for x in re.split(r"(?<=[.!?])\s+", str(txt).strip()) if x.strip()]
+
+
+def _huecos(ff, ruta, dur):
+    """Silencios de un audio: [(inicio, fin)]."""
+    r = subprocess.run([ff, "-hide_banner", "-nostats", "-i", str(ruta), "-af", "silencedetect=noise=-36dB:d=0.12", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    ini, out = None, []
+    for ln in r.stderr.splitlines():
+        m = re.search(r"silence_start: (-?[\d.]+)", ln)
+        if m:
+            ini = max(0.0, float(m.group(1)))
+            continue
+        m = re.search(r"silence_end: ([\d.]+)", ln)
+        if m and ini is not None:
+            out.append((ini, float(m.group(1))))
+            ini = None
+    if ini is not None:
+        out.append((ini, dur))
+    return out
+
+
+def _cortes(ff, ruta, textos, dur):
+    """(inicio_del_habla, fin_del_habla, [instantes en que termina cada escena menos la última]) dentro de una toma continua.
+    Si la voz hizo una pausa clara por cada frase, se corta en esas pausas; si no, se reparte por letras y se ajusta al silencio más cercano."""
+    huecos = _huecos(ff, ruta, dur)
+    ini = huecos[0][1] if huecos and huecos[0][0] <= 0.08 else 0.0
+    fin = huecos[-1][0] if huecos and huecos[-1][1] >= dur - 0.08 and huecos[-1][0] > ini else dur
+    internos = [(a, b) for a, b in huecos if a > ini + 0.05 and b < fin - 0.05]
+    frases = [len(_dividir_frases(t)) or 1 for t in textos]
+    S = sum(frases)
+    cortes, cum = [], 0
+    if S > 1 and len(internos) >= S - 1:
+        largos = sorted(sorted(internos, key=lambda h: h[1] - h[0], reverse=True)[:S - 1])      # los S-1 silencios más largos, en orden
+        for f in frases[:-1]:
+            cum += f
+            a, b = largos[cum - 1]
+            cortes.append((a + b) / 2)
+        return ini, fin, cortes
+    pesos = [len(re.sub(r"\W", "", t)) or 1 for t in textos]
+    tot, acu, prev = sum(pesos), 0, ini
+    for p in pesos[:-1]:
+        acu += p
+        est = ini + (fin - ini) * acu / tot
+        cand = sorted((abs((a + b) / 2 - est), (a + b) / 2) for a, b in internos if (a + b) / 2 > prev + 0.4)
+        cc = cand[0][1] if cand and cand[0][0] <= 0.9 else est
+        cortes.append(cc)
+        prev = cc
+    return ini, fin, cortes
+
+
+def _masterizar(ff, entrada, salida):
+    """Da cuerpo y nivel parejo a la voz: quita graves y agudos sobrantes, realza la presencia, comprime y sube a un nivel fijo."""
+    r = subprocess.run([ff, "-hide_banner", "-nostats", "-i", str(entrada), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.search(r"mean_volume: (-?[\d.]+) dB", r.stderr)
+    ganancia = max(-6.0, min(18.0, -20.0 - float(m.group(1)))) if m else 0.0
+    cadena = ("highpass=f=75,lowpass=f=12500,equalizer=f=220:t=q:w=1:g=1.5,equalizer=f=3200:t=q:w=1.2:g=2,"
+              "acompressor=threshold=-22dB:ratio=2.5:attack=8:release=90:makeup=1,"
+              f"volume={ganancia:.1f}dB,alimiter=limit=0.9")
+    V._correr([ff, "-y", "-loglevel", "error", "-i", str(entrada), "-af", cadena, "-ar", "44100", "-ac", "2", str(salida)], "masterizar la voz")
+
+
+def _voz_continua(ff, tmp, esc, voz, c, avisos, say):
+    """Una sola toma de voz para todo el video (entonación y respiración continuas), cortada por escenas en las pausas.
+    Devuelve (ok, motor). Si algo falla, el llamador usa la voz por escenas."""
+    con_voz = [e for e in esc if (e.narr or "").strip()]
+    if not con_voz:
+        return False, None
+    k = {}
+    for e in con_voz:
+        i = k.get(e.nombre, 0)
+        k[e.nombre] = i + 1
+        e.narr_voz = _hablado(c, e, i)
+    textos = [e.narr_voz for e in con_voz]
+    toma = tmp / "toma.mp3"
+    motor = V._tts(" ".join(textos), toma, voz)
+    dur = V._duracion(ff, toma) if motor else None
+    if not motor or not dur or dur < 2:
+        return False, None
+    ini, fin, cortes = _cortes(ff, toma, textos, dur)
+    maestra = tmp / "toma_m.wav"
+    _masterizar(ff, toma, maestra)
+    lim = [max(0.0, ini - 0.05)] + cortes + [min(dur, fin + 0.25)]
+    segs = []
+    for i, e in enumerate(con_voz):
+        a, b = lim[i], lim[i + 1]
+        if b - a < 0.4:
+            return False, None
+        ruta = tmp / f"seg{i}.wav"
+        fade = f"afade=t=in:d=0.012,afade=t=out:st={max(0.0, b - a - 0.012):.3f}:d=0.012"
+        V._correr([ff, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(maestra), "-af", fade, str(ruta)], "cortar la voz")
+        segs.append((e, ruta, b - a))
+    anim = lambda e: getattr(e, "anim", e.base)
+    f = 1.0
+    while f < 1.25 and sum(max(anim(e), d / f + 0.05) for e, _, d in segs) + sum(anim(e) for e in esc if e not in con_voz) > c.max_s + 0.1:
+        f = round(f + 0.05, 2)
+    if f > 1.0:
+        say(0.04, "Ajustando la voz al tiempo máximo…")
+    for i, (e, ruta, d) in enumerate(segs):
+        if f > 1.0:
+            nuevo = tmp / f"seg{i}f.wav"
+            V._acelerar(ff, ruta, f, nuevo)
+            ruta, d = nuevo, V._duracion(ff, nuevo) or d / f
+        e.audio, e.dur_a, e.lead = ruta, d, 0.0
+        e.min = max(anim(e), d + 0.05)
+    for e in esc:
+        if e not in con_voz:
+            e.min = anim(e)
+    if sum(e.min for e in esc) > c.max_s + 0.5:
+        avisos.append(f"La voz no cabe en {c.max_s:.0f} s: el video dura {sum(e.min for e in esc):.0f} s. Acorta la explicación.")
+    return True, motor
+
+
 def _dur_est(base, narr, caption, narrar):
     if narrar:
-        return max(base, 0.3 + V._t_voz(narr) / 1.12 + 0.4)
+        palabras = len(str(narr).split())
+        return max(base, 0.15 + palabras / 2.9 + 0.3 * len(_dividir_frases(narr)))
     return max(base, 0.3 + len(caption.split()) / 3.3 + 0.3)
 
 
@@ -847,7 +1026,7 @@ def _armar(c, narrar):
                                             detalle=detalle, color=_color_clave(titulo), idx=i, n=len(cl))))
 
     def est(e):
-        return _dur_est(e.base, e.narr, e.caption, narrar)
+        return _dur_est(e.base, _hablado(c, e, 0) if narrar else e.narr, e.caption, narrar)
 
     def _prio(kv):
         k, e = kv
@@ -880,6 +1059,7 @@ def _armar(c, narrar):
         elif o in elegidas:
             esc.append(mapa[o])
     for e in esc:
+        e.anim = e.base
         e.base = e.min = est(e)
     return esc
 
@@ -909,8 +1089,9 @@ def _trocear(texto, ini, fin):
 def _fijar(c, esc):
     for e in esc:
         e.fijar(e.min)
-        a = 0.3 if e.audio else 0.25
-        b = (0.3 + (e.dur_a or 0)) if e.audio else e.dur - 0.2
+        lead = getattr(e, "lead", 0.3)
+        a = max(0.05, lead) if e.audio else 0.25
+        b = (lead + (e.dur_a or 0)) if e.audio else e.dur - 0.2
         e.chunks = _trocear(e.caption, a, max(a + 0.5, b))
     c.total = sum(e.dur for e in esc)
 
@@ -1235,8 +1416,9 @@ def _mezclar(ff, tmp, video, esc, total, hay_voz, avisos):
         if e.audio:
             entradas += ["-i", str(e.audio)]
             vi = len([a for a in entradas if a == "-i"]) - 1
-            ms = int((g0 + 0.3) * 1000)
-            filtros.append(f"[{vi}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.7,adelay={ms}|{ms}[v{len(voces)}]")
+            ms = int((g0 + getattr(e, "lead", 0.3)) * 1000)
+            vol = 1.0 if getattr(e, "lead", 0.3) == 0.0 else 1.7      # la toma continua ya sale masterizada a nivel fijo
+            filtros.append(f"[{vi}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume={vol},adelay={ms}|{ms}[v{len(voces)}]")
             voces.append(f"[v{len(voces)}]")
         g0 += e.dur
     partes = []
@@ -1285,39 +1467,49 @@ def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
     try:
         if narrar:
             say(0.02, "Generando la voz…")
-            ok = True
-            for i, e in enumerate(esc):
-                ruta = tmp / f"a{i}.mp3"
-                m = V._tts(e.narr, ruta, voz)
-                dur_a = V._duracion(ff, ruta) if m else None
-                if not m or not dur_a:
-                    ok = False
-                    avisos.append("No se pudo generar la voz (" + (V._tts.error or "instala edge-tts o gTTS y revisa tu internet") +
-                                  "). El video sale sin narración.")
-                    break
-                motor = m
-                e.audio, e.dur_a = ruta, dur_a
-            if ok:
-                def total_con(f):
-                    return sum(max(e.base, 0.3 + e.dur_a / f + 0.4) for e in esc)
-                f = 1.0
-                while f < 1.3 and total_con(f) > c.max_s + 0.1:
-                    f = round(f + 0.05, 2)
-                if f > 1.0:
-                    say(0.04, "Ajustando la voz al tiempo máximo…")
-                    for i, e in enumerate(esc):
-                        nuevo = tmp / f"a{i}f.m4a"
-                        V._acelerar(ff, e.audio, f, nuevo)
-                        e.audio, e.dur_a = nuevo, V._duracion(ff, nuevo) or e.dur_a / f
+            ok, motor = False, None
+            try:
+                ok, motor = _voz_continua(ff, tmp, esc, voz, c, avisos, say)
+            except Exception:  # noqa: BLE001
+                ok, motor = False, None
+            if not ok:                      # plan B: una voz por escena (suena más cortada, pero funciona siempre)
                 for e in esc:
-                    e.min = max(e.base, 0.3 + e.dur_a + 0.4)
-                if sum(e.min for e in esc) > c.max_s + 0.5:
-                    avisos.append(f"La voz no cabe en {c.max_s:.0f} s ni acelerándola un 30 %: el video dura "
-                                  f"{sum(e.min for e in esc):.0f} s. Acorta la explicación.")
-            else:
-                motor = None
-                for e in esc:
-                    e.audio = None
+                    e.audio, e.dur_a = None, None
+                    if hasattr(e, "lead"):
+                        del e.lead
+                ok = True
+                for i, e in enumerate(esc):
+                    ruta = tmp / f"a{i}.mp3"
+                    m = V._tts(getattr(e, "narr_voz", None) or _limpio_voz(e.narr), ruta, voz)
+                    dur_a = V._duracion(ff, ruta) if m else None
+                    if not m or not dur_a:
+                        ok = False
+                        avisos.append("No se pudo generar la voz (" + (V._tts.error or "instala edge-tts o gTTS y revisa tu internet") +
+                                      "). El video sale sin narración.")
+                        break
+                    motor = m
+                    e.audio, e.dur_a = ruta, dur_a
+                if ok:
+                    def total_con(f):
+                        return sum(max(e.base, 0.3 + e.dur_a / f + 0.4) for e in esc)
+                    f = 1.0
+                    while f < 1.3 and total_con(f) > c.max_s + 0.1:
+                        f = round(f + 0.05, 2)
+                    if f > 1.0:
+                        say(0.04, "Ajustando la voz al tiempo máximo…")
+                        for i, e in enumerate(esc):
+                            nuevo = tmp / f"a{i}f.m4a"
+                            V._acelerar(ff, e.audio, f, nuevo)
+                            e.audio, e.dur_a = nuevo, V._duracion(ff, nuevo) or e.dur_a / f
+                    for e in esc:
+                        e.min = max(e.base, 0.3 + e.dur_a + 0.4)
+                    if sum(e.min for e in esc) > c.max_s + 0.5:
+                        avisos.append(f"La voz no cabe en {c.max_s:.0f} s ni acelerándola un 30 %: el video dura "
+                                      f"{sum(e.min for e in esc):.0f} s. Acorta la explicación.")
+                else:
+                    motor = None
+                    for e in esc:
+                        e.audio = None
         _fijar(c, esc)
         total_frames, hechos, g0, piezas = c.total * FPS, 0.0, 0.0, []
         for i, e in enumerate(esc):
