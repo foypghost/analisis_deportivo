@@ -5300,13 +5300,13 @@ def _panel_lineas_guardadas():
     rodeada de verde si se dio y de rojo si falló."""
     _resolver_registro(forzar=bool(st.session_state.pop("nba_lg_forzar", False)))
     reg = _cargar_registro()
-    juegos = sorted(((g, r) for g, r in reg.items() if r.get("vista")), key=lambda kv: kv[1]["fecha"], reverse=True)
+    juegos = sorted(((g, r) for g, r in reg.items() if r.get("vista") and r.get("final")), key=lambda kv: kv[1]["fecha"], reverse=True)
     c_cap, c_btn = st.columns([5, 2], vertical_alignment="center")
-    c_cap.caption("Las líneas se guardan solas al abrir Hoy o Mañana. Verde = se dio · Rojo = falló.")
+    c_cap.caption("Aquí entran los partidos ya jugados. Verde = se dio · Rojo = falló.")
     c_btn.button("🔄 Buscar resultados", key="nba_lg_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_lg_forzar", True))
     if not juegos:
-        st.info("Todavía no hay líneas guardadas. Abre «Hoy» o «Mañana» para que se guarden.")
+        st.info("Todavía no hay partidos jugados con líneas guardadas.")
         return
     todas = st.toggle("Ver todas", key="nba_lg_todas", value=len(juegos) <= 10)
     for g, r in (juegos if todas else juegos[:10]):
@@ -5319,7 +5319,7 @@ def _panel_lineas_guardadas():
         st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
         with st.container(key=f"nba_prox_fila_{g}"):
             st.markdown(v.get("cab", ""), unsafe_allow_html=True)
-            st.markdown(_marcar_resultados(v.get("pron", ""), r) if r.get("final") else v.get("pron", ""), unsafe_allow_html=True)
+            st.markdown(_marcar_resultados(v.get("pron", ""), r), unsafe_allow_html=True)
 
 
 def _proximos_cuerpo():
