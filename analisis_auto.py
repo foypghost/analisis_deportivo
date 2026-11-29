@@ -294,6 +294,14 @@ def _veredicto(v):
             "queda muy ajustado" if v > -1 else "se ve cuesta arriba" if v > -3 else "va en contra de los números")
 
 
+_MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def _fecha_corta(ts):
+    ts = pd.Timestamp(ts)
+    return f"{ts.day} {_MESES[ts.month - 1]}"
+
+
 def _sn(art):
     """'Los Celtics' -> 'Celtics' (para líneas cortas de video)."""
     return art[4:] if art.startswith("Los ") else art
@@ -360,12 +368,14 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
         else:
             corto = f"{am} llegan {_tono(fm[k], n_(fm))}: {txt_tr(fm)}. {ap} vienen con {fp[k]}."
         cortos["forma"] = "Forma: " + corto
-        racha = f", con racha de {fm['racha']}" if fm["racha"] >= 3 and fm["racha_gana"] else ""
-        cola_f = f" {_sn(ap)} no levanta." if fp[k] / max(n_(fp), 1) <= 0.4 else ""
-        cortos["_v_forma"] = "La forma: " + elige(
-            f"{_sn(am)} llega {fm[k]}-{n_(fm) - fm[k]}{racha}. {_sn(ap)}, {fp[k]}-{n_(fp) - fp[k]}.{cola_f}",
-            f"{_sn(am)} viene {fm[k]}-{n_(fm) - fm[k]}{racha}; {_sn(ap)}, {fp[k]}-{n_(fp) - fp[k]}.{cola_f}")
-
+        def _tr(f_, art_):
+            g_, p_ = (f_["g10"], f_["p10"]) if usa10 else (f_["g"], f_["p"])
+            x = f"{_sn(art_)} {g_}-{p_}"
+            if f_["racha"] >= 3:
+                x += f", {f_['racha']} {'victorias' if f_['racha_gana'] else 'derrotas'} seguidas"
+            return x
+        cortos["_v_forma"] = "La forma: " + elige(f"{_tr(fm, am)}. {_tr(fp, ap)}.", f"{_tr(fm, am)}; {_tr(fp, ap)}.")
+        cortos["_datos_al"] = _fecha_corta(max(fv["ult"]["Date"], fl["ult"]["Date"]))
         for e, f, art in ((vis, fv, Lv), (loc, fl, Ll)):
             g, nn = (f["g10"], f["n10"]) if f["n10"] >= 5 else (f["g"], f["n"])
             base = f"{art} llegan {_tono(g, nn)}: {g} triunfos en sus últimos {nn}" if f["n10"] >= 5 else \
@@ -383,9 +393,32 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
             frase_ex = " y ".join(extra)
             pts.append("Forma: " + base + "." + ((" " + frase_ex[0].upper() + frase_ex[1:] + ".") if extra else ""))
 
+    # ---------------------------------------------------------------- Defensa y ataque (lo más llamativo de los dos)
+    if fv and fl and rk.get(vis["id"]) and rk.get(loc["id"]):
+        cands = []
+        for e_, f_, nm_ in ((vis, fv, nv), (loc, fl, nl)):
+            a_, d_, n_eq = rk[e_["id"]]
+            if d_ >= n_eq - 2:
+                cands.append((n_eq - d_, "defensa", f"{nm_} recibe {_n(f_['pc10'])} puntos por noche: " +
+                              ("la peor defensa de la liga." if d_ == n_eq else "una de las 3 peores defensas.")))
+            elif d_ <= 3:
+                cands.append((d_ - 1, "defensa", f"{nm_} solo permite {_n(f_['pc10'])} por noche: " +
+                              ("la mejor defensa de la liga." if d_ == 1 else "una de las 3 mejores defensas.")))
+            if a_ <= 3:
+                cands.append((a_ - 1, "ataque", f"{nm_} anota {_n(f_['pf10'])} por noche: " +
+                              ("el mejor ataque de la liga." if a_ == 1 else "uno de los 3 mejores ataques.")))
+            elif a_ >= n_eq - 2:
+                cands.append((n_eq - a_, "ataque", f"{nm_} anota solo {_n(f_['pf10'])} por noche: de los peores ataques."))
+        if cands:
+            _, tipo_, txt_ = min(cands, key=lambda x: x[0])
+            cortos["_v_defensa"] = ("La defensa: " if tipo_ == "defensa" else "El ataque: ") + txt_
+
     # ---------------------------------------------------------------- Local y visita
     if fv and fl and fv["Visita"]["n"] >= 3 and fl["Local"]["n"] >= 3:
         a, b = fv["Visita"], fl["Local"]
+        pa_, pb_ = a["g"] / a["n"], b["g"] / b["n"]
+        if abs(pa_ - pb_) >= 0.3 or max(pa_, pb_) >= 0.8 or min(pa_, pb_) <= 0.2:
+            cortos["_v_casa"] = f"En casa y fuera: {nl} en casa, {b['g']}-{b['n'] - b['g']}. {nv} fuera, {a['g']}-{a['n'] - a['g']}."
         pts.append("En casa y fuera: " + elige(
             f"{Lv} ganan {a['g']} de {a['n']} como visita y {_min(Ll)}, {b['g']} de {b['n']} en su cancha.",
             f"Fuera de casa, {Lv} ganan {a['g']} de {a['n']}; en su cancha, {Ll} ganan {b['g']} de {b['n']}."))
@@ -428,6 +461,8 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
             r = h.sort_values("Date").iloc[-1]
             gan = Lv if r["Gana"] else Ll
             sede = nv if r["Condicion"] == "Local" else nl
+            cortos["_v_cara"] = (f"Cara a cara: se vieron el {_fecha_corta(r['Date'])} y ganó {_sn(gan)} "
+                                 f"{int(max(r['PF'], r['PC']))}-{int(min(r['PF'], r['PC']))}.")
             pts.append(f"Cara a cara: ya se vieron esta temporada y {gan.replace('Los ', 'los ')} se llevaron el duelo "
                        f"{int(max(r['PF'], r['PC']))} a {int(min(r['PF'], r['PC']))}, en casa de los {sede}.")
 
@@ -481,14 +516,15 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                                                f"{x1} en los {n1}; {x2} en los {n2}.")
         else:
             cortos["bajas"] = "Bajas: " + frases_baja[0] + "."
-        def _bv(n_, a_, f_, p_):
+        def _bv(n_, a_, f_, p_, segundo=False):
             if f_ and p_:
-                return elige(f"Sin {a_}, {n_} pierde {_n(p_)} puntos por noche.", f"{a_} fuera: {n_} pierde {_n(p_)} puntos.")
+                return (f"{n_}, a {a_}: {_n(p_)}." if segundo else
+                        elige(f"{n_} pierde a {a_}: {_n(p_)} puntos por noche.", f"Sin {a_}, {n_} pierde {_n(p_)} puntos por noche."))
             if f_:
                 return f"{n_} sin {a_}."
             return f"{a_} es duda en {n_}."
         if len(partes_corto) == 2:
-            cortos["_v_bajas"] = "Bajas: " + f"Bajas en los dos lados: {partes_corto[0][0]} sin {partes_corto[0][1]}, {partes_corto[1][0]} sin {partes_corto[1][1]}."
+            cortos["_v_bajas"] = "Bajas: " + _bv(*partes_corto[0]) + " " + _bv(*partes_corto[1], segundo=True)
         else:
             n0, a0, f0, p0 = partes_corto[0]
             cola_b = ""
@@ -610,10 +646,11 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
                     cola = f"faltan {_pts(ventaja)}"
                 corto_t = f"{lado} de {lt:g} {_veredicto(ventaja)}: {prom}, {cola}."
                 cortos["total"] = "Total: " + corto_t
-                sup, tot_n = sum(ov), sum(ns)
-                dato = (f"Solo se pasó en {sup} de {tot_n} partidos." if (not over and tot_n and sup / tot_n < 0.4) else
-                        f"Se pasó en {sup} de {tot_n} partidos." if tot_n else "")
-                cortos["_v_total"] = f"Tu total: {lado} de {lt:g}: el cálculo da {_n(pr['total'])}. {dato}".strip()
+                tots = list(fv["tot10"]) + list(fl["tot10"])
+                prom_t = (f"; sus últimos juegos promedian {_n(sum(tots) / len(tots))}." if tots else ".")
+                cola_t = (f"sobran {_n(max(1, round(ventaja)))}" if ventaja >= 1 else "muy justo" if ventaja > -1 else f"faltan {_n(round(-ventaja))}")
+                prom_t = (f" Sus últimos juegos promedian {_n(sum(tots) / len(tots))}." if tots else "")
+                cortos["_v_total"] = f"Tu total: {lado} de {lt:g}: da {_n(pr['total'])}, {cola_t}.{prom_t}"
                 pts.append("Total: " + corto_t[:-1] + f". Esa línea se pasó en {ov[0]} de {ns[0]} partidos de los {nv} y en {ov[1]} de {ns[1]} de los {nl}.")
                 lecturas.append(("el total", ventaja))
             elif m == "Moneyline":
@@ -655,7 +692,7 @@ def construir(vis, loc, picks, t, rat, hoy, les, plantillas, avisos=None, cortos
         hay_baja = any(j.get("rol") == "baja" for j in cortos.get("_jug", []))
         if hay_baja:
             cortos["_gancho"] = elige(f"{lin_ph}: hay una baja que cambia todo", f"Antes de {lin_ph}, mira esta baja",
-                                      f"{lin_ph}: ojo con lo que pasa en esta baja")
+                                      f"{lin_ph}: ojo con esta baja")
         elif cortos.get("_v_descanso"):
             cortos["_gancho"] = elige(f"{lin_ph}: ojo con cómo llegan estos dos", f"Antes de {lin_ph}, mira el cansancio")
         elif cortos.get("_mal"):
@@ -678,10 +715,10 @@ def elegir_cortos(cortos: dict, n: int = 4) -> list[str]:
     return [cortos[k] for k in orden_video if k in elegidos]
 
 
-def elegir_virales(cortos: dict, n: int = 5) -> list[str]:
-    """Versión TikTok: líneas de unas 6 a 9 palabras. Prioridad: bajas, tus jugadas, forma, cansancio."""
-    prioridad = ["_v_handicap", "_v_bajas", "_v_total", "_v_moneyline", "_v_forma", "_v_descanso"]
-    orden_video = ["_v_bajas", "_v_forma", "_v_handicap", "_v_moneyline", "_v_total", "_v_descanso"]
+def elegir_virales(cortos: dict, n: int = 6) -> list[str]:
+    """Versión TikTok: líneas de unas 6 a 12 palabras. Primero el contexto (bajas, forma, lo que más llama la atención) y al final tu jugada."""
+    prioridad = ["_v_handicap", "_v_total", "_v_moneyline", "_v_bajas", "_v_defensa", "_v_forma", "_v_casa", "_v_cara", "_v_descanso"]
+    orden_video = ["_v_bajas", "_v_forma", "_v_defensa", "_v_casa", "_v_cara", "_v_descanso", "_v_handicap", "_v_moneyline", "_v_total"]
     elegidos = [k for k in prioridad if cortos.get(k)][:n]
     return [cortos[k] for k in orden_video if k in elegidos]
 
@@ -731,4 +768,4 @@ def generar(vis: dict, loc: dict, picks: list[dict], fecha=None) -> dict:
                   "Confirma las bajas antes de publicar.")
     return {"texto": "\n".join(pts[:12]), "texto_corto": "\n".join(elegir_cortos(cortos)),
             "texto_claves": "\n".join(elegir_claves(cortos)), "texto_viral": "\n".join(elegir_virales(cortos)),
-            "gancho": cortos.get("_gancho"), "cierre": cortos.get("_cierre"), "jugadores": cortos.get("_jug", []), "proyeccion": cortos.get("_proy"), "avisos": avisos}
+            "gancho": cortos.get("_gancho"), "datos_al": cortos.get("_datos_al"), "cierre": cortos.get("_cierre"), "jugadores": cortos.get("_jug", []), "proyeccion": cortos.get("_proy"), "avisos": avisos}

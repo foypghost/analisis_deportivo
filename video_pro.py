@@ -63,6 +63,7 @@ class _CtxP(V._Ctx):
         self.jugadores = [j for j in (d.get("jugadores") or []) if j and j.get("nombre")]
         self.gancho = (d.get("gancho") or "").strip()
         self.cierre = (d.get("cierre") or "").strip()
+        self.fecha_datos = (d.get("fecha_datos") or "").strip()
         self._fotos = {}
         self.fondo_luz = ImageEnhance.Brightness(self.fondo).enhance(1.45)
 
@@ -666,7 +667,7 @@ def _tipo_icono(titulo):
     for clave, tipo in (("baja", "baja"), ("lesion", "baja"), ("rotacion", "baja"), ("ultimo", "forma"), ("forma", "forma"),
                         ("racha", "forma"), ("temporada", "forma"), ("cansancio", "descanso"), ("descanso", "descanso"),
                         ("handicap", "handicap"), ("total", "total"), ("proyec", "objetivo"), ("moneyline", "handicap"),
-                        ("cara", "duelo"), ("h2h", "duelo")):
+                        ("cara", "duelo"), ("h2h", "duelo"), ("casa", "duelo"), ("defensa", "duelo"), ("ataque", "objetivo")):
         if clave in n:
             return tipo
     return "estrella"
@@ -823,7 +824,7 @@ def _s_cta(c, im, t, e):
         _pega(im, _txt(MARCA.upper(), 800, 90, C["texto"], 4), W / 2, H * 0.55 + off, kl, "m", "m")
     if c.firma:
         _pega(im, _pill(c.firma, C["lila"], 30, 30, 14, 3), W / 2, H * 0.625 + off, kl, "m")
-    for i, s in enumerate(["Análisis estadístico, no una garantía.", "Solo +18 · Juega con responsabilidad"]):
+    for i, s in enumerate((["Datos de ESPN al " + c.fecha_datos + "."] if c.fecha_datos else []) + ["Análisis estadístico, no una garantía.", "Solo +18 · Juega con responsabilidad"]):
         _pega(im, _txt(s, 400, 26, C["suave"]), W / 2, H * 0.665 + off + i * 36, kl, "m")
 
 
@@ -893,7 +894,9 @@ def _hablado(c, e, k):
         elif n == "clave":
             tit = V._norm(d.get("titulo", ""))
             pre = ("Mirando la forma, " if "forma" in tit else "Ahora sí, tu jugada: " if "handicap" in tit else
-                   "Y en el total: " if "total" in tit else "Ojo con el descanso: " if "descanso" in tit else "")
+                   "Y en el total: " if "total" in tit else "Ojo con el descanso: " if "descanso" in tit else
+                   "Mira la defensa: " if "defensa" in tit else "Y el ataque: " if "ataque" in tit else
+                   "Y en casa y fuera: " if "casa" in tit else "Y ojo con el cara a cara: " if "cara" in tit else "")
             cuerpo = _voz_texto(d.get("detalle", t))
             if pre and ": " in cuerpo[:40]:
                 cuerpo = cuerpo.replace(": ", ", ", 1)
@@ -907,6 +910,10 @@ def _hablado(c, e, k):
             t = " ".join(fr)
         elif n == "picks":
             t = t.replace("La jugada: ", "Entonces, la jugada es: ", 1)
+            t = re.sub(r"\bHandicap\s+", "", t)                       # corto: el handicap ya se explicó en su clave
+            for full, short in ((c.vis or {}).get("nombre"), c.nv), ((c.loc or {}).get("nombre"), c.nl):
+                if full:
+                    t = t.replace(full, short)
         elif n == "hook":
             t = _voz_texto(t)
     except Exception:  # noqa: BLE001
@@ -1047,7 +1054,8 @@ def _color_clave(titulo):
     n = V._norm(titulo)
     for clave, col in (("baja", C["rojo"]), ("ultimo", C["verde"]), ("forma", C["verde"]), ("temporada", C["verde"]),
                        ("cansancio", C["ambar"]), ("descanso", C["ambar"]), ("handicap", C["lila"]), ("total", C["ambar"]),
-                       ("proyec", C["azul"]), ("moneyline", C["verde"])):
+                       ("proyec", C["azul"]), ("moneyline", C["verde"]), ("defensa", C["azul"]), ("ataque", C["azul"]),
+                       ("casa", C["verde"]), ("cara", C["lila"])):
         if clave in n:
             return col
     return C["lila"]
@@ -1055,7 +1063,7 @@ def _color_clave(titulo):
 
 def _claves(c):
     out = []
-    for i, p in enumerate(c.puntos[:5]):
+    for i, p in enumerate(c.puntos[:9]):
         p = p.strip().rstrip(".")
         m = re.match(r"^([^:]{3,34}):\s*(.+)$", p)
         if m and len(m.group(1).split()) <= 5:
@@ -1162,7 +1170,8 @@ def _armar(c, narrar):
         k, e = kv
         if k.startswith("clave"):                    # tus jugadas (handicap, total) son lo que más importa: van antes que la forma
             n = V._norm((e.data or {}).get("titulo", ""))
-            base = 2.0 if any(x in n for x in ("handicap", "total", "moneyline")) else 3.5 if "forma" in n else 3.7
+            base = (2.0 if any(x in n for x in ("handicap", "total", "moneyline")) else 3.3 if any(x in n for x in ("defensa", "ataque")) else
+                    3.5 if "forma" in n else 3.6 if "casa" in n else 3.8 if "cara" in n else 3.7)
             return base + 0.01 * int(re.sub(r"\D", "", k) or 0)
         return {"fav": 0, "baja0": 1, "duelo": 3, "baja1": 6, "marc": 7, "jug": 8}.get(k, 9)
     opc.sort(key=_prio)
@@ -1618,7 +1627,7 @@ def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
     avisos, motor = [], None
     if c.recortados:
         avisos.append(f"Para que el video dure como máximo {c.max_s:.0f} s se usaron {c.puntos_usados} de {c.puntos_usados + c.recortados} "
-                      f"claves del análisis. Pon arriba las más importantes.")
+                      f"claves del análisis; se dejaron las de menor prioridad (tu jugada siempre entra).")
     say = progreso or (lambda f, t: None)
     tmp = Path(tempfile.mkdtemp(prefix="video_pro_"))
     try:
