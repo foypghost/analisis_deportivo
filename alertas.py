@@ -793,17 +793,23 @@ def _enviar(avisos):
 
 
 _BOTON_NOTIF = """
-<style>body{margin:0;font-family:Inter,system-ui,sans-serif}
-button{width:100%;padding:.5rem .7rem;border-radius:10px;border:1px solid #D9DFEA;background:#fff;color:#0F172A;font-weight:600;font-size:.85rem;cursor:pointer}
-button:hover{border-color:#4F46E5;color:#3730A3}</style>
+<style>:root{--ac:#8B8FFF}
+body{margin:0;font-family:Inter,system-ui,sans-serif}
+button{width:100%;padding:.5rem .6rem;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#E8EAFF;font-weight:600;font-size:.8rem;
+  cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .2s,border-color .2s,color .2s}
+button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:var(--ac);color:#fff}
+button:disabled{opacity:.65;cursor:default}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}</style>
 <button id="b" type="button">🔔 Activar avisos del navegador</button>
 <script>
 (function(){var P=window.parent,b=document.getElementById('b');
-function pintar(){var N=P&&P.Notification;
+try{var c=P.getComputedStyle(P.document.documentElement).getPropertyValue('--pl-sport').trim();if(c)document.documentElement.style.setProperty('--ac',c)}catch(e){}
+function pintar(){var N=P&&P.Notification;b.title='';
   if(!N){b.textContent='🔕 Este navegador no admite notificaciones';b.disabled=true;return}
   if(N.permission==='granted'){b.textContent='✅ Avisos del navegador activados';}
-  else if(N.permission==='denied'){b.textContent='🚫 Bloqueados: actívalos en el candado de la barra de direcciones';b.disabled=true;}
-  else{b.textContent='🔔 Activar avisos del navegador';}}
+  else if(N.permission==='denied'){b.textContent='🚫 Avisos bloqueados';b.title='Actívalos en el candado de la barra de direcciones';b.disabled=true;}
+  else{b.textContent='🔔 Activar avisos del navegador';}
+  if(!b.title)b.title=b.textContent;}
 b.onclick=function(){var N=P.Notification;if(!N)return;
   (N.requestPermission()||Promise.resolve()).then(function(){pintar();
     if(N.permission==='granted'&&P.__pl&&P.__pl.alertas){P.__pl.alertas([{id:'prueba:'+Date.now(),emoji:'🔔',titulo:'Avisos activados',texto:'Así te llegarán las alertas de tus favoritos.',tipo:'prueba'}])}});};

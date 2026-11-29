@@ -35,12 +35,11 @@ _MARCA = (
     '<div class="sl-sec">Navegación</div>'
 )
 
-# Texto de los controles que Streamlit pinta con su color por defecto (oscuro): se aclara en el panel y se restaura dentro del cuerpo del expander.
+# Texto de los controles que Streamlit pinta con su color por defecto (oscuro): se aclara en todo el panel, incluido el cuerpo de las alertas.
 _TXT_SEL = ('[data-testid="stWidgetLabel"] :is(p, span, label)', '[data-testid="stCheckbox"] :is(p, span, label)', '[data-testid="stToggle"] :is(p, span, label)',
             '[data-testid="stSliderThumbValue"]', '[data-testid="stTickBarMin"]', '[data-testid="stTickBarMax"]',
             '[data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] :is(p, li, strong, em)')
 _TXT = ", ".join(f"[data-testid=\"stSidebar\"] {s}" for s in _TXT_SEL)
-_TXT_CUERPO = ", ".join(f'[data-testid="stSidebar"] [data-testid="stExpander"] {s}' for s in _TXT_SEL)
 
 # Selectores reutilizados (se sustituyen en _CSS): botones de sección y de subsección.
 _OFF = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"])'          # sección inactiva (m = tiene submenú)
@@ -67,7 +66,7 @@ _CSS = """<style>
 section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
   background: radial-gradient(360px 260px at 100% 0%, var(--sl-glow), transparent 70%), radial-gradient(320px 240px at 0% 100%, var(--sl-glow), transparent 72%),
     linear-gradient(180deg, #14103F 0%, #0E0B33 55%, #080621 100%) !important;
-  border-right: 1px solid rgba(255,255,255,.08) !important; box-shadow: 10px 0 36px -20px rgba(8,6,33,.7) !important; backdrop-filter: none !important; color-scheme: dark; }
+  border-right: 1px solid rgba(255,255,255,.08) !important; box-shadow: 10px 0 36px -20px rgba(8,6,33,.7) !important; backdrop-filter: none !important; }
 [data-testid="stSidebar"] ::selection { background: var(--sl-anillo); color: #fff; }
 
 /* Sin hueco arriba: el botón de colapsar flota sobre la esquina de la tarjeta y ya no reserva altura */
@@ -176,23 +175,43 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 __TXT__ { color: #E6E8F1 !important; }
 [data-testid="stSidebar"] [data-testid="stSliderThumbValue"] { color: #fff !important; }
 
-/* ---------- Alertas (expander): cabecera oscura y cuerpo en tarjeta clara, así cualquier control de dentro sigue legible ---------- */
+/* ---------- Alertas (expander): tarjeta de vidrio oscuro; el cuerpo abierto (interruptores, sliders, subtítulos, lista de avisos) sigue el mismo tono ---------- */
 [data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid rgba(255,255,255,.12) !important; background: rgba(255,255,255,.05) !important;
-  overflow: hidden !important; box-shadow: none !important; }
+  overflow: hidden !important; box-shadow: none !important; transition: border-color .2s ease, background-color .2s ease; }
+[data-testid="stSidebar"] [data-testid="stExpander"]:hover { border-color: var(--sl-anillo) !important; background: rgba(255,255,255,.07) !important; box-shadow: none !important; }
+/* Streamlit pinta un fondo blanco propio en el <details> interno (y a veces en el <summary>): se anula para que se vea el vidrio oscuro de la tarjeta */
+[data-testid="stSidebar"] [data-testid="stExpander"] :is(details, summary) { background: transparent !important; background-image: none !important; border: 0 !important; box-shadow: none !important; }
 [data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #E8EAFF !important; transition: background-color .2s ease; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: rgba(255,255,255,.07) !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(p, span) { color: inherit !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary svg { color: var(--sl-txt2) !important; fill: currentColor; }
-[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) { background: #fff; color: #31333F; margin: 0 .4rem .4rem; padding: .85rem .8rem !important; border-radius: 10px; }
-__TXT_CUERPO__ { color: #31333F !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stSliderThumbValue"] { color: #31333F !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: rgba(255,255,255,.06) !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: -2px; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(p, span, div) { color: inherit !important; background: transparent !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(svg, [data-testid="stExpanderToggleIcon"]) { color: var(--sl-txt2) !important; fill: currentColor; }
+/* Cuerpo: sin tarjeta propia, separado de la cabecera por una línea fina y con los controles más juntos */
+[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) { background: transparent !important; color: var(--sl-txt);
+  margin: 0 !important; padding: .55rem .95rem 1rem !important; border-top: 1px solid rgba(255,255,255,.09) !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) > [data-testid="stVerticalBlock"] { gap: .6rem !important; }
+/* Subtítulos y notas (st.caption): aquí NO son tarjetas como la descripción de la sección, solo texto tenue */
+[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stCaptionContainer"] { margin: .5rem 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; border-radius: 0 !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stCaptionContainer"] p { font-size: .74rem !important; line-height: 1.45; letter-spacing: .01em; color: var(--sl-suave) !important; }
+/* Lista «Últimos avisos» (HTML suelto): texto claro, hora en blanco */
+[data-testid="stSidebar"] :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(div, span, p, li, em) { color: var(--sl-txt) !important; }
+[data-testid="stSidebar"] :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(b, strong) { color: #fff !important; }
+/* Iconos de ayuda (?) de los controles */
+[data-testid="stSidebar"] [data-testid="stTooltipIcon"], [data-testid="stSidebar"] [data-testid="stTooltipIcon"] svg { color: var(--sl-suave) !important; }
+[data-testid="stSidebar"] [data-testid="stTooltipIcon"]:hover, [data-testid="stSidebar"] [data-testid="stTooltipIcon"]:hover svg { color: #fff !important; }
+/* Botones de dentro (p. ej. «Probar un aviso»): vidrio oscuro igual que el botón del navegador */
+[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button { background: rgba(255,255,255,.08) !important; color: #E8EAFF !important; border: 1px solid rgba(255,255,255,.18) !important;
+  border-radius: 10px !important; font-weight: 600; box-shadow: none !important; transition: background-color .2s ease, border-color .2s ease; }
+[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button p { color: inherit !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button:hover { background: rgba(255,255,255,.14) !important; border-color: var(--sl-anillo) !important; color: #fff !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) { .sl-brand::after, [class*="st-key-submenu_"] { animation: none !important; } }
 </style>"""
 
 
 # El CSS final se arma una sola vez al importar el módulo: estilo() corre en CADA rerun de la app y solo debe inyectar el texto ya listo.
-_CSS_FINAL = (_CSS.replace("__TXT_CUERPO__", _TXT_CUERPO).replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
+_CSS_FINAL = (_CSS.replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
               .replace("__ON__", _ON).replace("__SUB__", _SUB))
 
 
