@@ -25,9 +25,9 @@ import estilos
 import historia_ig
 
 # Texto que se ve en el selector de estadística (la clave interna no cambia: sigue siendo la del box score)
-ETIQ_RADIO = {"STL": "ROB"}
+ETIQ_RADIO = {"STL": "ROB", "DD": "Doble-doble"}
 
-NOMBRES = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "3PM": "Triples", "STL": "Robos", "BLK": "Tapones"}
+NOMBRES = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "3PM": "Triples", "STL": "Robos", "BLK": "Tapones", "DD": "Doble-doble"}
 
 
 
@@ -149,7 +149,8 @@ def fecha_corta(iso):
 # Estadísticas combinadas y sus componentes, de abajo hacia arriba en la barra apilada
 _COMPONENTES = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST")}
 _UNIDAD = {"PTS": ("pt", "pts"), "REB": ("reb", "reb"), "AST": ("ast", "ast"), "3PM": ("triple", "triples"),
-           "STL": ("robo", "robos"), "BLK": ("tapón", "tapones")}   # para «Hizo 10 pts» en el tooltip
+           "STL": ("robo", "robos"), "BLK": ("tapón", "tapones"),
+           "DD": ("doble-doble", "dobles-dobles")}   # para «Hizo 10 pts» en el tooltip
 _SEG_MIN = 0.22          # un segmento escribe su número dentro solo si ocupa al menos esta parte de la barra
 
 
@@ -1164,7 +1165,7 @@ def _etiqueta_rival(corto, largo, escudo, marcas=""):
 
 # Estadísticas del selector, en dos grupos (el orden es el de los chips)
 _BASICAS = ("PTS", "REB", "AST", "3PM", "STL", "BLK")
-_COMBINADAS = ("REB+AST", "PTS+REB", "PTS+AST", "P+R+A")
+_COMBINADAS = ("REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "DD")   # DD = doble-doble (sí/no, línea fija 0.5)
 
 
 def _elegir_stat(key, grupo):
@@ -1237,14 +1238,19 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         desglose = sel(desglose) if desglose else None
         if desglose is not None and not any(x is not None for x in desglose):
             desglose = None
-    lado = c2.radio("Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado")
+    es_dd = stat == "DD"   # doble-doble: mercado sí/no (valores 1/0). Línea fija en 0.5: «Más de» = Sí, «Menos de» = No
+    lado = c2.radio("Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado",
+                    format_func=(lambda x: "Sí" if x == "Más de" else "No") if es_dd else (lambda x: x))
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
-    sugerida = min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
+    sugerida = 0.5 if es_dd else min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
     wk = f"{key}_linea_{stat}"
+    if es_dd and st.session_state.get(wk, 0.5) != 0.5:   # el campo está bloqueado en 0.5 (solo se corrige si ya existía con otro valor)
+        st.session_state[wk] = 0.5
     if wk in st.session_state:   # un valor guardado antes (p. ej. 7.0) se corrige también en pantalla
         st.session_state[wk] = _a_medio(st.session_state[wk])
     linea = c3.number_input("Línea", 0.5, 399.5, float(sugerida), 1.0, format="%.1f", key=wk,
-                            on_change=_ajusta_medio, args=(wk,))
+                            on_change=_ajusta_medio, args=(wk,), disabled=es_dd,
+                            help="Doble-doble es sí/no: la línea es siempre 0.5." if es_dd else None)
     # Cuota de la casa: una por estadística y lado (cada mercado tiene la suya). Vacía = sin análisis de valor.
     cuota_txt = c4.text_input("Cuota", key=f"{key}_cuota_{stat}_{'mas' if lado == 'Más de' else 'menos'}", placeholder="1.91",
                               help="Cuota decimal de la casa para esta línea y lado (por ejemplo 1.91). "
@@ -1252,6 +1258,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     linea = _a_medio(linea)
 
     mas = lado == "Más de"
+    if es_dd:
+        lado_t, ltxt, t_linea = ("Sí" if mas else "No"), f"Doble-doble · {'Sí' if mas else 'No'}", "DD"
+    else:
+        lado_t, ltxt, t_linea = lado, f"{lado} {linea:g}", f"{linea:g}"
     estados, k, n_validos, pct = evaluar(valores, linea, mas)
     n, pushes = len(valores), len(valores) - n_validos
 
@@ -1262,6 +1272,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     # si cambió la serie (otra estadística o ventana), las barras entran como siempre.
     alturas = [max(v / tope * 100, 0) for v in valores]
     corte = linea / tope * 100
+    if es_dd:
+        alturas, corte = [92.0 if v > 0 else 24.0 for v in valores], 58.0
     sk = f"{key}_graf_prev"
     ctx_graf = (stat, ventana, tuple(valores))
     prev = st.session_state.get(sk)
@@ -1316,7 +1328,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             filas.append('<div class="tt-q">' + "".join(
                 f'<span><small>{t}</small><b>{int(c) // 60}:{int(c) % 60:02d}</b></span>' for t, c in zip(etq, cuartos)) + "</div>")
         sing, plur = _UNIDAD.get(stat, (nombre_stat.lower(), nombre_stat.lower()))
-        filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span></div>')
+        if es_dd:
+            filas.append(f'<div class="tt-v {e}"><span>{"Hizo doble-doble" if v else "No hizo doble-doble"}</span></div>')
+            est = det.get("stats") or {}
+            etq_s = (("PTS", "pts"), ("REB", "reb"), ("AST", "ast"), ("STL", "rob"), ("BLK", "tap"))
+            partes_s = [f'{"<b>" if x >= 10 else ""}{x:g} {n_}{"</b>" if x >= 10 else ""}' for c, n_ in etq_s
+                        for x in [est.get(c)] if x is not None]
+            if partes_s:
+                filas.append(f'<div class="tt-x"><span>{" · ".join(partes_s)}</span></div>')
+        else:
+            filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span></div>')
         anot = det.get("anotacion") if stat == "PTS" else None
         if anot:   # de dónde salieron los puntos: dobles (×2), triples (×3) y tiros libres (×1)
             etq = (("dobles", "Dobles", "d2", 2), ("triples", "Triples", "d3", 3), ("libres", "Tiros libres", "tl", 1))
@@ -1333,6 +1354,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         """Texto que lee un lector de pantalla para cada barra: partido, valor, diferencia con la línea y veredicto."""
         det = det_lista[i]
         cuando = ", ".join(x for x in (fecha_corta(det.get("fecha")), det.get("rival") or (riv[i][1] if riv else "")) if x)
+        if es_dd:
+            return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {'hizo' if v else 'no hizo'} doble-doble."
         ver = {"ok": "superó la línea" if mas else "quedó bajo la línea", "push": "empate con la línea",
                "no": "no superó la línea" if mas else "no quedó bajo la línea"}[e]
         return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {v:g} {nombre_stat.lower()}, {fmt_dif(v - linea)} frente a la línea {linea:g}; {ver}."
@@ -1340,7 +1363,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     def _barra(i, v, e):
         clase_b = f'fl-b {"" if e == "no" else e}{" borde" if abs(v - linea) <= 0.5 + 1e-9 else ""}'
         lado_tt = "tt-l" if i < min(2, n // 2) else ("tt-rt" if i >= n - min(2, n // 2) else "")
-        dif = f'<i class="df">{fmt_dif(v - linea)}</i>'
+        dif = "" if es_dd else f'<i class="df">{fmt_dif(v - linea)}</i>'
         seg = desglose[i] if desglose else None
         if seg and e != "push" and v > 0:
             total = sum(x for _, x in seg)
@@ -1350,7 +1373,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             return (f'<div class="{clase_b} stk {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
                     f'<span class="tot"><b>{v:g}</b>{dif}</span><div class="stkw">{segs}</div>{_tooltip(i, v, e, seg)}</div>')
         return (f'<div class="{clase_b} {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
-                f'<b class="vv">{v:g}</b>{dif}{_tooltip(i, v, e, None)}</div>')
+                f'<b class="vv">{("Sí" if v else "No") if es_dd else format(v, "g")}</b>{dif}{_tooltip(i, v, e, None)}</div>')
 
     barras = "".join(_barra(i, v, e) for i, (v, e) in enumerate(zip(valores, estados)))
     leyenda = ('<div class="fl-leg">' + "".join(f'<span class="k {c.lower()}"><i></i>{c}</span>' for c in _COMPONENTES[stat])
@@ -1401,6 +1424,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         leyenda_mk += '<span class="fl-k btb" title="BTB (back-to-back): jugó el día anterior"><span class="fl-b2b">BTB</span>Back-to-back</span>'
     # Leyenda de colores de las barras (verde = cumplió la línea, gris = no; los empates, con borde punteado)
     t_ok, t_no = ("Superó", "No superó") if mas else ("Quedó bajo", "No quedó bajo")
+    if es_dd:
+        t_ok, t_no = ("Hizo doble-doble", "Sin doble-doble") if mas else ("Sin doble-doble", "Hizo doble-doble")
     leyenda_col = (f'<span class="fl-cl"><span class="fl-kc ok"></span>{t_ok}<span class="fl-kc no"></span>{t_no}'
                    + ('<span class="fl-kc push"></span>Empate' if pushes else "") + '</span>')
     eje = ""
@@ -1417,7 +1442,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         except Exception:  # noqa: BLE001 - un fallo de la simulación nunca debe romper la tarjeta
             pct_sim = None
     if pct_sim is not None:
-        tip_sim = (f"Probabilidad de que cumpla {lado} {linea:g} en el próximo partido, según 10 000 partidos simulados con su "
+        obj_txt = ("haga doble-doble" if mas else "no haga doble-doble") if es_dd else f"cumpla {lado} {linea:g}"
+        tip_sim = (f"Probabilidad de que {obj_txt} en el próximo partido, según 10 000 partidos simulados con su "
                    f"forma reciente, el rival, las bajas y el descanso. El interruptor de abajo activa o desactiva el contexto.")
         duo = (f'<div class="fl-duo"><div class="fl-d"><small class="fl-dl">Historial</small><b>{pct}%</b></div>'
                f'<div class="fl-d sim" title="{_e(tip_sim)}"><small class="fl-dl">Simulación</small><b>{round(pct_sim)}%</b></div></div>')
@@ -1449,7 +1475,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                      f'{f" ({dif:+d})" if dif else ""}</small>')
     rs = resumen_stats(valores)
     resumen = ""
-    if rs:
+    if rs and not es_dd:
         mu, med, mn, mx, sd = rs
         favor = (mu > linea) if mas else (mu < linea)
         cl_mu = "" if mu == linea else ("v" if favor else "r")
@@ -1505,7 +1531,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 if n_v and ic and ic[0] <= implicita <= ic[1]:
                     detalle = " La ventaja es pequeña y podría ser casualidad."
             valor = (f'<div class="fl-an"><div class="fl-vh {clase_h}"><b>{titulo_h}</b>'
-                     f'<span>{_e(lado)} {linea:g} @ {cuota:.2f}</span></div>'
+                     f'<span>{_e(ltxt)} @ {cuota:.2f}</span></div>'
                      f'<div class="fl-vt">{"".join(filas_html)}</div>'
                      f'<div class="fl-an-nota">Con esta cuota la casa le da {implicita:.0f}%. '
                      f'Hay valor si la estimación supera ese número.{detalle}</div></div>')
@@ -1518,9 +1544,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         rango = f" · rango probable {ici[0]}–{ici[1]} %" if ici else ""
         actual = " act" if (not es_temp and ventana and partidos == len(valores)) else ""
         celdas_t.append(
-            f'<div class="fl-tc {_clase_pct(pp)}{actual}" title="{_e(lado)} {linea:g}: {kk} de {nn} partidos{rango}">'
+            f'<div class="fl-tc {_clase_pct(pp)}{actual}" title="{_e(ltxt)}: {kk} de {nn} partidos{rango}">'
             f'<small>{etq}</small><b>{pp}%</b><em>{kk} de {nn}</em><i style="width:{pp}%"></i></div>')
-    tendencia = (f'<div class="fl-an-t">Tendencia por ventana<span>{_e(lado)} {linea:g}</span></div>'
+    tendencia = (f'<div class="fl-an-t">Tendencia por ventana<span>{_e(ltxt)}</span></div>'
                  f'<div class="fl-tend">{"".join(celdas_t)}</div>') if len(celdas_t) > 1 else ""
 
     # Escalera de líneas: cómo cambia el % al mover la línea
@@ -1534,11 +1560,14 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     nota_seg = (f'Línea más exigente con ≥ {_UMBRAL_SEGURA} %: <b>{_e(lado)} {seg[0]:g}</b> ({seg[1]}%)' if seg
                 else f'Ninguna línea llega al {_UMBRAL_SEGURA} % con esta muestra.')
     escalera = (f'<div class="fl-an-t">Escalera de líneas<span>{_e(lado)} · últimos {n} partidos</span></div>'
-                f'<div class="fl-lad">{"".join(celdas_l)}</div><div class="fl-an-nota">{nota_seg}</div>') if celdas_l else ""
+                f'<div class="fl-lad">{"".join(celdas_l)}</div><div class="fl-an-nota">{nota_seg}</div>') if (celdas_l and not es_dd) else ""
     analisis = f'<div class="fl-an">{tendencia}{escalera}</div>' if (tendencia or escalera) else ""
     nota_push = f" · {pushes} empate{'s' if pushes != 1 else ''}" if pushes else ""
     aria_graf = (f"Últimos {n} partidos de {nombre}: {'superó' if mas else 'quedó bajo'} la línea {linea:g} en {k} de {n_validos}. "
                  "Cada barra es un partido; se puede recorrer con el teclado.")
+    if es_dd:
+        aria_graf = (f"Últimos {n} partidos de {nombre}: {'hizo' if mas else 'no hizo'} doble-doble en {k} de {n_validos}. "
+                     "Cada barra es un partido; se puede recorrer con el teclado.")
     foto = _url_segura(foto_url)
     logo = _url_segura(logo_equipo)
     logo_html = f'<img class="fl-logo-eq" src="{_e(logo)}" alt="" loading="lazy">' if logo else ""
@@ -1561,16 +1590,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
   <div class="fl-nombre">{_e(nombre)}</div>
   <div class="fl-ctx{' fl-ctx-logo' if logo else ''}">{logo_html}{chips_ctx}</div>
   <div class="fl-fila">
-    <div><div class="fl-tags"><div class="fl-tag {clase}">{lado.upper()}</div>{ev_chip}</div><div class="fl-linea">{linea:g}</div></div>
+    <div><div class="fl-tags"><div class="fl-tag {clase}">{lado_t.upper()}</div>{ev_chip}</div><div class="fl-linea">{t_linea}</div></div>
     <div class="fl-pct">{duo}<small>Frecuencia en {rot_n}{nota_push}</small>{ic_html}{pond_html}
       <div class="fl-meter"><i style="width:{pct}%"></i></div></div>
   </div>
   {aviso}
   {nota_filtro}
   <div class="fl-cab"><span>Sus últimos {n} partidos{' · todos los disponibles' if ventana and n < ventana else ''}{leyenda_col}</span>
-    <span class="{'v' if pct >= 50 else 'r'}">{'Superó' if mas else 'Quedó bajo'} la línea en {k} de {n_validos}</span></div>
+    <span class="{'v' if pct >= 50 else 'r'}">{('Hizo doble-doble' if mas else 'No hizo doble-doble') if es_dd else ('Superó' if mas else 'Quedó bajo') + ' la línea'} en {k} de {n_validos}</span></div>
   {leyenda}
-  <div class="fl-barras{denso}{clase_sigue}{" apilada" if desglose else ""}" role="group" aria-label="{_e(aria_graf)}"><div class="corte" aria-hidden="true" style="bottom:{corte:.1f}%;--de:{de_corte:.1f}%;--a:{corte:.1f}%"><span class="chip">{linea:g}</span></div>{barras}</div>
+  <div class="fl-barras{denso}{clase_sigue}{" apilada" if desglose else ""}" role="group" aria-label="{_e(aria_graf)}"><div class="corte" aria-hidden="true" style="bottom:{corte:.1f}%;--de:{de_corte:.1f}%;--a:{corte:.1f}%"><span class="chip">{t_linea}</span></div>{barras}</div>
   {mins_html}
   {etiquetas}
   {eje}
@@ -1585,7 +1614,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         st.caption("Los empates exactos con la línea no cuentan a favor ni en contra.")
 
     # ---- Botón «📸 Historia»: imagen 1080 × 1920 de esta estadística para historias de Instagram (va en la columna c5)
-    if foto_url == SILUETA:
+    if foto_url == SILUETA or es_dd:   # la imagen «Historia» aún no admite el mercado sí/no (doble-doble)
         return
     etq_ventana = "partidos filtrados" if filtrado else f"últimos {n} partidos"
     prox_txt = f"{proximo.get('sede') or 'vs'} {proximo['rival']}".strip() if proximo and proximo.get("rival") else ""
@@ -1628,6 +1657,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     def _todas():
         out = []
         for s_ in [c for c in (*_BASICAS, *_COMBINADAS) if c in series] + [c for c in series if c not in (*_BASICAS, *_COMBINADAS)]:
+            if s_ == "DD":
+                continue
             vals = list(series[s_][-ventana:] if ventana else series[s_])
             if s_ == stat:
                 ln = linea
