@@ -1,33 +1,32 @@
-"""Fútbol · Próximos partidos: la misma tabla que la NBA (hora, escudos, línea, pronóstico, bajas y picks de jugadores).
+"""Fútbol · Próximos partidos: la misma tarjeta que la NBA, con el análisis completo de cada partido.
 
-Funciona con la liga que ya está cargada en football.py (`liga.t`, la tabla de partidos por equipo de football-data.co.uk)
-y con el calendario de ESPN. Reutiliza de football_lineas: el cruce de nombres football-data <-> ESPN, la lista de ligas,
-la descarga de estadísticas por jugador y la lista de equipos con sus ids.
+Funciona con la liga que ya está cargada en football.py (`liga.t`) y con el calendario de ESPN. Este archivo trae el
+calendario, el modelo de goles, las bajas, los picks de jugadores y la pantalla; el análisis y el diseño de la tarjeta
+están en football_analisis.py (que reutiliza el estilo de nba_hoy.py).
 
-Uso desde football.py (como una pestaña propia, igual que en la NBA: «📅 Próximos»):
+Uso desde football.py:
 
     import football_proximos
     football_proximos.proximos(liga)
 
-El botón «🎯 Analizar» te lleva a «Líneas» y deja elegidos el local (Equipo A), la visita (Equipo B), el mercado
-«Total de goles del partido» y la línea de ESPN (o la estándar 2.5).
-
 Pronóstico (modelo de Poisson, el estándar para goles de fútbol):
-  · Ataque y defensa de cada equipo = goles anotados/recibidos en sus últimos 15 partidos de liga, corregidos por sede
-    (local o visita), con más peso a los recientes (cada partido anterior pesa un 10 % menos) y suavizados hacia el promedio.
+  · Ataque y defensa de cada equipo = goles anotados/recibidos en sus últimos 15 partidos de liga, corregidos por sede,
+    con más peso a los recientes (cada partido anterior pesa un 10 % menos) y suavizados hacia el promedio.
   · Goles esperados: local = media de goles de local × ataque local × defensa visita; la visita, al revés.
-  · De ahí salen: 1X2, marcador más probable, hándicap, más/menos de una línea y ambos anotan.
-  · Bajas: leídas de la plantilla de ESPN. Con «Picks de jugadores» activo también se descuenta lo que el ausente aportaba.
+  · Bajas: leídas de la plantilla de ESPN. Con «Datos de jugadores» activo se descuenta lo que el ausente aportaba.
+  · Si ESPN publica cuotas, el pronóstico se mezcla a partes iguales con lo que reflejan las casas.
 """
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from html import escape as _e
+import logging
 
 import pandas as pd
 import streamlit as st
 
+import football_analisis as fa
 import football_lineas as fl
 from common import ZONA, get_json
 
@@ -43,7 +42,8 @@ _MAX_GOLES = 10          # tamaño de la tabla de marcadores
 _LINEA_STD = 2.5         # total de goles de referencia cuando ESPN no trae línea
 _MAX_BAJA = 0.25         # las bajas nunca quitan más de este % de los goles esperados
 _ABSORBEN = 0.5          # de lo que aportaba un ausente, los compañeros cubren este %
-_MAX_BAJAS_CHIP = 4
+
+log = logging.getLogger(__name__)
 
 # --- Ajustes de los picks de jugadores ------------------------------------------------------------------------------
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
@@ -128,7 +128,8 @@ def _calendario(liga_espn, dias):
             continue
         odds = (comp.get("odds") or [{}])[0] or {}
         out.append({"id": str(ev.get("id")), "fecha": ev.get("date"), "estado": tipo.get("state"), "local": _equipo_espn(loc),
-                    "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or "")})
+                    "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or ""),
+                    "cuotas": fa.cuotas_espn(odds)})
     return out
 
 
@@ -209,34 +210,6 @@ def _matriz(ll, lv):
     m = [[a * b for b in pv] for a in pl]
     s = sum(map(sum, m))
     return [[x / s for x in fila] for fila in m]
-
-
-def _p_hand(m, h, local=True):
-    """Probabilidad de cubrir un hándicap h (sin contar el empate «push»). Las líneas de cuarto (±0.25, ±0.75) se parten en dos."""
-    if abs(h * 2 - round(h * 2)) > 1e-9:
-        return (_p_hand(m, h - 0.25, local) + _p_hand(m, h + 0.25, local)) / 2
-    ok = no = 0.0
-    for i, fila in enumerate(m):
-        for j, p in enumerate(fila):
-            v = ((i - j) if local else (j - i)) + h
-            if v > 1e-9:
-                ok += p
-            elif v < -1e-9:
-                no += p
-    return ok / (ok + no) if ok + no else 0.5
-
-
-def _p_total(m, linea):
-    """(P(más de la línea), P(menos de la línea)) sin contar el «push» de las líneas enteras."""
-    mas = menos = 0.0
-    for i, fila in enumerate(m):
-        for j, p in enumerate(fila):
-            if i + j > linea + 1e-9:
-                mas += p
-            elif i + j < linea - 1e-9:
-                menos += p
-    s = mas + menos
-    return (mas / s, menos / s) if s else (0.5, 0.5)
 
 
 def _pronostico_base(t, nom_l, nom_v):
@@ -405,78 +378,8 @@ def _picks_equipo(df, bajas, fr):
 
 
 # ---------------------------------------------------------------------------
-# HTML
+# Colores y fondo de cada tarjeta
 # ---------------------------------------------------------------------------
-_CSS = """
-.st-key-fut_prox_panel{background:#f1f5f9;border:1px solid #cfe3d3;border-radius:18px;padding:18px 18px 12px;
-  box-shadow:0 8px 24px -12px rgba(15,23,42,.18)}
-[class*="st-key-fut_prox_fila_"]{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:0 !important;
-  height:auto !important;min-height:68px;overflow:visible;background:#fff;border:1px solid #e2e8f0;border-left:4px solid #16a34a;
-  border-radius:18px;padding:16px 22px !important;box-shadow:0 1px 2px rgba(15,23,42,.04),0 12px 28px -16px rgba(15,23,42,.28);
-  transition:box-shadow .2s,transform .2s}
-[class*="st-key-fut_prox_fila_"] > div,[class*="st-key-fut_prox_fila_"] [data-testid="stElementContainer"]{height:auto !important;min-height:0}
-[class*="st-key-fut_prox_fila_"]:hover{box-shadow:0 6px 16px -6px rgba(22,163,74,.30);transform:translateY(-1px)}
-[class*="st-key-fut_prox_fila_"] [data-testid="stHorizontalBlock"]{gap:.5rem;align-items:center}
-[class*="st-key-fut_prox_fila_"] [data-testid="stMarkdownContainer"] p{margin:0}
-[class*="st-key-fut_prox_fila_"] [data-testid="stMarkdownContainer"],[class*="st-key-fut_prox_fila_"] [data-testid="stMarkdown"]{margin:0 !important;padding:0 !important}
-[class*="st-key-fut_prox_fila_"] [data-testid="stElementContainer"],[class*="st-key-fut_prox_fila_"] [data-testid="stHorizontalBlock"]{margin:0 !important}
-[class*="st-key-fut_prox_fila_"] [data-testid="stVerticalBlock"]{gap:0 !important}
-[class*="st-key-fut_prox_fila_"] button{min-height:1.9rem !important;padding:0 .5rem !important;font-size:.78rem !important;border-radius:9px !important;box-shadow:none !important}
-.fx{display:flex;align-items:center;gap:14px;min-height:58px;color:#14231a}
-.fx-hora{flex:none;text-align:center;padding:7px 13px;margin-right:6px;border-radius:12px;background:linear-gradient(180deg,#f2fbf4,#e0f3e5);
-  border:1px solid #cfe3d3;color:#166534;font-weight:800;font-size:.9rem;letter-spacing:.02em;font-variant-numeric:tabular-nums;box-shadow:0 1px 2px rgba(22,101,52,.10)}
-.fx-eq{display:flex;align-items:center;gap:12px;flex:none;min-width:0}
-.fx-lg,.fx-ab{flex:none;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 0 0 1px rgba(15,23,42,.06),0 6px 14px -6px rgba(15,23,42,.30)}
-.fx-lg{background:radial-gradient(circle at 30% 25%,#fff,#f1f4f9)}
-.fx-lg img{width:34px !important;height:34px !important;object-fit:contain;border-radius:0 !important;margin:0 !important}
-.fx-ab{background:#dcfce7;font-size:.68rem;font-weight:800;color:#166534}
-.fx-eq span{display:flex;flex-direction:column;line-height:1.2;min-width:0}
-.fx-eq b{font-size:1.08rem;font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fx-eq small{font-size:.6rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#7c8798}
-.fx-eq.loc b{color:#14532d}
-.fx-at{flex:none;margin:0 -4px;padding:2px 9px;border-radius:99px;border:1px solid #e2e8f0;background:rgba(255,255,255,.85);
-  color:#94a3b8;font-weight:700;font-size:.66rem;letter-spacing:.12em;text-transform:uppercase}
-.fx-lin{flex:none;margin-left:auto;display:flex;flex-direction:column;gap:3px;padding-left:18px;border-left:1px solid #e2e8f0;font-size:.74rem;line-height:1.3;color:#4b5563;text-align:right}
-.fx-lin b{color:#111827}.fx-lin em{font-style:normal;color:#6b7280}
-.fx-lin b.fx-mas{color:#047857}.fx-lin b.fx-menos{color:#b91c1c}
-.fr{margin-top:12px;padding:12px 0 2px;border-top:1px dashed #dbe2ee}
-.fr-marc{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
-.fr-eq{display:flex;align-items:baseline;gap:10px;color:#64748b}
-.fr-eq.der{justify-content:flex-end}
-.fr-eq b{font-size:.78rem;letter-spacing:.06em}
-.fr-pts{font-size:1.7rem;font-weight:800;line-height:1;color:#64748b;font-variant-numeric:tabular-nums}
-.fr-eq.gana,.fr-eq.gana b,.fr-eq.gana .fr-pts{color:#14532d}
-.fr-mid{text-align:center;font-size:.68rem;letter-spacing:.05em;text-transform:uppercase;color:#64748b;line-height:1.35}
-.fr-mid strong{display:block;font-size:.84rem;letter-spacing:0;text-transform:none;color:#111827}
-.fr-bar{display:flex;height:6px;margin:9px 0 3px;border-radius:99px;overflow:hidden;background:#e2e8f0}
-.fr-bar i{display:block;height:100%;background:linear-gradient(90deg,#16a34a,#4ade80)}
-.fr-bar i.x{background:#cbd5e1}.fr-bar i.v{background:#94a3b8}
-.fr-leg{display:flex;justify-content:space-between;font-size:.64rem;color:#94a3b8;margin-bottom:8px;font-variant-numeric:tabular-nums}
-.fr-chips{display:flex;flex-wrap:wrap;gap:6px}
-.fr-chip{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:600;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
-.fr-chip.ok{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
-.fr-chip.no{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
-.fr-chip.med{background:#fffbeb;color:#b45309;border-color:#fde68a}
-.fr-bajas{margin-top:8px;padding-bottom:2px;font-size:.7rem;line-height:1.5;color:#64748b}
-.fr-bajas b{color:#334155}.fr-bajas em{font-style:normal;color:#94a3b8}
-.fk{margin-top:12px;padding-top:10px;border-top:1px dashed #dbe2ee}
-.fk-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media (max-width:900px){.fk-cols{grid-template-columns:1fr}}
-.fk-tit{font-size:.66rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#475569;margin-bottom:6px}
-.fk-lista{display:flex;flex-direction:column;gap:5px}
-.fk-it{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:10px;font-size:.74rem;background:#f8fafc;border:1px solid #e2e8f0;color:#334155}
-.fk-it b{color:#111827}.fk-it .fk-p{flex:none;font-weight:800;font-variant-numeric:tabular-nums}
-.fk-it.alto{background:#ecfdf5;border-color:#a7f3d0}.fk-it.alto .fk-p{color:#047857}
-.fk-it.med{background:#fffbeb;border-color:#fde68a}.fk-it.med .fk-p{color:#b45309}
-.fk-it.riesgo{background:#fef2f2;border-color:#fecaca}.fk-it.riesgo .fk-p{color:#b91c1c}
-.fk-it em{font-style:normal;color:#64748b;font-size:.68rem}
-.fk-nota{margin-top:6px;font-size:.7rem;line-height:1.45;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:5px 10px}
-.fk-nota b{color:#78350f}
-.fk-vacio{font-size:.7rem;color:#94a3b8}
-"""
-
-_RE_HANDICAP = re.compile(r"^(\S+)\s+([+-]?\d+(?:\.\d+)?)$")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -493,12 +396,6 @@ def _rgba(hexa, alfa):
 def _logo_ok(url):
     url = str(url or "")
     return url if (url.startswith("https://") or url.startswith("data:image/svg+xml;base64,")) and not any(c in url for c in "\"'()<> \\") else ""
-
-
-def _eq_html(eq, rol, clase=""):
-    url = _logo_ok(eq.get("logo"))
-    img = f'<div class="fx-lg"><img src="{_e(url)}" alt=""></div>' if url else f'<div class="fx-ab">{_e(eq["abbr"])}</div>'
-    return f'<div class="fx-eq {clase}">{img}<span><b title="{_e(eq["nombre"])}">{_e(eq["abbr"])}</b><small>{rol}</small></span></div>'
 
 
 def _css_fondos(partidos):
@@ -521,126 +418,9 @@ def _css_fondos(partidos):
     return "".join(reglas)
 
 
-def _hand_espn(p):
-    """(abreviatura, valor) del hándicap de ESPN si viene como «MCI -1.5»; None si no."""
-    m = _RE_HANDICAP.match(str(p.get("linea_txt") or "").strip())
-    if not m:
-        return None
-    ab, v = m.group(1), float(m.group(2))
-    ab_l, ab_v = p["local"]["abbr"], p["visita"]["abbr"]
-    if ab not in (ab_l, ab_v) or v == 0:
-        return None
-    return ab, v
-
-
-def _linea_total(p, pr):
-    """(línea usada, ¿es de ESPN?)."""
-    if p.get("linea_total"):
-        return float(p["linea_total"]), True
-    return _LINEA_STD, False
-
-
-def _lineas_prox(p, pr):
-    filas = []
-    h = _hand_espn(p)
-    if h:
-        ab, v = h
-        filas.append(f"🎯 Hándicap <b>{_e(ab)} {v:+g}</b> <em>({'favorito' if v < 0 else 'underdog'})</em>")
-    elif p.get("linea_txt") and not _RE_HANDICAP.match(p["linea_txt"].strip()):
-        filas.append(f"🎯 <b>{_e(p['linea_txt'])}</b>")
-    t, de_espn = _linea_total(p, pr)
-    if pr:
-        mas = _p_total(pr["m"], t)[0] >= 0.5
-        lado = f'<b class="fx-mas">▲ Más +{t:g} goles</b>' if mas else f'<b class="fx-menos">▼ Menos −{t:g} goles</b>'
-        filas.append("Total de goles <em>(ambos)</em> " + lado + ("" if de_espn else " <em>(línea estándar)</em>"))
-    elif de_espn:
-        filas.append(f"Total de goles <em>(ambos)</em> <b>{t:g}</b>")
-    return "".join(f"<span>{f}</span>" for f in filas) or "<span><em>sin línea aún</em></span>"
-
-
-def _html_picks(ab_l, ab_v, pr):
-    def col(ab, picks, notas):
-        if picks:
-            items = []
-            for c in picks:
-                clase = "riesgo" if c["riesgo"] else "alto" if c["conf"] >= 0.9 else "med"
-                extra = []
-                if abs(c["fr"] - 1) >= 0.03:
-                    extra.append(f'rival {"permite más" if c["fr"] > 1 else "permite menos"} ({c["fr"] - 1:+.0%})')
-                extra.append(f'{c["hit"]} partidos')
-                aviso = " ⚠" if c["riesgo"] else ""
-                items.append(f'<div class="fk-it {clase}"><span><b>{_e(c["nombre"])}</b>{aviso} · Más de {c["linea"]:.1f} {_e(c["texto"])} '
-                             f'<em>({_e(" · ".join(extra))})</em></span><span class="fk-p">{c["conf"]:.0%}</span></div>')
-            cuerpo = f'<div class="fk-lista">{"".join(items)}</div>'
-        else:
-            cuerpo = '<div class="fk-vacio">Sin picks con suficiente confianza.</div>'
-        cuerpo += "".join(f'<div class="fk-nota">{n}</div>' for n in notas)
-        return f'<div><div class="fk-tit">🎯 {_e(ab)} · picks más seguros</div>{cuerpo}</div>'
-
-    return (f'<div class="fk"><div class="fk-cols">{col(ab_l, pr.get("picks_l"), pr.get("notas_l", []))}'
-            f'{col(ab_v, pr.get("picks_v"), pr.get("notas_v", []))}</div></div>')
-
-
-def _html_bajas(ab, det, lam):
-    """Chips de bajas. Con datos de jugadores muestra, además, los goles esperados que pierde el equipo por cada ausente."""
-    if det is None:
-        return f"<b>{_e(ab)}</b> <em>sin datos de lesiones</em>"
-    if not det:
-        return f"<b>{_e(ab)}</b> <em>sin bajas reportadas por ESPN</em>"
-    partes = []
-    for d in det[:_MAX_BAJAS_CHIP]:
-        partes.append(f"{_e(d['nombre'])} <em>({_e(_estado_es(d['estado']))})</em>" + (f" −{d['frac'] * lam:.2f}" if lam and d["frac"] * lam >= 0.02 else ""))
-    if len(det) > _MAX_BAJAS_CHIP:
-        partes.append(f"+{len(det) - _MAX_BAJAS_CHIP} más")
-    return f"<b>{_e(ab)}</b> " + ", ".join(partes)
-
-
-def _html_pron(p, pr):
-    """Bloque del pronóstico dentro de la tarjeta: goles esperados, 1X2, marcador más probable, líneas y bajas."""
-    ab_l, ab_v = p["local"]["abbr"], p["visita"]["abbr"]
-    pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
-    gana_l = pl >= pv
-    top = max(pl, pv)
-    if px > top:
-        centro, gana_l = f"Empate · {px:.0%}", None
-    else:
-        centro = f"Gana {_e(ab_l if gana_l else ab_v)} · {top:.0%}"
-    m = abs(pr["margen"])
-    fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
-    mi, mj, mp = pr["marcador"]
-    chips = [f'<span class="fr-chip">Empate <b>{px:.0%}</b></span>',
-             f'<span class="fr-chip">Marcador más probable <b>{mi}-{mj}</b> ({mp:.0%})</span>']
-
-    h = _hand_espn(p)
-    if h:
-        ab, v = h
-        pc = _p_hand(pr["m"], v, local=(ab == ab_l))
-        clase = "med" if abs(pc - 0.5) < 0.05 else "ok" if pc > 0.5 else "no"
-        chips.append(f'<span class="fr-chip {clase}">Hándicap {_e(ab)} {v:+g}: {"cubre" if pc > 0.5 else "no cubre"} · {max(pc, 1 - pc):.0%}</span>')
-    t, de_espn = _linea_total(p, pr)
-    pm, pme = _p_total(pr["m"], t)
-    mas = pm >= pme
-    lado = f"▲ Más +{t:g}" if mas else f"▼ Menos −{t:g}"
-    ps = max(pm, pme)
-    chips.append(f'<span class="fr-chip {"med" if ps < 0.55 else "ok"}">Total: <b>{lado} goles</b> · proyectado <b>{pr["total"]:.1f}</b> '
-                 f'({pr["total"] - t:+.1f}) · {ps:.0%}{" · ajustado" if ps < 0.55 else ""}{"" if de_espn else " · línea estándar"}</span>')
-    si = pr["btts"] >= 0.5
-    chips.append(f'<span class="fr-chip {"med" if abs(pr["btts"] - 0.5) < 0.05 else "ok"}">Ambos anotan: <b>{"Sí" if si else "No"}</b> · '
-                 f'{pr["btts"] if si else 1 - pr["btts"]:.0%}</span>')
-
-    hay = pr.get("con_jugadores", False)
-    lam_l, lam_v = (pr["lam_l"], pr["lam_v"]) if hay else (None, None)   # sin datos de jugadores no hay efecto que mostrar
-    cls_l = " gana" if gana_l else ""
-    cls_v = " gana" if gana_l is False else ""
-    return (f'<div class="fr"><div class="fr-marc">'
-            f'<div class="fr-eq{cls_l}"><b>{_e(ab_l)}</b><span class="fr-pts">{pr["ll"]:.1f}</span></div>'
-            f'<div class="fr-mid">Pronóstico · goles esperados<strong>{centro}</strong>{fuerza}</div>'
-            f'<div class="fr-eq der{cls_v}"><span class="fr-pts">{pr["lv"]:.1f}</span><b>{_e(ab_v)}</b></div></div>'
-            f'<div class="fr-bar"><i style="width:{pl * 100:.1f}%"></i><i class="x" style="width:{px * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
-            f'<div class="fr-leg"><span>{_e(ab_l)} {pl:.0%}</span><span>Empate {px:.0%}</span><span>{pv:.0%} {_e(ab_v)}</span></div>'
-            f'<div class="fr-chips">{"".join(chips)}</div>'
-            f'<div class="fr-bajas">🩹 {_html_bajas(ab_l, pr["bajas_l"], lam_l)} &nbsp;·&nbsp; {_html_bajas(ab_v, pr["bajas_v"], lam_v)}</div>'
-            f'{_html_picks(ab_l, ab_v, pr) if pr.get("con_picks") else ""}</div>')
+def _linea_total(p):
+    """Línea de total de goles de ESPN, o la estándar."""
+    return float(p["linea_total"]) if p.get("linea_total") else _LINEA_STD
 
 
 # ---------------------------------------------------------------------------
@@ -660,36 +440,68 @@ def _a_lineas(id_local, id_visita, linea):
 
 
 def _calcular(t, p, liga_espn, con_picks):
-    """Pronóstico completo de un partido (o None si no hay datos suficientes de alguno de los equipos)."""
+    """Pronóstico y análisis completo de un partido (o None si no hay datos suficientes de alguno de los equipos)."""
     base = _pronostico_base(t, p["local"]["fd"], p["visita"]["fd"])
     if not base:
         return None
     bajas, dfs = {}, {}
-    for lado in ("local", "visita"):
+
+    def cargar(lado):
         try:
-            bajas[lado] = _bajas_espn(liga_espn, p[lado]["espn_id"])
+            b = _bajas_espn(liga_espn, p[lado]["espn_id"])
         except Exception:  # noqa: BLE001
-            bajas[lado] = None
-        dfs[lado] = None
+            b = None
+        d = None
         if con_picks:
             try:
-                dfs[lado] = fl._cargar_jugadores(liga_espn, p[lado]["espn_id"])[0]
+                d = fl._cargar_jugadores(liga_espn, p[lado]["espn_id"])[0]
             except Exception:  # noqa: BLE001
-                dfs[lado] = None
+                d = None
+        return b, d
+
+    with _hilos(2) as ex:     # los dos equipos a la vez
+        for lado, (b, d) in zip(("local", "visita"), ex.map(cargar, ("local", "visita"))):
+            bajas[lado], dfs[lado] = b, d
     loss_l, det_l = _impacto_bajas(bajas["local"], dfs["local"])
     loss_v, det_v = _impacto_bajas(bajas["visita"], dfs["visita"])
     pr = _completar(base, loss_l, loss_v)
     pr["bajas_l"] = None if bajas["local"] is None else det_l
     pr["bajas_v"] = None if bajas["visita"] is None else det_v
-    pr["con_jugadores"] = dfs["local"] is not None and dfs["visita"] is not None
     pr["con_picks"] = False
-    if con_picks and pr["con_jugadores"]:
+    if dfs["local"] is not None and dfs["visita"] is not None:
         fr_l = _factores_rival(dfs["local"], dfs["visita"])
         fr_v = _factores_rival(dfs["visita"], dfs["local"])
         pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], fr_l)
         pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], fr_v)
         pr["con_picks"] = True
+    return fa.preparar(t, p, pr, liga_espn, dfs, bajas, _prob_no_juega)
+
+
+def _hilos(n):
+    """Grupo de hilos que heredan el contexto de Streamlit (para que las funciones con caché funcionen dentro)."""
+    return ThreadPoolExecutor(n, initializer=fl._hilo_con_ctx())
+
+
+class _Incompleto(Exception):
+    """ESPN falló en parte: el resultado se muestra, pero no se guarda en caché (así se reintenta en el siguiente clic)."""
+
+    def __init__(self, pr):
+        super().__init__("análisis incompleto")
+        self.pr = pr
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
+    """El análisis completo de cada partido se recuerda 10 minutos: volver a la pestaña o tocar un botón es inmediato."""
+    pr = _calcular(_t, _p, liga_espn, con_picks)
+    if pr and (pr["bajas_l"] is None or pr["bajas_v"] is None or (con_picks and not pr["con_picks"])):
+        raise _Incompleto(pr)
     return pr
+
+
+def _clave(t, p):
+    return (p["id"], p["fecha"], p["local"]["fd"], p["visita"]["fd"], p.get("linea_total"), str(p.get("cuotas")),
+            len(t), str(t.Date.max()), float(t.GF.sum()))
 
 
 def _cuerpo(liga):
@@ -703,13 +515,9 @@ def _cuerpo(liga):
         return
     cuando = st.radio("Día", ["Hoy", "Mañana"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
-    c1, c2 = st.columns(2)
-    mostrar = c1.toggle("📊 Pronóstico por equipo (rendimiento reciente y bajas)", value=True, key="fut_prox_pron",
-                        help="Proyecta los goles de cada equipo con sus últimos 15 partidos de liga (ataque y defensa por sede, con más peso a los "
-                             "recientes) y los pasa a probabilidades de 1X2, marcador, más/menos goles y ambos anotan.")
-    picks = c2.toggle("🧍 Picks de jugadores (tiros, faltas, paradas…)", value=False, key="fut_prox_picks", disabled=not mostrar,
-                      help="Descarga las alineaciones de los últimos partidos de cada equipo (ESPN). La primera vez tarda; después queda guardado "
-                           "una hora. También permite descontar lo que aportaban los jugadores ausentes.")
+    picks = st.toggle("🧍 Datos de jugadores (picks, foco, bajas, emparejamientos y simulación)", value=True, key="fut_prox_jug",
+                      help="Descarga las alineaciones de los últimos partidos de cada equipo (ESPN). La primera vez del día tarda; "
+                           "después quedan guardadas una hora. Apágalo si solo quieres ver rápido el pronóstico y los picks del partido.")
 
     try:
         crudo = _calendario(liga_espn, tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1)))
@@ -726,42 +534,50 @@ def _cuerpo(liga):
     ultima = t.loc[t.Date.idxmax(), "Temporada"]
     actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
     nombres = tuple(sorted(actuales if len(actuales) >= 4 else t.Equipo.unique()))
-    partidos = _asignar(partidos, nombres, liga_espn)
+    partidos = sorted(_asignar(partidos, nombres, liga_espn), key=lambda x: x["fecha"])
     st.markdown(f"<style>{_css_fondos(partidos)}</style>", unsafe_allow_html=True)
 
-    pron = {}
-    if mostrar:
-        with st.spinner("Calculando pronósticos…" + (" (la primera vez descarga alineaciones y tarda)" if picks else "")):
-            for p in partidos:
-                try:
-                    pron[p["id"]] = _calcular(t, p, liga_espn, picks)
-                except Exception:  # noqa: BLE001
-                    pron[p["id"]] = None
+    def uno(p):
+        try:
+            try:
+                pr = _calcular_cache(t, p, liga_espn, picks, _clave(t, p))
+            except _Incompleto as parcial:
+                pr = parcial.pr
+            return p["id"], pr, (fa.pronostico_html(p, pr) if pr else None)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo analizar el partido %s", p["id"])
+            return p["id"], None, None
 
-    for p in sorted(partidos, key=lambda x: x["fecha"]):
+    barra = st.progress(0.0, text="Analizando partidos…" + (" (la primera vez descarga alineaciones y tarda)" if picks else ""))
+    resultados = {}
+    with _hilos(3) as ex:     # varios partidos a la vez
+        for i, (gid, pr, html) in enumerate(ex.map(uno, partidos), 1):
+            resultados[gid] = html
+            barra.progress(i / len(partidos), text=f"Analizando partidos… {i} de {len(partidos)}")
+    barra.empty()
+
+    for p in partidos:
         L, V = p["local"], p["visita"]
         hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
-        pr = pron.get(p["id"])
+        cuerpo = resultados.get(p["id"]) or (
+            '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido '
+            '(falta historial de alguno de los equipos en la liga cargada) o falló la descarga.</div></div>')
         with st.container(key=f"fut_prox_fila_{p['id']}"):
-            a, b = st.columns([9, 1.6], vertical_alignment="center")
-            a.markdown(f'<div class="fx"><span class="fx-hora">{hora}</span>{_eq_html(L, "Local", "loc")}<span class="fx-at">vs</span>'
-                       f'{_eq_html(V, "Visita")}<div class="fx-lin">{_lineas_prox(p, pr)}</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<details class="gm"><summary>{fa.cabecera(p, hora)}</summary><div class="gm-b">{cuerpo}</div></details>',
+                        unsafe_allow_html=True)
             analizable = bool(L["id"] and V["id"])
-            b.button("🎯 Analizar", key=f"fut_prox_lin_{p['id']}", use_container_width=True, type="primary", disabled=not analizable,
-                     on_click=_a_lineas, args=(L["id"], V["id"], _linea_total(p, pr)[0]),
-                     help="Carga estos dos equipos (A = local, B = visita) y la línea de total de goles en el análisis de abajo."
-                          if analizable else "Este equipo no está en los datos de la liga cargada (por ejemplo, recién ascendido).")
-            if mostrar:
-                st.markdown(_html_pron(p, pr) if pr else
-                            '<div class="fr"><div class="fr-bajas">Sin datos suficientes para proyectar este partido '
-                            '(falta historial de alguno de los equipos en la liga cargada).</div></div>', unsafe_allow_html=True)
-    st.caption("Son probabilidades de un modelo con los últimos partidos de liga, no una garantía. Los lesionados vienen de ESPN "
-               "(si ESPN no reporta bajas de esta liga, aparecerá «sin bajas reportadas»).")
+            st.button("🎯 Analizar en Líneas", key=f"fut_prox_lin_{p['id']}", type="primary", disabled=not analizable,
+                      on_click=_a_lineas, args=(L["id"], V["id"], _linea_total(p)),
+                      help="Carga estos dos equipos (A = local, B = visita) y la línea de total de goles en el análisis de abajo."
+                           if analizable else "Este equipo no está en los datos de la liga cargada (por ejemplo, recién ascendido).")
+    st.caption("Probabilidades de un modelo con los partidos de la liga cargada, no una garantía. Las cuotas de la cabecera son de ESPN y "
+               "solo aparecen si las publica. Las «cuotas estimadas» no son cuotas reales: compáralas con tu casa. "
+               "Lesiones y alineaciones: ESPN.")
 
 
 def proximos(liga):
     """Panel «Próximos partidos» (hoy o mañana) de la liga cargada. Va en la pestaña «Líneas», antes de football_lineas.render()."""
-    st.markdown(f"<style>{_CSS}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{fa.CSS}</style>", unsafe_allow_html=True)
     with st.container(key="fut_prox_panel"):
         try:
             _cuerpo(liga)

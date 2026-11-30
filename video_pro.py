@@ -63,7 +63,9 @@ class _CtxP(V._Ctx):
         self.jugadores = [j for j in (d.get("jugadores") or []) if j and j.get("nombre")]
         self.gancho = (d.get("gancho") or "").strip()
         self.cierre = (d.get("cierre") or "").strip()
+        self.gancho_alt = (d.get("gancho_alt") or "").strip()
         self.fecha_datos = (d.get("fecha_datos") or "").strip()
+        self.voz_map = {re.sub(r"\s+", " ", str(k).strip().rstrip(".")).lower(): vv for k, vv in (d.get("voz_map") or {}).items()}
         self._fotos = {}
         self.fondo_luz = ImageEnhance.Brightness(self.fondo).enhance(1.45)
 
@@ -148,7 +150,7 @@ class _CtxP(V._Ctx):
 # ----------------------------------------------------------------------------------------------------------------------
 # Piezas de dibujo
 # ----------------------------------------------------------------------------------------------------------------------
-@lru_cache(maxsize=1500)
+@lru_cache(maxsize=500)
 def _txt_t(s, peso, px, fill, trazo=5):
     """Texto con borde oscuro (para subtítulos legibles sobre cualquier fondo)."""
     f = V._f(peso, px)
@@ -160,7 +162,7 @@ def _txt_t(s, peso, px, fill, trazo=5):
     return im
 
 
-@lru_cache(maxsize=400)
+@lru_cache(maxsize=150)
 def _capa_subs(palabras, px, maxw):
     f = V._f(800, px)
     esp = f.getlength(" ") + 6
@@ -897,6 +899,9 @@ def _hablado(c, e, k):
                    "Y en el total: " if "total" in tit else "Ojo con el descanso: " if "descanso" in tit else
                    "Mira la defensa: " if "defensa" in tit else "Y el ataque: " if "ataque" in tit else
                    "Y en casa y fuera: " if "casa" in tit else "Y ojo con el cara a cara: " if "cara" in tit else "")
+            curada = c.voz_map.get(re.sub(r"\s+", " ", str(d.get("detalle", "")).strip().rstrip(".")).lower())
+            if curada:                                # versión hablada escrita a propósito: se dice tal cual, sin recortes
+                return _limpio_voz(_voz_texto(curada))
             cuerpo = _voz_texto(d.get("detalle", t))
             if pre and ": " in cuerpo[:40]:
                 cuerpo = cuerpo.replace(": ", ", ", 1)
@@ -1213,7 +1218,7 @@ def _armar(c, narrar):
         promete_cans = re.search(r"cansancio|c[oó]mo llegan", c.gancho, re.I) and not any(
             "descanso" in V._norm((e.data or {}).get("titulo", "")) for e in esc if e.nombre == "clave")
         if promete_baja or promete_cans:
-            c.gancho = (c.gancho.split(":")[0] + ": ¿sale o no sale?") if ":" in c.gancho else "Ojo con esto: ¿sale o no sale?"
+            c.gancho = c.gancho_alt or ((c.gancho.split(":")[0] + ": ¿sale o no sale?") if ":" in c.gancho else "Ojo con esto: ¿sale o no sale?")
             obl["hook"].caption = obl["hook"].narr = c.gancho
     for i, e in enumerate(esc):
         e.anim = e.base

@@ -808,7 +808,8 @@ def _armar_escenas(c):
         for p in c.picks:
             m, s, lin = p["mercado"], p["seleccion"], _hablar(p["linea"])
             if m == "Total":
-                frases.append(f"Total: {s} {_hablar(re.sub(r'^[+\-−–]\s*', '', p['linea']))}")
+                lin_t = re.sub(r"^[+\-−–]\s*", "", p["linea"])          # fuera del f-string: compatible con Python 3.11
+                frases.append(f"Total: {s} {_hablar(lin_t)}")
             elif m == "Handicap":
                 frases.append(f"Handicap: {s} {lin}")
             else:
@@ -1217,6 +1218,8 @@ def render():
                 st.session_state["vid_gancho"] = r.get("gancho") or ""
                 st.session_state["vid_cierre"] = r.get("cierre") or ""
                 st.session_state["vid_datos_al"] = r.get("datos_al") or ""
+                st.session_state["vid_voz_map"] = r.get("voz_map") or {}
+                st.session_state["vid_gancho_alt"] = r.get("gancho_alt") or ""
                 st.session_state["vid_jug_auto"] = r.get("jugadores") or []
                 if r.get("proyeccion"):
                     pr_ = r["proyeccion"]
@@ -1285,7 +1288,7 @@ def render():
 
     proyeccion = {"pts_v": pts_v, "pts_l": pts_l, "prob_l": prob_l or None} if pts_v > 0 and pts_l > 0 else None
     datos = {"estilo": estilo, "proyeccion": proyeccion, "jugador": jugador_datos, "max_s": dur_max, "cine": cine, "narrar": narrar, "titulo": titulo, "detalle": detalle, "formato": FORMATOS[formato], "picks": picks, "explicacion": expl,
-             "confianza": confianza, "firma": firma, "jugadores": jugadores, "gancho": gancho, "cierre": cierre, "viral": viral, "fecha_datos": st.session_state.get("vid_datos_al", ""),
+             "confianza": confianza, "firma": firma, "jugadores": jugadores, "gancho": gancho, "cierre": cierre, "viral": viral, "fecha_datos": st.session_state.get("vid_datos_al", ""), "voz_map": st.session_state.get("vid_voz_map") or {}, "gancho_alt": st.session_state.get("vid_gancho_alt", ""),
              "visita": _info_equipo(por_nombre[vis]) if vis in por_nombre else None,
              "local": _info_equipo(por_nombre[loc]) if loc in por_nombre else None}
 
