@@ -28,6 +28,7 @@ import streamlit as st
 import football_analisis as fa
 import football_lineas as fl
 import football_modelo as fm
+import football_registro as freg
 from common import ZONA, get_json
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
@@ -428,7 +429,11 @@ def _calcular(t, p, liga_espn, con_picks):
         pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], fr_l)
         pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], fr_v)
         pr["con_picks"] = True
-    return fa.preparar(t, p, pr, liga_espn, dfs, bajas, _prob_no_juega)
+    res = fa.preparar(t, p, pr, liga_espn, dfs, bajas, _prob_no_juega)
+    if isinstance(res, dict):   # para el historial (football_registro): probabilidades del modelo y picks de jugadores
+        res["reg"] = {k: pr.get(k) for k in ("p_l", "p_x", "p_v", "ll", "lv", "total", "margen", "marcador", "btts", "con_picks",
+                                              "picks_l", "picks_v")}
+    return res
 
 
 def _hilos(n):
@@ -453,7 +458,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 2     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 3     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
@@ -476,7 +481,14 @@ def _cuerpo(liga):
     if not liga_espn:
         st.info("Esta liga no tiene calendario en ESPN, así que no se pueden mostrar sus próximos partidos.")
         return
-    cuando = st.radio("Día", ["Hoy", "Mañana"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
+    cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
+    if cuando == "📊 Historial":
+        try:
+            freg.panel_historial()
+        except Exception as e:  # noqa: BLE001
+            log.exception("historial de fútbol")
+            st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
+        return
     dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
     picks = st.toggle("🧍 Datos de jugadores (picks, foco, bajas, emparejamientos y simulación)", value=True, key="fut_prox_jug",
                       help="Descarga las alineaciones de los últimos partidos de cada equipo (ESPN). La primera vez del día tarda; "
@@ -522,19 +534,23 @@ def _cuerpo(liga):
             return p["id"], None, None
 
     barra = st.progress(0.0, text="Analizando partidos…" + (" (la primera vez descarga alineaciones y tarda)" if picks else ""))
-    resultados = {}
+    resultados, analisis = {}, {}
     with _hilos(3) as ex:     # varios partidos a la vez
         for i, (gid, pr, html) in enumerate(ex.map(uno, partidos), 1):
             resultados[gid] = html
+            analisis[gid] = pr
             barra.progress(i / len(partidos), text=f"Analizando partidos… {i} de {len(partidos)}")
     barra.empty()
 
+    vistas = {}     # la tarjeta tal como se ve, para guardarla en el historial
     for p in partidos:
         L, V = p["local"], p["visita"]
         hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
         cuerpo = resultados.get(p["id"]) or (
             '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido '
             '(falta historial de alguno de los equipos en la liga cargada) o falló la descarga.</div></div>')
+        if resultados.get(p["id"]):
+            vistas[p["id"]] = {"cab": fa.cabecera(p, hora), "html": resultados[p["id"]]}
         with st.container(key=f"fut_prox_fila_{p['id']}"):
             st.markdown(f'<details class="gm"><summary>{fa.cabecera(p, hora)}</summary><div class="gm-b">{cuerpo}</div></details>',
                         unsafe_allow_html=True)
@@ -543,6 +559,10 @@ def _cuerpo(liga):
                       on_click=_a_lineas, args=(L["id"], V["id"], _linea_total(p)),
                       help="Carga estos dos equipos (A = local, B = visita) y la línea de total de goles en el análisis de abajo."
                            if analizable else "Este equipo no está en los datos de la liga cargada (por ejemplo, recién ascendido).")
+    try:   # guarda pronósticos y simulaciones en el historial (carpeta .cache_picks_futbol); nunca debe romper la pantalla
+        freg.registrar(liga_espn, st.session_state.get("f_liga"), partidos, analisis, vistas, dia)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo registrar el historial de fútbol")
     st.caption("Probabilidades de un modelo con los partidos de la liga cargada, no una garantía. Las cuotas de la cabecera son de ESPN y "
                "solo aparecen si las publica. Las «cuotas estimadas» no son cuotas reales: compáralas con tu casa. "
                "Lesiones y alineaciones: ESPN.")

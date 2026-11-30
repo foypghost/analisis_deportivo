@@ -1,0 +1,537 @@
+"""Fútbol · registro de pronósticos y simulaciones (el equivalente al «Historial» de la NBA).
+
+Cada vez que ves «Próximos partidos», se guarda en disco, por partido:
+  · las probabilidades del modelo (1X2, goles esperados, total, ambos marcan, marcador más probable) y las cuotas de ESPN;
+  · los picks de jugadores y la simulación que trae el análisis;
+  · la tarjeta tal como se vio (en archivos aparte, para que el historial principal siga siendo liviano).
+Solo se conserva la última versión vista ANTES del partido. Cuando el partido termina, se lee el resultado en ESPN y se marca
+qué mercados acertó el modelo y qué picks de jugadores se cumplieron.
+
+Carpeta: `.cache_picks_futbol/` junto a este archivo (o la de la variable de entorno FUT_PICKS_DIR, útil si el servidor borra
+archivos al reiniciar). Borrar la carpeta reinicia el historial. Tiene una copia de seguridad (`picks.bak.json`).
+
+Uso desde football_proximos.py:
+    football_registro.registrar(liga_espn, nombre_liga, partidos, analisis, vistas, dia)   # al mostrar los partidos
+    football_registro.panel_historial()                                                    # pestaña «📊 Historial»
+"""
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import streamlit as st
+
+import football_lineas as fl
+from common import ZONA, get_json
+
+log = logging.getLogger(__name__)
+
+ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
+
+_DIR = Path(os.environ.get("FUT_PICKS_DIR") or Path(__file__).parent / ".cache_picks_futbol")
+_RUTA = _DIR / "picks.json"
+_RUTA_BAK = _DIR / "picks.bak.json"          # última copia buena, antes de cada guardado
+_DIR_VISTAS = _DIR / "vistas"                 # una tarjeta HTML por partido
+_ERR = "fut_pk_err"                           # último error de guardado (se muestra en el Historial)
+_TS_RES = "fut_pk_res_ts"
+_ESPERA_RESOLVER_S = 90                       # cada cuánto se buscan resultados nuevos (como máximo)
+_DURACION_H = 2.0                             # horas desde el inicio hasta mirar si el partido terminó
+_ANULAR_DIAS = 5                              # si pasan tantos días y ESPN no lo trae, se descarta
+_MAX_SIM_BYTES = 200_000                      # tope de la simulación guardada por partido
+_VERSION = 1
+
+
+# ---------------------------------------------------------------------------
+# Guardado y lectura (atómico, con copia de seguridad)
+# ---------------------------------------------------------------------------
+def _json_def(o):
+    """Para guardar lo que venga de numpy / pandas sin que falle todo el guardado."""
+    if hasattr(o, "tolist"):
+        return o.tolist()
+    if hasattr(o, "item"):
+        return o.item()
+    return str(o)
+
+
+def _limpio(x):
+    """Copia solo con tipos de JSON (numpy -> Python, NaN -> None)."""
+    def fix(v):
+        if isinstance(v, dict):
+            return {str(k): fix(w) for k, w in v.items()}
+        if isinstance(v, (list, tuple, set)):
+            return [fix(w) for w in v]
+        if isinstance(v, float) and v != v:
+            return None
+        return v
+    return fix(json.loads(json.dumps(x, ensure_ascii=False, default=_json_def)))
+
+
+def _leer_dict(ruta):
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    if not isinstance(d, dict):
+        raise ValueError("el historial no es un diccionario")
+    return d
+
+
+def cargar() -> dict:
+    """El historial guardado. {} si no existe; si está dañado, se aparta una copia y se usa la última copia buena
+    (nunca se devuelve {} en silencio, porque el siguiente guardado pisaría todo)."""
+    if not _RUTA.exists():
+        try:
+            return _leer_dict(_RUTA_BAK) if _RUTA_BAK.exists() else {}
+        except Exception:  # noqa: BLE001
+            return {}
+    try:
+        return _leer_dict(_RUTA)
+    except Exception as e:  # noqa: BLE001
+        log.exception("no se pudo leer el historial de fútbol")
+        aviso = f"el historial no se pudo leer ({type(e).__name__})"
+        try:
+            import shutil
+            dest = _RUTA.with_name(f"picks.danado-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            shutil.copy2(_RUTA, dest)
+            aviso += f"; se apartó una copia en {dest.name}"
+        except Exception:  # noqa: BLE001
+            pass
+        st.session_state[_ERR] = aviso
+        try:
+            return _leer_dict(_RUTA_BAK)
+        except Exception:  # noqa: BLE001
+            return {}
+
+
+def guardar(reg: dict) -> bool:
+    try:
+        _DIR.mkdir(parents=True, exist_ok=True)
+        try:   # antes de pisar el archivo, se conserva la versión anterior si estaba sana
+            previo = _RUTA.read_bytes()
+            json.loads(previo)
+            _RUTA_BAK.write_bytes(previo)
+        except Exception:  # noqa: BLE001
+            pass
+        tmp = _RUTA.with_suffix(".tmp")
+        tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def), encoding="utf-8")
+        os.replace(tmp, _RUTA)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.exception("no se pudo guardar el historial de fútbol")
+        st.session_state[_ERR] = f"{type(e).__name__}: {e}"
+        return False
+
+
+def _ruta_vista(clave):
+    return _DIR_VISTAS / (re.sub(r"[^\w.-]", "_", clave) + ".json")
+
+
+def _guardar_vista(clave, vista):
+    try:
+        _DIR_VISTAS.mkdir(parents=True, exist_ok=True)
+        ruta = _ruta_vista(clave)
+        tmp = ruta.with_suffix(".tmp")
+        tmp.write_text(json.dumps(vista, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, ruta)
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo guardar la tarjeta de %s", clave)
+        return False
+
+
+def _leer_vista(clave):
+    try:
+        return json.loads(_ruta_vista(clave).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Instantánea de un partido
+# ---------------------------------------------------------------------------
+def _fecha(e):
+    """Hora de inicio (UTC, con zona) de una entrada del registro, o None."""
+    f = pd.to_datetime(e.get("fecha"), utc=True, errors="coerce")
+    return None if pd.isna(f) else f.to_pydatetime()
+
+
+def _equipo(x):
+    return {"nombre": x.get("nombre"), "abbr": x.get("abbr"), "espn_id": str(x.get("espn_id") or "")}
+
+
+def _picks(lista):
+    campos = ("nombre", "k", "stat", "texto", "linea", "conf", "riesgo", "fr", "hit")
+    return [{c: pk.get(c) for c in campos} | {"real": None, "ok": None} for pk in lista or []]
+
+
+def _instantanea(liga_espn, liga_nombre, p, pr, dia):
+    """Lo que se guarda de un partido: modelo, picks, simulación y cuotas (la tarjeta va aparte)."""
+    reg = pr.get("reg") or {}
+
+    def g(k):
+        v = reg.get(k)
+        return pr.get(k) if v is None else v
+
+    marcador = g("marcador")
+    con_picks = bool(g("con_picks"))
+    sim = {k: v for k, v in pr.items() if "sim" in str(k).lower()}
+    if sim:
+        try:
+            sim = _limpio(sim)
+            if len(json.dumps(sim)) > _MAX_SIM_BYTES:
+                sim = None
+        except Exception:  # noqa: BLE001
+            sim = None
+    return {"id": str(p["id"]), "liga_espn": liga_espn, "liga": liga_nombre or liga_espn, "fecha": p.get("fecha"),
+            "dia": f"{dia:%Y-%m-%d}", "local": _equipo(p["local"]), "visita": _equipo(p["visita"]),
+            "p_l": g("p_l"), "p_x": g("p_x"), "p_v": g("p_v"), "ll": g("ll"), "lv": g("lv"), "total": g("total"),
+            "btts": g("btts"), "marcador": list(marcador) if marcador else None,
+            "linea_total": p.get("linea_total"), "linea_txt": p.get("linea_txt"), "cuotas": p.get("cuotas"),
+            "con_picks": con_picks,
+            "picks_l": _picks(g("picks_l")) if con_picks else [], "picks_v": _picks(g("picks_v")) if con_picks else [],
+            "sim": sim or None, "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
+
+
+def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia):
+    """Guarda (o actualiza, mientras el partido no empiece) los partidos que se están mostrando.
+
+    analisis  {id del partido: análisis completo (el `pr` de football_proximos)}
+    vistas    {id del partido: {"cab": html de la cabecera, "html": html del cuerpo}} tal como se vio
+
+    Cada partido se guarda por separado: si uno falla, los demás igual se guardan y el error queda anotado. True si todo salió bien."""
+    reg, cambio, errores = cargar(), False, []
+    ahora = datetime.now(timezone.utc)
+    for p in partidos:
+        pr = analisis.get(p["id"])
+        if not pr:
+            continue
+        clave = f"{liga_espn}:{p['id']}"
+        previo = reg.get(clave) or {}
+        if previo.get("final") or previo.get("anulado"):
+            continue
+        ini = pd.to_datetime(p.get("fecha"), utc=True, errors="coerce")
+        if pd.isna(ini) or ini.to_pydatetime() <= ahora:   # empezado: ya no es un pronóstico «antes del partido»
+            continue
+        try:
+            nuevo = _limpio(_instantanea(liga_espn, liga_nombre, p, pr, dia))
+        except Exception as e:  # noqa: BLE001
+            log.exception("registro: no se pudo preparar el partido %s", p["id"])
+            errores.append(f"{p['id']}: {type(e).__name__}: {e}")
+            continue
+        if previo.get("con_picks") and not nuevo["con_picks"]:
+            continue   # visto antes con datos de jugadores: no se degrada
+        if {k: v for k, v in previo.items() if k != "visto"} == {k: v for k, v in nuevo.items() if k != "visto"}:
+            continue
+        reg[clave] = nuevo
+        cambio = True
+        v = (vistas or {}).get(p["id"])
+        if v and v.get("html"):
+            _guardar_vista(clave, {"cab": v.get("cab", ""), "html": v["html"]})
+    if cambio and not guardar(reg):
+        errores.append("no se pudo escribir el archivo del historial")
+    if errores:
+        st.session_state[_ERR] = "; ".join(errores)[:300]
+    elif cambio:
+        st.session_state.pop(_ERR, None)
+    return not errores
+
+
+# ---------------------------------------------------------------------------
+# Resultados: se leen de ESPN cuando el partido termina
+# ---------------------------------------------------------------------------
+def _num(x):
+    if isinstance(x, dict):
+        x = x.get("value", x.get("displayValue"))
+    try:
+        v = float(x)
+        return None if v != v else v
+    except (TypeError, ValueError):
+        return None
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _marcadores(liga, dia):
+    """{id del partido: {estado, completed, nombre, gl, gv}} del scoreboard de ESPN para ese día (YYYYMMDD). Lanza error si ESPN falla."""
+    js = get_json(ESPN_MARCADOR.format(liga=liga), params={"dates": dia})
+    out = {}
+    for ev in js.get("events") or []:
+        comp = (ev.get("competitions") or [{}])[0]
+        tipo = (comp.get("status") or ev.get("status") or {}).get("type") or {}
+        cs = comp.get("competitors") or []
+        loc = next((c for c in cs if c.get("homeAway") == "home"), None)
+        vis = next((c for c in cs if c.get("homeAway") == "away"), None)
+        if not loc or not vis:
+            continue
+        out[str(ev.get("id"))] = {"estado": tipo.get("state"), "completed": bool(tipo.get("completed")), "nombre": tipo.get("name") or "",
+                                  "gl": _num(loc.get("score")), "gv": _num(vis.get("score"))}
+    return out
+
+
+def _evaluar(e, gl, gv):
+    """Qué mercados acertó el modelo. Cada uno: {pred, real, ok} (ok=None si hay empate exacto con la línea)."""
+    res, tot = {}, gl + gv
+    pl, px, pv = e.get("p_l"), e.get("p_x"), e.get("p_v")
+    if None not in (pl, px, pv):
+        pred = max((("l", pl), ("x", px), ("v", pv)), key=lambda t: t[1])
+        real = "l" if gl > gv else "v" if gv > gl else "x"
+        res["1x2"] = {"pred": pred[0], "p": round(pred[1], 3), "real": real, "ok": pred[0] == real}
+    if e.get("total") is not None:
+        linea = float(e.get("linea_total") or 2.5)
+        mas = e["total"] > linea
+        res["total"] = {"linea": linea, "pred": "Más" if mas else "Menos", "p": None, "real": tot,
+                        "ok": None if tot == linea else (tot > linea) == mas}
+    if e.get("btts") is not None:
+        si = e["btts"] >= 0.5
+        res["btts"] = {"pred": "Sí" if si else "No", "p": round(e["btts"] if si else 1 - e["btts"], 3),
+                       "real": "Sí" if (gl > 0 and gv > 0) else "No", "ok": si == (gl > 0 and gv > 0)}
+    if e.get("marcador"):
+        i, j = e["marcador"][0], e["marcador"][1]
+        res["marcador"] = {"pred": f"{int(i)}-{int(j)}", "real": f"{int(gl)}-{int(gv)}", "ok": (int(i), int(j)) == (int(gl), int(gv))}
+    return res
+
+
+def _cerrar(e, gl, gv):
+    e["final"] = {"gl": gl, "gv": gv}
+    e["res"] = _evaluar(e, gl, gv)
+
+
+def _resolver_jugadores(e):
+    """Marca cada pick de jugador con lo que hizo en el partido. True si se pudo; False si ESPN aún no trae alineaciones."""
+    if not (e.get("picks_l") or e.get("picks_v")):
+        return True
+    js = get_json(fl.ESPN_RESUMEN.format(liga=e["liga_espn"]), params={"event": e["id"]})
+    ros = fl._parse_resumen(js)
+    if not ros:
+        return False
+    for lado, tid in (("picks_l", e["local"]["espn_id"]), ("picks_v", e["visita"]["espn_id"])):
+        if not e.get(lado):
+            continue
+        if str(tid) not in ros:
+            return False
+        jug = {j["id"]: j for j in ros[str(tid)]}
+        for pk in e[lado]:
+            j = jug.get(str(pk["k"]))
+            if j is None:                      # no jugó: el pick queda sin resultado (no cuenta ni a favor ni en contra)
+                pk["real"], pk["ok"] = None, None
+                continue
+            nombres = fl._STATS_J.get(pk["stat"], ((), ""))[0]
+            s = j["stats"]
+            v = next((s[n] for n in nombres if n in s), 0.0)
+            pk["real"], pk["ok"] = v, bool(v > float(pk["linea"]))
+    return True
+
+
+def resolver(reg: dict) -> bool:
+    """Busca el resultado de los partidos pendientes y marca los aciertos. Devuelve True si algo cambió (hay que guardar)."""
+    ahora, cambio = datetime.now(timezone.utc), False
+    for e in reg.values():
+        if e.get("anulado"):
+            continue
+        if not e.get("final"):
+            ini = _fecha(e)
+            if ini is None or ahora < ini + timedelta(hours=_DURACION_H):
+                continue                       # aún no terminó
+            dias = {ini.strftime("%Y%m%d"), ini.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d"),
+                    ini.astimezone(ZoneInfo(ZONA)).strftime("%Y%m%d")}
+            info = None
+            for d in sorted(dias):
+                try:
+                    m = _marcadores(e["liga_espn"], d)
+                except Exception:  # noqa: BLE001
+                    continue
+                if str(e["id"]) in m:
+                    info = m[str(e["id"])]
+                    break
+            if info is None:
+                if ahora - ini > timedelta(days=_ANULAR_DIAS):
+                    e["anulado"], cambio = "ESPN no trae el partido", True
+                continue
+            nombre = str(info.get("nombre") or "").upper()
+            if (info["completed"] or info["estado"] == "post") and info["gl"] is not None and info["gv"] is not None:
+                _cerrar(e, info["gl"], info["gv"])
+                cambio = True
+            elif "POSTPONED" in nombre or "CANCEL" in nombre or "ABANDON" in nombre:
+                e["anulado"], cambio = "suspendido o cancelado", True
+        if e.get("final") and not e.get("jug_ok"):
+            intentos = int(e.get("jug_intentos") or 0)
+            try:
+                ok = _resolver_jugadores(e)
+            except Exception:  # noqa: BLE001
+                ok = False
+            e["jug_intentos"] = intentos + 1
+            if ok or e["jug_intentos"] >= 6:   # tras varios intentos se deja sin resultado de jugadores
+                e["jug_ok"] = bool(ok)
+                if not ok:
+                    e["jug_error"] = True
+            cambio = True
+    return cambio
+
+
+def resolver_y_guardar(reg: dict, forzar=False) -> dict:
+    """Con un descanso mínimo entre búsquedas (para no consultar ESPN en cada clic)."""
+    ahora = time.time()
+    if not forzar and ahora - st.session_state.get(_TS_RES, 0) < _ESPERA_RESOLVER_S:
+        return reg
+    st.session_state[_TS_RES] = ahora
+    try:
+        if resolver(reg):
+            guardar(reg)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudieron resolver los partidos del historial")
+    return reg
+
+
+# ---------------------------------------------------------------------------
+# Pantalla «📊 Historial»
+# ---------------------------------------------------------------------------
+_NOMBRE_1X2 = {"l": "Local", "x": "Empate", "v": "Visita"}
+
+
+def _porc(k, n):
+    return f"{100 * k / n:.0f}%" if n else "–"
+
+
+def _tabla_mercados(entradas):
+    filas = []
+    for clave, etq in (("1x2", "Ganador (1X2)"), ("total", "Total de goles"), ("btts", "Ambos marcan"), ("marcador", "Marcador exacto")):
+        oks = [e["res"][clave]["ok"] for e in entradas if e.get("res") and clave in e["res"] and e["res"][clave]["ok"] is not None]
+        filas.append({"Mercado": etq, "Aciertos": sum(oks), "Partidos": len(oks), "%": _porc(sum(oks), len(oks))})
+    pk = [p for e in entradas if e.get("final") for p in (e.get("picks_l") or []) + (e.get("picks_v") or []) if p.get("ok") is not None]
+    filas.append({"Mercado": "Picks de jugadores", "Aciertos": sum(p["ok"] for p in pk), "Partidos": len(pk),
+                  "%": _porc(sum(p["ok"] for p in pk), len(pk))})
+    return pd.DataFrame(filas), pk
+
+
+def _tabla_confianza(picks):
+    filas = []
+    for lo, hi, etq in ((0.70, 0.80, "70–79 %"), (0.80, 0.90, "80–89 %"), (0.90, 1.01, "90 % o más")):
+        sub = [p for p in picks if p.get("conf") is not None and lo <= p["conf"] < hi]
+        filas.append({"Confianza del pick": etq, "Aciertos": sum(p["ok"] for p in sub), "Picks": len(sub),
+                      "Acierto real": _porc(sum(p["ok"] for p in sub), len(sub))})
+    return pd.DataFrame(filas)
+
+
+def _tabla_partido(e):
+    r, f = e.get("res") or {}, e.get("final")
+    filas = []
+    if "1x2" in r:
+        x = r["1x2"]
+        filas.append({"Mercado": "Ganador (1X2)", "Modelo": f"{_NOMBRE_1X2[x['pred']]} ({x['p']:.0%})", "Real": _NOMBRE_1X2[x["real"]], "": "✅" if x["ok"] else "❌"})
+    if "total" in r:
+        x = r["total"]
+        filas.append({"Mercado": f"Total de goles ({x['linea']:g})", "Modelo": f"{x['pred']} de {x['linea']:g}", "Real": f"{x['real']:g} goles",
+                      "": "➖" if x["ok"] is None else "✅" if x["ok"] else "❌"})
+    if "btts" in r:
+        x = r["btts"]
+        filas.append({"Mercado": "Ambos marcan", "Modelo": f"{x['pred']} ({x['p']:.0%})", "Real": x["real"], "": "✅" if x["ok"] else "❌"})
+    if "marcador" in r:
+        x = r["marcador"]
+        filas.append({"Mercado": "Marcador más probable", "Modelo": x["pred"], "Real": x["real"], "": "✅" if x["ok"] else "❌"})
+    return pd.DataFrame(filas) if f else pd.DataFrame()
+
+
+def _tabla_picks(e):
+    filas = []
+    for lado in ("picks_l", "picks_v"):
+        eq = (e["local"] if lado == "picks_l" else e["visita"]).get("nombre")
+        for p in e.get(lado) or []:
+            filas.append({"Jugador": p["nombre"], "Equipo": eq, "Pick": f"Más de {p['linea']:g} {p['texto']}",
+                          "Confianza": f"{(p.get('conf') or 0):.0%}", "Racha": p.get("hit"),
+                          "Real": "–" if p.get("real") is None else f"{p['real']:g}",
+                          "": "no jugó" if (e.get("final") and p.get("ok") is None and e.get("jug_ok")) else
+                              "" if p.get("ok") is None else "✅" if p["ok"] else "❌"})
+    return pd.DataFrame(filas)
+
+
+def _hora_local(e):
+    f = _fecha(e)
+    return "" if f is None else f.astimezone(ZoneInfo(ZONA)).strftime("%d/%m/%Y %H:%M")
+
+
+def panel_historial():
+    """Pestaña «📊 Historial»: aciertos del modelo y de los picks, y cada partido guardado con su tarjeta."""
+    reg = cargar()
+    c_f, c_b = st.columns([3, 1.3], vertical_alignment="bottom")
+    if c_b.button("🔄 Buscar resultados", key="fut_hist_buscar", use_container_width=True,
+                  help="Lee en ESPN los partidos que ya terminaron y marca los aciertos."):
+        forzar = True
+    else:
+        forzar = False
+    with st.spinner("Buscando resultados…"):
+        reg = resolver_y_guardar(reg, forzar)
+    if st.session_state.get(_ERR):
+        st.warning(f"Aviso del historial: {st.session_state[_ERR]}")
+    if not reg:
+        st.info("Todavía no hay partidos guardados. Se guardan solos al abrir «Hoy» o «Mañana»; cuando terminen, aquí verás si el modelo acertó.")
+        st.caption(f"Carpeta: {_DIR}")
+        return
+    ligas = sorted({e.get("liga") or e["liga_espn"] for e in reg.values()})
+    sel = c_f.selectbox("Liga", ["Todas las ligas"] + ligas, key="fut_hist_liga")
+    entradas = [e for e in reg.values() if sel == "Todas las ligas" or (e.get("liga") or e["liga_espn"]) == sel]
+    entradas.sort(key=lambda e: e.get("fecha") or "", reverse=True)
+    cerradas = [e for e in entradas if e.get("final")]
+    pend = [e for e in entradas if not e.get("final") and not e.get("anulado")]
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Partidos guardados", len(entradas))
+    m2.metric("Con resultado", len(cerradas))
+    m3.metric("Pendientes", len(pend))
+    if cerradas:
+        tabla, picks = _tabla_mercados(cerradas)
+        st.markdown("##### Acierto del modelo")
+        st.dataframe(tabla, hide_index=True, use_container_width=True)
+        if picks:
+            st.markdown("##### Picks de jugadores según su confianza")
+            st.dataframe(_tabla_confianza(picks), hide_index=True, use_container_width=True)
+            st.caption("Si el acierto real de cada nivel es parecido a su confianza, el modelo está bien calibrado. Los jugadores que no "
+                       "jugaron no cuentan.")
+    else:
+        st.info("Aún no hay partidos terminados. Cuando acaben, aquí aparecerán los aciertos.")
+
+    st.markdown("##### Partidos")
+    tope = st.slider("Partidos a mostrar", 5, 100, 20, 5, key="fut_hist_n") if len(entradas) > 10 else len(entradas)
+    for e in entradas[:tope]:
+        L, V, f = e["local"].get("nombre"), e["visita"].get("nombre"), e.get("final")
+        if f:
+            ok = (e.get("res") or {}).get("1x2", {}).get("ok")
+            icono = "➖" if ok is None else "✅" if ok else "❌"
+            titulo = f"{icono} {L} {f['gl']:g}–{f['gv']:g} {V} · {_hora_local(e)}"
+        elif e.get("anulado"):
+            titulo = f"🚫 {L} vs {V} · {_hora_local(e)} · {e['anulado']}"
+        else:
+            titulo = f"⏳ {L} vs {V} · {_hora_local(e)}"
+        with st.expander(titulo):
+            st.caption(f"{e.get('liga', '')} · visto por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
+            if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
+                extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
+                st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
+            t = _tabla_partido(e)
+            if not t.empty:
+                st.dataframe(t, hide_index=True, use_container_width=True)
+            tp = _tabla_picks(e)
+            if not tp.empty:
+                st.markdown("**Picks de jugadores**")
+                st.dataframe(tp, hide_index=True, use_container_width=True)
+                if f and e.get("jug_error"):
+                    st.caption("ESPN no trajo las alineaciones de este partido: los picks de jugadores quedaron sin resultado.")
+            elif not e.get("con_picks"):
+                st.caption("Este partido se vio con «Datos de jugadores» apagado: no hay picks guardados.")
+            if e.get("sim"):
+                with st.container():
+                    if st.toggle("Ver la simulación guardada (datos)", key=f"fut_hist_sim_{e['liga_espn']}_{e['id']}"):
+                        st.json(e["sim"], expanded=False)
+            if st.toggle("Ver la tarjeta tal como se vio", key=f"fut_hist_v_{e['liga_espn']}_{e['id']}"):
+                v = _leer_vista(f"{e['liga_espn']}:{e['id']}")
+                if v:
+                    st.markdown(f'<details class="gm" open><summary>{v.get("cab", "")}</summary>'
+                                f'<div class="gm-b">{v["html"]}</div></details>', unsafe_allow_html=True)
+                else:
+                    st.caption("No se guardó la tarjeta de este partido.")
+    if len(entradas) > tope:
+        st.caption(f"Hay {len(entradas) - tope} partidos más; sube el control «Partidos a mostrar».")
+    st.download_button("⬇️ Descargar historial (JSON)", json.dumps(reg, ensure_ascii=False, default=_json_def),
+                       file_name="historial_futbol.json", mime="application/json", key="fut_hist_descarga",
+                       help="Copia de seguridad: útil si tu servidor borra archivos al reiniciar.")
+    st.caption(f"Se guarda en {_DIR}. Para que no se pierda en un servidor efímero, apunta la variable FUT_PICKS_DIR a una carpeta permanente.")
