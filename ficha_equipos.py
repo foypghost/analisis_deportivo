@@ -1867,7 +1867,7 @@ def render():
         linea, lado = 0.0, "Más de"
         l1.caption(m.ayuda)
     elif m.tipo == "handicap":
-        linea = l1.number_input(f"Hándicap de {por_id[ida]['nombre']}", -m.rango, m.rango, float(min(max(sugerida, -m.rango), m.rango)), 0.5, format="%+.1f",
+        linea = l1.number_input(f"Hándicap de {por_id[ida]['nombre']}", -m.rango, m.rango, float(min(max(sugerida, -m.rango), m.rango)), 0.5, format="%.1f",
                                 key=f"fe_l_{m.clave}_{ida}_{idb}", help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.")
         lado = "Más de"
     else:
