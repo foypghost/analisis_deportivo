@@ -1792,6 +1792,21 @@ def _fila_escudos(titulo, clave, equipos, por_id, bloqueado=None, con_ninguno=Fa
 # ---------------------------------------------------------------------------
 # Pantalla
 # ---------------------------------------------------------------------------
+def _leer_handicap(texto, rango, defecto):
+    """Número del campo de hándicap («+4.5», «-4.5», «4,5»); si no se entiende, el valor por defecto. Limitado a ±rango."""
+    try:
+        v = float(str(texto).strip().replace(",", ".").replace("−", "-"))
+    except ValueError:
+        v = defecto
+    return min(max(v, -rango), rango)
+
+
+def _paso_handicap(clave, paso, rango, defecto):
+    """Callback de los botones − y +: suma el paso y deja el texto con su signo."""
+    v = _leer_handicap(st.session_state.get(clave, defecto), rango, defecto) + paso
+    st.session_state[clave] = f"{min(max(v, -rango), rango):+.1f}"
+
+
 def render():
     st.title("🎯 Líneas de equipos")
     st.caption("Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos 5 a 25 partidos o en sus enfrentamientos directos.")
@@ -1867,8 +1882,17 @@ def render():
         linea, lado = 0.0, "Más de"
         l1.caption(m.ayuda)
     elif m.tipo == "handicap":
-        linea = l1.number_input(f"Hándicap de {por_id[ida]['nombre']}", -m.rango, m.rango, float(min(max(sugerida, -m.rango), m.rango)), 0.5, format="%.1f",
-                                key=f"fe_l_{m.clave}_{ida}_{idb}", help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.")
+        # Campo de texto para que el signo (+/-) se vea junto al número; los botones − y + mueven de 0.5 en 0.5
+        kh = f"fe_lh_{m.clave}_{ida}_{idb}"
+        ini = float(min(max(sugerida, -m.rango), m.rango))
+        if kh not in st.session_state:
+            st.session_state[kh] = f"{ini:+.1f}"
+        c_txt, c_menos, c_mas = l1.columns([8, 1.3, 1.3], vertical_alignment="bottom", gap="small")
+        c_txt.text_input(f"Hándicap de {por_id[ida]['nombre']}", key=kh,
+                         help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.")
+        c_menos.button("−", key=kh + "_m", on_click=_paso_handicap, args=(kh, -0.5, m.rango, ini), use_container_width=True)
+        c_mas.button("+", key=kh + "_p", on_click=_paso_handicap, args=(kh, 0.5, m.rango, ini), use_container_width=True)
+        linea = _leer_handicap(st.session_state[kh], m.rango, ini)
         lado = "Más de"
     else:
         # La línea siempre termina en .5 (como las de las casas de apuestas): la sugerida se ajusta al .5 más cercano
