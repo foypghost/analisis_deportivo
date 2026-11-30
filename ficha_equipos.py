@@ -698,13 +698,6 @@ def _html_contexto(juegos, ventana, cumple):
         if f:
             tiles.append(_tile(rot, f[0], f[1], ayuda))
             chico = chico or f[2] < 3
-    ritmo = {k: [g[k] for g in ventana if g.get(k) is not None] for k in ("ritmo", "ortg", "drtg")}
-    if ritmo["ritmo"]:
-        tiles += [
-            _tile("Ritmo (pos/48)", f'{mean(ritmo["ritmo"]):.1f}', "", "Posesiones por 48 minutos (tiros de campo + 0.44 × tiros libres − rebotes ofensivos + pérdidas). "
-                                                                      "Más posesiones = más oportunidades de anotar para los dos equipos."),
-            _tile("Ataque (pts/100 pos)", f'{mean(ritmo["ortg"]):.1f}', "", "Puntos anotados por cada 100 posesiones: mide la eficiencia, sin importar el ritmo."),
-            _tile("Defensa (pts rec./100)", f'{mean(ritmo["drtg"]):.1f}', "", "Puntos recibidos por cada 100 posesiones (menos es mejor).")]
     bloque = (f'<div class="fl-sub">Contexto del partido</div><div class="fl-stats">{"".join(tiles)}</div>' if tiles else "")
     if chico:
         bloque += '<div class="fl-aviso">⚠️ Algún grupo tiene menos de 3 partidos: su porcentaje no es confiable.</div>'
@@ -1155,8 +1148,6 @@ FILAS_COMPARATIVA = [  # (nombre, clave, ¿más es mejor? None = sin líder)
     ("Robos", "stl", True), ("Tapones", "blk", True), ("Pérdidas", "to", False), ("Faltas", "fal", False),
     ("Puntos en la pintura", "paint", True), ("Puntos de contraataque", "fast", True),
     ("Tiros libres anotados", "ftm", True), ("Tiros de 2 puntos anotados", "dos", True),
-    ("Ritmo (posesiones por 48 min)", "ritmo", None), ("Rend. ofensivo (pts por 100 pos.)", "ortg", True),
-    ("Rend. defensivo (pts rec. por 100 pos.)", "drtg", False),
 ]
 
 
@@ -1940,11 +1931,6 @@ def render():
     if idb:
         st.markdown("#### Comparativa")
         st.dataframe(_comparativa(eq_a, por_id[idb], sa, sb, "Promedio (enfrentamientos directos)" if h2h else f"Promedio (últimos {ventana})"), hide_index=True, use_container_width=True)
-    if idb:
-        ra, rb = ([g["ritmo"] for g in x if g.get("ritmo") is not None] for x in (sa, sb))
-        if ra and rb:
-            st.caption(f"⏱️ Ritmo esperado del cruce: ≈ {(mean(ra) + mean(rb)) / 2:.0f} posesiones por 48 min "
-                       f"({por_id[ida]['abbr']} {mean(ra):.1f} · {por_id[idb]['abbr']} {mean(rb):.1f}).")
     if idb:
         with st.spinner("Calculando líneas con racha..."):
             n_rec = ventana if isinstance(ventana, int) else 10
