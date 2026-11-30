@@ -1793,18 +1793,25 @@ def _fila_escudos(titulo, clave, equipos, por_id, bloqueado=None, con_ninguno=Fa
 # Pantalla
 # ---------------------------------------------------------------------------
 def _leer_handicap(texto, rango, defecto):
-    """Número del campo de hándicap («+4.5», «-4.5», «4,5»); si no se entiende, el valor por defecto. Limitado a ±rango."""
+    """Número del campo de hándicap («+4.5», «-4.5», «4,5»); si no se entiende, el valor por defecto.
+    Siempre termina en .5 (un entero sube al .5 siguiente) y queda dentro de ±rango."""
     try:
         v = float(str(texto).strip().replace(",", ".").replace("−", "-"))
     except ValueError:
         v = defecto
-    return min(max(v, -rango), rango)
+    v = math.floor(v) + 0.5 if v % 1 != 0.5 else v
+    return min(max(v, -rango + 0.5), rango - 0.5)
+
+
+def _normalizar_handicap(clave, rango, defecto):
+    """Al terminar de escribir: deja el texto como +4.5 / -4.5 (con signo y terminado en .5)."""
+    st.session_state[clave] = f"{_leer_handicap(st.session_state.get(clave, defecto), rango, defecto):+.1f}"
 
 
 def _paso_handicap(clave, paso, rango, defecto):
-    """Callback de los botones − y +: suma el paso y deja el texto con su signo."""
+    """Callback de los botones − y +: suma el paso (1 punto, así sigue terminando en .5) y deja el texto con su signo."""
     v = _leer_handicap(st.session_state.get(clave, defecto), rango, defecto) + paso
-    st.session_state[clave] = f"{min(max(v, -rango), rango):+.1f}"
+    st.session_state[clave] = f"{_leer_handicap(v, rango, defecto):+.1f}"
 
 
 def render():
@@ -1884,14 +1891,15 @@ def render():
     elif m.tipo == "handicap":
         # Campo de texto para que el signo (+/-) se vea junto al número; los botones − y + mueven de 0.5 en 0.5
         kh = f"fe_lh_{m.clave}_{ida}_{idb}"
-        ini = float(min(max(sugerida, -m.rango), m.rango))
+        ini = _leer_handicap(sugerida, m.rango, 0.5)
         if kh not in st.session_state:
             st.session_state[kh] = f"{ini:+.1f}"
         c_txt, c_menos, c_mas = l1.columns([8, 1.3, 1.3], vertical_alignment="bottom", gap="small")
         c_txt.text_input(f"Hándicap de {por_id[ida]['nombre']}", key=kh,
-                         help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.")
-        c_menos.button("−", key=kh + "_m", on_click=_paso_handicap, args=(kh, -0.5, m.rango, ini), use_container_width=True)
-        c_mas.button("+", key=kh + "_p", on_click=_paso_handicap, args=(kh, 0.5, m.rango, ini), use_container_width=True)
+                         help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.",
+                         on_change=_normalizar_handicap, args=(kh, m.rango, ini))
+        c_menos.button("−", key=kh + "_m", on_click=_paso_handicap, args=(kh, -1.0, m.rango, ini), use_container_width=True)
+        c_mas.button("+", key=kh + "_p", on_click=_paso_handicap, args=(kh, 1.0, m.rango, ini), use_container_width=True)
         linea = _leer_handicap(st.session_state[kh], m.rango, ini)
         lado = "Más de"
     else:
