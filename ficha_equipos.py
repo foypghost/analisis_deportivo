@@ -1887,10 +1887,14 @@ def render():
     if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
         st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
     grupo = st.radio("Tipo de mercado", list(GRUPOS_MERCADO), horizontal=True, key="fe_grupo_mercado", label_visibility="collapsed")
-    opciones = sorted(GRUPOS_MERCADO[grupo], key=normalizar)   # orden alfabético (sin distinguir tildes ni mayúsculas)
+    opciones = list(GRUPOS_MERCADO[grupo])   # orden lógico de GRUPOS_MERCADO (totales, por equipo, «equipo con más»…), no alfabético
     if st.session_state.get(f"fe_mercado_{grupo}") not in opciones:       # mercado renombrado: vuelve al primero
         st.session_state.pop(f"fe_mercado_{grupo}", None)
-    mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}")
+    try:   # «placeholder» existe solo en versiones recientes de Streamlit
+        mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}",
+                               placeholder="🔍 Escribe para buscar (ej.: triples, libres, cuarto…)")
+    except TypeError:
+        mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}")
 
     ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb else [])
     ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="fe_ventana",
