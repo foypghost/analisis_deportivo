@@ -1795,6 +1795,72 @@ def _paso_handicap(clave, paso, rango, defecto):
     st.session_state[clave] = f"{_leer_handicap(v, rango, defecto):+.1f}"
 
 
+# Fragmento: la línea, el lado y las tarjetas se redibujan solos. Al cambiar el número, el hándicap o «Más/Menos de» solo se
+# vuelve a ejecutar esta parte (no los escudos, los selectores ni la carga de partidos), así la respuesta es inmediata.
+_fragmento = getattr(st, "fragment", getattr(st, "experimental_fragment", lambda f: f))
+
+
+@_fragmento
+def _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventana, h2h, sin_ot, sugerida):
+    l1, l2 = st.columns(2)
+    if m.tipo == "ganador":
+        linea, lado = 0.0, "Más de"
+        l1.caption(m.ayuda)
+    elif m.tipo == "handicap":
+        # Campo de texto para que el signo (+/-) se vea junto al número; los botones − y + mueven de 0.5 en 0.5
+        kh = f"fe_lh_{m.clave}_{ida}_{idb}"
+        ini = _leer_handicap(sugerida, m.rango, 0.5)
+        if kh not in st.session_state:
+            st.session_state[kh] = f"{ini:+.1f}"
+        c_txt, c_menos, c_mas = l1.columns([8, 1.3, 1.3], vertical_alignment="bottom", gap="small")
+        c_txt.text_input(f"Hándicap de {por_id[ida]['nombre']}", key=kh,
+                         help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.",
+                         on_change=_normalizar_handicap, args=(kh, m.rango, ini))
+        c_menos.button("−", key=kh + "_m", on_click=_paso_handicap, args=(kh, -1.0, m.rango, ini), use_container_width=True)
+        c_mas.button("+", key=kh + "_p", on_click=_paso_handicap, args=(kh, 1.0, m.rango, ini), use_container_width=True)
+        linea = _leer_handicap(st.session_state[kh], m.rango, ini)
+        lado = "Más de"
+    else:
+        # La línea siempre termina en .5 (como las de las casas de apuestas): la sugerida se ajusta al .5 más cercano
+        # y el paso es de 1, así «+» y «−» no sacan el valor del .5. Si alguien escribe un entero, se sube a .5.
+        sugerida_5 = min(max(math.floor(sugerida) + 0.5, 0.5), 399.5)
+        linea = l1.number_input("Línea", 0.5, 399.5, float(sugerida_5), 1.0, format="%.1f", key=f"fe_l5_{m.clave}_{ida}_{idb}")
+        if linea % 1 == 0:
+            linea += 0.5
+        lado = l2.radio("Apuesta", ["Más de", "Menos de"], horizontal=True, key="fe_lado")
+
+    estilos.cargar("ficha_linea", "equipos")   # primero la base (.fl), luego lo propio de equipos
+    st.markdown(f"<style>{_CSS_MEJORAS}</style>", unsafe_allow_html=True)   # retoques visuales y bloques nuevos
+    modo = m.tipo
+    eq_a = por_id[ida]
+    # Solo el hándicap se invierte para el Equipo B; en los demás mercados la línea es la misma para los dos
+    linea_b = -linea if modo == "handicap" else linea
+    cards = [(eq_a, sa, linea)] + ([(por_id[idb], sb, linea_b)] if idb else [])
+    cols = st.columns(len(cards))
+    # Partidos recientes de cada equipo para ver qué permite como rival. En un cruce directo los partidos entre ellos
+    # no sirven (serían los mismos), así que se usan sus últimos 10 partidos.
+    n_rival = ventana if isinstance(ventana, int) else 10
+    rec_a = rec_b = None
+    if idb and h2h:
+        with st.spinner("Cargando los últimos partidos de cada equipo..."):
+            rec_a = _serie_equipo(ida, temporadas, n_rival, sin_ot=sin_ot)
+            rec_b = _serie_equipo(idb, temporadas, n_rival, sin_ot=sin_ot)
+    for i, (col, (eq, serie, l)) in enumerate(zip(cols, cards)):
+        umbral = -l if modo == "handicap" else abs(l)  # margen necesario para cubrir el hándicap
+        ctx = {"hoy": _contexto_hoy(eq["id"], actual, _partidos(eq["id"], temporadas)), "bajas": _bajas_hoy(eq["id"], eq["nombre"])}
+        otro = cards[1 - i][0] if idb else None
+        serie_otro = (rec_b if i == 0 else rec_a) if (idb and h2h) else (cards[1 - i][1] if idb else None)
+        rival = _armar_rival(otro, serie_otro, ctx, por_id, temporadas, n_rival, sin_ot)
+        with col:
+            _boton_historia(f"fe_{eq['id']}_{i}", eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx)
+            st.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
+
+    st.caption("Back-to-back y estrellas ausentes se marcan en las barras (punto amarillo y rojo). Las estrellas son los 2 máximos anotadores de la ventana; "
+               "si alguien llegó por traspaso a mitad de ventana, sus partidos previos cuentan como ausencia. \n\n"
+               "La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "
+               "El hándicap del Equipo B es el opuesto al del A. Verde más intenso = superó la línea por más margen.")
+
+
 def render():
     st.title("🎯 Líneas de equipos")
     st.caption("Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos 5 a 25 partidos o en sus enfrentamientos directos.")
@@ -1865,60 +1931,4 @@ def render():
     else:
         sugerida = _medio(mean(medianas))
 
-    l1, l2 = st.columns(2)
-    if m.tipo == "ganador":
-        linea, lado = 0.0, "Más de"
-        l1.caption(m.ayuda)
-    elif m.tipo == "handicap":
-        # Campo de texto para que el signo (+/-) se vea junto al número; los botones − y + mueven de 0.5 en 0.5
-        kh = f"fe_lh_{m.clave}_{ida}_{idb}"
-        ini = _leer_handicap(sugerida, m.rango, 0.5)
-        if kh not in st.session_state:
-            st.session_state[kh] = f"{ini:+.1f}"
-        c_txt, c_menos, c_mas = l1.columns([8, 1.3, 1.3], vertical_alignment="bottom", gap="small")
-        c_txt.text_input(f"Hándicap de {por_id[ida]['nombre']}", key=kh,
-                         help="Ej.: -5.5 = debe ganar por 6 o más. +3.5 = puede perder por hasta 3.",
-                         on_change=_normalizar_handicap, args=(kh, m.rango, ini))
-        c_menos.button("−", key=kh + "_m", on_click=_paso_handicap, args=(kh, -1.0, m.rango, ini), use_container_width=True)
-        c_mas.button("+", key=kh + "_p", on_click=_paso_handicap, args=(kh, 1.0, m.rango, ini), use_container_width=True)
-        linea = _leer_handicap(st.session_state[kh], m.rango, ini)
-        lado = "Más de"
-    else:
-        # La línea siempre termina en .5 (como las de las casas de apuestas): la sugerida se ajusta al .5 más cercano
-        # y el paso es de 1, así «+» y «−» no sacan el valor del .5. Si alguien escribe un entero, se sube a .5.
-        sugerida_5 = min(max(math.floor(sugerida) + 0.5, 0.5), 399.5)
-        linea = l1.number_input("Línea", 0.5, 399.5, float(sugerida_5), 1.0, format="%.1f", key=f"fe_l5_{m.clave}_{ida}_{idb}")
-        if linea % 1 == 0:
-            linea += 0.5
-        lado = l2.radio("Apuesta", ["Más de", "Menos de"], horizontal=True, key="fe_lado")
-
-    estilos.cargar("ficha_linea", "equipos")   # primero la base (.fl), luego lo propio de equipos
-    st.markdown(f"<style>{_CSS_MEJORAS}</style>", unsafe_allow_html=True)   # retoques visuales y bloques nuevos
-    modo = m.tipo
-    eq_a = por_id[ida]
-    # Solo el hándicap se invierte para el Equipo B; en los demás mercados la línea es la misma para los dos
-    linea_b = -linea if modo == "handicap" else linea
-    cards = [(eq_a, sa, linea)] + ([(por_id[idb], sb, linea_b)] if idb else [])
-    cols = st.columns(len(cards))
-    # Partidos recientes de cada equipo para ver qué permite como rival. En un cruce directo los partidos entre ellos
-    # no sirven (serían los mismos), así que se usan sus últimos 10 partidos.
-    n_rival = ventana if isinstance(ventana, int) else 10
-    rec_a = rec_b = None
-    if idb and h2h:
-        with st.spinner("Cargando los últimos partidos de cada equipo..."):
-            rec_a = _serie_equipo(ida, temporadas, n_rival, sin_ot=sin_ot)
-            rec_b = _serie_equipo(idb, temporadas, n_rival, sin_ot=sin_ot)
-    for i, (col, (eq, serie, l)) in enumerate(zip(cols, cards)):
-        umbral = -l if modo == "handicap" else abs(l)  # margen necesario para cubrir el hándicap
-        ctx = {"hoy": _contexto_hoy(eq["id"], actual, _partidos(eq["id"], temporadas)), "bajas": _bajas_hoy(eq["id"], eq["nombre"])}
-        otro = cards[1 - i][0] if idb else None
-        serie_otro = (rec_b if i == 0 else rec_a) if (idb and h2h) else (cards[1 - i][1] if idb else None)
-        rival = _armar_rival(otro, serie_otro, ctx, por_id, temporadas, n_rival, sin_ot)
-        with col:
-            _boton_historia(f"fe_{eq['id']}_{i}", eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx)
-            st.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
-
-    st.caption("Back-to-back y estrellas ausentes se marcan en las barras (punto amarillo y rojo). Las estrellas son los 2 máximos anotadores de la ventana; "
-               "si alguien llegó por traspaso a mitad de ventana, sus partidos previos cuentan como ausencia. \n\n"
-               "La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "
-               "El hándicap del Equipo B es el opuesto al del A. Verde más intenso = superó la línea por más margen.")
+    _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventana, h2h, sin_ot, sugerida)
