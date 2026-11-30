@@ -340,6 +340,40 @@ def _de_sede(d, sede):
     return d[(d.Condicion == sede) & ~neutral]
 
 
+_TEMPORADAS_H2H = 6   # en «Enfrentamientos directos» se buscan los cruces en hasta las últimas 6 temporadas de la liga
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _tabla_historica(liga_n):
+    """Tabla de partidos por equipo con MÁS historia que la cargada en pantalla (que por defecto son 2 temporadas), solo para buscar
+    enfrentamientos directos. Liga americana: todo el archivo; liga europea: las últimas temporadas disponibles. None si no se puede."""
+    import football as _fb   # aquí dentro: football importa football_lineas
+    try:
+        if liga_n in _fb.LIGAS_AMERICA:
+            base = _fb._america_df(_fb.LIGAS_AMERICA[liga_n])
+            if base is None or base.empty:
+                return None
+            ult = sorted(base["Temporada"].unique(), reverse=True)[:_TEMPORADAS_H2H]
+            return _fb.partidos_por_equipo(base[base["Temporada"].isin(ult)].copy())
+        if liga_n in _fb.LIGAS:
+            temps = list(_fb.TEMPORADAS)[:_TEMPORADAS_H2H]
+
+            def bajar(tn):
+                try:
+                    d = _fb._bajar_temporada(_fb.TEMPORADAS[tn], _fb.LIGAS[liga_n])
+                    return d.assign(Temporada=tn) if d is not None and not d.empty else None
+                except Exception:  # noqa: BLE001
+                    return None
+            with ThreadPoolExecutor(min(len(temps), 6)) as ex:
+                frames = [d for d in ex.map(bajar, temps) if d is not None]
+            if not frames:
+                return None
+            return _fb.partidos_por_equipo(pd.concat(frames, ignore_index=True).sort_values("Date").reset_index(drop=True))
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def _ventana(t, equipo, n, rival=None, sede=None):
     """Últimos n partidos del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más reciente.
     Sin tabla (t=None, p. ej. equipos de ligas distintas) no hay partidos."""
@@ -1627,6 +1661,12 @@ def render(liga, comparativa, jugador=False):
         st.caption(f"{'🏠' if forzada == 'Local' else '✈️'} Este mercado solo cuenta partidos de {forzada.lower()}: se toman los últimos "
                    f"{ventana} partidos de {forzada.lower()} de cada equipo (se ignora la sede elegida arriba).")
 
+    if h2h and misma and not ctx_a["nacional"]:
+        # Los cruces entre dos equipos son pocos por temporada: se buscan en un historial más largo que el cargado arriba.
+        with st.spinner("Buscando enfrentamientos directos en temporadas anteriores..."):
+            hist = _tabla_historica(eq_a["_u"])
+        if hist is not None:
+            t = t_h2h = hist
     diag.marca("Mercado, ventana y sede")
     n = 25 if h2h else ventana
     espn_ok = False
@@ -1663,7 +1703,8 @@ def render(liga, comparativa, jugador=False):
     diag.marca("Preparar series")
     if not sa:
         if h2h:
-            st.info("Estos equipos no se enfrentan en el periodo cargado. Amplía las temporadas o los años arriba.")
+            st.info("No hay enfrentamientos directos entre estos equipos en las últimas temporadas disponibles de esta liga "
+                    "(por ejemplo, si juegan en grupos distintos o uno ascendió hace poco).")
         else:
             st.warning("No hay partidos terminados para el Equipo A" + (f" jugando de {sede_a.lower()}" if sede_a else "")
                        + " en las temporadas cargadas.")
