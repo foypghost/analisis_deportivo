@@ -382,12 +382,15 @@ def _derivados(r):
                   "par": sn((gf + gc) % 2 == 0), "empate": sn(gf == gc), "pierde": sn(gf < gc), "no_pierde": sn(gf >= gc),
                   "no_empata": sn(gf != gc), "gana_2": sn(gf - gc >= 2), "gana_1": sn(gf - gc == 1),
                   "pierde_2": sn(gc - gf >= 2), "hay_gol": sn(gf + gc > 0)})
+        d.update({"gana": sn(gf > gc), "no_gana": sn(gf <= gc)})           # espejo de «pierde» y «no pierde» (lo que logra el rival)
         nt = r.get("Neutral")
         neutral = bool(nt) if nt is not None and not pd.isna(nt) else False   # NaN = no es cancha neutral
         if not neutral and r.get("Condicion") == "Local":      # 1X: solo partidos de local (el resto no cuenta, no se rellena)
             d["dc_1x"] = sn(gf >= gc)
+            d["dc_x2_riv"] = sn(gf <= gc)    # en casa, el rival de visita «no pierde» (X2) cuando el equipo no gana
         elif not neutral and r.get("Condicion") == "Visita":   # X2: solo partidos de visita
             d["dc_x2"] = sn(gf >= gc)
+            d["dc_1x_riv"] = sn(gf <= gc)    # de visita, el rival local «no pierde» (1X) cuando el equipo no gana
         gf1, gc1 = v("GF1T"), v("GC1T")
         if gf1 is not None and gc1 is not None:
             gf2, gc2 = gf - gf1, gc - gc1
@@ -1709,6 +1712,12 @@ def render(liga, comparativa, jugador=False):
     modo = m.tipo
     linea_b = -linea if modo == "handicap" else linea   # solo el hándicap se invierte para el Equipo B
     cards = [(eq_a, sa, linea, sede_a, (eq_b, sb) if idb else None)] + ([(eq_b, sb, linea_b, sede_b, (eq_a, sa))] if idb else [])
+    if idb and not h2h and clave_dc in ("dc_1x", "dc_x2"):
+        # Panel del rival: 1X de A (en casa) se compara con lo que logran los rivales de B CUANDO B JUEGA DE VISITA (y al revés en X2),
+        # así que el rival se carga con la sede contraria a la del mercado.
+        opuesta = "Visita" if clave_dc == "dc_1x" else "Local"
+        riv_a, riv_b = _serie(recientes(eq_a, ventana, opuesta), abbr), _serie(recientes(eq_b, ventana, opuesta), abbr)
+        cards = [(eq_a, sa, linea, sede_a, (eq_b, riv_b)), (eq_b, sb, linea_b, sede_b, (eq_a, riv_a))]
     st.markdown(football_tarjeta.CSS, unsafe_allow_html=True)   # estilo de la tarjeta (una sola vez por pantalla)
     proximos = {}
     if not h2h:

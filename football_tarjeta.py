@@ -30,7 +30,10 @@ _ESPEJO = {"pf": "pc", "pc": "pf", "p1": "pc1", "p2": "pc2", "pc1": "p1", "pc2":
            "tiros": "tiros_riv", "tiros_riv": "tiros", "tp": "tp_riv", "tp_riv": "tp", "corners": "corners_riv", "corners_riv": "corners",
            "faltas": "faltas_riv", "faltas_riv": "faltas", "fj": "fj_riv", "fj_riv": "fj", "amarillas": "amarillas_riv", "amarillas_riv": "amarillas",
            "rojas": "rojas_riv", "rojas_riv": "rojas", "tarjetas": "tarjetas_riv", "tarjetas_riv": "tarjetas", "tf": "tf_riv", "tf_riv": "tf",
-           "anota": "rival_anota", "rival_anota": "anota"}
+           "anota": "rival_anota", "rival_anota": "anota",
+           # resultado: lo que los rivales logran contra el equipo B = lo que B NO logra (p. ej. «no pierde» del rival ↔ «no gana» de B)
+           "no_pierde": "no_gana", "no_gana": "no_pierde", "pierde": "gana", "gana": "pierde",
+           "dc_1x": "dc_1x_riv", "dc_x2": "dc_x2_riv", "gana_2": "pierde_2", "pierde_2": "gana_2"}
 # Datos del partido entero: el rival tiene el mismo valor, así que se compara directamente con sus propios partidos
 _SIMETRICOS = {"total", "t1", "t2", "tiros_tot", "tp_tot", "tf_tot", "corners_tot", "faltas_tot", "fj_tot", "amarillas_tot", "rojas_tot", "tarjetas_tot",
                "pts_tarj_tot", "btts_si", "btts_no", "impar", "par", "hay_gol", "hay_gol_1t", "hay_gol_2t", "btts_1t", "btts_2t",
@@ -256,8 +259,7 @@ def _barras(juegos, umbral, lado, tipo, sn):
         cols.append(f'<div class="ft-col{pos_tip}">{tip}<div class="ft-bar{clase}" style="bottom:{bot:.1f}%;height:{alto:.1f}%;opacity:{fuerza:.2f}"></div>{lv}{marca}</div>')
     cero = f'<div class="ft-cero" style="bottom:{base:.1f}%"></div>' if lo < 0 else ""
     linea = "" if sn else f'<div class="ft-linea-y" style="bottom:{pos(umbral):.1f}%"></div>'
-    eti = "".join(f'<span>{_e(g["etq"])}</span>' for g in juegos)
-    return f'<div class="ft-chart">{cero}{linea}{"".join(cols)}</div><div class="ft-eti">{eti}</div>'
+    return f'<div class="ft-chart">{cero}{linea}{"".join(cols)}</div>'
 
 
 def _sede_html(juegos, sn=False):
@@ -404,10 +406,17 @@ def _tiles_datos(juegos, umbral, lado, tipo, sn, prob_equipo):
         pond = sum(wi * o for wi, o in zip(w, oks)) / sw
         n_r, cumplio = _racha([bool(o) for o in oks])
         tr = _tendencia(oks)
+        mejor, seguidos = 0, 0                      # mejor racha de partidos seguidos cumpliéndolo
+        for o in oks:
+            seguidos = seguidos + 1 if o else 0
+            mejor = max(mejor, seguidos)
+        ult = oks[-5:]
         return ([
             _tile("Se cumplió", f"{k}/{len(oks)}", _clase(k / len(oks)), _pct(k / len(oks))),
+            _tile(f"Últimos {len(ult)}", f"{int(sum(ult))}/{len(ult)}", _clase(sum(ult) / len(ult)), _pct(sum(ult) / len(ult))),
             _tile("Ponderado", _pct(pond), _clase(pond), "pesan más los últimos"),
             _tile("Racha actual", f"{n_r} {'✓' if cumplio else '✗'}", "ok" if cumplio else "mal"),
+            _tile("Mejor racha", f"{mejor} ✓", "ok" if mejor >= 3 else ""),
             _tile("Tendencia", "—" if tr is None else f"{'↑' if tr > 0 else '↓' if tr < 0 else '→'} {abs(tr) * 100:.0f} pp", "" if tr is None else "ok" if tr > 0.05 else "mal" if tr < -0.05 else ""),
             _tile("Prob. estimada", _pct(prob_equipo), _clase(prob_equipo)),
         ])
