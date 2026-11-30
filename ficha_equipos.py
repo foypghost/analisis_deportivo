@@ -1294,16 +1294,6 @@ def _seccion_racha(eq_a, eq_b, ra, rb, ha, hb):
         lean = "Más de" if mas >= 60 and mas > menos else "Menos de" if menos >= 60 and menos > mas else None
         txt = f"**Línea central {linea:g}:** Más de {mas}% · Menos de {menos}% (recientes y cara a cara mezclados). "
         st.markdown(txt + (f"👉 Inclinación: **{lean}**." if lean else "Sin ventaja clara: está parejo."))
-    if df.empty:
-        st.info(f"Ninguna línea llega al {round(minimo * 100)}% en recientes y cara a cara a la vez. Baja el mínimo o cambia la ventana.")
-        return
-    st.dataframe(df, hide_index=True, use_container_width=True, column_config={
-        "Línea": st.column_config.NumberColumn(format="%.1f"),
-        "Racha actual": st.column_config.NumberColumn(help="Partidos seguidos cumpliéndola, desde el más reciente (el menor de los dos equipos en el total)."),
-        "Esperado": st.column_config.NumberColumn(help="Promedio del mercado (recientes y cara a cara)."),
-        "Holgura": st.column_config.NumberColumn(help="Distancia entre la línea y el promedio: más holgura = más margen de seguridad.")})
-    st.caption("Son líneas históricas «seguras» (las más exigentes que se cumplieron con esa frecuencia). "
-               "No es una predicción ni garantiza el resultado.")
 
 
 # ---------------------------------------------------------------------------
@@ -1928,9 +1918,6 @@ def render():
             _boton_historia(f"fe_{eq['id']}_{i}", eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx)
             st.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
 
-    if idb:
-        st.markdown("#### Comparativa")
-        st.dataframe(_comparativa(eq_a, por_id[idb], sa, sb, "Promedio (enfrentamientos directos)" if h2h else f"Promedio (últimos {ventana})"), hide_index=True, use_container_width=True)
     if idb:
         with st.spinner("Calculando líneas con racha..."):
             n_rec = ventana if isinstance(ventana, int) else 10
