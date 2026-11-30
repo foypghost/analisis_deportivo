@@ -7,8 +7,13 @@ Cada vez que ves «Próximos partidos», se guarda en disco, por partido:
 Solo se conserva la última versión vista ANTES del partido. Cuando el partido termina, se lee el resultado en ESPN y se marca
 qué mercados acertó el modelo y qué picks de jugadores se cumplieron.
 
-Carpeta: `.cache_picks_futbol/` junto a este archivo (o la de la variable de entorno FUT_PICKS_DIR, útil si el servidor borra
-archivos al reiniciar). Borrar la carpeta reinicia el historial. Tiene una copia de seguridad (`picks.bak.json`).
+Nada se borra con el tiempo: no hay límite de días ni de partidos. Protecciones para que no se pierda:
+  · cada guardado vuelve a incluir los partidos que ya estaban en el archivo (no se pueden pisar por accidente);
+  · copia anterior en `picks.bak.json` y una copia por mes en `copias/picks-AAAAMM.json` (se actualiza a diario, nunca se borra);
+  · si el archivo principal desaparece, se recupera de la copia más reciente;
+  · el botón «Descargar» y «Restaurar» del Historial permiten guardar y recuperar todo a mano.
+Carpeta: `historial_futbol/` junto a este archivo, o la de la variable de entorno FUT_PICKS_DIR. Si tu servidor borra archivos al
+reiniciar, apunta FUT_PICKS_DIR a una carpeta permanente (un disco o volumen persistente).
 
 Uso desde football_proximos.py:
     football_registro.registrar(liga_espn, nombre_liga, partidos, analisis, vistas, dia)   # al mostrar los partidos
@@ -33,7 +38,9 @@ log = logging.getLogger(__name__)
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
 
-_DIR = Path(os.environ.get("FUT_PICKS_DIR") or Path(__file__).parent / ".cache_picks_futbol")
+_DIR = Path(os.environ.get("FUT_PICKS_DIR") or Path(__file__).parent / "historial_futbol")
+_DIR_ANTIGUA = Path(__file__).parent / ".cache_picks_futbol"     # nombre de la primera versión: se mueve sola a la nueva
+_DIR_COPIAS = _DIR / "copias"                 # una copia por mes; NUNCA se borra nada de aquí
 _RUTA = _DIR / "picks.json"
 _RUTA_BAK = _DIR / "picks.bak.json"          # última copia buena, antes de cada guardado
 _DIR_VISTAS = _DIR / "vistas"                 # una tarjeta HTML por partido
@@ -81,11 +88,15 @@ def _leer_dict(ruta):
 def cargar() -> dict:
     """El historial guardado. {} si no existe; si está dañado, se aparta una copia y se usa la última copia buena
     (nunca se devuelve {} en silencio, porque el siguiente guardado pisaría todo)."""
+    _migrar_carpeta_antigua()
     if not _RUTA.exists():
-        try:
-            return _leer_dict(_RUTA_BAK) if _RUTA_BAK.exists() else {}
-        except Exception:  # noqa: BLE001
-            return {}
+        for origen in (_RUTA_BAK, *_copias_recientes()):
+            try:
+                if origen.exists():
+                    return _leer_dict(origen)
+            except Exception:  # noqa: BLE001
+                continue
+        return {}
     try:
         return _leer_dict(_RUTA)
     except Exception as e:  # noqa: BLE001
@@ -99,15 +110,66 @@ def cargar() -> dict:
         except Exception:  # noqa: BLE001
             pass
         st.session_state[_ERR] = aviso
-        try:
-            return _leer_dict(_RUTA_BAK)
-        except Exception:  # noqa: BLE001
-            return {}
+        for origen in (_RUTA_BAK, *_copias_recientes()):
+            try:
+                return _leer_dict(origen)
+            except Exception:  # noqa: BLE001
+                continue
+        return {}
+
+
+def _copias_recientes():
+    """Copias mensuales, de la más nueva a la más vieja."""
+    try:
+        return sorted(_DIR_COPIAS.glob("picks-*.json"), reverse=True)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _migrar_carpeta_antigua():
+    """La primera versión guardaba en .cache_picks_futbol: si existe y la nueva carpeta no, se mueve entera."""
+    try:
+        if _DIR_ANTIGUA.exists() and not _DIR.exists() and _DIR != _DIR_ANTIGUA:
+            _DIR_ANTIGUA.rename(_DIR)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo mover la carpeta antigua del historial")
+
+
+def _copia_mensual():
+    """Una copia por mes (actualizada como mucho una vez al día). Nunca se borra ninguna."""
+    try:
+        destino = _DIR_COPIAS / f"picks-{datetime.now():%Y%m}.json"
+        if destino.exists() and time.time() - destino.stat().st_mtime < 86400:
+            return
+        _DIR_COPIAS.mkdir(parents=True, exist_ok=True)
+        tmp = destino.with_suffix(".tmp")
+        tmp.write_bytes(_RUTA.read_bytes())
+        os.replace(tmp, destino)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo hacer la copia mensual del historial")
+
+
+def _union(reg: dict, otro: dict) -> int:
+    """Añade a `reg` los partidos de `otro` que le faltan; si un partido está en los dos, se queda el más avanzado
+    (con resultado antes que pendiente). Devuelve cuántos partidos se añadieron o mejoraron."""
+    n = 0
+    for k, v in (otro or {}).items():
+        if not isinstance(v, dict):
+            continue
+        a = reg.get(k)
+        if a is None or (v.get("final") and not a.get("final")) or (v.get("jug_ok") and a.get("final") and not a.get("jug_ok")):
+            reg[k] = v
+            n += 1
+    return n
 
 
 def guardar(reg: dict) -> bool:
     try:
         _DIR.mkdir(parents=True, exist_ok=True)
+        try:   # nunca se pierde un partido ya guardado: lo que está en el archivo y falta en `reg` se conserva
+            _union(reg, _leer_dict(_RUTA))
+        except Exception:  # noqa: BLE001
+            pass
         try:   # antes de pisar el archivo, se conserva la versión anterior si estaba sana
             previo = _RUTA.read_bytes()
             json.loads(previo)
@@ -117,6 +179,7 @@ def guardar(reg: dict) -> bool:
         tmp = _RUTA.with_suffix(".tmp")
         tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def), encoding="utf-8")
         os.replace(tmp, _RUTA)
+        _copia_mensual()
         return True
     except Exception as e:  # noqa: BLE001
         log.exception("no se pudo guardar el historial de fútbol")
@@ -194,8 +257,17 @@ def _instantanea(liga_espn, liga_nombre, p, pr, dia):
             "sim": sim or None, "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
 
 
-def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia):
+def sin_registrar(liga_espn, partidos):
+    """Los partidos de la lista que todavía no están en el historial."""
+    reg = cargar()
+    return [p for p in partidos if f"{liga_espn}:{p['id']}" not in reg]
+
+
+def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia, permitir_tarde=False):
     """Guarda (o actualiza, mientras el partido no empiece) los partidos que se están mostrando.
+
+    permitir_tarde  también guarda, UNA sola vez, los partidos que ya empezaron o terminaron y no estaban guardados (quedan marcados
+                    con «tarde»: su pronóstico se calculó con el partido ya en juego, así que pudo ver datos del propio partido).
 
     analisis  {id del partido: análisis completo (el `pr` de football_proximos)}
     vistas    {id del partido: {"cab": html de la cabecera, "html": html del cuerpo}} tal como se vio
@@ -212,10 +284,15 @@ def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia):
         if previo.get("final") or previo.get("anulado"):
             continue
         ini = pd.to_datetime(p.get("fecha"), utc=True, errors="coerce")
-        if pd.isna(ini) or ini.to_pydatetime() <= ahora:   # empezado: ya no es un pronóstico «antes del partido»
+        if pd.isna(ini):
+            continue
+        tarde = ini.to_pydatetime() <= ahora
+        if tarde and (not permitir_tarde or previo):   # empezado: ya no es un pronóstico «antes del partido»
             continue
         try:
             nuevo = _limpio(_instantanea(liga_espn, liga_nombre, p, pr, dia))
+            if tarde:
+                nuevo["tarde"] = True
         except Exception as e:  # noqa: BLE001
             log.exception("registro: no se pudo preparar el partido %s", p["id"])
             errores.append(f"{p['id']}: {type(e).__name__}: {e}")
@@ -471,7 +548,14 @@ def panel_historial():
     sel = c_f.selectbox("Liga", ["Todas las ligas"] + ligas, key="fut_hist_liga")
     entradas = [e for e in reg.values() if sel == "Todas las ligas" or (e.get("liga") or e["liga_espn"]) == sel]
     entradas.sort(key=lambda e: e.get("fecha") or "", reverse=True)
-    cerradas = [e for e in entradas if e.get("final")]
+    n_tarde = sum(1 for e in entradas if e.get("tarde"))
+    incluir_tarde = True
+    if n_tarde:
+        incluir_tarde = st.toggle(f"Contar en los aciertos los {n_tarde} partido(s) guardados con el partido ya empezado", True,
+                                  key="fut_hist_tarde",
+                                  help="Se guardaron cuando el partido ya había empezado o terminado, así que el pronóstico pudo ver datos del "
+                                       "propio partido (sobre todo los picks de jugadores). Apágalo para medir solo los pronósticos hechos antes.")
+    cerradas = [e for e in entradas if e.get("final") and (incluir_tarde or not e.get("tarde"))]
     pend = [e for e in entradas if not e.get("final") and not e.get("anulado")]
 
     m1, m2, m3 = st.columns(3)
@@ -497,13 +581,15 @@ def panel_historial():
         if f:
             ok = (e.get("res") or {}).get("1x2", {}).get("ok")
             icono = "➖" if ok is None else "✅" if ok else "❌"
-            titulo = f"{icono} {L} {f['gl']:g}–{f['gv']:g} {V} · {_hora_local(e)}"
+            titulo = f"{icono} {L} {f['gl']:g}–{f['gv']:g} {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
         elif e.get("anulado"):
             titulo = f"🚫 {L} vs {V} · {_hora_local(e)} · {e['anulado']}"
         else:
-            titulo = f"⏳ {L} vs {V} · {_hora_local(e)}"
+            titulo = f"⏳ {L} vs {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
         with st.expander(titulo):
             st.caption(f"{e.get('liga', '')} · visto por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
+            if e.get("tarde"):
+                st.caption("⏱ Guardado con el partido ya empezado o terminado: el pronóstico se calculó entonces y pudo ver datos del propio partido.")
             if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
                 extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
                 st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
@@ -531,7 +617,23 @@ def panel_historial():
                     st.caption("No se guardó la tarjeta de este partido.")
     if len(entradas) > tope:
         st.caption(f"Hay {len(entradas) - tope} partidos más; sube el control «Partidos a mostrar».")
+    with st.expander("♻️ Restaurar una copia (JSON)"):
+        subido = st.file_uploader("Archivo historial_futbol.json", type="json", key="fut_hist_subir")
+        if subido is not None and st.button("Añadir al historial", key="fut_hist_restaurar"):
+            try:
+                otro = json.loads(subido.getvalue().decode("utf-8"))
+                if not isinstance(otro, dict):
+                    raise ValueError("el archivo no es un historial")
+                actual = cargar()
+                n = _union(actual, otro)
+                if n and not guardar(actual):
+                    st.error("No se pudo guardar el historial restaurado.")
+                else:
+                    st.success(f"Se añadieron o mejoraron {n} partidos. Los que ya tenías no se tocan.")
+            except Exception as e:  # noqa: BLE001
+                st.error(f"No se pudo leer el archivo: {e}")
     st.download_button("⬇️ Descargar historial (JSON)", json.dumps(reg, ensure_ascii=False, default=_json_def),
                        file_name="historial_futbol.json", mime="application/json", key="fut_hist_descarga",
                        help="Copia de seguridad: útil si tu servidor borra archivos al reiniciar.")
-    st.caption(f"Se guarda en {_DIR}. Para que no se pierda en un servidor efímero, apunta la variable FUT_PICKS_DIR a una carpeta permanente.")
+    st.caption(f"Se guarda en {_DIR}. Nada se borra con el tiempo. Si tu servidor borra archivos al reiniciar, apunta la variable "
+               "FUT_PICKS_DIR a una carpeta permanente.")

@@ -472,6 +472,60 @@ def _comprobar_cache(_t, clave):
     return fa.comprobar(_t, _pronostico_base, _completar)
 
 
+def _guardar_hoy(liga, liga_espn):
+    """Guarda en el historial los partidos de HOY que aún no están, incluidos los que ya empezaron o terminaron (la pantalla
+    «Hoy» solo lista los que no han empezado). Quedan marcados como «tarde». Devuelve cuántos guardó."""
+    dia = _hoy()
+    crudo = _calendario(liga_espn, tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1)))
+    del_dia = [p for p in crudo if p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
+    faltan = freg.sin_registrar(liga_espn, del_dia)
+    if not faltan:
+        return 0
+    t = liga.t
+    ultima = t.loc[t.Date.idxmax(), "Temporada"]
+    actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
+    nombres = tuple(sorted(actuales if len(actuales) >= 4 else t.Equipo.unique()))
+    partidos = sorted(_asignar(faltan, nombres, liga_espn), key=lambda x: x["fecha"])
+    picks = st.session_state.get("fut_prox_jug", True)
+    try:
+        comprobado = _comprobar_cache(t, (_VERSION_MODELO, st.session_state.get("f_liga"), len(t), str(t.Date.max()), float(t.GF.sum())))
+    except Exception:  # noqa: BLE001
+        comprobado = {}
+
+    def uno(p):
+        try:
+            try:
+                pr = _calcular_cache(t, p, liga_espn, picks, _clave(t, p))
+            except _Incompleto as parcial:
+                pr = parcial.pr
+            if not pr:
+                return p["id"], None, None
+            pr = {**pr, "comprobado": comprobado}
+            return p["id"], pr, fa.pronostico_html(p, pr)
+        except Exception:  # noqa: BLE001
+            log.exception("historial: no se pudo analizar el partido %s", p["id"])
+            return p["id"], None, None
+    analisis, vistas = {}, {}
+    with _hilos(3) as ex:
+        for gid, pr, html in ex.map(uno, partidos):
+            analisis[gid] = pr
+            if html:
+                p = next(x for x in partidos if x["id"] == gid)
+                hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
+                vistas[gid] = {"cab": fa.cabecera(p, hora), "html": html}
+    freg.registrar(liga_espn, st.session_state.get("f_liga"), partidos, analisis, vistas, dia, permitir_tarde=True)
+    return len(partidos)
+
+
+def _guardar_hoy_seguro(liga, liga_espn):
+    """Envoltorio: nunca debe romper la pantalla."""
+    try:
+        with st.spinner("Guardando en el historial los partidos de hoy…"):
+            _guardar_hoy(liga, liga_espn)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudieron guardar los partidos de hoy en el historial")
+
+
 def _cuerpo(liga):
     st.subheader("📅 Próximos partidos")
     if liga.codigo == "INT":
@@ -483,6 +537,7 @@ def _cuerpo(liga):
         return
     cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     if cuando == "📊 Historial":
+        _guardar_hoy_seguro(liga, liga_espn)    # los partidos de hoy que aún no estén guardados (también los ya empezados)
         try:
             freg.panel_historial()
         except Exception as e:  # noqa: BLE001
@@ -502,6 +557,8 @@ def _cuerpo(liga):
     partidos = [p for p in crudo if p["estado"] == "pre" and p["fecha"]
                 and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
     if not partidos:
+        if cuando == "Hoy":    # todos los de hoy ya empezaron o terminaron: igual se guardan en el historial
+            _guardar_hoy_seguro(liga, liga_espn)
         st.info("No hay partidos por jugar ese día en esta liga.")
         return
 
@@ -563,6 +620,8 @@ def _cuerpo(liga):
         freg.registrar(liga_espn, st.session_state.get("f_liga"), partidos, analisis, vistas, dia)
     except Exception:  # noqa: BLE001
         log.exception("no se pudo registrar el historial de fútbol")
+    if cuando == "Hoy":     # los de hoy que ya empezaron (no se listan arriba) también quedan en el historial
+        _guardar_hoy_seguro(liga, liga_espn)
     st.caption("Probabilidades de un modelo con los partidos de la liga cargada, no una garantía. Las cuotas de la cabecera son de ESPN y "
                "solo aparecen si las publica. Las «cuotas estimadas» no son cuotas reales: compáralas con tu casa. "
                "Lesiones y alineaciones: ESPN.")
