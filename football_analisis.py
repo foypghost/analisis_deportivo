@@ -256,8 +256,8 @@ def pick_total(pr, linea_casas):
     """('pick', dict) · ('desvio', texto) · ('parejo', texto) · (None, None)."""
     tm = pr["total_mercado"]
     if tm is not None and abs(pr["total_modelo"] - tm) > _MAX_DESVIO_TOTAL:
-        return "desvio", (f'El modelo proyecta {pr["total_modelo"]:.1f} goles y las casas {tm:.1f}. Cuando se separan más de '
-                          f'{_MAX_DESVIO_TOTAL:g}, suele fallar el modelo: no se recomienda.')
+        return "desvio", (f'El modelo espera bastante {"más" if pr["total_modelo"] > tm else "menos"} goles que las casas. '
+                          'Con tanta diferencia suele fallar el modelo: no se recomienda.')
     ref = float(linea_casas) if linea_casas else 2.5
     mas = _p_mas(pr["m"], ref) >= 0.5
     for x in ((0.5, 1.5, 2.5, 3.5, 4.5) if mas else (4.5, 3.5, 2.5, 1.5, 0.5)):    # de la línea más fácil a la más difícil
@@ -283,6 +283,30 @@ def pick_total(pr, linea_casas):
                               f'(se pide al menos {_P_MIN_PICK:.0%}).')
         return "pick", {"mas": mas, "v": x, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p, disc)}
     return None, None
+
+
+def favorito_1x2(pr):
+    """'l' (gana el local), 'v' (gana la visita) o None si lo más probable es el empate."""
+    if pr["p_x"] == max(pr["p_l"], pr["p_x"], pr["p_v"]):
+        return None
+    return "l" if pr["p_l"] >= pr["p_v"] else "v"
+
+
+def marcador_simulado(pr, linea_casas):
+    """(goles local, goles visita) en números enteros: el marcador exacto más probable que respeta el resultado anunciado
+    en el pronóstico y, si hay pick de total, también su lado (así la tarjeta no se contradice)."""
+    gana = favorito_1x2(pr)
+    m = pr["m"]
+    celdas = [(i, j) for i in range(len(m)) for j in range(len(m))
+              if (i > j if gana == "l" else i < j if gana == "v" else i == j)]
+    tipo, a = pick_total(pr, linea_casas)
+    if tipo == "pick":
+        celdas = [(i, j) for i, j in celdas if (i + j > a["v"]) == a["mas"]] or celdas
+    return max(celdas, key=lambda c: m[c[0]][c[1]])
+
+
+def _n_goles(n):
+    return f'{n} gol{"" if n == 1 else "es"}'
 
 
 def pick_ambos(pr):
@@ -784,9 +808,7 @@ def _recuadros(p, pr):
     lt = p.get("linea_total")
     tipo, a = pick_total(pr, lt)
     if tipo == "pick":
-        filas = [("Proyectado", f'{pr["total_modelo"]:.2f}')]
-        if pr["total_mercado"] is not None:
-            filas.append(("Mezcla con línea", f'{pr["total"]:.2f}'))
+        filas = [("Goles simulados", str(sum(pr["marcador_sim"])))]
         filas.append(("Línea casas", f"{float(lt):g}" if lt else "sin dato"))
         n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
         expl = f'Se cumple si hay {n} gol{"es" if n != 1 else ""} o {"más" if a["mas"] else "menos"}'
@@ -794,7 +816,7 @@ def _recuadros(p, pr):
     elif tipo == "desvio":
         tiles.append(_tile("", "Total sin pick", f"Línea {float(lt):g}", _e(a)))
     else:
-        tiles.append(_tile("", "Total sin pick", f'Proyectado {pr["total"]:.1f} goles',
+        tiles.append(_tile("", "Total sin pick", f'Simulado: {_n_goles(sum(pr["marcador_sim"]))}',
                            _e(a) if a else f"Ninguna línea de goles tiene cuota estimada entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}."))
     tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
     return "".join(tiles)
@@ -849,17 +871,18 @@ def _contexto(p, pr):
         bloques.append(_bloque("⚔️ Duelo de estadísticas", _tabla(["Esperado", _e(rl), _e(rv), "Total"], filas)
                                + '<div class="pf-s"><em>Lo que produce cada equipo cruzado con lo que concede el rival (últimos 15 de liga). '
                                  'El total da una idea del ritmo del partido.</em></div>'))
-    filas = [f"<tr><td>{n}</td><td>{a:.2f}</td><td>{b:.2f}</td><td>{a + b:.2f}</td></tr>"
-             for n, a, b in [("Partido completo", pr["ll"], pr["lv"])]]
+    gl, gv = pr["marcador_sim"]
+    filas = [("Partido completo", gl, gv)]
     t = pr["tiempos"]
     nota = "Sin datos del descanso en la liga cargada."
     if t:
         f1 = (t[0][0] + t[1][0]) / 2
-        filas = [f"<tr><td>{n}</td><td>{pr['ll'] * f:.2f}</td><td>{pr['lv'] * f:.2f}</td><td>{pr['total'] * f:.2f}</td></tr>"
-                 for n, f in (("1.er tiempo", f1), ("2.º tiempo", 1 - f1))] + filas
+        l1, v1 = int(gl * f1 + 0.5), int(gv * f1 + 0.5)      # el 2.º tiempo es el resto, así siempre suman el marcador
+        filas = [("1.er tiempo", l1, v1), ("2.º tiempo", gl - l1, gv - v1)] + filas
         nota = (f'Hubo gol en el 1.er tiempo en {t[0][1]} de {t[0][2]} partidos de {rl} y {t[1][1]} de {t[1][2]} de {rv}. '
                 f'Probabilidad estimada de gol antes del descanso: {1 - math.exp(-pr["total"] * f1):.0%}.')
-    bloques.append(_bloque("🕐 Goles proyectados por tiempo", _tabla(["Goles", _e(rl), _e(rv), "Total"], filas) + f'<div class="pf-s"><em>{_e(nota)}</em></div>'))
+    filas = [f"<tr><td>{n}</td><td>{a}</td><td>{b}</td><td>{a + b}</td></tr>" for n, a, b in filas]
+    bloques.append(_bloque("🕐 Marcador simulado por tiempo", _tabla(["Goles", _e(rl), _e(rv), "Total"], filas) + f'<div class="pf-s"><em>{_e(nota)}</em></div>'))
     h = pr["h2h"]
     if h:
         g, e = sum(_dif(r) > 0 for r in h), sum(_dif(r) == 0 for r in h)
@@ -1086,20 +1109,20 @@ def pronostico_html(p, pr):
     """Todo lo que se ve al abrir la tarjeta de un partido."""
     rl, rv = pr["rl"], pr["rv"]
     pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
-    top = max(pl, px, pv)
-    if px == top:
-        centro, gana = f"Empate · {px:.0%}", None
+    gana = favorito_1x2(pr)
+    pr["marcador_sim"] = gl, gv = marcador_simulado(pr, p.get("linea_total"))
+    if gana is None:
+        centro = f"Empate · {px:.0%}"
     else:
-        gana = "l" if pl >= pv else "v"
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
     secciones = _contexto(p, pr) + _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr)
     secciones += _html_picks(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'
-            f'<div class="pr-eq{" gana" if gana == "l" else ""}"><span class="pr-sg"><b>{_e(rl)}</b></span><span class="pr-pts">{pr["ll"]:.1f}</span></div>'
-            f'<div class="pr-mid">Pronóstico · goles esperados<strong>{_e(centro)}</strong>{fuerza}</div>'
-            f'<div class="pr-eq der{" gana" if gana == "v" else ""}"><span class="pr-pts">{pr["lv"]:.1f}</span><span class="pr-sg"><b>{_e(rv)}</b></span></div></div>'
+            f'<div class="pr-eq{" gana" if gana == "l" else ""}"><span class="pr-sg"><b>{_e(rl)}</b></span><span class="pr-pts">{gl}</span></div>'
+            f'<div class="pr-mid">Pronóstico · marcador simulado<strong>{_e(centro)}</strong>{fuerza}</div>'
+            f'<div class="pr-eq der{" gana" if gana == "v" else ""}"><span class="pr-pts">{gv}</span><span class="pr-sg"><b>{_e(rv)}</b></span></div></div>'
             f'<div class="pr-bar"><i style="width:{pl * 100:.1f}%"></i><i class="x" style="width:{px * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="fx-leg"><span>{_e(rl)} {pl:.0%}</span><span>Empate {px:.0%}</span><span>{_e(rv)} {pv:.0%}</span></div>'
             f'<div class="pr-tiles">{_recuadros(p, pr)}</div><div class="cx cxp">{secciones}</div></div>')
