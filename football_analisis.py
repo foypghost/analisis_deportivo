@@ -220,26 +220,8 @@ def _cand_handicap(pr, ab, rival, local):
     return None
 
 
-def prob_handicap(pr, h, local):
-    """Probabilidad (modelo + historial, igual que en los picks) de que ese equipo cubra la línea, con sus récords."""
-    p_mod = _p_cubre(pr["m"], h, local)
-    mias, suyas = (pr["h_l"], pr["h_v"]) if local else (pr["h_v"], pr["h_l"])
-    partes = []
-    rec = None
-    for hist, cumple, casa, propio in ((mias, lambda r: _dif(r) + h > 0, local, True),
-                                       (suyas, lambda r: -_dif(r) + h > 0, not local, False)):
-        tasa, w, k, n = _tasa(hist, cumple, casa)
-        if n >= _HIST_MIN:
-            partes.append((tasa, w))
-        if propio and n:
-            rec = (k, n)
-    signo = 1 if local else -1
-    h2h = (sum(signo * _dif(r) + h > 0 for r in pr["h2h"]), len(pr["h2h"])) if pr["h2h"] else None
-    return _mezclar(p_mod, partes)[0], rec, h2h
-
-
 def prob_total(pr, x, mas):
-    """Igual que prob_handicap, para «más/menos de x goles»: (probabilidad, récord local, récord visita)."""
+    """«Más/menos de x goles», modelo + historial como en el pick: (probabilidad, récord local, récord visita)."""
     p_mod = _p_mas(pr["m"], x) if mas else 1 - _p_mas(pr["m"], x)
     cumple = (lambda r: r["GF"] + r["GC"] > x) if mas else (lambda r: r["GF"] + r["GC"] < x)
     partes, recs = [], []
@@ -631,7 +613,8 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
         rv += " (V)"
     anclar(pr, p)
     pr.update(rl=rl, rv=rv, det_l=pr.get("bajas_l"), det_v=pr.get("bajas_v"),
-              h_l=filas_equipo(t, L["fd"]), h_v=filas_equipo(t, V["fd"]), h2h=cara_a_cara(t, L["fd"], V["fd"]))
+              h_l=filas_equipo(t, L["fd"]), h_v=filas_equipo(t, V["fd"]), h2h=cara_a_cara(t, L["fd"], V["fd"]),
+              casa_l=filas_equipo(t[t.Condicion == "Local"], L["fd"], 10), fuera_v=filas_equipo(t[t.Condicion == "Visita"], V["fd"], 10))
     pr["duelo"] = _duelo(pr["h_l"], pr["h_v"])
     pr["tiempos"] = _tiempos(pr["h_l"], pr["h_v"])
     pr["descanso"] = {lado: _descanso(eq, liga_espn, p["fecha"], hist)
@@ -711,12 +694,6 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 [class*="st-key-fut_prox_fila_"] .fx-an{display:block;margin-top:6px;text-align:left;font-style:normal;color:#334155;line-height:1.35;font-variant-numeric:tabular-nums}
 [class*="st-key-fut_prox_fila_"] .fx-an b,[class*="st-key-fut_prox_fila_"] .fx-an strong{display:inline !important;margin:0 !important;font-size:inherit !important;line-height:inherit !important;letter-spacing:0 !important;text-transform:none !important}
 [class*="st-key-fut_prox_fila_"] .fx-sub{margin:10px 0 3px;font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
-[class*="st-key-fut_prox_fila_"] .fx-dr{display:grid;grid-template-columns:64px minmax(0,1fr) 30px;align-items:center;gap:6px;margin:3px 0;font-size:.64rem}
-[class*="st-key-fut_prox_fila_"] .fx-dr i{display:block;height:9px;border-radius:99px;background:#e9eef5;overflow:hidden}
-[class*="st-key-fut_prox_fila_"] .fx-dr u{display:block;height:100%;border-radius:99px;background:#6366f1;text-decoration:none}
-[class*="st-key-fut_prox_fila_"] .fx-dr u.x{background:#cbd5e1}
-[class*="st-key-fut_prox_fila_"] .fx-dr u.v{background:#94a3b8}
-[class*="st-key-fut_prox_fila_"] .fx-dr b{text-align:right}
 [class*="st-key-fut_prox_fila_"] table.fx-mt{width:100%;margin:0;border-collapse:collapse;table-layout:auto;font-size:.66rem;background:#fff;border:1px solid #e2e8f0}
 [class*="st-key-fut_prox_fila_"] table.fx-mt th{padding:3px 2px;border:0;background:#f1f5f9;font-size:.54rem;font-weight:800;text-transform:uppercase;color:#64748b;text-align:center}
 [class*="st-key-fut_prox_fila_"] table.fx-mt td{padding:4px 2px;border:0;border-top:1px solid #eef2f7;text-align:center;white-space:nowrap}
@@ -724,18 +701,20 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 [class*="st-key-fut_prox_fila_"] table.fx-mt td small{display:block;font-size:.55rem;color:#94a3b8}
 [class*="st-key-fut_prox_fila_"] table.fx-mt td strong{color:#312e81}
 [class*="st-key-fut_prox_fila_"] table.fx-mt td.g{font-weight:800;color:#047857}
-[class*="st-key-fut_prox_fila_"] table.fx-mt tr.mal td{background:#fef2f2}
 [class*="st-key-fut_prox_fila_"] .fx-p{display:inline-block;min-width:30px;padding:0 3px;border-radius:5px;font-weight:800}
 [class*="st-key-fut_prox_fila_"] .fx-p.a{background:#d1fae5;color:#065f46}
 [class*="st-key-fut_prox_fila_"] .fx-p.m{background:#fef3c7;color:#92400e}
 [class*="st-key-fut_prox_fila_"] .fx-p.b{color:#64748b}
-[class*="st-key-fut_prox_fila_"] .fx-ic{font-weight:900;color:#047857}
-[class*="st-key-fut_prox_fila_"] .fx-ic.no{color:#b91c1c}
-[class*="st-key-fut_prox_fila_"] .fx-score{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;font-size:.64rem;color:#64748b}
-[class*="st-key-fut_prox_fila_"] .fx-score>b{font-size:1.6rem !important;color:#0f172a}
-[class*="st-key-fut_prox_fila_"] .fx-luces{display:flex;gap:4px;margin-top:3px}
-[class*="st-key-fut_prox_fila_"] .fx-luces i{width:14px;height:7px;border-radius:99px;background:#10b981}
-[class*="st-key-fut_prox_fila_"] .fx-luces i.no{background:#ef4444}
+[class*="st-key-fut_prox_fila_"] table.fx-mt.seis{font-size:.6rem}
+[class*="st-key-fut_prox_fila_"] table.fx-mt.seis th{padding:3px 0;font-size:.5rem}
+[class*="st-key-fut_prox_fila_"] table.fx-mt.seis td{padding:4px 1px}
+[class*="st-key-fut_prox_fila_"] table.fx-mt.seis td:first-child{padding-left:3px}
+[class*="st-key-fut_prox_fila_"] table.fx-mt.seis .fx-p{min-width:0;padding:0 2px}
+[class*="st-key-fut_prox_fila_"] .fx-ra{display:inline-flex;gap:1px}
+[class*="st-key-fut_prox_fila_"] .fx-ra i{width:10px;height:14px;border-radius:3px;font-style:normal;font-size:.52rem;font-weight:800;line-height:14px;text-align:center;color:#fff}
+[class*="st-key-fut_prox_fila_"] .fx-ra i.G{background:#10b981}
+[class*="st-key-fut_prox_fila_"] .fx-ra i.E{background:#94a3b8}
+[class*="st-key-fut_prox_fila_"] .fx-ra i.P{background:#ef4444}
 [class*="st-key-fut_prox_fila_"] .fx-guia{margin-top:9px;padding:7px 8px;border-radius:9px;background:#eef2ff;border:1px solid #c7d2fe;font-size:.64rem;color:#3730a3}
 [class*="st-key-fut_prox_fila_"] .fx-por{margin-top:7px;font-size:.62rem;color:#94a3b8;text-align:center}
 @media (max-width:560px){[class*="st-key-fut_prox_fila_"] .px.pm{gap:6px;justify-content:space-between}
@@ -871,54 +850,111 @@ def _guia_cuota():
     return ('<div class="fx-guia">💡 <b>Desde:</b> compara con tu casa. Solo hay valor (según el modelo) si paga <b>esa cuota o más</b>.</div>')
 
 
-def _mapa_handicap(p, pr, motivo):
-    """Reemplaza a «Hándicap sin pick»: cómo puede terminar la diferencia de goles y todas las líneas de ambos equipos."""
-    rl, rv, m = pr["rl"], pr["rv"], pr["m"]
-    tramos = ((f"{rl} por 2+", _suma(m, lambda i, j: i - j >= 2), "l"), (f"{rl} por 1", _suma(m, lambda i, j: i - j == 1), "l"),
-              ("Empate", _suma(m, lambda i, j: i == j), "x"), (f"{rv} por 1", _suma(m, lambda i, j: j - i == 1), "v"),
-              (f"{rv} por 2+", _suma(m, lambda i, j: j - i >= 2), "v"))
-    tope = max(q for _, q, _ in tramos) or 1
-    barras = "".join(f'<div class="fx-dr"><span>{_e(n)}</span><i><u class="{c}" style="width:{q / tope * 100:.0f}%"></u></i><b>{q:.0%}</b></div>'
-                     for n, q, c in tramos)
-    out = f'<div class="fx-sub">¿Por cuánto puede terminar? (modelo)</div>{barras}'
-    for ab, local in ((rl, True), (rv, False)):
-        filas = []
-        for h in (-1.5, -0.5, 0.5, 1.5):
-            q, rec, h2h = prob_handicap(pr, h, local)
-            filas.append(f'<tr><td><b>{h:+g}</b></td>{_celda_prob(q)}<td>{_rec_txt(rec)}</td><td>{_rec_txt(h2h)}</td>'
-                         f'<td><strong>{_conviene(q)}</strong></td></tr>')
-        out += f'<div class="fx-sub">{_esc(p, pr, ab)}</div>' + _mini(["Línea", "Prob.", "Cubrió", "H2H", "Desde"], filas)
-    nota = '<div class="fx-por">Cubrió: en sus últimos partidos de liga (hasta 20). H2H: en los cruces entre ambos.</div>'
-    return f'<div class="fx-an">{out}{nota}{_guia_cuota()}<div class="fx-por">Sin pick: {motivo}</div></div>'
+def _cuenta(filas, fn):
+    return f"{sum(map(fn, filas))}/{len(filas)}" if filas else "—"
 
 
-def _semaforo_favorito(p, pr, fav):
-    """Reemplaza a «Favorito sin pick»: qué pruebas pasa, cuáles no y cómo llegan los dos equipos."""
-    pruebas = _revision_favorito(pr, fav)
-    ok = sum(x[1] for x in pruebas)
-    luces = "".join(f'<i class="{"si" if x[1] else "no"}"></i>' for x in pruebas)
-    filas = [f'<tr class="{"" if pasa else "mal"}"><td>{n}<small>{pide}</small></td><td><b>{dato}</b></td>'
-             f'<td><span class="fx-ic {"si" if pasa else "no"}">{"✓" if pasa else "✕"}</span></td></tr>'
-             for n, pasa, dato, pide, _ in pruebas]
-    out = (f'<div class="fx-score"><b>{ok}/{len(pruebas)}</b><span>pruebas superadas<span class="fx-luces">{luces}</span></span></div>'
-           + _mini(["Prueba", "Dato", ""], filas, "izq"))
-    mio, rival = (pr["h_l"], pr["h_v"]) if fav["local"] else (pr["h_v"], pr["h_l"])
-    otro = pr["rv"] if fav["local"] else pr["rl"]
-    a, b = mio[-10:], rival[-10:]
-    if a and b:
-        comp = []
-        for n, fn in (("Ganó", lambda r: _dif(r) > 0), ("No perdió", lambda r: _dif(r) >= 0), ("Ganó por 2+", lambda r: _dif(r) >= 2),
-                      ("Marcó", lambda r: r["GF"] > 0), ("Valla invicta", lambda r: r["GC"] == 0)):
-            x, y = sum(map(fn, a)), sum(map(fn, b))
-            mx = ' class="g"' if x / len(a) > y / len(b) else ""
-            my = ' class="g"' if y / len(b) > x / len(a) else ""
-            comp.append(f"<tr><td>{n}</td><td{mx}>{x}/{len(a)}</td><td{my}>{y}/{len(b)}</td></tr>")
-        out += ('<div class="fx-sub">Cara a cara de forma · últimos de liga</div>'
-                + _mini(["", _e(fav["ab"]), _e(otro)], comp, "izq"))
-    q = fav["p"]
-    out += (f'<div class="fx-guia">💡 Aunque no se recomienda, {_e(fav["ab"])} {fav["v"]:+g} solo tendría valor si tu casa paga '
-            f'<b>{_conviene(q)} o más</b>.</div>')
-    return f'<div class="fx-an">{out}</div>'
+def _gano(r):
+    return r["GF"] > r["GC"]
+
+
+def _empato(r):
+    return r["GF"] == r["GC"]
+
+
+def _perdio(r):
+    return r["GF"] < r["GC"]
+
+
+def _ambos(r):
+    return r["GF"] > 0 and r["GC"] > 0
+
+
+def _tabla_resultado(p, pr, motivo):
+    """Los mercados de resultado que más se usan en el fútbol: 1X2, doble oportunidad, empate no apuesta y ambos anotan.
+    Las probabilidades de resultado son las mismas de la barra del pronóstico."""
+    rl, rv = _e(pr["rl"]), _e(pr["rv"])
+    a, b = pr["h_l"], pr["h_v"]
+    pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
+    ml = (p.get("cuotas") or {}).get("ml") or {}
+    hay_casa = all(ml.get(k) for k in ("local", "empate", "visita"))
+
+    def fila(nombre, q, fa_, fb, casa=None):
+        extra = ""
+        if hay_casa and casa is not None:
+            extra = f'<td{" class=g" if casa >= float(_conviene(q)) else ""}>{casa:.2f}</td>'
+        return (f"<tr><td><b>{nombre}</b></td>{_celda_prob(q)}<td>{_cuenta(a, fa_)}</td><td>{_cuenta(b, fb)}</td>{extra}"
+                f"<td><strong>{_conviene(q)}</strong></td></tr>")
+    cab = ["", "Prob.", rl, rv]
+    uno = [fila(f"1 · {rl}", pl, _gano, _perdio, ml.get("local") if hay_casa else None),
+           fila("X · Empate", px, _empato, _empato, ml.get("empate") if hay_casa else None),
+           fila(f"2 · {rv}", pv, _perdio, _gano, ml.get("visita") if hay_casa else None)]
+    out = '<div class="fx-sub">Ganador del partido (1X2)</div>' + _mini(cab + (["Casa"] if hay_casa else []) + ["Desde"], uno, "izq seis" if hay_casa else "izq")
+    doble = [fila("1X", pl + px, lambda r: not _perdio(r), lambda r: not _gano(r)),
+             fila("12", pl + pv, lambda r: not _empato(r), lambda r: not _empato(r)),
+             fila("X2", px + pv, lambda r: not _gano(r), lambda r: not _perdio(r))]
+    out += '<div class="fx-sub">Doble oportunidad</div>' + _mini(cab + ["Desde"], doble, "izq")
+    decididos = (pl + pv) or 1
+    sin_empate = []
+    for nombre, q, fa_, fb in ((rl, pl / decididos, _gano, _perdio), (rv, pv / decididos, _perdio, _gano)):
+        celdas = "".join(f"<td>{_cuenta([r for r in h if not _empato(r)], fn)}</td>" for h, fn in ((a, fa_), (b, fb)))
+        sin_empate.append(f"<tr><td><b>{nombre}</b></td>{_celda_prob(q)}{celdas}<td><strong>{_conviene(q)}</strong></td></tr>")
+    out += '<div class="fx-sub">Empate no apuesta (si empatan, se devuelve)</div>' + _mini(cab + ["Desde"], sin_empate, "izq")
+    btts = [fila("Sí", pr["btts"], _ambos, _ambos), fila("No", 1 - pr["btts"], lambda r: not _ambos(r), lambda r: not _ambos(r))]
+    out += '<div class="fx-sub">Ambos equipos anotan</div>' + _mini(cab + ["Desde"], btts, "izq")
+    nota = (f'<div class="fx-por">Columnas {rl} y {rv}: veces que ocurrió en sus últimos partidos de liga (hasta 20).'
+            f'{" «Casa» (ESPN) sale en verde si llega a «Desde»." if hay_casa else ""}</div>')
+    return f'<div class="fx-an">{out}{nota}{_guia_cuota()}<div class="fx-por">Sin pick de hándicap: {motivo}</div></div>'
+
+
+def _lineas_conteo(pr, col, col_rival, lineas):
+    """Filas «más de X» para córners o tarjetas del partido (ambos equipos sumados). None si la liga no trae el dato."""
+    totales = []
+    for hist in (pr["h_l"], pr["h_v"]):
+        xs = [(_val(r, col), _val(r, col_rival)) for r in hist]
+        totales.append([x + y for x, y in xs if x is not None and y is not None])
+    a, b = totales
+    if len(a) < 5 or len(b) < 5:
+        return None
+    filas = []
+    for x in lineas:
+        ka, kb = sum(v > x for v in a), sum(v > x for v in b)
+        q = (ka + kb + 1) / (len(a) + len(b) + 2)
+        filas.append(f"<tr><td><b>+{x:g}</b></td><td>{ka}/{len(a)}</td><td>{kb}/{len(b)}</td>{_celda_prob(q)}"
+                     f"<td><strong>{_conviene(q)}</strong></td></tr>")
+    return filas
+
+
+def _tabla_estadisticas(p, pr, fav, fallos):
+    """Córners, tarjetas, tiros y la forma del local en casa contra la visita fuera."""
+    rl, rv = _e(pr["rl"]), _e(pr["rv"])
+    out = ""
+    for titulo, col, col_r, lineas, falta in (("🚩 Córners del partido", "Corners", "CornersRival", (8.5, 9.5, 10.5), "córners"),
+                                              ("🟨 Amarillas del partido", "Amarillas", "AmarillasRival", (3.5, 4.5, 5.5), "tarjetas")):
+        filas = _lineas_conteo(pr, col, col_r, lineas)
+        out += f'<div class="fx-sub">{titulo}</div>' + (_mini(["Más de", rl, rv, "Frec.", "Desde"], filas) if filas
+                                                         else f'<div class="fx-por">La liga cargada no trae datos de {falta}.</div>')
+    if pr["duelo"]:
+        filas = [f'<tr><td>{n}</td><td{" class=g" if mas and x > y * 1.1 else ""}>{x:.1f}</td>'
+                 f'<td{" class=g" if mas and y > x * 1.1 else ""}>{y:.1f}</td></tr>' for n, x, y, mas in pr["duelo"]]
+        out += '<div class="fx-sub">📈 Promedio esperado por equipo</div>' + _mini(["", rl, rv], filas, "izq")
+    casa, fuera = pr.get("casa_l") or [], pr.get("fuera_v") or []
+    if casa and fuera:
+        def racha(h):
+            return "".join(f'<i class="{c}">{c}</i>' for c in ("G" if _gano(r) else "P" if _perdio(r) else "E" for r in h[-5:]))
+        filas = [f'<tr><td>Últimos 5 →</td><td><span class="fx-ra">{racha(casa)}</span></td><td><span class="fx-ra">{racha(fuera)}</span></td></tr>']
+        for n, col in (("Goles a favor", "GF"), ("Goles en contra", "GC")):
+            filas.append(f"<tr><td>{n} (prom.)</td>" + "".join(f"<td>{sum(r[col] for r in h) / len(h):.1f}</td>" for h in (casa, fuera)) + "</tr>")
+        for n, fn in (("Ganó", _gano), ("Empató", _empato), ("Perdió", _perdio), ("Marcó", lambda r: r["GF"] > 0),
+                      ("Valla invicta", lambda r: r["GC"] == 0), ("Más de 2.5 goles", lambda r: r["GF"] + r["GC"] > 2.5),
+                      ("Ambos anotaron", _ambos)):
+            filas.append(f"<tr><td>{n}</td><td>{_cuenta(casa, fn)}</td><td>{_cuenta(fuera, fn)}</td></tr>")
+        out += ('<div class="fx-sub">🏟️ Local en casa vs visita fuera (liga)</div>'
+                + _mini(["", f"{rl} casa", f"{rv} fuera"], filas, "izq"))
+    nota = ('<div class="fx-por">Frec.: frecuencia ajustada en los últimos partidos de liga de ambos (hasta 20 cada uno); no es una predicción '
+            'del modelo. En córners y tarjetas, «Desde» sale de esa frecuencia.</div>')
+    motivo = f'<div class="fx-por">Sin pick de favorito ({_e(fav["ab"])} {fav["v"]:+g}, {fav["p"]:.0%} con historial): {_e("; ".join(fallos))}.</div>'
+    return f'<div class="fx-an">{out}{nota}{motivo}</div>'
 
 
 def _mapa_total(pr, motivo):
@@ -958,12 +994,12 @@ def _recuadros(p, pr):
     if mejor:
         tiles.append(_tile("med", "Pick hándicap", f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}', sub(mejor, [], _explica(mejor["ab"], mejor["v"]))))
     else:
-        tiles.append(_tile("", "Hándicap sin pick", "Mapa de hándicap", _mapa_handicap(
+        tiles.append(_tile("", "Resultado del partido", "1X2 y más", _tabla_resultado(
             p, pr, f"ninguna línea con cuota entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} llega al {_P_MIN_PICK:.0%}.")))
     if fav and not fallos:
         tiles.append(_tile("med", "Pick favorito", f'{_esc(p, pr, fav["ab"])} {fav["v"]:+g}', sub(fav, [], _explica(fav["ab"], fav["v"]))))
     elif fav:
-        tiles.append(_tile("", "Favorito sin pick", f'{_esc(p, pr, fav["ab"])} {fav["v"]:+g}', _semaforo_favorito(p, pr, fav)))
+        tiles.append(_tile("", "Estadísticas clave", "Córners y tarjetas", _tabla_estadisticas(p, pr, fav, fallos)))
     else:       # el favorito ya es el pick principal (o no tiene línea en el rango): el 4.º recuadro es «Ambos anotan»
         a = pick_ambos(pr)
         val = f'Ambos anotan: {"Sí" if a["si"] else "No"}'
