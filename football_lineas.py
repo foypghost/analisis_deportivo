@@ -1615,6 +1615,15 @@ def render(liga, comparativa, jugador=False):
                                     help="Filtra los partidos analizados: por ejemplo, cómo rinde un equipo solo cuando juega en casa. "
                                          "Se toman los últimos N de esa sede (sin los de cancha neutral).")]
 
+    # 1X / X2 solo miden partidos de una sede: la ventana toma los últimos N DE ESA SEDE (así «Últimos 25» trae 25 partidos
+    # de local, y no los 12 o 13 que fueron de local dentro de los últimos 25).
+    clave_dc = MERCADOS[mercado].clave
+    if clave_dc in ("dc_1x", "dc_x2") and not h2h:
+        forzada = "Local" if clave_dc == "dc_1x" else "Visita"
+        sede_a, sede_b = forzada, (forzada if idb else None)
+        st.caption(f"{'🏠' if forzada == 'Local' else '✈️'} Este mercado solo cuenta partidos de {forzada.lower()}: se toman los últimos "
+                   f"{ventana} partidos de {forzada.lower()} de cada equipo (se ignora la sede elegida arriba).")
+
     diag.marca("Mercado, ventana y sede")
     n = 25 if h2h else ventana
     espn_ok = False
@@ -1708,7 +1717,7 @@ def render(liga, comparativa, jugador=False):
     for col_i, (col, (eq, serie, ln, sede, rival)) in enumerate(zip(st.columns(len(cards)), cards)):
         umbral = -ln if modo == "handicap" else abs(ln)
         # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
-        etiqueta = mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
+        etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
         try:
             html = football_tarjeta.tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h, rival=None if h2h else rival,
                                             bajas=_bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximo=proximos.get(eq["id"]))
