@@ -544,7 +544,7 @@ def _cuerpo(liga):
     st.markdown(f"<style>{_css_fondos(partidos)}</style>", unsafe_allow_html=True)
 
     try:
-        with st.spinner("Comprobando el acierto de los picks con partidos pasados…"):
+        with st.spinner("Revisando partidos pasados…"):
             comprobado = _comprobar_cache(t, (st.session_state.get("f_liga"), len(t), str(t.Date.max()), float(t.GF.sum())))
     except Exception:  # noqa: BLE001
         log.exception("no se pudo comprobar el acierto")
@@ -587,8 +587,7 @@ def _cuerpo(liga):
                            if analizable else "Este equipo no está en los datos de la liga cargada (por ejemplo, recién ascendido).")
     st.caption("Probabilidades de un modelo con los partidos de la liga cargada, no una garantía. Las cuotas de la cabecera son de ESPN y "
                "solo aparecen si las publica. Las «cuotas estimadas» no son cuotas reales: compáralas con tu casa. "
-               "Lesiones y alineaciones: ESPN. El «acierto comprobado» repite el análisis en partidos pasados usando solo lo que se sabía "
-               "antes (sin lesiones ni cuotas): describe lo que habría pasado, no garantiza lo que viene.")
+               "Lesiones y alineaciones: ESPN.")
 
 
 def proximos(liga):

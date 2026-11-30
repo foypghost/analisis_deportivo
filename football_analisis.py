@@ -703,13 +703,6 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 [class*="st-key-fut_prox_fila_"] .fc .fc-h span{font-size:.54rem !important;letter-spacing:0 !important}
 [class*="st-key-fut_prox_fila_"] .fc .fc-t small{display:flex;flex-wrap:wrap;white-space:normal !important}
 [class*="st-key-fut_prox_fila_"] .fc .fc-t small span{white-space:normal !important}}
-[class*="st-key-fut_prox_fila_"] .fx-bt{display:block;margin-top:10px;padding:7px 8px;border-radius:9px;font-size:.64rem;font-style:normal;line-height:1.4;text-align:left;border:1px solid}
-[class*="st-key-fut_prox_fila_"] .fx-bt u{text-decoration:none;font-weight:800}
-[class*="st-key-fut_prox_fila_"] .fx-bt>u:first-child{display:block}
-[class*="st-key-fut_prox_fila_"] .fx-bt.bien{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
-[class*="st-key-fut_prox_fila_"] .fx-bt.flojo{background:#fffbeb;border-color:#fde68a;color:#92400e}
-[class*="st-key-fut_prox_fila_"] .fx-bt.malo{background:#fef2f2;border-color:#fecaca;color:#991b1b}
-[class*="st-key-fut_prox_fila_"] .fx-bt.gris{background:#f1f5f9;border-color:#e2e8f0;color:#475569}
 [class*="st-key-fut_prox_fila_"] .fx-por{display:block;margin-top:9px;font-size:.62rem;font-style:normal;color:#94a3b8;text-align:center}
 @media (max-width:560px){[class*="st-key-fut_prox_fila_"] .px.pm{gap:6px;justify-content:space-between}
 [class*="st-key-fut_prox_fila_"] .px.pm .px-eq{flex-direction:column !important;justify-content:center;gap:4px;min-width:0;flex:1 1 0;text-align:center}
@@ -923,32 +916,26 @@ def comprobar(t, pronostico_base, completar):
 
 
 def sello(pr, mercado):
-    """(estado, HTML) del acierto comprobado de un mercado. estado: 'bien' · 'flojo' · 'malo' · 'sin' (no hay base para opinar)."""
+    """Estado del acierto comprobado de un mercado: 'bien' · 'flojo' · 'malo' · 'sin' (no hay base para opinar)."""
     dato = (pr.get("comprobado") or {}).get(mercado)
-    if not dato or not dato[1]:
-        return "sin", '<span class="fx-bt gris">Acierto sin comprobar: no hay partidos pasados suficientes.</span>'
+    if not dato or dato[1] < _BT_MIN:
+        return "sin"
     ok, n, prometido = dato
-    if n < _BT_MIN:
-        return "sin", f'<span class="fx-bt gris">Prueba muy corta para opinar: {ok} de {n} picks pasados.</span>'
     real = ok / n
-    estado = "malo" if real < _P_MIN_PICK else "flojo" if real < prometido - _BT_TOLERANCIA else "bien"
-    titulo = {"bien": "✅ Comprobado", "flojo": "⚠ Acierta menos de lo que promete", "malo": "⛔ No ha funcionado"}[estado]
-    return estado, (f'<span class="fx-bt {estado}"><u>{titulo}</u>Acertó {ok} de {n} picks pasados de esta liga '
-                    f'(<u>{real:.0%}</u>; prometía {prometido:.0%}). Con ese acierto, solo no pierdes si pagan '
-                    f'{1 / max(real, 0.01):.2f} o más.</span>')
+    return "malo" if real < _P_MIN_PICK else "flojo" if real < prometido - _BT_TOLERANCIA else "bien"
 
 
 def _segun_prueba(pr, mercado, a, es_pick):
-    """Ajusta la etiqueta del pick según el acierto comprobado: si no ha funcionado deja de ser pick; si rinde menos, confianza baja."""
-    estado, html = sello(pr, mercado)
+    """(etiqueta, ¿es pick?) según el acierto comprobado: si no ha funcionado deja de ser pick; si rinde menos, confianza baja."""
+    estado = sello(pr, mercado)
     if estado == "malo":
-        return None, False, html
+        return None, False
     etq = a.get("etq") if es_pick else None
     if etq and estado == "flojo":
         etq = ("Baja", "baja")
     elif etq and estado == "sin" and etq[1] == "alta":
         etq = ("Media", "media")
-    return etq, es_pick, html
+    return etq, es_pick
 
 
 def _recuadro_conteo(p, pr, clave):
@@ -959,28 +946,10 @@ def _recuadro_conteo(p, pr, clave):
                      f'La liga cargada no trae suficientes partidos con {c["varios"]} de estos dos equipos.')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
-    etq, es_pick, prueba = _segun_prueba(pr, clave, a, a["es_pick"])
+    etq, es_pick = _segun_prueba(pr, clave, a, a["es_pick"])
     cuerpo = nh._sub_pick(a, [(c["tipicas"], str(a["tipico"]))], etq, a["filas"], expl=expl, ids=_ids(pr, p), logos=_logos(p))
-    cara = f'cara a cara ({a["n_h2h"]})' if a["n_h2h"] >= _H2H_MIN else "cara a cara no (menos de 3 cruces)"
-    cuerpo += prueba + (f'<span class="fx-por">En el %: historial de liga · local/visita · últimos 5 · {cara}.<br>'
-                        'No incluye lesiones ni árbitro.</span>')
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
     return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo)
-
-
-def _incluye_goles(pr):
-    """Qué entró en el porcentaje de los picks de goles de este partido (según los datos que realmente hubo)."""
-    partes = ["forma reciente (pesa más lo último)", "local/visita", "historial"]
-    if len(pr["h2h"]) >= _H2H_MIN:
-        partes.append("cara a cara")
-    if pr.get("con_picks") and pr.get("det_l") is not None and pr.get("det_v") is not None:
-        partes.append("lesiones")
-        falta = ""
-    else:
-        falta = " Sin ajuste por lesiones (faltan datos de jugadores o el parte de ESPN)."
-    if pr.get("total_mercado") is not None or pr.get("margen_mercado") is not None:
-        partes.append("cuotas de ESPN")
-    return f'<span class="fx-por">En el %: {" · ".join(partes)}.{falta}</span>'
 
 
 def _recuadros(p, pr):
@@ -1005,20 +974,17 @@ def _recuadros(p, pr):
     filas = [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")]
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} gol{"es" if n != 1 else ""} o {"más" if a["mas"] else "menos"}'
-    etq, es_pick, prueba = _segun_prueba(pr, "total", a, tipo == "pick")
-    cuerpo = (sub({**a, "etq": etq}, filas, expl) + prueba + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
-              + _incluye_goles(pr))
+    etq, es_pick = _segun_prueba(pr, "total", a, tipo == "pick")
+    cuerpo = sub({**a, "etq": etq}, filas, expl) + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
     tiles.append(_tile("med" if es_pick else "", "Pick total" if es_pick else "Total · sin pick",
                        f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo))
-    tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)
-                       + '<span class="fx-por">En el %: sus últimos partidos de titular, el rival y su duda de lesión. '
-                         'Este % no está comprobado con partidos pasados.</span>'))
+    tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
     mejor, fav, fallos = picks_partido(pr, rl, rv)
     if mejor:
-        etq, es_pick, prueba = _segun_prueba(pr, "handicap", mejor, True)
+        etq, es_pick = _segun_prueba(pr, "handicap", mejor, True)
         tiles.append(_tile("med" if es_pick else "", "Pick hándicap" if es_pick else "Hándicap · sin pick",
                            f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}',
-                           sub({**mejor, "etq": etq}, [], _explica(mejor["ab"], mejor["v"])) + prueba + _incluye_goles(pr)))
+                           sub({**mejor, "etq": etq}, [], _explica(mejor["ab"], mejor["v"]))))
     if fav and not fallos:
         tiles.append(_tile("med", "Pick favorito", f'{_esc(p, pr, fav["ab"])} {fav["v"]:+g}', sub(fav, [], _explica(fav["ab"], fav["v"]))))
     elif not fav:
