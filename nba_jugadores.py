@@ -35,7 +35,7 @@ NOMBRES = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "STL": "Robo
            "3P%": "% triples", "FT%": "% tiros libres", "REB+AST": "Rebotes + asistencias",
            "PTS+REB": "Puntos + rebotes",
            "PTS+AST": "Puntos + asistencias",
-           "P+R+A": "Puntos + rebotes + asistencias"}
+           "P+R+A": "Puntos + rebotes + asistencias", "DD": "Doble-doble"}
 
 CSS = """
 <style>
@@ -139,6 +139,18 @@ def _claves():
     return [c for _, c, _ in h.ESTADISTICAS] + ["REB+AST", "PTS+REB", "PTS+AST", "P+R+A"]
 
 
+_CATS_DD = ("PTS", "REB", "AST", "STL", "BLK")   # categorías que cuentan para doble-doble / triple-doble
+
+
+def _doble_doble(g):
+    """1 si el jugador hizo doble-doble en ese partido (10 o más en al menos dos de PTS, REB, AST, ROB, TAP), 0 si no.
+    None si el partido no trae ninguna de esas estadísticas."""
+    vals = [g.get(c) for c in _CATS_DD]
+    if all(v is None for v in vals):
+        return None
+    return int(sum(1 for v in vals if v is not None and v >= 10) >= 2)
+
+
 def _con_combinadas(juegos):
     """Copia de los partidos con la estadística combinada REB+AST (rebotes + asistencias del mismo partido)."""
     res = []
@@ -148,7 +160,7 @@ def _con_combinadas(juegos):
         pra = None if pts is None and reb is None and ast is None else (pts or 0) + (reb or 0) + (ast or 0)
         pr = None if pts is None and reb is None else (pts or 0) + (reb or 0)
         pa = None if pts is None and ast is None else (pts or 0) + (ast or 0)
-        res.append({**g, "REB+AST": total, "PTS+REB": pr, "PTS+AST": pa, "P+R+A": pra})
+        res.append({**g, "REB+AST": total, "PTS+REB": pr, "PTS+AST": pa, "P+R+A": pra, "DD": _doble_doble(g)})
     return res
 
 
@@ -335,7 +347,8 @@ def _detalle_partido(g, descansos=None):
     return {"fecha": g.get("fecha"), "rival": g.get("rival_nombre") or EQUIPOS_NBA.get(sigla, sigla), "sede": g.get("sede"),
             "resultado": resultado, "gano": None if gano is None else bool(gano), "minutos": g.get("MIN"), "fase": g.get("fase"),
             "descanso": (descansos or {}).get(g.get("event") or g.get("fecha")),
-            "anotacion": _anotacion(g)}
+            "anotacion": _anotacion(g),
+            "stats": {c: g.get(c) for c in _CATS_DD}}
 
 
 _POSICIONES = {"PG": "Base", "SG": "Escolta", "SF": "Alero", "PF": "Ala-pívot", "C": "Pívot",
@@ -1405,7 +1418,7 @@ def _carpeta_favoritos_interna(por_id, elegidos):
 # ---------------------------------------------------------------------------
 # Autoanálisis y simulación del próximo partido
 # ---------------------------------------------------------------------------
-SIM_STATS = [("PTS", "Puntos"), ("REB", "Rebotes"), ("AST", "Asistencias"), ("REB+AST", "REB+AST"), ("PTS+REB", "PTS+REB"), ("PTS+AST", "PTS+AST"), ("P+R+A", "P+R+A"),
+SIM_STATS = [("PTS", "Puntos"), ("REB", "Rebotes"), ("AST", "Asistencias"), ("REB+AST", "REB+AST"), ("PTS+REB", "PTS+REB"), ("PTS+AST", "PTS+AST"), ("P+R+A", "P+R+A"), ("DD", "Doble-doble"),
              ("3PM", "Triples"), ("STL", "Robos"), ("BLK", "Tapones"), ("MIN", "Minutos")]
 SIM_DRAWS = 10000      # partidos simulados por estadística
 CLAVES_RIVAL_DIEZMADO = ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM")   # donde un rival con bajas pesa (ajuste estimado)
@@ -1703,8 +1716,14 @@ def simular_estadistica(hist, clave, rival="", sede=None, semilla=0, partidos=SI
             aj_b2b = delta * ((1.0 if b2b_hoy else 0.0) - (float(np.mean(fb40)) if fb40 else 0.0))
     aj_riv_les = proyeccion * (factor_rival - 1.0) if clave in CLAVES_RIVAL_DIEZMADO else 0.0
     tope = 0.45 * max(proyeccion, 1.0)
-    sim = sim + np.clip(aj_comp + aj_b2b + aj_riv_les, -tope, tope)
-    sim = np.clip(np.round(sim), 0, None)
+    if clave == "DD":
+        # Doble-doble es sí/no: la proyección (0–1) ya es una probabilidad. Con los mismos ajustes de contexto se simula un
+        # lanzamiento de moneda por partido (así «Más de 0.5» = % de partidos con doble-doble).
+        prob = np.clip(proyeccion + np.clip(aj_comp + aj_b2b + aj_riv_les, -tope, tope), 0.0, 1.0)
+        sim = (rng.random(partidos) < prob).astype(float)
+    else:
+        sim = sim + np.clip(aj_comp + aj_b2b + aj_riv_les, -tope, tope)
+        sim = np.clip(np.round(sim), 0, None)
 
     ultimos5, previos = valores[:5], valores[5:20]
     cambio = (float(np.mean(ultimos5)) - float(np.mean(previos))) if previos else 0.0
@@ -1712,7 +1731,8 @@ def simular_estadistica(hist, clave, rival="", sede=None, semilla=0, partidos=SI
     tendencia = 1 if cambio > umbral else (-1 if cambio < -umbral else 0)
     cv = float(muestra.std() / muestra.mean()) if muestra.mean() > 0 else 0.0
     return {"sim": sim, "esperado": float(sim.mean()), "p10": float(np.percentile(sim, 10)), "p50": float(np.percentile(sim, 50)),
-            "p90": float(np.percentile(sim, 90)), "linea": min(max(float(np.floor(np.median(recientes))) + 0.5, 0.5), 399.5),
+            "p90": float(np.percentile(sim, 90)),
+            "linea": 0.5 if clave == "DD" else min(max(float(np.floor(np.median(recientes))) + 0.5, 0.5), 399.5),
             "tendencia": tendencia, "cambio": cambio, "media": media, "vs_n": len(vs),
             "vs_media": float(np.mean(vs)) if vs else None, "cv": cv, "n": len(valores),
             "aj_comp": float(aj_comp.mean()), "aj_b2b": float(aj_b2b), "aj_riv_les": float(aj_riv_les)}
@@ -1766,9 +1786,11 @@ def _simulacion_html(nombre, ctx, res, sel, extra=None):
     if sel:
         clave, lado, linea, pct_hist, pct_sim = sel
         etq = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "REB+AST": "reb + ast", "PTS+REB": "pts + reb", "PTS+AST": "pts + ast", "P+R+A": "pts + reb + ast", "3PM": "triples",
-               "STL": "robos", "BLK": "tapones", "MIN": "minutos"}.get(clave, clave)
+               "STL": "robos", "BLK": "tapones", "MIN": "minutos", "DD": "doble-doble"}.get(clave, clave)
         lectura = "favorable" if pct_sim >= 60 else ("desfavorable" if pct_sim < 45 else "pareja")
-        banner = (f'<div class="sm-banner"><div><b>Tu línea: {esc(lado)} {linea:g} {esc(etq)}</b><br>'
+        titulo_sel = (f"Tu mercado: {'Sí' if lado == 'Más de' else 'No'} {etq}" if clave == "DD"
+                      else f"Tu línea: {lado} {linea:g} {etq}")
+        banner = (f'<div class="sm-banner"><div><b>{esc(titulo_sel)}</b><br>'
                   f'<span>Simulación {pct_sim}% · historial de la tarjeta {pct_hist}%</span></div>'
                   f'<span class="sm-chip {"v" if pct_sim >= 60 else ("r" if pct_sim < 45 else "")}">Lectura {lectura}</span></div>')
 
@@ -1776,6 +1798,17 @@ def _simulacion_html(nombre, ctx, res, sel, extra=None):
     for clave, titulo in SIM_STATS:
         r = res.get(clave)
         if not r:
+            continue
+        if clave == "DD":   # sí/no: se muestra la probabilidad, no un rango de valores
+            p_si = round(100 * r["esperado"])
+            chip_dd = "v" if p_si >= 55 else ("r" if p_si <= 45 else "")
+            flecha_dd = {1: '<span class="sube">▲ en alza</span>', -1: '<span class="baja">▼ en baja</span>', 0: "● estable"}[r["tendencia"]]
+            cajas.append(
+                f'<div class="sm-c{" sel" if sel and sel[0] == clave else ""}"><small>{esc(titulo)}</small><b>{p_si}%</b>'
+                f'<div class="sm-rango"><i style="left:0%;width:{p_si}%"></i></div>'
+                f'<div class="sm-pie"><span>No {100 - p_si}%</span><span>probabilidad</span><span>Sí {p_si}%</span></div>'
+                f'<span class="sm-chip {chip_dd}">Hace doble-doble: {p_si}%</span>'
+                f'<div class="sm-ten">{flecha_dd}</div></div>')
             continue
         escala = max(r["p90"] * 1.15, r["esperado"] * 1.15, 1.0)
         izq = 100 * r["p10"] / escala
@@ -1951,7 +1984,10 @@ def _buscador_linea(por_id, elegidos, idx, opciones_rival):
 
 
 # ----- Contexto del partido y próximo rival para la tarjeta de línea (ficha_linea.render) -----
-_COMBINADAS_FR = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST")}
+# Estadísticas que se dibujan en la tarjeta de línea (DD = doble-doble, 1/0 por partido; la línea fija es 0.5: «Más de» = Sí)
+STATS_TARJETA = ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "DD", "3PM", "STL", "BLK")
+_COMBINADAS_FR = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST"),
+                  "DD": ("PTS", "REB", "AST")}   # DD: aproximación con lo que el rival concede en las tres categorías principales
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -2105,7 +2141,7 @@ def _proximo_rival(nombre, equipo, ctx, series):
 def _ficha_vacia(por_id):
     """Tarjeta sin jugador: silueta desconocida y todo en 0. Mantiene el buscador y los controles para elegir otro."""
     opciones = [""] + sorted(EQUIPOS_NBA, key=lambda a: EQUIPOS_NBA[a])
-    series = {c: [0.0] * 10 for c in ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM", "STL", "BLK")}
+    series = {c: [0.0] * 10 for c in STATS_TARJETA}
     ficha_linea.render(nombre="Elige un jugador", foto_url=ficha_linea.SILUETA, contexto="sin partidos · todo en 0",
                        series=series, key="fl_0", buscador=lambda: _buscador_linea(por_id, [], 0, opciones))
 
@@ -2197,7 +2233,7 @@ def render():
                         nombre=n,
                         foto_url=f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png",
                         contexto=f"{eq} · sin partidos" + (f" contra {rival_sel}" if rival_sel else "") + " · todo en 0",
-                        series={c: [0.0] * 10 for c in ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM", "STL", "BLK")},
+                        series={c: [0.0] * 10 for c in STATS_TARJETA},
                         rivales=None, key=f"fl_{idx}", buscador=buscador,
                         logo_equipo=_url_escudo_nba(eq))
                     if rival_sel:
@@ -2206,7 +2242,7 @@ def render():
                     else:
                         st.info("Sin partidos en las temporadas elegidas.")
                     continue
-                series = {c: [g.get(c) or 0 for g in ultimos] for c in ("PTS", "REB", "AST", "REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "3PM", "STL", "BLK")
+                series = {c: [g.get(c) or 0 for g in ultimos] for c in STATS_TARJETA
                           if any(g.get(c) is not None for g in ultimos)}
                 rivales = [f'{"vs" if g.get("sede") == "Local" else "@"} {g.get("rival", "?")}' for g in ultimos]
                 contexto = eq + (f" · {_bio_texto(pid)}" if _bio_texto(pid) else "") + (f" · contra {rival_sel}" if rival_sel else "")   # la tarjeta añade «últimos N partidos» según la ventana
