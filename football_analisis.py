@@ -33,6 +33,10 @@ _MJ_MAX, _MJ_MIN = 4, 0.60
 _VENTANA_J = 12                        # igual que _N_PARTIDOS_J en football_proximos
 _ROTACION_N = 6                       # partidos que se miran para saber quién viene siendo titular
 _MIN_SIN = 3                          # partidos mínimos sin un jugador para sacar conclusiones
+_H2H_MIN = 3                          # cruces mínimos para que el cara a cara cambie un porcentaje
+_BT_PARTIDOS = 250                    # partidos pasados con los que se comprueba el acierto
+_BT_MIN = 50                          # picks mínimos para que esa comprobación diga algo
+_BT_TOLERANCIA = 0.04                 # cuánto puede quedar el acierto real por debajo de lo prometido
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +190,12 @@ def _dif(r):
     return r["GF"] - r["GC"]
 
 
+def _parte_h2h(partes, h2h, cumple):
+    """Suma el cara a cara a la mezcla (pesa según cuántos cruces haya; con menos de 3 no se usa)."""
+    if len(h2h) >= _H2H_MIN:
+        partes.append((sum(map(cumple, h2h)) / len(h2h), len(h2h)))
+
+
 def _cand_handicap(pr, ab, rival, local):
     """La línea más fácil de este lado cuya cuota estimada entra en el rango, mezclada con el historial. None si no hay."""
     for h in (2.5, 1.5, 0.5, -0.5, -1.5, -2.5):
@@ -203,6 +213,7 @@ def _cand_handicap(pr, ab, rival, local):
             if n >= _HIST_MIN:
                 partes.append((tasa, w))
                 filas.append((titulo, f"{k} de {n}", _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
+        _parte_h2h(partes, pr["h2h"], lambda r, h=h: (1 if local else -1) * _dif(r) + h > 0)
         if pr["h2h"]:
             signo = 1 if local else -1
             ok = [signo * _dif(r) + h > 0 for r in pr["h2h"]]
@@ -229,6 +240,7 @@ def prob_total(pr, x, mas):
         if n >= _HIST_MIN:
             partes.append((tasa, w))
         recs.append((k, n) if n else None)
+    _parte_h2h(partes, pr["h2h"], cumple)
     return _mezclar(p_mod, partes)[0], recs[0], recs[1]
 
 
@@ -295,6 +307,7 @@ def pick_total(pr, linea_casas):
                               _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
         if pr["h2h"]:
             filas.append(("Cara a cara", f'{sum(cumple(r) for r in pr["h2h"])} de {len(pr["h2h"])}'))
+        _parte_h2h(partes, pr["h2h"], cumple)
         p, disc = _mezclar(pf(pr["m"]), partes)
         if p < _P_MIN_PICK:
             return "parejo", (f'{"Más" if mas else "Menos"} de {x:g} goles se queda en {math.floor(p * 100)}% al sumar el historial '
@@ -339,6 +352,7 @@ def pick_ambos(pr):
                           _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
     if pr["h2h"]:
         filas.append(("Cara a cara", f'{sum(cumple(r) for r in pr["h2h"])} de {len(pr["h2h"])}'))
+    _parte_h2h(partes, pr["h2h"], cumple)
     p, disc = _mezclar(pr["btts"] if si else 1 - pr["btts"], partes)
     return {"si": si, "p": p, "cuota": _cuota_est(pr, lambda m: _suma(m, lambda i, j: (i > 0 and j > 0) == si)),
             "filas": filas, "etq": _etiqueta(p, disc)}
@@ -689,6 +703,13 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 [class*="st-key-fut_prox_fila_"] .fc .fc-h span{font-size:.54rem !important;letter-spacing:0 !important}
 [class*="st-key-fut_prox_fila_"] .fc .fc-t small{display:flex;flex-wrap:wrap;white-space:normal !important}
 [class*="st-key-fut_prox_fila_"] .fc .fc-t small span{white-space:normal !important}}
+[class*="st-key-fut_prox_fila_"] .fx-bt{display:block;margin-top:10px;padding:7px 8px;border-radius:9px;font-size:.64rem;font-style:normal;line-height:1.4;text-align:left;border:1px solid}
+[class*="st-key-fut_prox_fila_"] .fx-bt u{text-decoration:none;font-weight:800}
+[class*="st-key-fut_prox_fila_"] .fx-bt>u:first-child{display:block}
+[class*="st-key-fut_prox_fila_"] .fx-bt.bien{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+[class*="st-key-fut_prox_fila_"] .fx-bt.flojo{background:#fffbeb;border-color:#fde68a;color:#92400e}
+[class*="st-key-fut_prox_fila_"] .fx-bt.malo{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+[class*="st-key-fut_prox_fila_"] .fx-bt.gris{background:#f1f5f9;border-color:#e2e8f0;color:#475569}
 [class*="st-key-fut_prox_fila_"] .fx-por{display:block;margin-top:9px;font-size:.62rem;font-style:normal;color:#94a3b8;text-align:center}
 @media (max-width:560px){[class*="st-key-fut_prox_fila_"] .px.pm{gap:6px;justify-content:space-between}
 [class*="st-key-fut_prox_fila_"] .px.pm .px-eq{flex-direction:column !important;justify-content:center;gap:4px;min-width:0;flex:1 1 0;text-align:center}
@@ -805,6 +826,8 @@ _CONTEOS = {   # recuadros de una sola línea que salen del historial: columnas,
                 "uno": "córner", "varios": "córners", "tipicas": "Córners típicos", "icono": "🚩"},
 }
 _PRIOR_CONTEO = 4          # partidos «imaginarios» al 50 % para no exagerar con poco historial
+_PESO_RACHA = 0.5          # cada uno de los últimos 5 partidos de cada equipo suma este peso extra
+_PESO_H2H = 1.0            # peso de cada cruce entre ambos
 _MIN_CONTEO = 8            # partidos mínimos con el dato, por equipo
 
 
@@ -821,6 +844,7 @@ def linea_conteo(pr, clave):
     hists = [[r for r in h if _total_de(r, c["cols"]) is not None] for h in (pr["h_l"], pr["h_v"])]
     if min(map(len, hists)) < _MIN_CONTEO:
         return None
+    h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
     ops = []
     for x in c["lineas"]:
         for mas in (True, False):
@@ -829,6 +853,10 @@ def linea_conteo(pr, clave):
             for h, casa in zip(hists, (True, False)):
                 tasa, w, _, _ = _tasa(h, cumple, casa)     # lo reciente y la misma sede pesan más
                 num, den = num + tasa * w, den + w
+                u = h[-5:]                                          # rendimiento actual: los últimos 5
+                num, den = num + _PESO_RACHA * sum(map(cumple, u)), den + _PESO_RACHA * len(u)
+            if len(h2h) >= _H2H_MIN:                                # cómo se dan los cruces entre estos dos
+                num, den = num + _PESO_H2H * sum(map(cumple, h2h)), den + _PESO_H2H * len(h2h)
             q = num / den
             ops.append({"v": x, "mas": mas, "p": q, "cuota": 1 / (q * _COMISION), "cumple": cumple})
     en_rango = [o for o in ops if _CUOTA_MIN <= o["cuota"] <= _CUOTA_MAX]
@@ -838,14 +866,89 @@ def linea_conteo(pr, clave):
     for ab, h in zip((pr["rl"], pr["rv"]), hists):
         filas.append((f"En partidos de {ab}", f'{sum(map(a["cumple"], h))} de {len(h)}',
                       _detalle([r for r in h if not a["cumple"](r)], lambda r: f'{_total_de(r, c["cols"]):.0f} {c["varios"]}')))
-    h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
+    ult = [r for h in hists for r in h[-5:]]
+    filas.insert(0, ("Racha: últimos 5 de cada uno", f'{sum(map(a["cumple"], ult))} de {len(ult)}'))
     if h2h:
         filas.append(("Cara a cara", f'{sum(map(a["cumple"], h2h))} de {len(h2h)}'))
     totales = sorted(_total_de(r, c["cols"]) for h in hists for r in h)
     n = len(totales)
     mediana = (totales[(n - 1) // 2] + totales[n // 2]) / 2
-    a.update(filas=filas, etq=_etiqueta(a["p"]), tipico=math.floor(mediana + 0.5))
+    a.update(filas=filas, etq=_etiqueta(a["p"]), tipico=math.floor(mediana + 0.5), n_h2h=len(h2h))
     return a
+
+
+def comprobar(t, pronostico_base, completar):
+    """Prueba «hacia atrás»: para cada uno de los últimos partidos de la liga arma el pick SOLO con lo que se sabía antes de
+    jugarlo y revisa si acertó. Devuelve {mercado: (aciertos, picks, probabilidad media prometida)}.
+
+    No incluye lesiones ni cuotas de las casas (no hay registro de cómo estaban antes de cada partido)."""
+    base = t.dropna(subset=["GF", "GC"]).sort_values("Date", kind="stable")
+    por_equipo = {}
+    for r in base.to_dict("records"):
+        por_equipo.setdefault(r["Equipo"], []).append(r)
+    res = {k: [0, 0, 0.0] for k in ("tarjetas", "corners", "total", "handicap")}
+
+    def anotar(k, acierto, prob):
+        res[k][0] += bool(acierto)
+        res[k][1] += 1
+        res[k][2] += prob
+
+    antes_de, previa = {}, None
+    for juego in base[base.Condicion == "Local"].tail(_BT_PARTIDOS).to_dict("records"):
+        fecha, nl, nv = juego["Date"], juego["Equipo"], juego["Rival"]
+        todo_l = [r for r in por_equipo.get(nl, []) if r["Date"] < fecha]
+        todo_v = [r for r in por_equipo.get(nv, []) if r["Date"] < fecha]
+        pr = {"h_l": todo_l[-_HIST_N:], "h_v": todo_v[-_HIST_N:], "h2h": [r for r in todo_l if r["Rival"] == nv][::-1][:10],
+              "rl": "L", "rv": "V"}
+        for clave, c in _CONTEOS.items():
+            real = _total_de(juego, c["cols"])
+            a = linea_conteo(pr, clave) if real is not None else None
+            if a and a["es_pick"]:
+                anotar(clave, (real > a["v"]) == a["mas"], a["p"])
+        if fecha != previa:                                  # la tabla «antes del partido» sirve para todos los del mismo día
+            antes_de, previa = base[base.Date < fecha], fecha
+        modelo = pronostico_base(antes_de, nl, nv) if len(antes_de) else None
+        if not modelo:
+            continue
+        pr.update(completar(modelo))
+        anclar(pr, {})
+        mejor = picks_partido(pr, "L", "V")[0]
+        if mejor:
+            dif = juego["GF"] - juego["GC"]
+            anotar("handicap", (dif if mejor["local"] else -dif) + mejor["v"] > 0, mejor["p"])
+        tipo, a = pick_total(pr, None)
+        if tipo == "pick":
+            anotar("total", (juego["GF"] + juego["GC"] > a["v"]) == a["mas"], a["p"])
+    return {k: (ok, n, suma / n if n else 0.0) for k, (ok, n, suma) in res.items()}
+
+
+def sello(pr, mercado):
+    """(estado, HTML) del acierto comprobado de un mercado. estado: 'bien' · 'flojo' · 'malo' · 'sin' (no hay base para opinar)."""
+    dato = (pr.get("comprobado") or {}).get(mercado)
+    if not dato or not dato[1]:
+        return "sin", '<span class="fx-bt gris">Acierto sin comprobar: no hay partidos pasados suficientes.</span>'
+    ok, n, prometido = dato
+    if n < _BT_MIN:
+        return "sin", f'<span class="fx-bt gris">Prueba muy corta para opinar: {ok} de {n} picks pasados.</span>'
+    real = ok / n
+    estado = "malo" if real < _P_MIN_PICK else "flojo" if real < prometido - _BT_TOLERANCIA else "bien"
+    titulo = {"bien": "✅ Comprobado", "flojo": "⚠ Acierta menos de lo que promete", "malo": "⛔ No ha funcionado"}[estado]
+    return estado, (f'<span class="fx-bt {estado}"><u>{titulo}</u>Acertó {ok} de {n} picks pasados de esta liga '
+                    f'(<u>{real:.0%}</u>; prometía {prometido:.0%}). Con ese acierto, solo no pierdes si pagan '
+                    f'{1 / max(real, 0.01):.2f} o más.</span>')
+
+
+def _segun_prueba(pr, mercado, a, es_pick):
+    """Ajusta la etiqueta del pick según el acierto comprobado: si no ha funcionado deja de ser pick; si rinde menos, confianza baja."""
+    estado, html = sello(pr, mercado)
+    if estado == "malo":
+        return None, False, html
+    etq = a.get("etq") if es_pick else None
+    if etq and estado == "flojo":
+        etq = ("Baja", "baja")
+    elif etq and estado == "sin" and etq[1] == "alta":
+        etq = ("Media", "media")
+    return etq, es_pick, html
 
 
 def _recuadro_conteo(p, pr, clave):
@@ -856,10 +959,28 @@ def _recuadro_conteo(p, pr, clave):
                      f'La liga cargada no trae suficientes partidos con {c["varios"]} de estos dos equipos.')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
-    cuerpo = nh._sub_pick(a, [(c["tipicas"], str(a["tipico"]))], a["etq"] if a["es_pick"] else None, a["filas"], expl=expl,
-                          ids=_ids(pr, p), logos=_logos(p))
-    rot = f'{c["icono"]} Pick {c["rot"]}' if a["es_pick"] else f'{c["icono"]} {c["rot"]} · sin pick'
-    return _tile("med" if a["es_pick"] else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo)
+    etq, es_pick, prueba = _segun_prueba(pr, clave, a, a["es_pick"])
+    cuerpo = nh._sub_pick(a, [(c["tipicas"], str(a["tipico"]))], etq, a["filas"], expl=expl, ids=_ids(pr, p), logos=_logos(p))
+    cara = f'cara a cara ({a["n_h2h"]})' if a["n_h2h"] >= _H2H_MIN else "cara a cara no (menos de 3 cruces)"
+    cuerpo += prueba + (f'<span class="fx-por">En el %: historial de liga · local/visita · últimos 5 · {cara}.<br>'
+                        'No incluye lesiones ni árbitro.</span>')
+    rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
+    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo)
+
+
+def _incluye_goles(pr):
+    """Qué entró en el porcentaje de los picks de goles de este partido (según los datos que realmente hubo)."""
+    partes = ["forma reciente (pesa más lo último)", "local/visita", "historial"]
+    if len(pr["h2h"]) >= _H2H_MIN:
+        partes.append("cara a cara")
+    if pr.get("con_picks") and pr.get("det_l") is not None and pr.get("det_v") is not None:
+        partes.append("lesiones")
+        falta = ""
+    else:
+        falta = " Sin ajuste por lesiones (faltan datos de jugadores o el parte de ESPN)."
+    if pr.get("total_mercado") is not None or pr.get("margen_mercado") is not None:
+        partes.append("cuotas de ESPN")
+    return f'<span class="fx-por">En el %: {" · ".join(partes)}.{falta}</span>'
 
 
 def _recuadros(p, pr):
@@ -884,13 +1005,20 @@ def _recuadros(p, pr):
     filas = [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")]
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} gol{"es" if n != 1 else ""} o {"más" if a["mas"] else "menos"}'
-    cuerpo = sub(a, filas, expl) + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
-    tiles.append(_tile("med" if tipo == "pick" else "", "Pick total" if tipo == "pick" else "Total · sin pick",
+    etq, es_pick, prueba = _segun_prueba(pr, "total", a, tipo == "pick")
+    cuerpo = (sub({**a, "etq": etq}, filas, expl) + prueba + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
+              + _incluye_goles(pr))
+    tiles.append(_tile("med" if es_pick else "", "Pick total" if es_pick else "Total · sin pick",
                        f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo))
-    tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
+    tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)
+                       + '<span class="fx-por">En el %: sus últimos partidos de titular, el rival y su duda de lesión. '
+                         'Este % no está comprobado con partidos pasados.</span>'))
     mejor, fav, fallos = picks_partido(pr, rl, rv)
     if mejor:
-        tiles.append(_tile("med", "Pick hándicap", f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}', sub(mejor, [], _explica(mejor["ab"], mejor["v"]))))
+        etq, es_pick, prueba = _segun_prueba(pr, "handicap", mejor, True)
+        tiles.append(_tile("med" if es_pick else "", "Pick hándicap" if es_pick else "Hándicap · sin pick",
+                           f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}',
+                           sub({**mejor, "etq": etq}, [], _explica(mejor["ab"], mejor["v"])) + prueba + _incluye_goles(pr)))
     if fav and not fallos:
         tiles.append(_tile("med", "Pick favorito", f'{_esc(p, pr, fav["ab"])} {fav["v"]:+g}', sub(fav, [], _explica(fav["ab"], fav["v"]))))
     elif not fav:

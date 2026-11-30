@@ -504,6 +504,12 @@ def _clave(t, p):
             len(t), str(t.Date.max()), float(t.GF.sum()))
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _comprobar_cache(_t, clave):
+    """El acierto comprobado solo cambia cuando llegan partidos nuevos a la liga."""
+    return fa.comprobar(_t, _pronostico_base, _completar)
+
+
 def _cuerpo(liga):
     st.subheader("📅 Próximos partidos")
     if liga.codigo == "INT":
@@ -537,12 +543,21 @@ def _cuerpo(liga):
     partidos = sorted(_asignar(partidos, nombres, liga_espn), key=lambda x: x["fecha"])
     st.markdown(f"<style>{_css_fondos(partidos)}</style>", unsafe_allow_html=True)
 
+    try:
+        with st.spinner("Comprobando el acierto de los picks con partidos pasados…"):
+            comprobado = _comprobar_cache(t, (st.session_state.get("f_liga"), len(t), str(t.Date.max()), float(t.GF.sum())))
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo comprobar el acierto")
+        comprobado = {}
+
     def uno(p):
         try:
             try:
                 pr = _calcular_cache(t, p, liga_espn, picks, _clave(t, p))
             except _Incompleto as parcial:
                 pr = parcial.pr
+            if pr:
+                pr = {**pr, "comprobado": comprobado}
             return p["id"], pr, (fa.pronostico_html(p, pr) if pr else None)
         except Exception:  # noqa: BLE001
             log.exception("no se pudo analizar el partido %s", p["id"])
@@ -572,7 +587,8 @@ def _cuerpo(liga):
                            if analizable else "Este equipo no está en los datos de la liga cargada (por ejemplo, recién ascendido).")
     st.caption("Probabilidades de un modelo con los partidos de la liga cargada, no una garantía. Las cuotas de la cabecera son de ESPN y "
                "solo aparecen si las publica. Las «cuotas estimadas» no son cuotas reales: compáralas con tu casa. "
-               "Lesiones y alineaciones: ESPN.")
+               "Lesiones y alineaciones: ESPN. El «acierto comprobado» repite el análisis en partidos pasados usando solo lo que se sabía "
+               "antes (sin lesiones ni cuotas): describe lo que habría pasado, no garantiza lo que viene.")
 
 
 def proximos(liga):
