@@ -9,12 +9,11 @@ Uso desde football.py:
     import football_proximos
     football_proximos.proximos(liga)
 
-Pronóstico (modelo de Poisson, el estándar para goles de fútbol):
-  · Ataque y defensa de cada equipo = goles anotados/recibidos en sus últimos 15 partidos de liga, corregidos por sede,
-    con más peso a los recientes (cada partido anterior pesa un 10 % menos) y suavizados hacia el promedio.
-  · Goles esperados: local = media de goles de local × ataque local × defensa visita; la visita, al revés.
+Pronóstico (modelo de Poisson, el estándar para goles de fútbol; detalle y pruebas en football_modelo.py):
+  · Goles esperados de cada equipo: sus goles, tiros y tiros a puerta (a favor) cruzados con lo que concede el rival, en los
+    últimos 20 partidos, con más peso a lo reciente y a la misma sede. Los tiros hacen de «xG» y corrigen rachas de suerte.
   · Bajas: leídas de la plantilla de ESPN. Con «Datos de jugadores» activo se descuenta lo que el ausente aportaba.
-  · Si ESPN publica cuotas, el pronóstico se mezcla a partes iguales con lo que reflejan las casas.
+  · Si ESPN publica cuotas, el pronóstico se apoya sobre todo en ellas (85 %), que son lo más preciso que hay.
 """
 import math
 import re
@@ -28,15 +27,13 @@ import streamlit as st
 
 import football_analisis as fa
 import football_lineas as fl
+import football_modelo as fm
 from common import ZONA, get_json
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
 ESPN_PLANTILLA = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams/{id}/roster"
 
 # --- Ajustes del modelo -------------------------------------------------------------------------------------------
-_VENTANA = 15            # últimos partidos de liga de cada equipo
-_PESO = 0.9              # el partido más reciente pesa 1 y cada anterior un 10 % menos
-_PRIOR = 3.0             # peso del «equipo promedio» con el que se suaviza (evita extremos con pocos partidos)
 _MIN_PARTIDOS = 5        # menos que esto: no se proyecta
 _MAX_GOLES = 10          # tamaño de la tabla de marcadores
 _LINEA_STD = 2.5         # total de goles de referencia cuando ESPN no trae línea
@@ -160,43 +157,6 @@ def _asignar(partidos, nombres, liga_espn):
 # ---------------------------------------------------------------------------
 # Modelo de goles (Poisson)
 # ---------------------------------------------------------------------------
-def _sin_neutral(t):
-    if "Neutral" not in t.columns:
-        return pd.Series(True, index=t.index)
-    return ~t["Neutral"].fillna(False).astype(bool)
-
-
-def _bases(t):
-    """(goles medios del local, goles medios de la visita) de toda la tabla; None si hay muy pocos partidos."""
-    ok = _sin_neutral(t)
-    loc, vis = t[(t.Condicion == "Local") & ok].GF.dropna(), t[(t.Condicion == "Visita") & ok].GF.dropna()
-    if len(loc) < 30 or len(vis) < 30:
-        return None
-    return float(loc.mean()), float(vis.mean())
-
-
-def _fuerza(t, nombre, base_l, base_v):
-    """(ataque, defensa, partidos): 1.0 = como el equipo promedio de su sede. Defensa > 1 = recibe más de lo normal."""
-    d = t[t.Equipo == nombre].dropna(subset=["GF", "GC"]).sort_values("Date").tail(_VENTANA)
-    if len(d) < _MIN_PARTIDOS:
-        return None
-    n, sa, sd, sw, mu = len(d), 0.0, 0.0, 0.0, (base_l + base_v) / 2
-    for i, r in enumerate(d.to_dict("records")):
-        w = _PESO ** (n - 1 - i)
-        neu = r.get("Neutral")
-        neu = bool(neu) if neu is not None and not pd.isna(neu) else False
-        if neu:
-            rf = rc = mu
-        elif r["Condicion"] == "Local":
-            rf, rc = base_l, base_v
-        else:
-            rf, rc = base_v, base_l
-        sa += w * r["GF"] / rf
-        sd += w * r["GC"] / rc
-        sw += w
-    return (sa + _PRIOR) / (sw + _PRIOR), (sd + _PRIOR) / (sw + _PRIOR), n
-
-
 def _pmf(lam):
     p = [math.exp(-lam)]
     for i in range(1, _MAX_GOLES + 1):
@@ -213,17 +173,11 @@ def _matriz(ll, lv):
 
 
 def _pronostico_base(t, nom_l, nom_v):
-    """Goles esperados y probabilidades del partido; None si falta información de alguno de los dos equipos."""
-    if not nom_l or not nom_v:
+    """Goles esperados del partido (football_modelo); None si falta información de alguno de los dos equipos."""
+    g = fm.goles_esperados(t, nom_l, nom_v)
+    if not g:
         return None
-    b = _bases(t)
-    if not b:
-        return None
-    fl_, fv_ = _fuerza(t, nom_l, *b), _fuerza(t, nom_v, *b)
-    if not fl_ or not fv_:
-        return None
-    return {"base_l": b[0], "base_v": b[1], "att_l": fl_[0], "def_l": fl_[1], "att_v": fv_[0], "def_v": fv_[1],
-            "lam_l": b[0] * fl_[0] * fv_[1], "lam_v": b[1] * fv_[0] * fl_[1]}
+    return {"lam_l": g[0], "lam_v": g[1], "con_tiros": g[2]}
 
 
 def _completar(pr, loss_l=0.0, loss_v=0.0):
@@ -499,8 +453,11 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
+_VERSION_MODELO = 2     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+
+
 def _clave(t, p):
-    return (p["id"], p["fecha"], p["local"]["fd"], p["visita"]["fd"], p.get("linea_total"), str(p.get("cuotas")),
+    return (_VERSION_MODELO, p["id"], p["fecha"], p["local"]["fd"], p["visita"]["fd"], p.get("linea_total"), str(p.get("cuotas")),
             len(t), str(t.Date.max()), float(t.GF.sum()))
 
 
@@ -545,7 +502,8 @@ def _cuerpo(liga):
 
     try:
         with st.spinner("Revisando partidos pasados…"):
-            comprobado = _comprobar_cache(t, (st.session_state.get("f_liga"), len(t), str(t.Date.max()), float(t.GF.sum())))
+            comprobado = _comprobar_cache(t, (_VERSION_MODELO, st.session_state.get("f_liga"), len(t), str(t.Date.max()),
+                                              float(t.GF.sum())))
     except Exception:  # noqa: BLE001
         log.exception("no se pudo comprobar el acierto")
         comprobado = {}

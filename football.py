@@ -171,8 +171,27 @@ def _bajar_selecciones() -> pd.DataFrame:
 descargar_selecciones = st.cache_data(ttl=3600, show_spinner=False)(_bajar_selecciones)
 
 
+def _cuota_previa(df: pd.DataFrame, *cols) -> pd.Series:
+    """Primera columna de cuotas que exista (promedio del mercado antes del partido, si no Bet365/Pinnacle, si no las de cierre)."""
+    out = pd.Series(np.nan, index=df.index)
+    for c in cols:
+        if c in df.columns:
+            v = pd.to_numeric(df[c], errors="coerce")
+            out = out.fillna(v.where(v > 1))
+    return out
+
+
 def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
-    """Una fila por equipo y partido, con estadísticas y banderas para rachas y líneas."""
+    """Una fila por equipo y partido, con estadísticas y banderas para rachas y líneas.
+
+    Las columnas Cuota* son las cuotas del PARTIDO (local / empate / visita y más-menos de 2.5), iguales en las dos filas: con ellas
+    la prueba hacia atrás de «Próximos» se hace como en vivo, apoyada en las casas."""
+    cuotas = {"CuotaL": _cuota_previa(df, "AvgH", "B365H", "PSH", "AvgCH", "B365CH", "PSCH"),
+              "CuotaE": _cuota_previa(df, "AvgD", "B365D", "PSD", "AvgCD", "B365CD", "PSCD"),
+              "CuotaV": _cuota_previa(df, "AvgA", "B365A", "PSA", "AvgCA", "B365CA", "PSCA"),
+              "CuotaMas25": _cuota_previa(df, "Avg>2.5", "B365>2.5", "P>2.5", "AvgC>2.5", "B365C>2.5", "PC>2.5"),
+              "CuotaMenos25": _cuota_previa(df, "Avg<2.5", "B365<2.5", "P<2.5", "AvgC<2.5", "B365C<2.5", "PC<2.5")}
+
     def lado(local: bool) -> pd.DataFrame:
         p, q = ("H", "A") if local else ("A", "H")
         return pd.DataFrame({
@@ -184,7 +203,7 @@ def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
             "Tiros": df[f"{p}S"], "TirosRival": df[f"{q}S"], "TP": df[f"{p}ST"], "TPRival": df[f"{q}ST"],
             "Corners": df[f"{p}C"], "CornersRival": df[f"{q}C"], "Faltas": df[f"{p}F"],
             "Amarillas": df[f"{p}Y"], "Rojas": df[f"{p}R"],
-            "FaltasRival": df[f"{q}F"], "AmarillasRival": df[f"{q}Y"], "RojasRival": df[f"{q}R"]})
+            "FaltasRival": df[f"{q}F"], "AmarillasRival": df[f"{q}Y"], "RojasRival": df[f"{q}R"], **cuotas})
 
     t = pd.concat([lado(True), lado(False)], ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
