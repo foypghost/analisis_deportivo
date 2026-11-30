@@ -1918,16 +1918,6 @@ def render():
             _boton_historia(f"fe_{eq['id']}_{i}", eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx)
             st.markdown(_tarjeta(eq, serie, m, umbral, lado, mercado, hand=l, h2h=h2h, ctx=ctx, rival=rival), unsafe_allow_html=True)
 
-    if idb:
-        with st.spinner("Calculando líneas con racha..."):
-            n_rec = ventana if isinstance(ventana, int) else 10
-            temps4 = (actual, actual - 1, actual - 2, actual - 3)
-            ra = sa if not h2h else rec_a
-            rb = sb if not h2h else rec_b
-            ha = sa if h2h else _serie_equipo(ida, temps4, 25, rival_id=idb, sin_ot=sin_ot)
-            hb = sb if h2h else _serie_equipo(idb, temps4, 25, rival_id=ida, sin_ot=sin_ot)
-        if ra and rb:
-            _seccion_racha(eq_a, por_id[idb], ra, rb, ha, hb)
     st.caption("Back-to-back y estrellas ausentes se marcan en las barras (punto amarillo y rojo). Las estrellas son los 2 máximos anotadores de la ventana; "
                "si alguien llegó por traspaso a mitad de ventana, sus partidos previos cuentan como ausencia. \n\n"
                "La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "
