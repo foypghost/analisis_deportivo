@@ -78,26 +78,27 @@ for _k, _o in _ORDINALES.items():
     _CUARTOS[f"Ganador del {_o} cuarto"] = _ganar_periodo(f"gq{_k}", "cuarto")
     _CUARTOS[f"Hándicap del {_o} cuarto"] = Mercado(f"hq{_k}", "handicap", dato=f"gq{_k}", rango=15.0)
 
+_PORCENTAJES = {   # «% de equipos»: porcentaje de acierto del equipo en cada partido
+    "% de tiros de campo": _O("fgp"), "% de tiros de 3 pts": _O("tpp"),
+    "% de tiros libres": _O("ftp"), "% de tiros de 2 pts": _O("dosp"),
+}
+_CUARTOS.update(_PORCENTAJES)
+
 GRUPOS_MERCADO = {
     "🏀 Puntos": {
-        "Total de puntos (over/under)": _O("total"), "Puntos del equipo": _O("pf"), "Puntos recibidos": _O("pc"),
-        "Puntos en la pintura": _O("paint"), "Puntos de contraataque": _O("fast"),
-    },
-    "⏱️ Cuartos y tiempos": _CUARTOS,
-    "🎯 Tiros": {
-        "Triples": _O("tri"), "Tiros libres anotados": _O("ftm"), "Tiros libres intentados": _O("fta"),
-        "Tiros de 2 puntos anotados": _O("dos"),
-        "% de tiros de campo": _O("fgp"), "% de triples": _O("tpp"), "% de tiros libres": _O("ftp"),
+        "Total de puntos (over/under)": _O("total"), "Puntos anotados por equipo": _O("pf"), "Puntos recibidos": _O("pc"),
+        "Total de tiros de 3 pts anotados (ambos equipos)": _O("tri_t"), "Tiros de 3 pts anotados por equipo": _O("tri"),
+        "Equipo con más triples anotados": _anotar_mas("gtri", "triples"),
+        "Total de tiros libres anotados en el partido": _O("ftm_t"), "Total de tiros libres anotados por equipo": _O("ftm"),
         "Equipo con más tiros libres anotados": _anotar_mas("gft", "tiros libres"),
+        "Total de tiros de 2 pts anotados (ambos equipos)": _O("dos_t"), "Tiros de 2 pts anotados por equipo": _O("dos"),
         "Equipo con más tiros de 2 puntos anotados": _anotar_mas("g2", "tiros de 2 puntos"),
     },
+    "⏱️ Cuartos y tiempos": _CUARTOS,
     "📊 Estadísticas": {
         "Rebotes": _O("reb"), "Rebotes ofensivos": _O("oreb"), "Asistencias": _O("ast"), "Robos": _O("stl"),
         "Tapones": _O("blk"), "Pérdidas": _O("to"), "Faltas": _O("fal"),
-    },
-    "⚡ Ritmo y eficiencia": {
-        "Ritmo (posesiones por 48 min)": _O("ritmo"), "Rend. ofensivo (pts por 100 pos.)": _O("ortg"),
-        "Rend. defensivo (pts recibidos por 100 pos.)": _O("drtg"),
+        "Tiros libres intentados": _O("fta"), "Puntos en la pintura": _O("paint"), "Puntos de contraataque": _O("fast"),
     },
     "🆚 Resultado": {
         "Hándicap": Mercado("margen", "handicap", rango=40.0),
@@ -249,7 +250,9 @@ def _stats_de_caja(caja):
              "stl": e.get("stl"), "blk": e.get("blk"), "fta": e.get("fta"), "oreb": _oreb(e), "to": e.get("tov"), "fal": e.get("fal"),
              "paint": e.get("paint"), "fast": e.get("fb"),
              "fgp": _porcentaje(e.get("fgm"), e.get("fga")), "tpp": _porcentaje(e.get("tpm"), e.get("tpa")),
-             "ftp": _porcentaje(e.get("ftm"), e.get("fta"))}
+             "ftp": _porcentaje(e.get("ftm"), e.get("fta")),
+             "dosp": (_porcentaje(e["fgm"] - e["tpm"], e["fga"] - e["tpa"])
+                      if None not in (e.get("fgm"), e.get("tpm"), e.get("fga"), e.get("tpa")) else None)}
         for i, q in enumerate(cuartos.get(tid) or [], start=1):
             d[f"q{i}"] = q
         res[tid] = {k: _limpio(v) for k, v in d.items() if v is not None}
@@ -489,6 +492,12 @@ def _calcular_serie(team_id, temporadas, n, rival_id, sin_ot=False):
             g["g2"] = dos_a - dos_b
         if mio.get("ftm") is not None and riv.get("ftm") is not None:
             g["gft"] = mio["ftm"] - riv["ftm"]
+            g["ftm_t"] = mio["ftm"] + riv["ftm"]                  # total del partido, ambos equipos
+        if mio.get("tri") is not None and riv.get("tri") is not None:
+            g["gtri"] = mio["tri"] - riv["tri"]
+            g["tri_t"] = mio["tri"] + riv["tri"]
+        if dos_a is not None and dos_b is not None:
+            g["dos_t"] = dos_a + dos_b
         for clave, valor in riv.items():           # lo que hizo el rival en ese partido (r_…): sirve para saber qué permite cada equipo
             g[f"r_{clave}"] = valor
         if dos_b is not None:
@@ -779,7 +788,7 @@ def _html_sede(juegos, vals, cumple, signo):
 #   "comun":   dato del partido entero (total, ritmo): se mira cómo salen los partidos del rival
 def _campo_permitido(campo):
     """(campo que se lee en los partidos del rival, signo, tipo)."""
-    if campo in ("total", "ritmo") or campo[:2] in ("tq", "th"):
+    if campo in ("total", "ritmo", "tri_t", "ftm_t", "dos_t") or campo[:2] in ("tq", "th"):
         return campo, 1, "comun"
     if campo == "pf":
         return "pc", 1, "permite"
@@ -789,7 +798,7 @@ def _campo_permitido(campo):
         return "drtg", 1, "permite"
     if campo == "drtg":
         return "ortg", 1, "ataca"
-    if campo in ("margen", "gft", "g2") or campo[:2] in ("gq", "gh"):
+    if campo in ("margen", "gft", "g2", "gtri") or campo[:2] in ("gq", "gh"):
         return campo, -1, "permite"     # una diferencia a favor del equipo es una diferencia en contra del rival
     if campo[:2] == "pq":
         return f"r_q{campo[2:]}", 1, "permite"
@@ -1806,8 +1815,12 @@ def render():
     _fila_escudos("Equipo A", "fe_a", equipos, por_id)
     _fila_escudos("Equipo B (opcional, para comparar)", "fe_b", equipos, por_id, bloqueado=st.session_state["fe_a"], con_ninguno=True)
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
+    if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
+        st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
     grupo = st.radio("Tipo de mercado", list(GRUPOS_MERCADO), horizontal=True, key="fe_grupo_mercado", label_visibility="collapsed")
     opciones = sorted(GRUPOS_MERCADO[grupo], key=normalizar)   # orden alfabético (sin distinguir tildes ni mayúsculas)
+    if st.session_state.get(f"fe_mercado_{grupo}") not in opciones:       # mercado renombrado: vuelve al primero
+        st.session_state.pop(f"fe_mercado_{grupo}", None)
     mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}")
 
     ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb else [])
