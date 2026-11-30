@@ -77,7 +77,9 @@ MERCADOS_F = {
             "«En casa» y «De visita» muestran su récord según la sede. El número de cada barra es la diferencia de goles.")),
         "Empata (X)": _sino("empate", "EMPATE", "Sí", "Empató en", "Mide cuántas veces el partido terminó empatado."),
         "Pierde el equipo": _sino("pierde", "DERROTA", "Sí", "Perdió en", "Mide cuántas veces el equipo perdió."),
-        "Doble oportunidad: gana o empata (no pierde)": _sino("no_pierde", "NO PIERDE", "1X", "No perdió en", "Mide cuántas veces el equipo ganó o empató."),
+        "Doble oportunidad: gana o empata (no pierde)": _sino("no_pierde", "NO PIERDE", "Sí", "No perdió en", "Mide cuántas veces el equipo ganó o empató (en cualquier sede)."),
+        "Doble oportunidad local (1X): no pierde de local": _sino("dc_1x", "LOCAL O EMPATE", "1X", "No perdió de local en", "Mide cuántas veces el equipo ganó o empató jugando de local (solo cuentan sus partidos de local)."),
+        "Doble oportunidad visita (X2): no pierde de visita": _sino("dc_x2", "VISITA O EMPATE", "X2", "No perdió de visita en", "Mide cuántas veces el equipo ganó o empató jugando de visita (solo cuentan sus partidos de visita)."),
         "Doble oportunidad: gana o pierde (sin empate)": _sino("no_empata", "SIN EMPATE", "12", "No empató en", "Mide cuántas veces el partido tuvo ganador (sin empate)."),
         "Gana por 2 o más goles": _sino("gana_2", "GANA POR 2+", "Sí", "Ganó por 2 o más goles en", "Mide cuántas veces el equipo ganó con una diferencia de 2 goles o más."),
         "Gana por 1 gol exacto": _sino("gana_1", "GANA POR 1", "Sí", "Ganó por un solo gol en", "Mide cuántas veces el equipo ganó por exactamente 1 gol."),
@@ -380,6 +382,12 @@ def _derivados(r):
                   "par": sn((gf + gc) % 2 == 0), "empate": sn(gf == gc), "pierde": sn(gf < gc), "no_pierde": sn(gf >= gc),
                   "no_empata": sn(gf != gc), "gana_2": sn(gf - gc >= 2), "gana_1": sn(gf - gc == 1),
                   "pierde_2": sn(gc - gf >= 2), "hay_gol": sn(gf + gc > 0)})
+        nt = r.get("Neutral")
+        neutral = bool(nt) if nt is not None and not pd.isna(nt) else False   # NaN = no es cancha neutral
+        if not neutral and r.get("Condicion") == "Local":      # 1X: solo partidos de local (el resto no cuenta, no se rellena)
+            d["dc_1x"] = sn(gf >= gc)
+        elif not neutral and r.get("Condicion") == "Visita":   # X2: solo partidos de visita
+            d["dc_x2"] = sn(gf >= gc)
         gf1, gc1 = v("GF1T"), v("GC1T")
         if gf1 is not None and gc1 is not None:
             gf2, gc2 = gf - gf1, gc - gc1
