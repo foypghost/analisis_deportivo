@@ -13,6 +13,7 @@ Este archivo solo arma el menú y enruta a cada página:
   portada.py     portada personalizada (favoritos)         alertas.py    avisos de favoritos
   favoritos.py / favoritos_datos.py   favoritos globales y sus datos
   movimiento.py  animaciones, interacciones, sonidos y celebración de goles
+  rueda.py       clic con la ruedita en el menú: abre en pestaña nueva
 """
 import streamlit as st
 
@@ -34,6 +35,7 @@ import nba  # noqa: E402
 import nba_panel  # noqa: E402
 import portada  # noqa: E402
 import pulido  # noqa: E402
+import rueda  # noqa: E402
 import tennis_lineas  # noqa: E402
 from secciones import DESCRIPCIONES, DIAGNOSTICO, FUTBOL, INICIO, NBA, VIVO  # noqa: E402
 
@@ -94,6 +96,7 @@ SUBMENUS = {NBA: ("sl_nba", nba_panel.VISTAS_MENU), FUTBOL: ("sl_f", football.GR
 SALTOS = {"nba_ir_a_lineas": ("sl_nba", nba_panel.G_EQUIPOS, nba_panel.LINEAS),
           "f_ir_a_lineas": ("sl_f", football.G_EQUIPOS, football.LINEAS)}
 seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS)
+rueda.activar(SECCIONES, SUBMENUS)   # clic con la ruedita: abre la sección en una pestaña nueva
 st.sidebar.caption(SECCIONES[seccion])
 st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones
