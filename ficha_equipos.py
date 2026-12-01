@@ -18,6 +18,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+import buscador
 import estilos
 import historia_ig
 import nba
@@ -1302,23 +1303,6 @@ def _seccion_racha(eq_a, eq_b, ra, rb, ha, hb):
 
 
 # ---------------------------------------------------------------------------
-# Selector con escudos (botones pequeños)
-# ---------------------------------------------------------------------------
-
-
-def _css_escudos(equipos):
-    """CSS con el escudo de cada equipo como fondo de su botón (la clave del botón es fe_a_<id> / fe_b_<id>)."""
-    reglas = []
-    for e in equipos:
-        url = str(e.get("logo", ""))
-        if not url.startswith("https://") or any(c in url for c in "\"'()<> "):
-            continue
-        for lado in ("a", "b"):
-            reglas.append(f'.st-key-fe_{lado}_{e["id"]} button[data-testid^="stBaseButton"] {{ background-image: url("{url}") !important; }}')
-    return "<style>" + estilos.css("escudos") + "\n".join(reglas) + "</style>"
-
-
-# ---------------------------------------------------------------------------
 # Elegir equipos hablando (micrófono)
 # ---------------------------------------------------------------------------
 _HTML_VOZ = r'''<!doctype html>
@@ -1760,19 +1744,15 @@ def _elegir(clave, valor):
         st.session_state["fe_b"] = None
 
 
-def _fila_escudos(titulo, clave, equipos, por_id, bloqueado=None, con_ninguno=False):
-    """Una fila de escudos pequeños: al apretar uno queda elegido (el nombre aparece al pasar el mouse)."""
-    elegido = st.session_state.get(clave)
-    nombre = por_id[elegido]["nombre"] if elegido in por_id else "ninguno"
-    st.markdown(f"**{titulo}:** {_e(nombre)}")
-    with st.container(key=f"{clave}_barra"):
-        for e in equipos:
-            st.button(e["abbr"] or e["nombre"][:3], key=f'{clave}_{e["id"]}', help=e["nombre"], on_click=_elegir,
-                      args=(clave, e["id"]), type="primary" if e["id"] == elegido else "secondary",
-                      disabled=e["id"] == bloqueado)
-    if con_ninguno and elegido is not None:
-        st.button("✕ Quitar Equipo B", key=f"{clave}_ninguno", on_click=_elegir, args=(clave, None),
-                  help="Analizar solo el Equipo A")
+def _alias_busqueda(equipos):
+    """{id: otros nombres} para el buscador («cavs», «sixers»…), con la misma tabla que usa la voz."""
+    out = {}
+    for e in equipos:
+        n = _sin_acentos(e["nombre"])
+        for apodo, extras in _EXTRAS_VOZ.items():
+            if n.endswith(apodo):
+                out[e["id"]] = list(extras)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1884,10 +1864,14 @@ def render():
         st.session_state["fe_a"] = equipos[0]["id"]
     if st.session_state["fe_b"] not in por_id:
         st.session_state["fe_b"] = None
-    _barra_voz(equipos, por_id)   # 🎤 decir «local contra visita»; se aplica antes de dibujar las filas de escudos
-    st.markdown(_css_escudos(equipos), unsafe_allow_html=True)
-    _fila_escudos("Equipo A", "fe_a", equipos, por_id)
-    _fila_escudos("Equipo B (opcional, para comparar)", "fe_b", equipos, por_id, bloqueado=st.session_state["fe_a"], con_ninguno=True)
+    _barra_voz(equipos, por_id)   # 🎤 decir «local contra visita»; se aplica antes de dibujar los buscadores
+    alias = _alias_busqueda(equipos)
+    c_a, c_b = st.columns(2)
+    with c_a:
+        buscador.buscar_equipo("Equipo A", "fe_a", equipos, st.session_state["fe_a"], _elegir, alias=alias)
+    with c_b:
+        buscador.buscar_equipo("Equipo B (opcional, para comparar)", "fe_b", equipos, st.session_state["fe_b"], _elegir,
+                               bloqueado=st.session_state["fe_a"], opcional=True, alias=alias)
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
     if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
         st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
