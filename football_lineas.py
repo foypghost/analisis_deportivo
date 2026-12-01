@@ -1668,7 +1668,7 @@ def _buscadores_clasico(todos, actual):
 # ---------------------------------------------------------------------------
 # Selector de equipos con escudos: botón que abre un panel con buscador, filtro de liga y lista alfabética con escudo
 # ---------------------------------------------------------------------------
-_PK_MAX = 40   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
+_PK_MAX = 120   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
 
 _CSS_PICKER = """
 .pk-rot{font-size:.8rem;font-weight:600;color:#475569;margin:0 0 .25rem}
@@ -1704,35 +1704,26 @@ def _elegir_pk(clave_id, eid):
     st.session_state[clave_id] = eid
 
 
-def _panel_equipos(lado, clave_id, liga_base, candidatos, bloqueado, con_ninguno):
-    """Panel de un selector: un buscador y una lista alfabética con escudos.
-
-    Sin escribir se ve la liga del equipo local; al escribir se busca en todas las ligas y selecciones."""
+def _panel_equipos(lado, clave_id, candidatos, bloqueado, con_ninguno):
+    """Panel de un selector: un buscador y UNA lista alfabética con todos los equipos (sin separar por ligas)."""
     ss = st.session_state
-    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="Buscar equipo, liga o país…", label_visibility="collapsed")
+    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="Buscar equipo…", label_visibility="collapsed")
     busca = normalizar(q).split() if q else []
-    if busca:
-        filas = [e for e in candidatos if all(t in normalizar(f"{e['nombre']} {e.get('abbr') or ''} {e['_u']}") for t in busca)]
-    else:
-        filas = [e for e in candidatos if e["_u"] == liga_base]
-    filas.sort(key=lambda e: (normalizar(e["_u"]) if busca else "", normalizar(e["nombre"])))
+    filas = [e for e in candidatos if all(t in normalizar(f"{e['nombre']} {e.get('abbr') or ''} {e['_u']}") for t in busca)]
+    filas.sort(key=lambda e: normalizar(e["nombre"]))
     total = len(filas)
     filas = filas[:_PK_MAX]
     elegido = ss.get(clave_id)
     reglas = []
-    with st.container(height=320, border=False):
+    with st.container(height=340, border=False):
         if con_ninguno and elegido is not None:
             st.button("✕  Quitar equipo visitante", key=f"pkq_{lado}", on_click=_elegir_pk, args=(clave_id, None), use_container_width=True)
         if not filas:
             st.markdown('<div class="pk-vacio">No hay equipos con ese nombre.</div>', unsafe_allow_html=True)
-        liga_prev = None
         for e in filas:
-            if busca and e["_u"] != liga_prev:
-                liga_prev = e["_u"]
-                st.markdown(f'<div class="pk-liga">{e["_u"]}</div>', unsafe_allow_html=True)
             k = f"pkr_{lado}_{e['_i']}" + ("_sel" if e["id"] == elegido else "")
             st.button(e["nombre"], key=k, on_click=_elegir_pk, args=(clave_id, e["id"]), use_container_width=True,
-                      disabled=e["id"] == bloqueado)
+                      disabled=e["id"] == bloqueado, help=e["_u"])   # la liga solo se ve al pasar el mouse
             url = _url_escudo(e)
             if url:
                 reglas.append(f'.st-key-{k} button{{background-image:url("{url}") !important}}')
@@ -1761,7 +1752,6 @@ def _buscadores(todos, actual):
         ss["fe_b"] = None
     local, b = por_id[ss["fe_a"]], por_id.get(ss["fe_b"])
     st.markdown(f"<style>{_CSS_PICKER}</style>", unsafe_allow_html=True)
-    etq_liga = "Selecciones nacionales" if local["_nacional"] else local["_u"]
     estilo_trigger = []
     c1, c2 = st.columns(2)
     for col, lado, clave_id, titulo, eq, cands, bloq, ninguno in (
@@ -1771,10 +1761,9 @@ def _buscadores(todos, actual):
         with col:
             st.markdown(f'<div class="pk-rot">{titulo}</div>', unsafe_allow_html=True)
             with st.container(key=f"pkw_{lado}"):
-                # las selecciones comparten la etiqueta «Selecciones nacionales»; los clubes, el nombre de su liga
                 cands2 = [dict(e, _u=("Selecciones nacionales" if e["_nacional"] else e["_u"])) for e in cands]
                 with st.popover(eq["nombre"] if eq else "Sin equipo visitante", use_container_width=True):
-                    _panel_equipos(lado, clave_id, etq_liga, cands2, bloq if lado == "a" else None, ninguno)
+                    _panel_equipos(lado, clave_id, cands2, bloq if lado == "a" else None, ninguno)
             url = _url_escudo(eq)
             if url:
                 estilo_trigger.append(f'.st-key-pkw_{lado} [data-testid="stPopoverButton"]{{background-image:url("{url}") !important;'

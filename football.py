@@ -586,6 +586,23 @@ def _cargar_liga():
     return liga
 
 
+def _cargar_liga_unica():
+    """Para «Líneas»: sin selector de liga ni de temporadas. Se carga la liga principal con las temporadas por defecto; los equipos
+    de las demás ligas y selecciones los trae el catálogo del propio buscador."""
+    liga_n = next(iter(LIGAS))
+    st.session_state["f_liga"] = liga_n
+    liga, avisos = _liga_europa(liga_n, tuple(_temporadas_por_defecto()))
+    for a in avisos:
+        st.warning(a)
+    if liga is None:
+        _barra_datos()
+        st.error("No hay datos para mostrar.")
+        return None
+    st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
+    _barra_datos()
+    return liga
+
+
 def render():
     import diag
     import football_lineas  # aquí dentro para no crear una importación circular
@@ -611,7 +628,7 @@ def render():
         diag.marca("Buscador de jugadores")
         diag.panel()
         return
-    liga = _cargar_liga()
+    liga = _cargar_liga_unica() if nombre == LINEAS else _cargar_liga()   # en Líneas no se elige liga: están todos los equipos
     diag.marca("Cargar liga y temporadas (datos + Elo)")
     if liga is not None:
         VISTAS[grupo][nombre](liga)
