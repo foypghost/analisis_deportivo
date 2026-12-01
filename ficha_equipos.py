@@ -1652,7 +1652,7 @@ def _equipos_en_frase(texto, equipos):
 
 
 def _aplicar_voz(valor, equipos, por_id):
-    """Primer equipo que se dice = Equipo A (local); el segundo = Equipo B (visita)."""
+    """Primer equipo que se dice = local; el segundo = visita."""
     if not isinstance(valor, dict) or valor.get("id") is None or valor["id"] == st.session_state.get("fe_voz_id"):
         return
     st.session_state["fe_voz_id"] = valor["id"]   # cada frase se procesa una sola vez, aunque la pantalla se vuelva a dibujar
@@ -1744,6 +1744,14 @@ def _elegir(clave, valor):
         st.session_state["fe_b"] = None
 
 
+def _intercambiar():
+    """Callback del botón: el local (fe_a) pasa a visita (fe_b) y al revés."""
+    ss = st.session_state
+    if ss.get("fe_b") is not None:
+        ss["fe_a"], ss["fe_b"] = ss["fe_b"], ss["fe_a"]
+        ss.pop("fe_voz_msg", None)
+
+
 def _alias_busqueda(equipos):
     """{id: otros nombres} para el buscador («cavs», «sixers»…), con la misma tabla que usa la voz."""
     out = {}
@@ -1818,7 +1826,7 @@ def _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventan
     st.markdown(f"<style>{_CSS_MEJORAS}</style>", unsafe_allow_html=True)   # retoques visuales y bloques nuevos
     modo = m.tipo
     eq_a = por_id[ida]
-    # Solo el hándicap se invierte para el Equipo B; en los demás mercados la línea es la misma para los dos
+    # Solo el hándicap se invierte para la visita; en los demás mercados la línea es la misma para los dos
     linea_b = -linea if modo == "handicap" else linea
     cards = [(eq_a, sa, linea)] + ([(por_id[idb], sb, linea_b)] if idb else [])
     cols = st.columns(len(cards))
@@ -1843,7 +1851,7 @@ def _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventan
     st.caption("Back-to-back y estrellas ausentes se marcan en las barras (punto amarillo y rojo). Las estrellas son los 2 máximos anotadores de la ventana; "
                "si alguien llegó por traspaso a mitad de ventana, sus partidos previos cuentan como ausencia. \n\n"
                "La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "
-               "El hándicap del Equipo B es el opuesto al del A. Verde más intenso = superó la línea por más margen.")
+               "El hándicap de la visita es el opuesto al del local. Verde más intenso = superó la línea por más margen.")
 
 
 def render():
@@ -1868,10 +1876,14 @@ def render():
     alias = _alias_busqueda(equipos)
     c_a, c_b = st.columns(2)
     with c_a:
-        buscador.buscar_equipo("Equipo A", "fe_a", equipos, st.session_state["fe_a"], _elegir, alias=alias)
+        buscador.buscar_equipo("🏠 Local", "fe_a", equipos, st.session_state["fe_a"], _elegir, alias=alias)
     with c_b:
-        buscador.buscar_equipo("Equipo B (opcional, para comparar)", "fe_b", equipos, st.session_state["fe_b"], _elegir,
+        buscador.buscar_equipo("✈️ Visita (opcional, para comparar)", "fe_b", equipos, st.session_state["fe_b"], _elegir,
                                bloqueado=st.session_state["fe_a"], opcional=True, alias=alias)
+    _, c_cambio, _ = st.columns([2, 3, 2])
+    c_cambio.button("⇄ Intercambiar local y visita", key="fe_intercambiar", on_click=_intercambiar,
+                    disabled=st.session_state["fe_b"] is None, use_container_width=True,
+                    help="El local pasa a ser visita y la visita pasa a ser local. Primero elige los dos equipos.")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
     if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
         st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
@@ -1905,7 +1917,7 @@ def render():
         if h2h:
             st.info("Estos equipos no se han enfrentado en las últimas 4 temporadas.")
         else:
-            st.warning("No hay partidos terminados para el Equipo A en estas temporadas.")
+            st.warning("No hay partidos terminados para el equipo local en estas temporadas.")
         return
 
     if h2h:
