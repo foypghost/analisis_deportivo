@@ -1646,7 +1646,7 @@ def _elegir_equipo(clave_id, widget):
     ss[clave_id] = ss.get("ff_mapa", {}).get(ss.get(widget))   # None = «sin visitante»
 
 
-def _buscadores(todos, actual):
+def _buscadores_clasico(todos, actual):
     """Dos buscadores («Equipo local» y «Equipo visitante») con todos los clubes y selecciones. Devuelve por_id."""
     ss = st.session_state
     por_id = {e["id"]: e for e in todos}
@@ -1671,6 +1671,130 @@ def _buscadores(todos, actual):
                  help="Escribe el nombre para buscar entre todos los clubes de las ligas y las selecciones nacionales.")
     c2.selectbox("Equipo visitante (opcional, para comparar)", opciones_b, key="ff_visita", on_change=_elegir_equipo,
                  args=("fe_b", "ff_visita"), help="Si el local es un club, aquí salen los demás clubes; si es una selección, las demás selecciones.")
+    return por_id
+
+
+# ---------------------------------------------------------------------------
+# Selector de equipos con escudos: botón que abre un panel con buscador, filtro de liga y lista alfabética con escudo
+# ---------------------------------------------------------------------------
+_PK_MAX = 40   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
+
+_CSS_PICKER = """
+.pk-rot{font-size:.82rem;font-weight:700;color:#1f2a37;margin:0 0 .3rem}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:54px;border-radius:14px !important;border:1px solid #d5dfd9 !important;
+  background-color:#fff !important;background-repeat:no-repeat !important;background-position:14px center !important;background-size:30px 30px !important;
+  padding:6px 40px 6px 56px !important;justify-content:flex-start !important;font-weight:700;font-size:1rem;
+  box-shadow:0 6px 18px -12px rgba(15,60,35,.35);transition:border-color .15s,box-shadow .15s}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#16a34a !important;box-shadow:0 8px 22px -12px rgba(22,163,74,.55)}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"] > div{justify-content:flex-start !important}
+[class*="st-key-pkr_"] button{display:flex !important;justify-content:flex-start !important;text-align:left !important;min-height:46px;
+  width:100%;margin:0 0 4px;padding:6px 12px 6px 54px !important;border-radius:12px !important;border:1px solid #e3ebe6 !important;
+  background-color:#fff !important;background-repeat:no-repeat !important;background-position:12px center !important;
+  background-size:28px 28px !important;font-weight:600;transition:background-color .12s,border-color .12s}
+[class*="st-key-pkr_"] button > div{justify-content:flex-start !important}
+[class*="st-key-pkr_"] button:hover{background-color:#f0faf4 !important;border-color:#86d3a3 !important}
+[class*="st-key-pkr_"] button:disabled{opacity:.45}
+[class*="st-key-pkr_"][class*="_sel"] button{border-color:#16a34a !important;background-color:#ecfaf1 !important}
+.pk-liga{margin:10px 2px 6px;font-size:.68rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#5c7a68}
+.pk-vacio{padding:18px 8px;text-align:center;color:#6b7f73;font-size:.9rem}
+"""
+
+
+def _url_escudo(e):
+    """URL del escudo apta para meterla en CSS; None si no es segura."""
+    url = str((e or {}).get("logo", ""))
+    ok = url.startswith("https://") or url.startswith("data:image/svg+xml;base64,")
+    return url if ok and not any(c in url for c in "\"'()<> ") else None
+
+
+def _elegir_pk(clave_id, eid):
+    """Callback de una fila: el equipo elegido pasa a ser el local (fe_a) o el visitante (fe_b; None = sin visitante)."""
+    st.session_state[clave_id] = eid
+
+
+def _panel_equipos(lado, clave_id, todos, actual, nombres_liga, candidatos, bloqueado, con_ninguno):
+    """Contenido del panel de un selector: buscador + filtro de liga + lista alfabética con escudos."""
+    ss = st.session_state
+    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="🔍 Buscar equipo, liga o país…", label_visibility="collapsed")
+    opciones_liga = ["Todas las ligas"] + nombres_liga
+    if ss.get(f"pk_lg_{lado}") not in opciones_liga:
+        ss[f"pk_lg_{lado}"] = actual if actual in opciones_liga else opciones_liga[0]
+    liga_sel = st.selectbox("Liga", opciones_liga, key=f"pk_lg_{lado}", label_visibility="collapsed")
+    busca = normalizar(q).split() if q else []
+    if busca:   # buscando: se mira en todas las ligas, sin importar el filtro
+        filas = [e for e in candidatos if all(t in normalizar(f"{e['nombre']} {e.get('abbr') or ''} {e['_u']}") for t in busca)]
+    else:
+        filas = [e for e in candidatos if liga_sel == "Todas las ligas" or e["_u"] == liga_sel]
+    filas.sort(key=lambda e: (normalizar(e["_u"]) if liga_sel == "Todas las ligas" or busca else "", normalizar(e["nombre"])))
+    total = len(filas)
+    filas = filas[:_PK_MAX]
+    elegido = ss.get(clave_id)
+    reglas = []
+    with st.container(height=360, border=False):
+        if con_ninguno and elegido is not None:
+            st.button("✕ Quitar equipo visitante", key=f"pkq_{lado}", on_click=_elegir_pk, args=(clave_id, None), use_container_width=True)
+        if not filas:
+            st.markdown('<div class="pk-vacio">No hay equipos con ese nombre.</div>', unsafe_allow_html=True)
+        liga_prev = None
+        for e in filas:
+            if (liga_sel == "Todas las ligas" or busca) and e["_u"] != liga_prev:
+                liga_prev = e["_u"]
+                st.markdown(f'<div class="pk-liga">{"Selecciones nacionales" if e["_nacional"] else e["_u"]}</div>', unsafe_allow_html=True)
+            k = f"pkr_{lado}_{e['_i']}" + ("_sel" if e["id"] == elegido else "")
+            st.button(e["nombre"], key=k, on_click=_elegir_pk, args=(clave_id, e["id"]), use_container_width=True,
+                      disabled=e["id"] == bloqueado)
+            url = _url_escudo(e)
+            if url:
+                reglas.append(f'.st-key-{k} button{{background-image:url("{url}") !important}}')
+        if total > len(filas):
+            st.caption(f"Se muestran {len(filas)} de {total} equipos. Escribe en el buscador para encontrar otros.")
+    if reglas:
+        st.markdown("<style>" + "".join(reglas) + "</style>", unsafe_allow_html=True)
+
+
+def _buscadores(todos, actual):
+    """Dos selectores («Equipo local» y «Equipo visitante») con escudos, buscador y orden alfabético. Devuelve por_id."""
+    if not hasattr(st, "popover"):   # Streamlit antiguo: se usan los desplegables de siempre
+        return _buscadores_clasico(todos, actual)
+    ss = st.session_state
+    for i, e in enumerate(todos):
+        e["_i"] = i                  # índice estable para las claves de los botones (los id pueden traer caracteres raros)
+    por_id = {e["id"]: e for e in todos}
+    primero = next((e["id"] for e in todos if e["_u"] == actual), todos[0]["id"])
+    ss.setdefault("fe_a", primero)
+    ss.setdefault("fe_b", None)
+    if ss["fe_a"] not in por_id:
+        ss["fe_a"] = primero
+    local = por_id[ss["fe_a"]]
+    b = por_id.get(ss["fe_b"])
+    if b is None or b["id"] == local["id"] or b["_nacional"] != local["_nacional"]:   # no se mezclan clubes con selecciones
+        ss["fe_b"] = None
+    local, b = por_id[ss["fe_a"]], por_id.get(ss["fe_b"])
+    nombres_liga = sorted({e["_u"] for e in todos if not e["_nacional"]}, key=normalizar) + \
+        (["Selecciones nacionales"] if any(e["_nacional"] for e in todos) else [])
+    st.markdown(f"<style>{_CSS_PICKER}</style>", unsafe_allow_html=True)
+    estilo_trigger = []
+    c1, c2 = st.columns(2)
+    for col, lado, clave_id, titulo, eq, cands, bloq, ninguno in (
+            (c1, "a", "fe_a", "Equipo local", local, todos, ss["fe_b"], False),
+            (c2, "b", "fe_b", "Equipo visitante (opcional, para comparar)", b,
+             [e for e in todos if e["_nacional"] == local["_nacional"] and e["id"] != local["id"]], None, True)):
+        with col:
+            st.markdown(f'<div class="pk-rot">{titulo}</div>', unsafe_allow_html=True)
+            with st.container(key=f"pkw_{lado}"):
+                etiqueta = eq["nombre"] if eq else "— Sin equipo visitante —"
+                sub = ("Selección nacional" if eq["_nacional"] else eq["_u"]) if eq else ""
+                with st.popover(f"{etiqueta}" + (f"  ·  {sub}" if sub else ""), use_container_width=True):
+                    ligas_cand = [n for n in nombres_liga if n == "Selecciones nacionales" or any(e["_u"] == n for e in cands)]
+                    # el filtro de liga trabaja con la etiqueta; todas las selecciones comparten «Selecciones nacionales»
+                    cands2 = [dict(e, _u=("Selecciones nacionales" if e["_nacional"] else e["_u"])) for e in cands]
+                    _panel_equipos(lado, clave_id, todos, "Selecciones nacionales" if local["_nacional"] and lado == "a" else actual,
+                                   ligas_cand, cands2, bloq if lado == "a" else None, ninguno)
+            url = _url_escudo(eq)
+            if url:
+                estilo_trigger.append(f'.st-key-pkw_{lado} [data-testid="stPopoverButton"]{{background-image:url("{url}") !important}}')
+    if estilo_trigger:
+        st.markdown("<style>" + "".join(estilo_trigger) + "</style>", unsafe_allow_html=True)
     return por_id
 
 
