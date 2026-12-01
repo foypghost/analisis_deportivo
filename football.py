@@ -423,13 +423,7 @@ def _actualizar():
 def _barra_datos():
     """Misma barra que la NBA: cuándo se cargaron los datos + botón para actualizarlos."""
     ts = st.session_state.get(_CLAVE_TS)
-    c1, c2 = st.columns([5, 2], vertical_alignment="center")
-    if ts is None:
-        c1.caption("🕒 Datos de la liga: aún sin cargar.")
-    else:
-        mins = int((pd.Timestamp.now(tz=ZONA) - ts).total_seconds() // 60)
-        hace = "hace menos de 1 min" if mins < 1 else f"hace {mins} min"
-        c1.caption(f"🕒 Datos al: {ts:%d/%m/%Y %H:%M} ({hace})")
+    _, c2 = st.columns([5, 2], vertical_alignment="center")   # solo el botón: sin el texto «Datos al…»
     c2.button("🔄 Actualizar datos", on_click=_actualizar, use_container_width=True, key="f_actualizar",
               help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
 
@@ -469,8 +463,7 @@ def _cargar_selecciones(columna):
     rat, hist = _memo(("sel_elo",), 3600, lambda: (_elo(completo, 30.0, 100.0, 0.0), True))   # sin ventaja de local en cancha neutral ni regresión por año
     st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
     _barra_datos()
-    st.caption(f"Selecciones nacionales · {len(df):,} partidos · último: {df.Date.max():%d/%m/%Y} · {(df.FTHG + df.FTAG).mean():.2f} goles por partido "
-               "· solo resultados: no trae tiros, córners ni tarjetas.")
+    st.caption("Selecciones nacionales: solo resultados (no trae tiros, córners ni tarjetas).")
     return _memo(("sel", tuple(temps), tipo), 3600, lambda: (Liga(df, partidos_por_equipo(df), rat, hist, "INT"), True))
 
 
@@ -590,8 +583,6 @@ def _cargar_liga():
     df = liga.df
     st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
     _barra_datos()
-    st.caption(f"{liga_n} · {len(df):,} partidos · {df.Temporada.nunique()} temporadas · último: {df.Date.max():%d/%m/%Y} "
-               f"· {(df.FTHG + df.FTAG).mean():.2f} goles por partido")
     return liga
 
 

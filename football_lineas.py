@@ -960,15 +960,6 @@ _FONDO_CSS = """<style>
 @keyframes fjRueda{from{transform:translateX(-8vw)}to{transform:translateX(108vw)}}
 @keyframes fjGira{from{transform:rotate(0)}to{transform:rotate(1440deg)}}
 @media (prefers-reduced-motion:reduce){.fj-pelota,.fj-pelota i{animation:none !important}}
-/* ---- botones y controles sólidos (sin transparencia) ---- */
-[data-testid="stRadio"] div[role="radiogroup"]{background:#fff !important;border:1px solid #cfe3d3 !important;box-shadow:0 2px 8px rgba(16,40,28,.08)}
-[data-testid="stRadio"] label{background:#fff}
-[data-testid="stRadio"] label:has(input:checked){background:linear-gradient(135deg,#16a34a,#166534) !important;color:#fff !important}
-[data-testid="stRadio"] label:has(input:checked) *{color:#fff !important}
-.stButton>button,[data-testid="stBaseButton-secondary"]{background:#fff !important;border:1px solid #cfe3d3 !important}
-.stButton>button:hover{border-color:#16a34a !important;color:#166534 !important}
-[data-baseweb="select"]>div,[data-baseweb="input"],[data-testid="stNumberInput"] [data-baseweb="input"]>div,[data-baseweb="base-input"]{background:#fff !important}
-[data-testid="stExpander"] details{background:#fff !important}
 /* ---- tarjeta del jugador con su cara ---- */
 .fj-card{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #cfe3d3;border-radius:20px;padding:16px 20px;
   box-shadow:0 10px 28px -14px rgba(16,40,28,.45);animation:faUp .5s cubic-bezier(.2,.7,.2,1) backwards;margin:6px 0 14px}
