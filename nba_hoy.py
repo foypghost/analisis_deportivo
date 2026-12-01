@@ -782,6 +782,28 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .mj-lg img{position:absolute;left:0;top:0;width:18px !important;height:18px !important;min-width:0 !important;max-width:18px !important;max-height:18px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
 .pr-t em .mj-f{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(245,158,11,.12)}
 .pr-t em .mj-c .mj-f:last-child{border-bottom:0}
+.pr-t em .mj-d{display:block;border-bottom:1px solid rgba(245,158,11,.12)}
+.pr-t em .mj-c .mj-d:last-child{border-bottom:0}
+.pr-t em .mj-d>.mj-f{border-bottom:0}
+.pr-t em .mj-d>summary{display:block;list-style:none;cursor:pointer;border-radius:8px}
+.pr-t em .mj-d>summary::-webkit-details-marker{display:none}
+.pr-t em .mj-d>summary:hover{background:rgba(245,158,11,.08)}
+.pr-t em .mj-cv{margin-left:4px;font-size:.7rem;color:#d97706;transition:transform .15s;display:inline-block}
+.pr-t em .mj-d[open] .mj-cv{transform:rotate(180deg)}
+.pr-t em .mj-hint{display:block;text-align:center;font-size:.62rem;opacity:.65;padding:0 0 4px}
+.pr-t em .mj-dd{display:block;margin:2px 0 8px 34px;padding:8px 10px;border-radius:10px;background:#fff;border:1px solid #fde68a;max-height:260px;overflow:auto;text-align:left;word-spacing:0;letter-spacing:0}
+.pr-t em .mj-gt{display:block;font-size:.66rem;font-weight:800;margin:4px 0 2px}
+.pr-t em .mj-gt.ok{color:#15803d}
+.pr-t em .mj-gt.no{color:#b91c1c}
+.pr-t em .mj-rw{display:flex;align-items:center;gap:6px;font-size:.68rem;padding:2px 4px;border-radius:6px;line-height:1.3}
+.pr-t em .mj-rw.hoy{background:#fef3c7;font-weight:700}
+.pr-t em .mj-hesc{position:relative;display:block;flex:none;width:16px;height:16px;overflow:hidden}
+.pr-t em .mj-hesc img{position:absolute;left:0;top:0;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.pr-t em .mj-rv{font-weight:700}
+.pr-t em .mj-rf{opacity:.65}
+.pr-t em .mj-rr{margin-left:auto;font-weight:700}
+.pr-t em .mj-rr.ok{color:#15803d}
+.pr-t em .mj-rr.no{color:#b91c1c}
 .pr-t em .mj-fc{position:relative;display:block;flex:none;width:26px;height:26px;overflow:hidden;border-radius:50%;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px #e2e8f0;font-size:.52rem;font-weight:800;color:#64748b;line-height:26px;text-align:center}
 .pr-t em .mj-fc img{position:absolute;left:0;top:1px;width:26px !important;height:26px !important;min-width:0 !important;max-width:none !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:cover;object-position:top center}
 .pr-t em .mj-t{flex:1;min-width:0;display:block}
@@ -1038,7 +1060,8 @@ def _jugadores_ventana(serie, team_id, cajas=None):
             a["min"] += x.get("MIN") or 0
             a["pj"] += 1
             # PTS/REB/AST/3PM de ese partido; ev = número de partido (para saber cuándo faltó un compañero), mg = diferencia final
-            a["juegos"].append({**{s: _valor(x, s) for s in _CLAVES}, "ev": idx, "mg": mg, "loc": g.get("sede") == "home"})
+            a["juegos"].append({**{s: _valor(x, s) for s in _CLAVES}, "ev": idx, "mg": mg, "loc": g.get("sede") == "home",
+                                  "evt": str(g.get("evento"))})
     return {k: {"nombre": a["nombre"], "ppg": a["pts"] / a["pj"], "mpg": a["min"] / a["pj"], "pres": a["pj"] / validas,
                 "juegos": a["juegos"], "n": validas}
             for k, a in acum.items() if validas and a["pj"]}
@@ -1674,6 +1697,7 @@ def _picks_equipo(jug, bajas, fr=None, p_pal=0.0, es_local=True, f_ritmo=1.0, f_
                          "etq": etq, "tend": tend, "ladj": ladj, "asist": asist, "p_mod": conf_mod, "p_emp": conf_emp,
                          "ana": {"n": n_v, "raw_hits": sum(g[s] > linea for g in reg), "ult5": [g[s] for g in reg[-5:]],
                                  "vals": [g[s] for g in reg],      # todos sus partidos de la ventana, del más antiguo al más reciente
+                                 "evts": [g.get("evt") for g in reg],   # id del partido de cada valor (para saber el rival)
 
                                  "min10": min(g[s] for g in reg[-10:]), "med": statistics.median(vals), "mu": prom, "sd": sd,
                                  "mpg": d["mpg"], "cv_min": cv_min, "titular": titular, "p_juega": p_juega, "p_pal": p_pal,
@@ -1861,6 +1885,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "hist_l": hist_l, "hist_v": hist_v, "aj_tot": aj_tot, "motivos_tot": motivos_tot, "res_tot": res_tot,
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
             "h2h_hist": h2h_hist, "h2h_jug": h2h_jug,
+            "ev_l": _mapa_eventos(fe, comp_l), "ev_v": _mapa_eventos(fe, comp_v),
             "prof": _prof_seguro(sl, sv, caj_l, caj_v, bajas_l, bajas_v, local_id, visita_id, _posiciones_liga())}
 
 
@@ -2115,7 +2140,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     """Igual que antes, pero guardado 10 min por partido: antes las simulaciones se rehacían en cada recarga de la página."""
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
-                 str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4))
+                 str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4), "v2-evt")
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -4104,6 +4129,64 @@ def _ctx_corto(t, d=0.0):
     return t.lstrip("▲▼↩🔥 ").strip().capitalize()
 
 
+def _mapa_eventos(fe, completos) -> dict:
+    """{id de partido: fecha ISO, rival (sigla e id) y sede} de los partidos ya jugados de un equipo."""
+    out = {}
+    for g in completos or []:
+        if not g.get("evento"):
+            continue
+        try:
+            f = fe._fecha_et(g["fecha"])
+            f = f.isoformat() if f else None
+        except Exception:  # noqa: BLE001
+            f = None
+        out[str(g["evento"])] = {"fecha": f, "rival": g.get("rival") or "",
+                                 "rival_id": str(g.get("rival_id") or ""), "sede": g.get("sede")}
+    return out
+
+
+_MESES_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def _desplegable_mj(c, info, logos, rival_hoy) -> str:
+    """Mini menú de un pick: partidos de la ventana en que se cumplió la línea y en cuáles no, con el rival de cada uno."""
+    ana = c.get("ana") or {}
+    vals, evts = ana.get("vals") or [], ana.get("evts") or []
+    if not vals or len(vals) != len(evts) or not info:
+        return ""
+    filas = {True: "", False: ""}
+    cuenta = {True: 0, False: 0}
+    for v, ev in reversed(list(zip(vals, evts))):          # del más reciente al más antiguo
+        d = info.get(str(ev))
+        if v is None or not d:
+            continue
+        ok = v > c["linea"]
+        cuenta[ok] += 1
+        logo = str(logos.get(d["rival_id"], ""))
+        esc = (f'<span class="mj-hesc"><img src="{_e(logo)}" alt=""></span>'
+               if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else '<span class="mj-hesc"></span>')
+        try:
+            dt = date.fromisoformat(d["fecha"]) if d.get("fecha") else None
+        except Exception:  # noqa: BLE001
+            dt = None
+        fecha = f"{dt.day} {_MESES_ES[dt.month - 1]}" if dt else ""
+        hoy = " hoy" if rival_hoy and d["rival_id"] == str(rival_hoy) else ""
+        sede = "@" if d.get("sede") == "away" else "vs"
+        val = f"{v:g}" if isinstance(v, (int, float)) else str(v)
+        filas[ok] += (f'<span class="mj-rw{hoy}">{esc}<span class="mj-rv">{sede} {_e(d["rival"])}</span>'
+                      f'<span class="mj-rf">{fecha}</span><span class="mj-rr {"ok" if ok else "no"}">{val}</span></span>')
+    n = cuenta[True] + cuenta[False]
+    if not n:
+        return ""
+    etq = f'{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}'
+    out = f'<span class="mj-dd"><span class="mj-gt" style="color:#0f172a">{_e(etq)} · últimos {n} partidos</span>'
+    if cuenta[True]:
+        out += f'<span class="mj-gt ok">✅ Se dio · {cuenta[True]} de {n}</span>{filas[True]}'
+    if cuenta[False]:
+        out += f'<span class="mj-gt no">❌ No se dio · {cuenta[False]} de {n}</span>{filas[False]}'
+    return out + '</span>'
+
+
 def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
@@ -4153,12 +4236,21 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
 
     filas = ""
     for c, esc, foto in buenos:
-        corto, completo = detalle(c, lado_de.get(id(c)))
-        filas += (
+        lado = lado_de.get(id(c))
+        corto, completo = detalle(c, lado)
+        try:
+            dd = _desplegable_mj(c, (pr or {}).get("ev_l" if lado == "l" else "ev_v"), logos,
+                                 equipos[1][1] if lado == "l" else equipos[0][1])
+        except Exception:  # noqa: BLE001 — el menú es un extra: si falla, la fila sigue igual
+            dd = ""
+        fila = (
             f'<span class="mj-f" title="{_e(completo)}">{_cara_mj(c["nombre"], foto)}'
             f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}</span>{corto}</span>'
+            f'<span class="mj-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}{"<span class=mj-cv>▾</span>" if dd else ""}</span>{corto}</span>'
             f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
+        filas += f'<details class="mj-d"><summary>{fila}</summary>{dd}</details>' if dd else fila
+    if filas and 'class="mj-d"' in filas:
+        filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
         filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
