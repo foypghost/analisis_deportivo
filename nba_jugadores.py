@@ -1092,7 +1092,10 @@ def _boton_historia_comparacion(key, nombres, series, clave, ids, equipos, mas_e
         return
     try:
         import comparacion_ig as ci
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        falta = getattr(e, "name", None) or type(e).__name__
+        st.caption(f"📸 Historia no disponible: no se pudo cargar «{falta}». Copia comparacion_ig.py e historia_ig.py "
+                   "junto a la app y reinicia.")
         return
     total = max(len(s) for s in series)
     ganadas = _victorias(series, clave, mas_es_mejor)

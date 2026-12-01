@@ -3,8 +3,7 @@
 La usa nba_jugadores.py: junto a «Abrir tabla en grande» y dentro de esa ventana aparece el botón «📸 Historia».
 Muestra los mismos números que las tarjetas (PROMEDIO · MEJOR · GANA) y las filas de la tabla, de 2 a 4 jugadores.
 
-Reutiliza el lienzo, la paleta, las fuentes y el logo de historia_ig.py y la foto de cara_a_cara_ig.py: los tres
-archivos deben estar en la misma carpeta.
+Reutiliza el lienzo, la paleta, las fuentes y el logo de historia_ig.py, que debe estar en la misma carpeta.
 """
 from __future__ import annotations
 
@@ -12,9 +11,8 @@ import io
 from dataclasses import dataclass, field
 
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
-import cara_a_cara_ig as cc
 import historia_ig as hi
 
 W, H = hi.W, hi.H
@@ -48,6 +46,35 @@ class Comparacion:
     filtro: str = ""                 # «vs TOR · Jugando juntos»…
 
 
+def _fmt(v):
+    if v is None:
+        return "–"
+    v = round(float(v), 1)
+    return str(int(v)) if v.is_integer() else f"{v:.1f}"
+
+
+def _foto(L, im, cx, y, ancho, alto):
+    """Foto del jugador (o silueta si no hay) centrada en cx, pegada al borde inferior de su caja y con el pie fundido."""
+    if im is None:
+        im = Image.new("RGBA", (L.r(ancho), L.r(alto)), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        c = (255, 255, 255, 70)
+        d.ellipse([L.r(ancho / 2 - 75), L.r(alto * .10), L.r(ancho / 2 + 75), L.r(alto * .10 + 150)], fill=c)
+        d.ellipse([L.r(ancho / 2 - 150), L.r(alto * .10 + 175), L.r(ancho / 2 + 150), L.r(alto * .10 + 175 + 330)], fill=c)
+        w, h = ancho, alto
+    else:
+        esc = min(ancho / im.width, alto / im.height)
+        w, h = im.width * esc, im.height * esc
+        im = im.resize((max(L.r(w), 1), max(L.r(h), 1)), Image.LANCZOS)
+    ph = im.height
+    col = Image.new("L", (1, ph))
+    for yy in range(ph):                     # opaca hasta el 55 % y se desvanece hasta el borde inferior
+        t = yy / max(ph - 1, 1)
+        col.putpixel((0, yy), 255 if t < .55 else int(255 * max(0.0, 1 - (t - .55) / .45)))
+    im.putalpha(ImageChops.multiply(im.getchannel("A"), col.resize(im.size)))
+    L.pegar(im, cx - w / 2, y + (alto - h))
+
+
 def _rgb(hexa):
     hexa = hexa.lstrip("#")
     return tuple(int(hexa[i:i + 2], 16) for i in (0, 2, 4))
@@ -60,7 +87,7 @@ def _v(v, sufijo):
 
 def _p(v, sufijo):
     """Promedio con un decimal (sin .0)."""
-    return "–" if v is None else f"{cc._fmt(v)}{sufijo}"
+    return "–" if v is None else f"{_fmt(v)}{sufijo}"
 
 
 def generar(c: Comparacion) -> bytes:
@@ -95,7 +122,7 @@ def generar(c: Comparacion) -> bytes:
     ancho_f = min(440.0, ancho_col - 24)
     alto_f = 280 if n == 2 else 200
     for cx, j in zip(centros, js):
-        cc._foto(L, hi._abrir(j.foto) if j.foto else None, cx, y, ancho_f, alto_f)
+        _foto(L, hi._abrir(j.foto) if j.foto else None, cx, y, ancho_f, alto_f)
     if n == 2:
         cy_vs = y + alto_f * .55
         L.d.ellipse([L.r(540 - 46), L.r(cy_vs - 46 + 4), L.r(540 + 46), L.r(cy_vs + 46 + 4)], fill=(2, 6, 23, 90))
