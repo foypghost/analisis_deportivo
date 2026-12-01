@@ -654,52 +654,33 @@ EXTRA_COMPETICIONES = {
 
 _CSS_CARTELERA = """
 /* ---- encabezado de la pantalla ---- */
-.px-head{display:flex;align-items:center;gap:12px;margin:2px 0 10px}
-.px-head-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;font-size:1.25rem;flex:none;
+.cr-head{display:flex;align-items:center;gap:12px;margin:2px 0 10px}
+.cr-head-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;font-size:1.25rem;flex:none;
   background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe;box-shadow:0 8px 18px -12px rgba(79,70,229,.6)}
-.px-head h2{margin:0;padding:0;font-size:1.45rem;line-height:1.15;font-weight:800;letter-spacing:-.015em;color:#0f172a}
-.px-head p{margin:2px 0 0;font-size:.82rem;color:#64748b;font-weight:500}
-.px-fecha{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:6px 0 12px;font-size:.84rem;color:#475569;font-weight:600}
-.px-fecha b{color:#0f172a;font-weight:800}
-.px-fecha i{width:4px;height:4px;border-radius:50%;background:#cbd5e1;display:inline-block}
+.cr-head h2{margin:0;padding:0;font-size:1.45rem;line-height:1.15;font-weight:800;letter-spacing:-.015em;color:#0f172a}
+.cr-head p{margin:2px 0 0;font-size:.82rem;color:#64748b;font-weight:500}
+.cr-fecha{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:6px 0 12px;font-size:.84rem;color:#475569;font-weight:600}
+.cr-fecha b{color:#0f172a;font-weight:800}
+.cr-fecha i{width:4px;height:4px;border-radius:50%;background:#cbd5e1;display:inline-block}
 /* ---- resumen «de un vistazo» ---- */
-.px-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:2px 0 18px}
-.px-dato{display:flex;align-items:center;gap:12px;min-width:0;background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 14px;
+.cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:2px 0 18px}
+.cr-dato{display:flex;align-items:center;gap:12px;min-width:0;background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 14px;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5);transition:transform .18s,box-shadow .18s,border-color .18s}
-.px-dato:hover{transform:translateY(-1px);border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
-.px-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;font-size:1.1rem;background:#eef2ff;border:1px solid #e0e7ff}
-.px-dato>div:last-child{min-width:0}
-.px-dato small{display:block;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
-.px-dato b{display:block;margin-top:2px;font-size:1.08rem;font-weight:800;color:#0f172a;line-height:1.2;letter-spacing:-.01em}
-.px-dato span{display:block;margin-top:1px;font-size:.76rem;color:#6366f1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* ---- barra de probabilidades (la usan la fila y la tarjeta) ---- */
-.px-card{background:#fff;border:1px solid #dbe3f0;border-radius:18px;padding:14px 16px 12px;margin-bottom:8px;
-  box-shadow:0 1px 2px rgba(15,23,42,.05),0 16px 32px -20px rgba(15,23,42,.4)}
-.px-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.7rem;font-weight:800;letter-spacing:.06em;
-  text-transform:uppercase;color:#64748b}
-.px-hora{background:#eef2ff;color:#4338ca;border-radius:99px;padding:3px 10px;letter-spacing:.02em}
-.px-vs{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:12px 0 10px}
-.px-eq{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}
-.px-eq img{width:46px;height:46px;object-fit:contain}
-.px-eq b{font-size:1rem;color:#0f172a}
-.px-eq small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.68rem;color:#64748b}
-.px-mid{font-size:.7rem;font-weight:800;color:#94a3b8}
-.px-bar{display:flex;height:9px;border-radius:99px;overflow:hidden;background:#e5e7eb}
-.px-bar i{display:block;height:100%}.px-bar .l{background:#4f46e5}.px-bar .x{background:#cbd5e1}.px-bar .v{background:#f59e0b}
-.px-pct{display:flex;justify-content:space-between;margin-top:4px;font-size:.78rem;font-weight:800;color:#334155}
-.px-pct .m{color:#94a3b8;font-weight:700}
-.px-datos{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:9px;font-size:.78rem;color:#475569}
-.px-datos b{color:#0f172a}
-.px-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
-.px-tags span{font-size:.7rem;font-weight:700;padding:3px 9px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
-.px-tags .hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.px-tags .fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
-.px-tags .eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
-.px-sin{margin-top:10px;font-size:.78rem;color:#94a3b8}
+.cr-dato:hover{transform:translateY(-1px);border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
+.cr-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;font-size:1.1rem;background:#eef2ff;border:1px solid #e0e7ff}
+.cr-dato>div:last-child{min-width:0}
+.cr-dato small{display:block;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
+.cr-dato b{display:block;margin-top:2px;font-size:1.08rem;font-weight:800;color:#0f172a;line-height:1.2;letter-spacing:-.01em}
+.cr-dato span{display:block;margin-top:1px;font-size:.76rem;color:#6366f1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---- barra de probabilidades ---- */
+.pxr-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;background:#e5e7eb}
+.pxr-bar i{display:block;height:100%}.pxr-bar .l{background:#4f46e5}.pxr-bar .x{background:#cbd5e1}.pxr-bar .v{background:#f59e0b}
 /* ---- fila de un partido (prefijo pxr- para no chocar con las clases pf-* del análisis) ---- */
-[class*="st-key-fut_px_fila_"]{background:#fff;border:1px solid #e2e8f4;border-radius:18px;padding:14px 18px;margin-bottom:2px;
+[class*="st-key-fut_px_fila_"]{gap:.45rem !important;background:#fff;border:1px solid #e2e8f4;border-radius:18px;padding:14px 18px 16px;margin-bottom:2px;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 30px -24px rgba(15,23,42,.5);transition:border-color .18s,box-shadow .18s}
 [class*="st-key-fut_px_fila_"]:hover{border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 34px -22px rgba(79,70,229,.45)}
 [class*="st-key-fut_px_fila_"]:has(.pxr.on){border-color:#818cf8;box-shadow:0 0 0 3px rgba(99,102,241,.12),0 18px 34px -22px rgba(79,70,229,.45)}
+[data-testid="stMarkdownContainer"] .pxr,[data-testid="stMarkdownContainer"] .pxr-foot{margin-bottom:0 !important}
 .pxr{display:flex;flex-wrap:wrap;align-items:center;gap:10px 26px}
 .pxr-id{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:14px}
 .pxr-hora{flex:none;min-width:58px;text-align:center;padding:8px 6px;border-radius:12px;background:#eef2ff;border:1px solid #e0e7ff;
@@ -710,7 +691,6 @@ _CSS_CARTELERA = """
 .pxr-ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.55rem;font-weight:800}
 .pxr-eq span:last-child{min-width:0;font-size:.97rem;font-weight:700;color:#0f172a;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pxr-p{flex:1 1 190px;min-width:170px;max-width:340px}
-.pxr-p .px-bar{height:8px}
 .pxr-pct{display:flex;justify-content:space-between;gap:6px;margin-top:5px;font-size:.74rem;font-weight:700;color:#64748b;white-space:nowrap}
 .pxr-pct b{font-weight:800;color:#334155}.pxr-pct .top b{color:#0f172a}
 .pxr-pct .m{color:#94a3b8}
@@ -720,7 +700,7 @@ _CSS_CARTELERA = """
 .pxr-st b{display:block;margin-top:2px;font-size:1.05rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pxr-st b.hi{color:#4f46e5}
 .pxr-sin{flex:1 1 220px;font-size:.8rem;color:#94a3b8;font-weight:600}
-.pxr-foot{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:10px;border-top:1px dashed #e8edf6}
+.pxr-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:10px;border-top:1px dashed #e8edf6}
 .pxr-liga{font-size:.74rem;font-weight:700;color:#64748b;margin-right:4px}
 .pxr-foot span.t{font-size:.68rem;font-weight:700;padding:2px 9px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
 .pxr-foot .t.hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.pxr-foot .t.fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
@@ -728,7 +708,7 @@ _CSS_CARTELERA = """
 /* ---- botones de la fila ---- */
 [class*="st-key-fut_px_ab_"] button,[class*="st-key-fut_px_lin_"] button{min-height:42px;border-radius:12px;font-weight:700;font-size:.88rem;
   white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s,transform .15s}
-[class*="st-key-fut_px_ab_"] button p,[class*="st-key-fut_px_lin_"] button p{color:inherit !important;font-weight:700}
+[class*="st-key-fut_px_ab_"] button p,[class*="st-key-fut_px_lin_"] button p{color:inherit !important;font-weight:700;font-size:.88rem !important;line-height:1.2 !important;margin:0 !important}
 [class*="st-key-fut_px_ab_"] button{background:#fff;border:1px solid #d5dcea;color:#1e293b}
 [class*="st-key-fut_px_ab_"] button:hover:not(:disabled){border-color:#6366f1;color:#4338ca;background:#f5f6ff}
 [class*="st-key-fut_px_lin_"] button:not(:disabled){background:linear-gradient(135deg,#4f46e5,#6366f1);border:1px solid #4f46e5;color:#fff;
@@ -744,7 +724,7 @@ _CSS_CARTELERA = """
 /* el iframe del buscador mide 0: que no deje un hueco entre los filtros */
 [data-testid="stElementContainer"]:has(iframe[height="0"]),.element-container:has(iframe[height="0"]){position:absolute;width:0;height:0;overflow:hidden;
   opacity:0;pointer-events:none}
-@media(max-width:640px){.pxr{gap:10px 14px}.pxr-p{max-width:none}.pxr-st>div:first-child{border-left:0;padding-left:0}.px-head h2{font-size:1.2rem}}
+@media(max-width:640px){.pxr{gap:10px 14px}.pxr-p{max-width:none}.pxr-st>div:first-child{border-left:0;padding-left:0}.cr-head h2{font-size:1.2rem}}
 """
 
 
@@ -789,31 +769,6 @@ def _etiquetas(sim, ab_l, ab_v):
     return t
 
 
-def _tarjeta_cartelera(p, hora, liga_n, sim):
-    L, V = p["local"], p["visita"]
-
-    def eq(e):
-        url = _logo_ok(e.get("logo"))
-        img = f'<img src="{_e(url)}" alt="">' if url else ""
-        return f'<div class="px-eq">{img}<b>{_e(e["abbr"])}</b><small>{_e(e["nombre"])}</small></div>'
-    cab = (f'<div class="px-top"><span>{_e(liga_n)}</span><span class="px-hora">{hora}</span></div>'
-           f'<div class="px-vs">{eq(L)}<div class="px-mid">VS</div>{eq(V)}</div>')
-    if not sim:
-        return (f'<div class="px-card">{cab}<div class="px-sin">Sin simulación: no hay historial suficiente de estos equipos '
-                f'en los datos cargados.</div></div>')
-    pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
-    pv = 100 - pl - px if pl + px + pv != 100 else pv
-    barra = (f'<div class="px-bar"><i class="l" style="width:{pl}%"></i><i class="x" style="width:{px}%"></i>'
-             f'<i class="v" style="width:{pv}%"></i></div>'
-             f'<div class="px-pct"><span>{pl}%</span><span class="m">Empate {px}%</span><span>{pv}%</span></div>')
-    top = " · ".join(f"{i}-{j}" for _, i, j in sim["top"])
-    datos = (f'<div class="px-datos"><span>⚽ Goles esperados <b>{sim["ll"]:.1f} – {sim["lv"]:.1f}</b></span>'
-             f'<span>Marcadores probables <b>{top}</b></span>'
-             f'<span>+2.5 goles <b>{round(100 * sim["o25"])}%</b></span><span>Ambos anotan <b>{round(100 * sim["btts"])}%</b></span></div>')
-    tags = "".join(f'<span class="{c}">{_e(x)}</span>' for c, x in _etiquetas(sim, L["abbr"], V["abbr"]))
-    return f'<div class="px-card">{cab}{barra}{datos}<div class="px-tags">{tags}</div></div>'
-
-
 def _escudo(e):
     """Escudo del equipo; si no hay (o la URL no es segura) un círculo con sus siglas."""
     url = _logo_ok(e.get("logo"))
@@ -823,20 +778,19 @@ def _escudo(e):
 
 
 def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
-    """Un partido como fila: hora, los dos equipos (uno sobre otro), probabilidades y tres datos clave; debajo, competición y etiquetas."""
+    """Un partido como fila: hora, los dos equipos (uno sobre otro), probabilidades y tres datos clave."""
     L, V = p["local"], p["visita"]
     ident = (f'<div class="pxr-id"><div class="pxr-hora">{_e(hora)}</div><div class="pxr-eqs">'
              f'<div class="pxr-eq">{_escudo(L)}<span>{_e(L["nombre"])}</span></div>'
              f'<div class="pxr-eq">{_escudo(V)}<span>{_e(V["nombre"])}</span></div></div></div>')
     on = " on" if abierto else ""
     if not sim:
-        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div>'
-                f'<div class="pxr-foot"><span class="pxr-liga">{_e(liga_n)}</span></div></div>')
+        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div></div>')
     pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
     pv = 100 - pl - px if pl + px + pv != 100 else pv
     ab_l, ab_v = _e(L["abbr"]), _e(V["abbr"])
     fav_l, fav_v = pl > pv and pl > px, pv > pl and pv > px
-    barra = (f'<div class="pxr-p"><div class="px-bar"><i class="l" style="width:{pl}%"></i><i class="x" style="width:{px}%"></i>'
+    barra = (f'<div class="pxr-p"><div class="pxr-bar"><i class="l" style="width:{pl}%"></i><i class="x" style="width:{px}%"></i>'
              f'<i class="v" style="width:{pv}%"></i></div><div class="pxr-pct">'
              f'<span class="{"top" if fav_l else ""}">{ab_l} <b>{pl}%</b></span><span class="m">Emp. {px}%</span>'
              f'<span class="{"top" if fav_v else ""}"><b>{pv}%</b> {ab_v}</span></div></div>')
@@ -848,8 +802,16 @@ def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
         return f"<div><small>{rot}</small><b{clase}>{val}</b></div>"
     datos = ('<div class="pxr-st">' + d("Goles esperados", goles) + d("+2.5 goles", f"{o25}%", o25 >= 60)
              + d("Ambos anotan", f"{btts}%", btts >= 60) + "</div>")
-    tags = "".join(f'<span class="t {c}">{_e(x)}</span>' for c, x in _etiquetas(sim, L["abbr"], V["abbr"]))
-    return f'<div class="pxr{on}">{ident}{barra}{datos}<div class="pxr-foot"><span class="pxr-liga">{_e(liga_n)}</span>{tags}</div></div>'
+    return f'<div class="pxr{on}">{ident}{barra}{datos}</div>'
+
+
+def _pie_cartelera(p, liga_n, sim):
+    """Competición y etiquetas del partido, a todo el ancho bajo la fila."""
+    tags = ""
+    if sim:
+        tags = "".join(f'<span class="t {c}">{_e(x)}</span>'
+                       for c, x in _etiquetas(sim, p["local"]["abbr"], p["visita"]["abbr"]))
+    return f'<div class="pxr-foot"><span class="pxr-liga">{_e(liga_n)}</span>{tags}</div>'
 
 
 _JS_BUSCADOR = r"""
@@ -965,7 +927,7 @@ def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
     st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}</style>", unsafe_allow_html=True)
-    st.markdown('<div class="px-head"><div class="px-head-ic">📅</div><div><h2>Próximos partidos</h2>'
+    st.markdown('<div class="cr-head"><div class="cr-head-ic">📅</div><div><h2>Próximos partidos</h2>'
                 '<p>Todas las ligas y copas · simulación de cada partido</p></div></div>', unsafe_allow_html=True)
     cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     if cuando == "📊 Historial":
@@ -976,7 +938,7 @@ def proximos_todas():
             st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
         return
     dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
-    st.markdown(f'<div class="px-fecha"><b>{_fecha_larga(dia)}</b><i></i><span>Horarios en hora local</span></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="cr-fecha"><b>{_fecha_larga(dia)}</b><i></i><span>Horarios en hora local</span></div>', unsafe_allow_html=True)
 
     with st.spinner("Buscando los partidos de todas las ligas…"):
         crudos = _partidos_de_todas(dia)
@@ -1022,7 +984,7 @@ def proximos_todas():
     con_sim = [f for f in filas if f["sim"]]
     nom = lambda f: f'{f["p"]["local"]["abbr"]} vs {f["p"]["visita"]["abbr"]}'   # noqa: E731
     def dato(ico, rot, valor, sub):
-        return (f'<div class="px-dato"><div class="px-ic">{ico}</div><div><small>{rot}</small><b>{valor}</b>'
+        return (f'<div class="cr-dato"><div class="cr-ic">{ico}</div><div><small>{rot}</small><b>{valor}</b>'
                 f'<span title="{_e(sub)}">{_e(sub)}</span></div></div>')
     tarjetas = [dato("📅", "Partidos", len(filas), f'{len({f["liga"] for f in filas})} competiciones')]
     if con_sim:
@@ -1036,7 +998,7 @@ def proximos_todas():
             dato("⚖️", "Más parejo", _e(nom(parejo)),
                  f'{round(100 * parejo["sim"]["p_l"])}% – {round(100 * parejo["sim"]["p_v"])}% · {parejo["liga"]}'),
             dato("⭐", "Favorito más claro", _e(ab_fav), f'{round(100 * pf)}% · {nom(fav)}')]
-    st.markdown(f'<div class="px-res">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="cr-res">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
 
     # --- filtros
     c1, c2, c3 = st.columns([3, 3, 2])
@@ -1079,6 +1041,7 @@ def proximos_todas():
                          on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
                          help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
                          else "Estos equipos no están en la lista de Líneas.")
+            st.markdown(_pie_cartelera(p, f["liga"], f["sim"]), unsafe_allow_html=True)
         if p["id"] in abiertos and f["t"] is not None:
             _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
