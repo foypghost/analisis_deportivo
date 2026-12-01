@@ -24,6 +24,7 @@ import logging
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 import football_analisis as fa
 import football_lineas as fl
@@ -792,6 +793,50 @@ def _fila_cartelera(p, hora, liga_n, sim):
             f'{d("Goles esperados", goles)}{d("+2.5 goles", o25)}{d("Ambos anotan", btts)}</div>')
 
 
+_JS_BUSCADOR = r"""
+<script>
+(function () {
+  var W = window.parent, D = W.document;
+  if (W.__pxBuscador) return;            // una sola vez, aunque Streamlit repinte la página
+  W.__pxBuscador = true;
+  var norm = function (t) { return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); };
+  var MAX = 3;                           // sugerencias visibles
+  var enEquipo = function (el) { return el && el.closest && el.closest(".st-key-fut_px_eq"); };
+
+  // 1) con cada letra se filtran las filas de partidos (sin esperar a Enter)
+  D.addEventListener("input", function (e) {
+    if (!enEquipo(e.target)) return;
+    var q = norm(e.target.value);
+    D.querySelectorAll('[class*="st-key-fut_px_fila_"]').forEach(function (f) {
+      f.style.display = (!q || norm(f.innerText).indexOf(q) >= 0) ? "" : "none";
+    });
+  }, true);
+
+  // 2) el desplegable muestra como máximo 3 equipos (y oculta «Select N matches»)
+  var recortar = function () {
+    if (!enEquipo(D.activeElement)) return;
+    var items = D.querySelectorAll('ul[role="listbox"] li');
+    var n = 0;
+    items.forEach(function (li) {
+      var t = li.innerText || "";
+      var oculto = /^select\s+\d+|^seleccionar\s+\d+/i.test(t.trim()) || n >= MAX;
+      if (!oculto) n++;
+      li.style.display = oculto ? "none" : "";
+    });
+  };
+  new W.MutationObserver(recortar).observe(D.body, {childList: true, subtree: true});
+  D.addEventListener("input", function () { setTimeout(recortar, 0); }, true);
+
+  // al elegir un equipo (o vaciar el campo) Streamlit vuelve a filtrar: se muestran las filas que él decida
+  D.addEventListener("focusout", function (e) {
+    if (!enEquipo(e.target)) return;
+    D.querySelectorAll('[class*="st-key-fut_px_fila_"]').forEach(function (f) { f.style.display = ""; });
+  }, true);
+})();
+</script>
+"""
+
+
 def _alternar_abierto(pid):
     ab = st.session_state.setdefault("fut_px_abiertos", set())
     ab.symmetric_difference_update({pid})
@@ -920,6 +965,7 @@ def proximos_todas():
     equipos = sorted({e["nombre"] for f in filas if not sel or f["liga"] in sel for e in (f["p"]["local"], f["p"]["visita"])},
                      key=fl.normalizar)
     q = c2.multiselect("Equipo", equipos, key="fut_px_eq", placeholder="Buscar equipo…")
+    components.html(_JS_BUSCADOR, height=0)
     orden = c3.selectbox("Ordenar por", ["Hora", "Más goles esperados", "Más parejos", "Favorito más claro"], key="fut_px_orden")
     picks = st.toggle("🧍 Incluir datos de jugadores en el análisis completo", value=True, key="fut_prox_jug",
                       help="Al abrir un partido, descarga las alineaciones recientes (ESPN) para picks, bajas y emparejamientos. "
@@ -940,7 +986,7 @@ def proximos_todas():
     abiertos = st.session_state.setdefault("fut_px_abiertos", set())
     for f in vis:
         p = f["p"]
-        with st.container(border=True):
+        with st.container(border=True, key=f"fut_px_fila_{p['id']}"):
             c_info, c_ab, c_lin = st.columns([7.4, 1.6, 1.8], vertical_alignment="center")
             c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"]), unsafe_allow_html=True)
             abierto = p["id"] in abiertos
