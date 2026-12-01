@@ -679,6 +679,25 @@ _CSS_CARTELERA = """
 .px-tags .hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.px-tags .fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
 .px-tags .eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
 .px-sin{margin-top:10px;font-size:.78rem;color:#94a3b8}
+.pf{display:grid;grid-template-columns:minmax(230px,1.5fr) minmax(170px,1fr) repeat(3,minmax(84px,.45fr));align-items:center;gap:6px 18px;padding:2px 2px}
+.pf-id{display:flex;align-items:center;gap:12px;min-width:0}
+.pf-esc{display:flex;align-items:center;gap:4px;flex:none}
+.pf-esc img{width:34px;height:34px;object-fit:contain}
+.pf-esc span{font-size:.62rem;font-weight:800;color:#94a3b8}
+.pf-tx{min-width:0}
+.pf-t{font-size:.98rem;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-s{font-size:.78rem;color:#64748b;margin-top:2px}
+.pf-s .px-hora{font-size:.74rem;padding:1px 8px;margin-right:6px}
+.pf-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.pf-tags span{font-size:.64rem;font-weight:700;padding:1px 7px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+.pf-tags .hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.pf-tags .fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
+.pf-tags .eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.pf-p .px-bar{height:7px}
+.pf-p .px-pct{font-size:.72rem;margin-top:3px}
+.pf-d{font-size:.78rem;color:#64748b;line-height:1.35}
+.pf-d b{display:block;font-size:.92rem;color:#0f172a}
+.pf-sin{grid-column:2/-1;font-size:.78rem;color:#94a3b8}
+@media(max-width:900px){.pf{grid-template-columns:1fr 1fr}.pf-id{grid-column:1/-1}}
 """
 
 
@@ -746,6 +765,31 @@ def _tarjeta_cartelera(p, hora, liga_n, sim):
              f'<span>+2.5 goles <b>{round(100 * sim["o25"])}%</b></span><span>Ambos anotan <b>{round(100 * sim["btts"])}%</b></span></div>')
     tags = "".join(f'<span class="{c}">{_e(x)}</span>' for c, x in _etiquetas(sim, L["abbr"], V["abbr"]))
     return f'<div class="px-card">{cab}{barra}{datos}<div class="px-tags">{tags}</div></div>'
+
+
+def _fila_cartelera(p, hora, liga_n, sim):
+    """Un partido como fila (vista «Contenido»): escudos y nombres, probabilidades y datos con etiqueta."""
+    L, V = p["local"], p["visita"]
+
+    def esc(e):
+        url = _logo_ok(e.get("logo"))
+        return f'<img src="{_e(url)}" alt="">' if url else ""
+    ident = (f'<div class="pf-id"><div class="pf-esc">{esc(L)}<span>VS</span>{esc(V)}</div><div class="pf-tx">'
+             f'<div class="pf-t">{_e(L["nombre"])} vs {_e(V["nombre"])}</div>'
+             f'<div class="pf-s"><span class="px-hora">{hora}</span>{_e(liga_n)}</div>')
+    if not sim:
+        return (f'<div class="pf">{ident}</div></div><div class="pf-sin">Sin simulación: no hay historial suficiente de estos equipos.</div></div>')
+    pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
+    pv = 100 - pl - px if pl + px + pv != 100 else pv
+    tags = "".join(f'<span class="{c}">{_e(x)}</span>' for c, x in _etiquetas(sim, L["abbr"], V["abbr"]))
+    barra = (f'<div class="pf-p"><div class="px-bar"><i class="l" style="width:{pl}%"></i><i class="x" style="width:{px}%"></i>'
+             f'<i class="v" style="width:{pv}%"></i></div><div class="px-pct"><span>{pl}%</span><span class="m">Emp. {px}%</span><span>{pv}%</span></div></div>')
+    def d(rot, val):
+        return f'<div class="pf-d">{rot}<b>{val}</b></div>'
+    goles = f"{sim['ll']:.1f} – {sim['lv']:.1f}"
+    o25, btts = f"{round(100 * sim['o25'])}%", f"{round(100 * sim['btts'])}%"
+    return (f'<div class="pf">{ident}<div class="pf-tags">{tags}</div></div></div>{barra}'
+            f'{d("Goles esperados", goles)}{d("+2.5 goles", o25)}{d("Ambos anotan", btts)}</div>')
 
 
 def _alternar_abierto(pid):
@@ -889,26 +933,23 @@ def proximos_todas():
         st.info("Ningún partido coincide con esos filtros.")
         return
 
-    # --- tarjetas en dos columnas; el análisis completo se abre debajo, a todo el ancho
+    # --- vista «Contenido»: una fila por partido; el análisis completo se abre debajo, a todo el ancho
     abiertos = st.session_state.setdefault("fut_px_abiertos", set())
-    for i in range(0, len(vis), 2):
-        par = vis[i:i + 2]
-        for col, f in zip(st.columns(2), par):
-            p = f["p"]
-            with col:
-                st.markdown(_tarjeta_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"]), unsafe_allow_html=True)
-                b1, b2 = st.columns(2)
-                abierto = p["id"] in abiertos
-                b1.button("▲ Cerrar análisis" if abierto else "🔎 Análisis completo", key=f"fut_px_ab_{p['id']}",
-                          on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
-                          help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
-                analizable = bool(p["local"]["id"] and p["visita"]["id"])
-                b2.button("🎯 Analizar en Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
-                          on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
-                          help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
-                          else "Estos equipos no están en la lista de Líneas.")
-        for f in par:
-            if f["p"]["id"] in abiertos and f["t"] is not None:
-                _abrir_analisis(f["p"], f["liga"], f["espn"], f["t"], picks, dia)
+    for f in vis:
+        p = f["p"]
+        with st.container(border=True):
+            c_info, c_ab, c_lin = st.columns([7.4, 1.6, 1.8], vertical_alignment="center")
+            c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"]), unsafe_allow_html=True)
+            abierto = p["id"] in abiertos
+            c_ab.button("▲ Cerrar" if abierto else "🔎 Análisis", key=f"fut_px_ab_{p['id']}",
+                        on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
+                        help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
+            analizable = bool(p["local"]["id"] and p["visita"]["id"])
+            c_lin.button("🎯 En Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
+                         on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
+                         help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
+                         else "Estos equipos no están en la lista de Líneas.")
+        if p["id"] in abiertos and f["t"] is not None:
+            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
                "Las competiciones sin historial (copas internacionales, Chile) solo muestran el calendario.")
