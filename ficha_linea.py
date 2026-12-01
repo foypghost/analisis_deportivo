@@ -1239,7 +1239,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if desglose is not None and not any(x is not None for x in desglose):
             desglose = None
     es_dd = stat == "DD"   # doble-doble: mercado sí/no (valores 1/0). Línea fija en 0.5: «Más de» = Sí, «Menos de» = No
-    lado = c2.radio("Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado",
+    lado = c2.radio("¿Hace doble-doble?" if es_dd else "Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado",
                     format_func=(lambda x: "Sí" if x == "Más de" else "No") if es_dd else (lambda x: x))
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
     sugerida = 0.5 if es_dd else min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
