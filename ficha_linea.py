@@ -1614,7 +1614,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         st.caption("Los empates exactos con la línea no cuentan a favor ni en contra.")
 
     # ---- Botón «📸 Historia»: imagen 1080 × 1920 de esta estadística para historias de Instagram (va en la columna c5)
-    if foto_url == SILUETA or es_dd:   # la imagen «Historia» aún no admite el mercado sí/no (doble-doble)
+    if foto_url == SILUETA:   # sin foto del jugador no hay imagen «Historia» (el doble-doble sí la tiene)
         return
     etq_ventana = "partidos filtrados" if filtrado else f"últimos {n} partidos"
     prox_txt = f"{proximo.get('sede') or 'vs'} {proximo['rival']}".strip() if proximo and proximo.get("rival") else ""
@@ -1633,6 +1633,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             vals = [x for x, m in zip(vals, mascara) if m]
             rv = [x for x, m in zip(rv, mascara) if m] if rv else []
         est, kk, nv, pp = evaluar(vals, ln, mas)
+        pond_s = pct_ponderado(vals, ln, mas)   # con los valores originales (para el doble-doble, 1/0)
+        dd_s = s == "DD"   # doble-doble: mercado sí/no (cada barra vale +1 / −1, sin números ni línea punteada)
         try:
             sim_s = simulacion(s, ln, mas) if simulacion else None
         except Exception:  # noqa: BLE001
@@ -1648,17 +1650,21 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                     escs.append("")
         desc = [d.get("descanso") for d in det_lista] if len(det_lista) == len(vals) else []
         rng = intervalo_wilson(kk, nv)
+        extra_dd = {}
+        if dd_s:
+            extra_dd = dict(si_no=True, tag="Sí" if mas else "No", linea_txt="DD", stat_txt="Doble-doble",
+                            veredicto=("Hizo doble-doble" if mas else "Sin doble-doble") + f" en {kk} de {nv}",
+                            piso=-1.5, techo=1.1)
+            vals = [1 if (x or 0) > 0 else -1 for x in vals]   # sí = +1, no = −1 (los estados ya se calcularon con 1/0)
         return historia_ig.Historia(
             nombre=nombre, stat=s, lado=lado, linea=ln, valores=vals, estados=est, pct=pp, k=kk, n_validos=nv, rivales=rv,
             foto_url=foto, logo_url=logo, sigla=sigla or "", proximo=prox_txt, proximo_logo_url=prox_logo, sim=sim_s,
-            resumen=resumen_stats(vals), etiqueta=etq_ventana, escudos=escs, descansos=desc,
-            pond=pct_ponderado(vals, ln, mas), rango=tuple(rng) if rng else None)
+            resumen=None if dd_s else resumen_stats(vals), etiqueta=etq_ventana, escudos=escs, descansos=desc,
+            pond=pond_s, rango=tuple(rng) if rng else None, **extra_dd)
 
     def _todas():
         out = []
         for s_ in [c for c in (*_BASICAS, *_COMBINADAS) if c in series] + [c for c in series if c not in (*_BASICAS, *_COMBINADAS)]:
-            if s_ == "DD":
-                continue
             vals = list(series[s_][-ventana:] if ventana else series[s_])
             if s_ == stat:
                 ln = linea
