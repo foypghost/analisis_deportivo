@@ -52,13 +52,15 @@ _CONF_MIN = 0.70         # confianza mínima para mostrar un pick
 _PICKS_EQUIPO = 5
 
 # (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor, para quién)
+# Las líneas empiezan donde las casas las ofrecen con cuota real: tiros, faltas y faltas recibidas desde 2+ (1.5);
+# «1+» pagaba ~1.08 o ni existe. Si un jugador no supera el 80 % en 2+, simplemente no sale como pick.
 _STATS_PICK = [
-    ("tiros", "tiros", (0.5, 1.5, 2.5, 3.5), "campo"),
+    ("tiros", "tiros", (1.5, 2.5, 3.5), "campo"),
     ("tp", "tiros a puerta", (0.5, 1.5, 2.5), "campo"),
     ("goles", "goles", (0.5,), "campo"),
     ("asist", "asistencias", (0.5,), "campo"),
-    ("faltas", "faltas", (0.5, 1.5, 2.5, 3.5), "todos"),
-    ("faltas_rec", "faltas recibidas", (0.5, 1.5, 2.5), "campo"),
+    ("faltas", "faltas", (1.5, 2.5, 3.5), "todos"),
+    ("faltas_rec", "faltas recibidas", (1.5, 2.5), "campo"),
     ("amarillas", "tarjetas amarillas", (0.5,), "todos"),
     ("paradas", "paradas", (1.5, 2.5, 3.5, 4.5), "portero"),
 ]
@@ -458,7 +460,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 3     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 4     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
