@@ -685,7 +685,7 @@ _CSS_CARTELERA = """
 .pf-esc img{width:34px;height:34px;object-fit:contain}
 .pf-esc span{font-size:.62rem;font-weight:800;color:#94a3b8}
 .pf-tx{min-width:0}
-.pf-t{font-size:.98rem;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-t{font-size:.98rem;font-weight:700;color:#0f172a;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pf-s{font-size:.78rem;color:#64748b;margin-top:2px}
 .pf-s .px-hora{font-size:.74rem;padding:1px 8px;margin-right:6px}
 .pf-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
@@ -916,14 +916,17 @@ def proximos_todas():
     c1, c2, c3 = st.columns([3, 3, 2])
     ligas_hay = sorted({f["liga"] for f in filas})
     sel = c1.multiselect("Ligas", ligas_hay, key="fut_px_ligas", placeholder="Todas las ligas")
-    q = c2.text_input("Equipo", key="fut_px_q", placeholder="Buscar equipo…")
+    # buscador con sugerencias al instante: al escribir cada letra el desplegable filtra los equipos de hoy (sin pulsar Enter)
+    equipos = sorted({e["nombre"] for f in filas if not sel or f["liga"] in sel for e in (f["p"]["local"], f["p"]["visita"])},
+                     key=fl.normalizar)
+    q = c2.multiselect("Equipo", equipos, key="fut_px_eq", placeholder="Buscar equipo…")
     orden = c3.selectbox("Ordenar por", ["Hora", "Más goles esperados", "Más parejos", "Favorito más claro"], key="fut_px_orden")
     picks = st.toggle("🧍 Incluir datos de jugadores en el análisis completo", value=True, key="fut_prox_jug",
                       help="Al abrir un partido, descarga las alineaciones recientes (ESPN) para picks, bajas y emparejamientos. "
                            "La primera vez tarda; luego queda guardado.")
-    busca = fl.normalizar(q).split() if q else []
+    elegidos = set(q or [])
     vis = [f for f in filas if (not sel or f["liga"] in sel)
-           and all(w in fl.normalizar(f'{f["p"]["local"]["nombre"]} {f["p"]["visita"]["nombre"]} {f["p"]["local"]["abbr"]} {f["p"]["visita"]["abbr"]}') for w in busca)]
+           and (not elegidos or {f["p"]["local"]["nombre"], f["p"]["visita"]["nombre"]} & elegidos)]
     claves_orden = {"Hora": lambda f: f["hora"],
                     "Más goles esperados": lambda f: -(f["sim"]["total"] if f["sim"] else -1),
                     "Más parejos": lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]) if f["sim"] else 9,
