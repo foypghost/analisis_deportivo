@@ -779,8 +779,13 @@ def _html_sede(juegos, vals, cumple, signo):
 #   "permite": lo que el rival deja hacer a sus oponentes (su dato «r_…» = lo que hizo el contrario en sus partidos)
 #   "ataca":   la estadística es algo que el equipo concede (puntos recibidos…): se compara con lo que el rival logra
 #   "comun":   dato del partido entero (total, ritmo): se mira cómo salen los partidos del rival
+CAMPOS_EXTRA = {}   # campo -> (campo del rival, signo, tipo): lo registra otro deporte (fútbol) para reutilizar esta tarjeta
+
+
 def _campo_permitido(campo):
     """(campo que se lee en los partidos del rival, signo, tipo)."""
+    if campo in CAMPOS_EXTRA:
+        return CAMPOS_EXTRA[campo]
     if campo in ("total", "ritmo", "tri_t", "ftm_t", "dos_t") or campo[:2] in ("tq", "th"):
         return campo, 1, "comun"
     if campo == "pf":

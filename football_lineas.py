@@ -374,6 +374,83 @@ def _tabla_historica(liga_n):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Tarjeta: la MISMA de la NBA (ficha_equipos._tarjeta: mismo diseño, colores y bloques) alimentada con datos de fútbol
+# ---------------------------------------------------------------------------
+def _registrar_campos_futbol():
+    """Le dice a la tarjeta de la NBA qué dato del rival equivale a «lo que permite» en cada mercado de fútbol."""
+    sim, esp = football_tarjeta._SIMETRICOS, football_tarjeta._ESPEJO
+    for m in MERCADOS.values():
+        c = m.campo
+        if c in sim:
+            fe.CAMPOS_EXTRA[c] = (c, 1, "comun")             # dato del partido entero: se mira cómo salen los partidos del rival
+        elif c in esp:
+            fe.CAMPOS_EXTRA[c] = (esp[c], 1, "ataca" if c in ("pc", "pc1", "pc2") else "permite")
+        elif c in ("margen", "g1", "g2") or c.endswith("_m"):
+            fe.CAMPOS_EXTRA[c] = (c, -1, "permite")          # una diferencia a favor del equipo es una en contra del rival
+
+
+_registrar_campos_futbol()
+
+
+def _ctx_futbol(serie, bajas, proximo, h2h):
+    """Bloque «Próximo partido y bajas» con el formato de la NBA: {"hoy": {...}, "bajas": [...]} o None si no hay nada que mostrar."""
+    hoy = None
+    if proximo and proximo.get("fecha") is not None:
+        desc, g7 = None, 0
+        if not h2h:   # con enfrentamientos directos la serie no es la agenda real del equipo
+            dias = [g["dia"] for g in serie if g.get("dia") is not None and g["dia"] < proximo["fecha"]]
+            if dias:
+                desc = (proximo["fecha"] - max(dias)).days - 1
+                g7 = sum(1 for d in dias if (proximo["fecha"] - d).days <= 7)
+        hoy = {"desc": desc, "b2b": desc == 0, "g7": g7, "cuando": str(proximo.get("cuando", "")),
+               "etq": f'{"vs" if proximo.get("sede") == "home" else "@"} {proximo.get("rival", "?")}'}
+    if hoy is None and bajas is None:
+        return None
+    return {"hoy": hoy, "bajas": bajas}
+
+
+def _rival_futbol(m, rival, proximo):
+    """Bloque «Rival frente a esta línea» (formato NBA). None si este mercado no tiene dato equivalente del rival."""
+    if not rival or m.campo not in fe.CAMPOS_EXTRA:
+        return None
+    eq_r, serie_r = rival
+    if not serie_r:
+        return None
+    abbr_r = eq_r.get("abbr") or eq_r["nombre"][:3].upper()
+    juega = bool(proximo and eq_r.get("espn_id") and str(proximo.get("rival_id")) == str(eq_r.get("espn_id")))
+    sede = ("away" if proximo.get("sede") == "home" else "home") if juega else None
+    return {"nombre": eq_r["nombre"], "abbr": abbr_r, "juegos": serie_r, "sede": sede,
+            "nota": f'Próximo partido ({proximo.get("cuando", "")}): vs {abbr_r}' if juega else ""}
+
+
+def _contexto_equipo(serie):
+    """Cuadros propios del fútbol (goles a favor y en contra, récord, portería a cero), con el estilo de «Contexto del partido»."""
+    cm = [g for g in serie if g.get("pf") is not None and g.get("pc") is not None]
+    if not cm:
+        return ""
+    gan = sum(g["pf"] > g["pc"] for g in cm)
+    emp = sum(g["pf"] == g["pc"] for g in cm)
+    cero = sum(g["pc"] == 0 for g in cm)
+    tiles = [fe._tile("⚽ Goles a favor", f'{mean(g["pf"] for g in cm):.1f}', "", "Promedio de goles anotados en estos partidos."),
+             fe._tile("🧤 Goles en contra", f'{mean(g["pc"] for g in cm):.1f}', "", "Promedio de goles recibidos en estos partidos."),
+             fe._tile("📊 Récord (G-E-P)", f"{gan}-{emp}-{len(cm) - gan - emp}", "pos" if gan / len(cm) >= 0.5 else "neg", "Ganados, empatados y perdidos."),
+             fe._tile("🧱 Portería a cero", f"{cero}/{len(cm)} · {round(100 * cero / len(cm))}%", "pos" if cero / len(cm) >= 0.5 else "neg",
+                      "Partidos en que no recibió goles.")]
+    return f'<div class="fl-sub">Contexto del equipo</div><div class="fl-stats">{"".join(tiles)}</div>'
+
+
+def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo):
+    eq2 = dict(eq, logo=eq.get("logo") or "")
+    html = fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h,
+                       ctx=_ctx_futbol(serie, bajas, proximo, h2h), rival=_rival_futbol(m, rival, proximo))
+    extra = _contexto_equipo(serie)
+    if extra and html.rstrip().endswith("</div>"):
+        i = html.rstrip().rfind("</div>")
+        html = html[:i] + extra + html[i:]
+    return html
+
+
 def _ventana(t, equipo, n, rival=None, sede=None):
     """Últimos n partidos del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más reciente.
     Sin tabla (t=None, p. ej. equipos de ligas distintas) no hay partidos."""
@@ -1759,7 +1836,7 @@ def render(liga, comparativa, jugador=False):
         opuesta = "Visita" if clave_dc == "dc_1x" else "Local"
         riv_a, riv_b = _serie(recientes(eq_a, ventana, opuesta), abbr), _serie(recientes(eq_b, ventana, opuesta), abbr)
         cards = [(eq_a, sa, linea, sede_a, (eq_b, riv_b)), (eq_b, sb, linea_b, sede_b, (eq_a, riv_a))]
-    st.markdown(football_tarjeta.CSS, unsafe_allow_html=True)   # estilo de la tarjeta (una sola vez por pantalla)
+    st.markdown(f"<style>{fe._CSS_MEJORAS}</style>", unsafe_allow_html=True)   # retoques de la tarjeta de la NBA (una vez por pantalla)
     proximos = {}
     if not h2h:
         for u in dict.fromkeys(e["_u"] for e in (eq_a, eq_b) if e):
@@ -1769,8 +1846,8 @@ def render(liga, comparativa, jugador=False):
         # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
         etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
         try:
-            html = football_tarjeta.tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h, rival=None if h2h else rival,
-                                            bajas=_bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximo=proximos.get(eq["id"]))
+            html = _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, ln, h2h, None if h2h else rival,
+                                   _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximos.get(eq["id"]))
         except Exception as e:  # noqa: BLE001  (un dato raro no debe dejar la pantalla sin análisis)
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
             col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)
