@@ -827,6 +827,36 @@ def render():
         m3.metric("Anota más veces", "Parejo", f"{gana_a}-{gana_b}")
     st.caption(f"Partidos con más puntos: {nombre_a} {gana_a} · {nombre_b} {gana_b} · empates {empates}.")
 
+    # ---- Botón «📸 Historia»: imagen 1080 × 1920 de este cara a cara para historias de Instagram
+    try:
+        import cara_a_cara_ig
+    except Exception:  # noqa: BLE001 - sin el módulo, la pantalla funciona igual (solo falta el botón)
+        cara_a_cara_ig = None
+    if cara_a_cara_ig is not None:
+        if solo_companeros:
+            vic = sum(1 for a, _ in duelos if a["gano_equipo"])
+            nota_ig = f"Récord juntos {vic}-{len(duelos) - vic}"
+        elif solo_rivales:
+            vic = sum(1 for a, _ in duelos if a["gano_equipo"])
+            nota_ig = f"Su equipo ganó: {_corto(nombre_a)} {vic} · {_corto(nombre_b)} {len(duelos) - vic}"
+        else:
+            nota_ig = ""
+        filas_ig = [(e, _promedio([a[c] for a, _ in duelos]), _promedio([b[c] for _, b in duelos]), mejor)
+                    for e, c, mejor in ESTADISTICAS]
+        eq_a, eq_b = por_id[id_a]["equipo"], por_id[id_b]["equipo"]
+        url_logo = lambda eq: (f"https://a.espncdn.com/i/teamlogos/nba/500/{eq.lower()}.png"   # noqa: E731
+                               if eq and eq.isalnum() else "")
+        c_ig, _ = st.columns([1.2, 3])
+        with c_ig:
+            cara_a_cara_ig.boton("h2h", cara_a_cara_ig.Duelo(
+                nombre_a=nombre_a, nombre_b=nombre_b, n=len(duelos), filas=filas_ig, gana_a=gana_a, gana_b=gana_b,
+                empates=empates, equipo_a=eq_a, equipo_b=eq_b,
+                foto_a=f"https://a.espncdn.com/i/headshots/nba/players/full/{id_a}.png",
+                foto_b=f"https://a.espncdn.com/i/headshots/nba/players/full/{id_b}.png",
+                logo_a=url_logo(eq_a), logo_b=url_logo(eq_b), modo=modo.split(" ", 1)[-1],
+                temporadas=", ".join(_etiqueta_temporada(t) for t in sorted(temporadas)),
+                pts_a=prom_a, pts_b=prom_b, nota=nota_ig))
+
     if solo_companeros:
         victorias = sum(1 for a, _ in duelos if a["gano_equipo"])
         c1, c2 = st.columns(2)
