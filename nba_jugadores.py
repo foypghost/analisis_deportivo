@@ -1085,6 +1085,39 @@ def _filtrar_historiales(historiales, ventana, juntos, rivales):
     return [hist if ventana == 0 else hist[:ventana] for hist in historiales]
 
 
+def _boton_historia_comparacion(key, nombres, series, clave, ids, equipos, mas_es_mejor, ventana, filtro="", en_ventana=False):
+    """Botón «📸 Historia» de la comparación (imagen 1080 × 1920 con los mismos números de las tarjetas y la tabla).
+    Si falta comparacion_ig.py (o cara_a_cara_ig.py / historia_ig.py), la pantalla funciona igual: solo no aparece el botón."""
+    if len(nombres) < 2:
+        return
+    try:
+        import comparacion_ig as ci
+    except Exception:  # noqa: BLE001
+        return
+    total = max(len(s) for s in series)
+    ganadas = _victorias(series, clave, mas_es_mejor)
+    jugadores = []
+    for i, (n, s, pid, eq) in enumerate(zip(nombres, series, ids, equipos)):
+        vals = [g[clave] for g in s if g and g.get(clave) is not None]
+        jugadores.append(ci.Jugador(
+            nombre=n, equipo=eq or "", foto=_foto(pid) if pid else "", logo=_url_escudo_nba(eq), prom=h._promedio(vals),
+            mejor=(max(vals) if mas_es_mejor else min(vals)) if vals else None, gana=ganadas[i],
+            color=COLORES[i % len(COLORES)]))
+    filas = []
+    for k in range(min(total, 10)):                       # las 10 filas más recientes (fila 1 = último partido)
+        fila = []
+        for s in series:
+            g = s[k] if k < len(s) else None
+            v = g.get(clave) if g else None
+            fila.append((v, " ".join(h._fecha_bonita(g["fecha"]).split()[:2]) if (g and v is not None) else ""))
+        filas.append(fila)
+    comp = ci.Comparacion(
+        stat=NOMBRES[clave], jugadores=jugadores, filas=filas, total_filas=total, mas_es_mejor=mas_es_mejor,
+        sufijo="%" if clave in _PCT else "", ventana="Todos los partidos" if ventana == 0 else f"Últimos {ventana} partidos",
+        filtro=filtro)
+    ci.boton(key, comp, en_ventana=en_ventana)
+
+
 def _sincronizar_elegidos_modal():
     """Lo que se elige en el buscador del diálogo queda también elegido en la pantalla principal."""
     st.session_state["jug_elegidos"] = list(st.session_state.get("jug_elegidos_modal", []))
@@ -1169,6 +1202,10 @@ def _contenido_tabla_grande(por_id, temporadas, playoffs, clave_inicial):
     tabla = _tabla_grande_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor)
     # todo en UN solo bloque: así nada se monta encima de otra cosa
     st.markdown(f'<div class="tg-wrap">{cab}{ganadores}{heroes}{tabla}</div>', unsafe_allow_html=True)
+    filtro_ig = " · ".join(t for t in (f"vs {rival_eq}" if rival_eq else "", "Jugando juntos" if juntos else "",
+                                       "Enfrentamientos" if rivales else "", "Mismo partido" if mismo else "") if t)
+    _boton_historia_comparacion("jug_cmp_modal", nombres, series, clave, ids, equipos, mas_es_mejor, ventana, filtro_ig,
+                                en_ventana=True)
 
 
 _dialogo = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
@@ -2290,16 +2327,19 @@ def render():
                     _mostrar_tabla_partidos(r)
         if len(elegidos) > 1:
             with pestanas[-1]:
-                try:   # selector angosto y, pegado a su lado, el botón (alineado abajo con el selector)
-                    c_sel, c_btn, _ = st.columns([1.2, 1.2, 3], vertical_alignment="bottom")
+                try:   # selector angosto y, pegado a su lado, los botones (alineados abajo con el selector)
+                    c_sel, c_btn, c_ig, _ = st.columns([1.2, 1.2, 1.0, 2.2], vertical_alignment="bottom")
                 except TypeError:   # Streamlit antiguo sin vertical_alignment
-                    c_sel, c_btn, _ = st.columns([1.2, 1.2, 3])
+                    c_sel, c_btn, c_ig, _ = st.columns([1.2, 1.2, 1.0, 2.2])
                 with c_sel:
                     clave = st.selectbox("Estadística a comparar", _claves(), key="jug_lado",
                                          format_func=lambda c: NOMBRES[c])
                 with c_btn:
                     abrir = st.button("🔍 Abrir tabla en grande", type="primary", key="jug_abrir_tabla",
                                       use_container_width=True, help="Abre esta comparación en una ventana grande, con otro diseño")
+                with c_ig:
+                    _boton_historia_comparacion("jug_cmp", nombres, [r for r in recortados], clave, list(elegidos), equipos,
+                                                clave != "TO", ventana)
                 st.caption("Cada fila es el mismo número de partido contando hacia atrás: la fila 1 es el último partido de cada uno. "
                            "El valor resaltado con el color del jugador es el mejor de la fila (gris = empate); al pie va el promedio. "
                            "Para cambiar cuántos partidos promediar o ver solo los que jugaron juntos o enfrentados, abre la tabla en grande.")
