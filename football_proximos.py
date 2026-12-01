@@ -690,6 +690,7 @@ _CSS_CARTELERA = """
 .cr-t{background:#fff;border:1px solid #e2e8f4;border-top:3px solid var(--c,#6366f1);border-radius:16px;padding:12px 14px 4px;min-width:0;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5)}
 .cr-th{display:flex;align-items:center;gap:8px;padding-bottom:8px;font-size:.84rem;font-weight:800;color:#0f172a}
+.cr-chip{font-size:.64rem;font-weight:800;letter-spacing:.01em;padding:2px 8px;border-radius:99px;background:#f8fafc;border:1px solid #e2e8f0;color:var(--c,#475569);white-space:nowrap}
 .cr-th span{margin-left:auto;font-size:.6rem;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;font-weight:800}
 .cr-r{display:grid;grid-template-columns:20px minmax(0,1fr) auto 38px;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eef2f8}
 .cr-n{display:grid;place-items:center;width:20px;height:20px;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:.68rem;font-weight:800}
@@ -920,6 +921,23 @@ def _barra3(a, b, c):
             f'<i style="width:{c}%;background:#f59e0b"></i></span>')
 
 
+def _fila_top(i, f, valor, barra, lado=None, extra=""):
+    """Una fila de tabla Top: posición, escudos y siglas, valor con barra y hora."""
+    p = f["p"]
+    tip = f'{p["local"]["nombre"]} vs {p["visita"]["nombre"]} · {f["liga"]}' + (f" · {extra}" if extra else "")
+    return (f'<div class="cr-r{" top" if i == 0 else ""}" title="{_e(tip)}"><span class="cr-n">{i + 1}</span>'
+            f'<div class="cr-par">{_par_html(p["local"], p["visita"], lado)}</div>'
+            f'<div class="cr-v"><b>{valor}</b>{barra}</div><span class="cr-h">{f["hora"].strftime("%H:%M")}</span></div>')
+
+
+def _tabla_top(ico, titulo, color, items, n_top=5, chip=""):
+    """Tarjeta con el Top de un mercado. items = [(partido, valor, barra, lado, nota)] ya ordenados de mayor a menor."""
+    filas_t = "".join(_fila_top(i, *it) for i, it in enumerate(items[:n_top]))
+    etq = f'<b class="cr-chip">{_e(chip)}</b>' if chip else ""
+    return (f'<div class="cr-t" style="--c:{color}"><div class="cr-th"><em>{ico}</em>{_e(titulo)}{etq}<span>Top {min(n_top, len(items))}</span></div>'
+            f'{filas_t}</div>')
+
+
 def _resumen_html(filas, n_top=5):
     """Tarjetas «de un vistazo» y tablas Top con las líneas más claras del día, con los escudos de cada partido."""
     con = [f for f in filas if f["sim"]]
@@ -945,17 +963,12 @@ def _resumen_html(filas, n_top=5):
     if not con:
         return out
 
-    def fila(i, f, valor, barra, lado=None):
-        p = f["p"]
-        tip = f'{p["local"]["nombre"]} vs {p["visita"]["nombre"]} · {f["liga"]}'
-        return (f'<div class="cr-r{" top" if i == 0 else ""}" title="{_e(tip)}"><span class="cr-n">{i + 1}</span>'
-                f'<div class="cr-par">{_par_html(p["local"], p["visita"], lado)}</div>'
-                f'<div class="cr-v"><b>{valor}</b>{barra}</div><span class="cr-h">{f["hora"].strftime("%H:%M")}</span></div>')
-
     def tabla(ico, titulo, color, orden, valor):
-        filas_t = "".join(fila(i, f, *valor(f)) for i, f in enumerate(sorted(con, key=orden)[:n_top]))
-        return (f'<div class="cr-t" style="--c:{color}"><div class="cr-th"><em>{ico}</em>{titulo}<span>Top {min(n_top, len(con))}</span></div>'
-                f'{filas_t}</div>')
+        items = []
+        for f in sorted(con, key=orden)[:n_top]:
+            v = valor(f)
+            items.append((f, v[0], v[1], v[2] if len(v) > 2 else None, ""))
+        return _tabla_top(ico, titulo, color, items, n_top)
 
     def tres(f):
         s_ = f["sim"]
@@ -979,6 +992,150 @@ def _resumen_html(filas, n_top=5):
     return (out + f'<div class="cr-sec"><div class="cr-sec-t">Líneas del día</div>'
             f'<div class="cr-sec-s">Los {n_top} partidos con más probabilidad en cada línea, según el modelo</div></div>'
             f'<div class="cr-tabs">{"".join(tablas)}</div>')
+
+
+# ---------------------------------------------------------------------------
+# Más mercados del día (remates, tarjetas, córners, tiempos, fueras de juego y minutos de gol)
+# Probabilidad = misma mezcla que usa el análisis completo: historial reciente de cada equipo (lo reciente y la misma sede pesan más),
+# racha de los últimos 5 y cruces entre ambos, suavizada hacia el 50 %. Cada mercado se compara en una línea de referencia fija.
+# ---------------------------------------------------------------------------
+_CONTEO_DIA = {            # clave: (columnas local+rival, línea de referencia)
+    "corners": (("Corners", "CornersRival"), 9.5),
+    "tarjetas": (("Amarillas", "AmarillasRival"), 3.5),
+    "tp": (("TP", "TPRival"), 8.5),
+    "tiros": (("Tiros", "TirosRival"), 24.5),
+}
+_FJ_REF = ("FueraJuego", "FueraJuegoRival"), 4.5     # solo con datos de ESPN
+_MIN_ESPN = 6              # partidos mínimos con el dato (ESPN trae 10 como máximo)
+_MIN_TEMPRANO, _MIN_TARDIO = 30, 75    # «gol antes del minuto 30» y «gol desde el minuto 75»
+_N_ESPN = 10
+
+
+def _tot(r, cols):
+    a, b = fa._val(r, cols[0]), fa._val(r, cols[1])
+    return None if a is None or b is None else a + b
+
+
+def _p_blend(h_l, h_v, h2h, cumple, minimo, p0=0.5):
+    """Probabilidad de que se cumpla `cumple` en este partido, o None si algún equipo tiene menos de `minimo` partidos con el dato."""
+    if min(len(h_l), len(h_v)) < minimo:
+        return None
+    num, den = p0 * fa._PRIOR_CONTEO, fa._PRIOR_CONTEO
+    for h, casa in ((h_l, True), (h_v, False)):
+        tasa, w, _, _ = fa._tasa(h, cumple, casa)
+        num, den = num + tasa * w, den + w
+        u = h[-5:]
+        num, den = num + fa._PESO_RACHA * sum(map(cumple, u)), den + fa._PESO_RACHA * len(u)
+    if len(h2h) >= fa._H2H_MIN:
+        num, den = num + fa._PESO_H2H * sum(map(cumple, h2h)), den + fa._PESO_H2H * len(h2h)
+    return num / den
+
+
+def _conteo(h_l, h_v, h2h, cols, ref, minimo):
+    """{mas, menos, tipico} de un total (local + rival) frente a la línea `ref`, o None sin datos."""
+    hl, hv, hh = ([r for r in h if _tot(r, cols) is not None] for h in (h_l, h_v, h2h))
+    p = _p_blend(hl, hv, hh, lambda r: _tot(r, cols) > ref, minimo)
+    if p is None:
+        return None
+    tot = sorted(_tot(r, cols) for h in (hl, hv) for r in h)
+    n = len(tot)
+    return {"mas": p, "menos": 1 - p, "tipico": (tot[(n - 1) // 2] + tot[n // 2]) / 2}
+
+
+def _goles_t(r):
+    """(goles 1.er tiempo, goles 2.º tiempo) de un partido, o None si falta el marcador del descanso."""
+    g1 = None if fa._val(r, "GF1T") is None or fa._val(r, "GC1T") is None else fa._val(r, "GF1T") + fa._val(r, "GC1T")
+    gf, gc = fa._val(r, "GF"), fa._val(r, "GC")
+    if g1 is None or gf is None or gc is None:
+        return None
+    return g1, gf + gc - g1
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _mercados_cache(_t, nom_l, nom_v, clave):
+    """Probabilidades de los mercados del día para un partido, solo con la tabla de la liga (sin descargar nada más)."""
+    try:
+        h_l, h_v = fa.filas_equipo(_t, nom_l), fa.filas_equipo(_t, nom_v)
+        h2h = fa.cara_a_cara(_t, nom_l, nom_v)
+    except Exception:  # noqa: BLE001
+        log.exception("mercados del día: no se pudo leer el historial de %s - %s", nom_l, nom_v)
+        return {}
+    out = {}
+    for k, (cols, ref) in _CONTEO_DIA.items():
+        c = _conteo(h_l, h_v, h2h, cols, ref, fa._MIN_CONTEO)
+        if c:
+            out[k] = c
+    ok = lambda r: _goles_t(r) is not None   # noqa: E731
+    hl, hv, hh = ([r for r in h if ok(r)] for h in (h_l, h_v, h2h))
+    for k, (cumple, p0) in {"g1": (lambda r: _goles_t(r)[0] > 0, 0.70), "g2": (lambda r: _goles_t(r)[1] > 0, 0.78),
+                            "m1": (lambda r: _goles_t(r)[0] > _goles_t(r)[1], 0.33),
+                            "m2": (lambda r: _goles_t(r)[1] > _goles_t(r)[0], 0.45)}.items():
+        p = _p_blend(hl, hv, hh, cumple, fa._MIN_CONTEO, p0)
+        if p is not None:
+            out[k] = {"mas": p}
+    return out
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _espn_extra(liga_espn, id_l, nom_l, id_v, nom_v):
+    """Datos que solo trae ESPN: fueras de juego y minuto de los goles (últimos 10 partidos de cada equipo, todas las competiciones).
+    {} si ESPN no responde. Es lo más lento de la pantalla, por eso solo se pide si la persona lo activa."""
+    import football_recientes as fr
+    out = {}
+    try:
+        dl, dv = fr.ultimos(id_l, nom_l, _N_ESPN, liga_espn), fr.ultimos(id_v, nom_v, _N_ESPN, liga_espn)
+        if not dl.empty and not dv.empty:
+            c = _conteo(dl.to_dict("records"), dv.to_dict("records"), [], _FJ_REF[0], _FJ_REF[1], _MIN_ESPN)
+            if c:
+                out["fj"] = c
+        ml, mv = fr.minutos_goles(id_l, liga_espn, _N_ESPN), fr.minutos_goles(id_v, liga_espn, _N_ESPN)
+        for k, pred, p0 in (("temprano", lambda m: m < _MIN_TEMPRANO, 0.55), ("tardio", lambda m: m >= _MIN_TARDIO, 0.45)):
+            # una «fila» por partido: dict con la bandera «hubo gol en ese tramo»; _p_blend pondera lo reciente al final de la lista
+            hs = [[{"Condicion": "", "x": any(pred(m) for m in g)} for g in lista] for lista in (ml, mv)]
+            p = _p_blend(hs[0], hs[1], [], lambda r: r["x"], _MIN_ESPN, p0)
+            if p is not None:
+                out[k] = {"mas": p}
+    except Exception:  # noqa: BLE001
+        log.exception("mercados del día: ESPN no entregó datos de %s - %s", nom_l, nom_v)
+    return out
+
+
+def _mercados_html(filas, mas=True, n_top=5):
+    """Tablas Top de los mercados que no son goles. `filas` ya trae f["m"] (liga) y, si se pidió, f["x"] (ESPN)."""
+    pct = lambda x: round(100 * x)   # noqa: E731
+    dirx = "Más de" if mas else "Menos de"
+    tablas = []
+
+    def agregar(ico, titulo, color, datos, chip, valor_nota=None):
+        """datos = [(partido, probabilidad, nota)] de cualquier orden."""
+        datos = sorted(datos, key=lambda d: -d[1])
+        if not datos:
+            return
+        items = [(f, f"{pct(p)}%", _barra1(pct(p)), None, nota) for f, p, nota in datos]
+        tablas.append(_tabla_top(ico, titulo, color, items, n_top, chip))
+
+    def de(fuente, clave, siempre_mas=False):
+        """[(partido, probabilidad, nota)]: «más de» o «menos de» según el selector (siempre «más» en los mercados de sí/no)."""
+        out = []
+        for f in filas:
+            d = (f.get(fuente) or {}).get(clave)
+            if d:
+                out.append((f, d["mas"] if (siempre_mas or mas) else d["menos"], f'típico {d["tipico"]:.0f}' if "tipico" in d else ""))
+        return out
+    for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas amarillas", "🟨", "#ca8a04"),
+                                      ("tp", "Remates al arco", "🎯", "#7c3aed"), ("tiros", "Remates totales", "👟", "#db2777")):
+        agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave][1]:g}")
+    if any(f.get("x") for f in filas):
+        agregar("⛔", "Fueras de juego", "#0284c7", de("x", "fj"), f"{dirx} {_FJ_REF[1]:g}")
+    for clave, titulo, ico, color, chip in (("g1", "Gol en el 1.er tiempo", "1️⃣", "#16a34a", "Al menos 1 gol"),
+                                            ("g2", "Gol en el 2.º tiempo", "2️⃣", "#8b5cf6", "Al menos 1 gol"),
+                                            ("m1", "Más goles en el 1.er tiempo", "🌅", "#ea580c", "1T > 2T"),
+                                            ("m2", "Más goles en el 2.º tiempo", "🌙", "#4f46e5", "2T > 1T")):
+        agregar(ico, titulo, color, de("m", clave, True), chip)
+    if any(f.get("x") for f in filas):
+        agregar("⚡", "Gol temprano", "#e11d48", de("x", "temprano", True), f"Antes del min. {_MIN_TEMPRANO}")
+        agregar("⏳", "Gol tardío", "#9333ea", de("x", "tardio", True), f"Desde el min. {_MIN_TARDIO}")
+    return f'<div class="cr-tabs">{"".join(tablas)}</div>' if tablas else ""
 
 
 _DIAS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -1094,11 +1251,41 @@ def proximos_todas():
         for p in ps:
             sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"])) \
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
-            filas.append({"liga": n, "espn": espn, "t": t, "p": p, "sim": sim,
+            filas.append({"liga": n, "espn": espn, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas), unsafe_allow_html=True)
+
+    # --- más mercados: remates, tarjetas, córners, tiempos y (con ESPN) fueras de juego y minutos de gol
+    st.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners, goles por tiempo '
+                'y minutos de gol, según el historial de cada equipo</div></div>', unsafe_allow_html=True)
+    c_dir, c_espn = st.columns([2, 5], vertical_alignment="center")
+    mas = c_dir.radio("Sentido de la línea", ["Más de", "Menos de"], horizontal=True, key="fut_px_dir", label_visibility="collapsed",
+                      help="Se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia).") == "Más de"
+    espn_on = c_espn.toggle("Ampliar con ESPN: fueras de juego y minuto de los goles", value=False, key="fut_px_espn",
+                            help="Descarga los últimos 10 partidos de cada equipo (todas las competiciones). La primera vez tarda; luego queda guardado.")
+    for f in filas:
+        f["m"], f["x"] = None, None
+        p_ = f["p"]
+        if f["t"] is not None and p_["local"].get("fd") and p_["visita"].get("fd"):
+            fl_, fv_ = p_["local"]["fd"], p_["visita"]["fd"]
+            f["m"] = _mercados_cache(f["t"], fl_, fv_, (f["clave_t"], fl_, fv_))
+    if espn_on:
+        def _ext(f):
+            p_ = f["p"]
+            if f["t"] is None or not (p_["local"].get("espn_id") and p_["visita"].get("espn_id")):
+                return None
+            return _espn_extra(f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
+        with st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
+            with _hilos(6) as ex:
+                for f, x in zip(filas, ex.map(_ext, filas)):
+                    f["x"] = x or None
+    html_m = _mercados_html(filas, mas)
+    if html_m:
+        st.markdown(html_m, unsafe_allow_html=True)
+    else:
+        st.caption("Todavía no hay historial suficiente para estos mercados.")
 
     # --- filtros
     c1, c2, c3 = st.columns([3, 3, 2])

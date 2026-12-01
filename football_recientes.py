@@ -7,6 +7,7 @@ para cada partido terminado, sus estadísticas (tiros, tiros a puerta, córners,
 Devuelve un DataFrame con las MISMAS columnas que football.partidos_por_equipo, así que el resto de la app no cambia.
 Si ESPN falla, football_lineas usa los datos de liga como antes.
 """
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -104,6 +105,20 @@ def _num(v):
         return np.nan
 
 
+def _minutos_de(comp):
+    """Minuto (entero, sin el tiempo añadido) de cada gol de un partido, leído de los eventos del marcador de ESPN."""
+    out = []
+    for d in comp.get("details") or []:
+        tx = str((d.get("type") or {}).get("text") or "").lower()
+        gol = bool(d.get("scoringPlay")) or ("goal" in tx and "no goal" not in tx and "disallowed" not in tx) or "penalty - scored" in tx
+        if not gol:
+            continue
+        m = re.search(r"\d+", str((d.get("clock") or {}).get("displayValue") or ""))
+        if m:
+            out.append(min(int(m.group()), 120))
+    return out
+
+
 # ---------------------------------------------------------------- marcadores
 def _eventos(slug, d1, d2):
     """Partidos terminados de una competición entre dos fechas (YYYYMMDD). Si falla devuelve [] sin romper nada."""
@@ -129,7 +144,7 @@ def _eventos(slug, d1, d2):
             eq = lambda c: {"id": str((c.get("team") or {}).get("id")), "nombre": (c.get("team") or {}).get("displayName") or "?",  # noqa: E731
                            "abbr": (c.get("team") or {}).get("abbreviation") or ""}
             out.append({"id": str(e.get("id")), "slug": slug, "fecha": e.get("date"), "neutral": bool(comp.get("neutralSite")),
-                        "local": eq(loc), "visita": eq(vis), "gl": gl, "gv": gv})
+                        "local": eq(loc), "visita": eq(vis), "gl": gl, "gv": gv, "goles": _minutos_de(comp)})
         return out
     # un fallo no se guarda mucho rato en caché (para reintentar pronto); un acierto, 15 min
     return _cacheado(("ev", slug, d1, d2), 900, pedir) or []
@@ -284,3 +299,13 @@ def calentar_eventos(liga_espn):
     tareas = [(s_, *_bloques(k)) for s_ in competiciones(liga_espn) for k in range(-(-DIAS_ATRAS // TROZO_DIAS))]
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(lambda x: _eventos(*x), tareas))
+
+
+def minutos_goles(espn_id, liga_espn, n=10):
+    """Minutos de TODOS los goles (de ambos equipos) en cada uno de los últimos `n` partidos terminados del equipo, en todas las
+    competiciones. Una lista por partido. Solo cuentan los partidos cuyos goles con minuto suman el marcador (si ESPN no trae el
+    detalle, ese partido se descarta: así nunca se confunde «sin dato» con «sin goles»). [] si ESPN no responde."""
+    if not espn_id or not liga_espn:
+        return []
+    eventos = _partidos_equipo(espn_id, liga_espn, n)[-n:]
+    return [e.get("goles") or [] for e in eventos if len(e.get("goles") or []) == int(e["gl"] + e["gv"])]
