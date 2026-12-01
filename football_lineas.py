@@ -1680,23 +1680,24 @@ def _buscadores_clasico(todos, actual):
 _PK_MAX = 40   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
 
 _CSS_PICKER = """
-.pk-rot{font-size:.82rem;font-weight:700;color:#1f2a37;margin:0 0 .3rem}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:54px;border-radius:14px !important;border:1px solid #d5dfd9 !important;
-  background-color:#fff !important;background-repeat:no-repeat !important;background-position:14px center !important;background-size:30px 30px !important;
-  padding:6px 40px 6px 56px !important;justify-content:flex-start !important;font-weight:700;font-size:1rem;
-  box-shadow:0 6px 18px -12px rgba(15,60,35,.35);transition:border-color .15s,box-shadow .15s}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#16a34a !important;box-shadow:0 8px 22px -12px rgba(22,163,74,.55)}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"] > div{justify-content:flex-start !important}
-[class*="st-key-pkr_"] button{display:flex !important;justify-content:flex-start !important;text-align:left !important;min-height:46px;
-  width:100%;margin:0 0 4px;padding:6px 12px 6px 54px !important;border-radius:12px !important;border:1px solid #e3ebe6 !important;
-  background-color:#fff !important;background-repeat:no-repeat !important;background-position:12px center !important;
-  background-size:28px 28px !important;font-weight:600;transition:background-color .12s,border-color .12s}
+.pk-rot{font-size:.8rem;font-weight:600;color:#475569;margin:0 0 .25rem}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:46px;width:100%;border-radius:12px !important;border:1px solid #dbe4de !important;
+  background-color:#fff !important;background-repeat:no-repeat !important;background-position:12px center !important;background-size:26px 26px !important;
+  padding:4px 36px 4px 16px !important;justify-content:flex-start !important;text-align:left !important;font-weight:600;box-shadow:none;
+  transition:border-color .15s}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#16a34a !important}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"] > div{justify-content:flex-start !important;width:100%}
+[class*="st-key-pkw_"] [data-testid="stPopoverButton"] p{text-align:left !important;margin:0}
+[class*="st-key-pkr_"] button{display:flex !important;justify-content:flex-start !important;text-align:left !important;min-height:40px;
+  width:100%;margin:0;padding:4px 10px 4px 46px !important;border-radius:10px !important;border:none !important;box-shadow:none !important;
+  background-color:transparent !important;background-repeat:no-repeat !important;background-position:10px center !important;
+  background-size:24px 24px !important;font-weight:500}
 [class*="st-key-pkr_"] button > div{justify-content:flex-start !important}
-[class*="st-key-pkr_"] button:hover{background-color:#f0faf4 !important;border-color:#86d3a3 !important}
-[class*="st-key-pkr_"] button:disabled{opacity:.45}
-[class*="st-key-pkr_"][class*="_sel"] button{border-color:#16a34a !important;background-color:#ecfaf1 !important}
-.pk-liga{margin:10px 2px 6px;font-size:.68rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#5c7a68}
-.pk-vacio{padding:18px 8px;text-align:center;color:#6b7f73;font-size:.9rem}
+[class*="st-key-pkr_"] button:hover{background-color:#f1f5f2 !important}
+[class*="st-key-pkr_"] button:disabled{opacity:.4}
+[class*="st-key-pkr_"][class*="_sel"] button{background-color:#e8f6ed !important;font-weight:700}
+.pk-liga{margin:10px 4px 2px;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.pk-vacio{padding:16px 8px;text-align:center;color:#94a3b8;font-size:.88rem}
 """
 
 
@@ -1712,34 +1713,32 @@ def _elegir_pk(clave_id, eid):
     st.session_state[clave_id] = eid
 
 
-def _panel_equipos(lado, clave_id, todos, actual, nombres_liga, candidatos, bloqueado, con_ninguno):
-    """Contenido del panel de un selector: buscador + filtro de liga + lista alfabética con escudos."""
+def _panel_equipos(lado, clave_id, liga_base, candidatos, bloqueado, con_ninguno):
+    """Panel de un selector: un buscador y una lista alfabética con escudos.
+
+    Sin escribir se ve la liga del equipo local; al escribir se busca en todas las ligas y selecciones."""
     ss = st.session_state
-    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="🔍 Buscar equipo, liga o país…", label_visibility="collapsed")
-    opciones_liga = ["Todas las ligas"] + nombres_liga
-    if ss.get(f"pk_lg_{lado}") not in opciones_liga:
-        ss[f"pk_lg_{lado}"] = actual if actual in opciones_liga else opciones_liga[0]
-    liga_sel = st.selectbox("Liga", opciones_liga, key=f"pk_lg_{lado}", label_visibility="collapsed")
+    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="Buscar equipo, liga o país…", label_visibility="collapsed")
     busca = normalizar(q).split() if q else []
-    if busca:   # buscando: se mira en todas las ligas, sin importar el filtro
+    if busca:
         filas = [e for e in candidatos if all(t in normalizar(f"{e['nombre']} {e.get('abbr') or ''} {e['_u']}") for t in busca)]
     else:
-        filas = [e for e in candidatos if liga_sel == "Todas las ligas" or e["_u"] == liga_sel]
-    filas.sort(key=lambda e: (normalizar(e["_u"]) if liga_sel == "Todas las ligas" or busca else "", normalizar(e["nombre"])))
+        filas = [e for e in candidatos if e["_u"] == liga_base]
+    filas.sort(key=lambda e: (normalizar(e["_u"]) if busca else "", normalizar(e["nombre"])))
     total = len(filas)
     filas = filas[:_PK_MAX]
     elegido = ss.get(clave_id)
     reglas = []
-    with st.container(height=360, border=False):
+    with st.container(height=320, border=False):
         if con_ninguno and elegido is not None:
-            st.button("✕ Quitar equipo visitante", key=f"pkq_{lado}", on_click=_elegir_pk, args=(clave_id, None), use_container_width=True)
+            st.button("✕  Quitar equipo visitante", key=f"pkq_{lado}", on_click=_elegir_pk, args=(clave_id, None), use_container_width=True)
         if not filas:
             st.markdown('<div class="pk-vacio">No hay equipos con ese nombre.</div>', unsafe_allow_html=True)
         liga_prev = None
         for e in filas:
-            if (liga_sel == "Todas las ligas" or busca) and e["_u"] != liga_prev:
+            if busca and e["_u"] != liga_prev:
                 liga_prev = e["_u"]
-                st.markdown(f'<div class="pk-liga">{"Selecciones nacionales" if e["_nacional"] else e["_u"]}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="pk-liga">{e["_u"]}</div>', unsafe_allow_html=True)
             k = f"pkr_{lado}_{e['_i']}" + ("_sel" if e["id"] == elegido else "")
             st.button(e["nombre"], key=k, on_click=_elegir_pk, args=(clave_id, e["id"]), use_container_width=True,
                       disabled=e["id"] == bloqueado)
@@ -1747,7 +1746,7 @@ def _panel_equipos(lado, clave_id, todos, actual, nombres_liga, candidatos, bloq
             if url:
                 reglas.append(f'.st-key-{k} button{{background-image:url("{url}") !important}}')
         if total > len(filas):
-            st.caption(f"Se muestran {len(filas)} de {total} equipos. Escribe en el buscador para encontrar otros.")
+            st.caption(f"Mostrando {len(filas)} de {total}. Escribe para afinar la búsqueda.")
     if reglas:
         st.markdown("<style>" + "".join(reglas) + "</style>", unsafe_allow_html=True)
 
@@ -1770,29 +1769,25 @@ def _buscadores(todos, actual):
     if b is None or b["id"] == local["id"] or b["_nacional"] != local["_nacional"]:   # no se mezclan clubes con selecciones
         ss["fe_b"] = None
     local, b = por_id[ss["fe_a"]], por_id.get(ss["fe_b"])
-    nombres_liga = sorted({e["_u"] for e in todos if not e["_nacional"]}, key=normalizar) + \
-        (["Selecciones nacionales"] if any(e["_nacional"] for e in todos) else [])
     st.markdown(f"<style>{_CSS_PICKER}</style>", unsafe_allow_html=True)
+    etq_liga = "Selecciones nacionales" if local["_nacional"] else local["_u"]
     estilo_trigger = []
     c1, c2 = st.columns(2)
     for col, lado, clave_id, titulo, eq, cands, bloq, ninguno in (
             (c1, "a", "fe_a", "Equipo local", local, todos, ss["fe_b"], False),
-            (c2, "b", "fe_b", "Equipo visitante (opcional, para comparar)", b,
+            (c2, "b", "fe_b", "Equipo visitante (opcional)", b,
              [e for e in todos if e["_nacional"] == local["_nacional"] and e["id"] != local["id"]], None, True)):
         with col:
             st.markdown(f'<div class="pk-rot">{titulo}</div>', unsafe_allow_html=True)
             with st.container(key=f"pkw_{lado}"):
-                etiqueta = eq["nombre"] if eq else "— Sin equipo visitante —"
-                sub = ("Selección nacional" if eq["_nacional"] else eq["_u"]) if eq else ""
-                with st.popover(f"{etiqueta}" + (f"  ·  {sub}" if sub else ""), use_container_width=True):
-                    ligas_cand = [n for n in nombres_liga if n == "Selecciones nacionales" or any(e["_u"] == n for e in cands)]
-                    # el filtro de liga trabaja con la etiqueta; todas las selecciones comparten «Selecciones nacionales»
-                    cands2 = [dict(e, _u=("Selecciones nacionales" if e["_nacional"] else e["_u"])) for e in cands]
-                    _panel_equipos(lado, clave_id, todos, "Selecciones nacionales" if local["_nacional"] and lado == "a" else actual,
-                                   ligas_cand, cands2, bloq if lado == "a" else None, ninguno)
+                # las selecciones comparten la etiqueta «Selecciones nacionales»; los clubes, el nombre de su liga
+                cands2 = [dict(e, _u=("Selecciones nacionales" if e["_nacional"] else e["_u"])) for e in cands]
+                with st.popover(eq["nombre"] if eq else "Sin equipo visitante", use_container_width=True):
+                    _panel_equipos(lado, clave_id, etq_liga, cands2, bloq if lado == "a" else None, ninguno)
             url = _url_escudo(eq)
             if url:
-                estilo_trigger.append(f'.st-key-pkw_{lado} [data-testid="stPopoverButton"]{{background-image:url("{url}") !important}}')
+                estilo_trigger.append(f'.st-key-pkw_{lado} [data-testid="stPopoverButton"]{{background-image:url("{url}") !important;'
+                                      f'padding-left:48px !important}}')
     if estilo_trigger:
         st.markdown("<style>" + "".join(estilo_trigger) + "</style>", unsafe_allow_html=True)
     return por_id
