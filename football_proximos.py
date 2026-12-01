@@ -801,7 +801,7 @@ _JS_BUSCADOR = r"""
   W.__pxBuscador = true;
   var norm = function (t) { return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); };
   var MAX = 3;                           // sugerencias visibles
-  var enEquipo = function (el) { return el && el.closest && el.closest(".st-key-fut_px_eq"); };
+  var enEquipo = function (el) { return el && el.closest && el.closest('[class*="st-key-fut_px_eq"]'); };
 
   // 1) con cada letra se filtran las filas de partidos (sin esperar a Enter)
   D.addEventListener("input", function (e) {
@@ -964,13 +964,13 @@ def proximos_todas():
     # buscador con sugerencias al instante: al escribir cada letra el desplegable filtra los equipos de hoy (sin pulsar Enter)
     equipos = sorted({e["nombre"] for f in filas if not sel or f["liga"] in sel for e in (f["p"]["local"], f["p"]["visita"])},
                      key=fl.normalizar)
-    q = c2.multiselect("Equipo", equipos, key="fut_px_eq", placeholder="Buscar equipo…")
+    q = c2.selectbox("Equipo", equipos, index=None, key="fut_px_eq1", placeholder="Buscar equipo…")   # un solo equipo
     components.html(_JS_BUSCADOR, height=0)
     orden = c3.selectbox("Ordenar por", ["Hora", "Más goles esperados", "Más parejos", "Favorito más claro"], key="fut_px_orden")
     picks = st.toggle("🧍 Incluir datos de jugadores en el análisis completo", value=True, key="fut_prox_jug",
                       help="Al abrir un partido, descarga las alineaciones recientes (ESPN) para picks, bajas y emparejamientos. "
                            "La primera vez tarda; luego queda guardado.")
-    elegidos = set(q or [])
+    elegidos = {q} if q else set()
     vis = [f for f in filas if (not sel or f["liga"] in sel)
            and (not elegidos or {f["p"]["local"]["nombre"], f["p"]["visita"]["nombre"]} & elegidos)]
     claves_orden = {"Hora": lambda f: f["hora"],
