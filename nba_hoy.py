@@ -773,6 +773,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hf.pr-hs i .pr-rv{font-weight:800;color:#1e293b}
 .pr-t em .pr-hf.pr-hs i .pr-fd{margin-left:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pr-t em .pr-hf.pr-hs i{flex-wrap:nowrap;white-space:nowrap}
+.pr-t em .pr-hf.pr-hs.ok>span{color:#15803d}
 .pr-t em .pr-hesc{position:relative;display:block;flex:none;width:16px;height:16px;overflow:hidden}
 .pr-t em .pr-hesc img{position:absolute;left:0;top:0;width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;max-height:16px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
 .pr-t em .mj-g{display:block;margin-top:6px;text-align:left;word-spacing:0;letter-spacing:0;line-height:1.25}
@@ -2617,13 +2618,14 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
         rv_ab = d[2] if len(d) > 2 else ""
         rid = (d[3] if len(d) > 3 and d[3] else (ids or {}).get(rv_ab))
         casa = d[4] if len(d) > 4 else None
+        acierto = len(d) > 5 and d[5]
         logo = str((logos or {}).get(str(rid), "")) if rid else ""
         esc_ = (f'<span class="pr-hesc"><img src="{_e(logo)}" alt=""></span>'
                 if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else "")
         quien = (f'<span class="pr-vs">{"vs" if casa else "@"}</span><span class="pr-rv">{_e(rv_ab)}</span>' if rv_ab else "")
         cuando = f'<span class="pr-fd">{_e(fecha)}</span>' if fecha else ""
         izq = esc_ + quien + cuando or '<span class="pr-fd">Partido</span>'
-        return f'<span class="pr-hf pr-hs"><i>{izq}</i><span>{_e(res)}</span></span>'
+        return f'<span class="pr-hf pr-hs{" ok" if acierto else ""}"><i>{izq}</i><span>{_e(res)}</span></span>'
 
     def fila(k, v, det=None):
         if not det:
@@ -4141,8 +4143,39 @@ def _mapa_eventos(fe, completos) -> dict:
         except Exception:  # noqa: BLE001
             f = None
         out[str(g["evento"])] = {"fecha": f, "rival": g.get("rival") or "",
-                                 "rival_id": str(g.get("rival_id") or ""), "sede": g.get("sede")}
+                                 "rival_id": str(g.get("rival_id") or ""), "sede": g.get("sede"),
+                                 "pf": g.get("pf"), "pc": g.get("pc")}
     return out
+
+
+def _hist_total(pr, alt, ab_l, ab_v, n=10):
+    """Filas desplegables del pick total: en cuáles de los últimos `n` partidos de cada equipo (local y visita) se habría
+    cumplido la línea y en cuáles no. Cada partido: (fecha, «SIGLA · total pts», rival, id del rival, ¿en casa?, ¿se dio?)."""
+    try:
+        linea, mas = float(alt["v"]), bool(alt["mas"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    items = []
+    for ab, mapa in ((ab_l, pr.get("ev_l")), (ab_v, pr.get("ev_v"))):
+        juegos = [d for d in (mapa or {}).values()
+                  if d.get("fecha") and isinstance(d.get("pf"), (int, float)) and isinstance(d.get("pc"), (int, float))]
+        for d in sorted(juegos, key=lambda d: d["fecha"], reverse=True)[:n]:
+            tot = d["pf"] + d["pc"]
+            ok = tot > linea if mas else tot < linea
+            try:
+                dt = date.fromisoformat(d["fecha"])
+                fecha = f"{dt.day} {_MESES_ES[dt.month - 1]}"
+            except Exception:  # noqa: BLE001
+                fecha = ""
+            items.append((d["fecha"], ok, (fecha, f"{ab} · {tot:g} pts", d["rival"], d["rival_id"], d.get("sede") == "home", ok)))
+    if not items:
+        return []
+    items.sort(key=lambda x: x[0], reverse=True)
+    si = [x[2] for x in items if x[1]]
+    no = [x[2] for x in items if not x[1]]
+    n_t = len(items)
+    return [(f"✅ Se dio ({'más' if mas else 'menos'} de {linea:.1f})", f"{len(si)} de {n_t}", si or None),
+            ("❌ No se dio", f"{len(no)} de {n_t}", no or None)]
 
 
 _MESES_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
@@ -4316,7 +4349,8 @@ def _html_pron(j, pr, logos=None) -> str:
                           f'Cuando el modelo se aleja más de {_MAX_DESVIO_TOTAL:.0f} pts de la casa, suele fallar el modelo: no se recomienda.'))
         if alt:
             tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
-                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Mezcla con línea", f'{alt["tot_mezcla"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')],
+                          _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Mezcla con línea", f'{alt["tot_mezcla"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')]
+                                    + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos)))
     tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
