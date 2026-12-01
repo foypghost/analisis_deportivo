@@ -29,11 +29,17 @@ LIGAS = {
     "Championship (Inglaterra, 2ª)": "E1", "Segunda División (España)": "SP2", "2. Bundesliga (Alemania)": "D2",
     "Serie B (Italia)": "I2", "Ligue 2 (Francia)": "F2", "Pro League (Bélgica)": "B1",
     "Süper Lig (Turquía)": "T1", "Super League (Grecia)": "G1",
+    "League One (Inglaterra, 3ª)": "E2", "League Two (Inglaterra, 4ª)": "E3", "Championship (Escocia, 2ª)": "SC1",
 }
 SELECCIONES = "🌍 Selecciones nacionales"   # opción extra del selector de liga (no es una liga de football-data)
 URL_SELECCIONES = "https://raw.githubusercontent.com/martj42/international_results/master/results.csv"
 DESDE_SELECCIONES = 2010   # se descarga desde aquí: sirve para calcular el Elo con historia y elegir los años a analizar
-LIGAS_AMERICA = {"Liga Argentina": "ARG", "Brasileirão (Brasil)": "BRA", "MLS (EE.UU.)": "USA", "Liga MX (México)": "MEX"}
+LIGAS_AMERICA = {"Liga Argentina": "ARG", "Brasileirão (Brasil)": "BRA", "MLS (EE.UU.)": "USA", "Liga MX (México)": "MEX",
+                 # más ligas populares (archivos /new/ de football-data.co.uk: solo resultados, sin tiros ni córners)
+                 "Bundesliga (Austria)": "AUT", "Superliga (Dinamarca)": "DNK", "Super League (Suiza)": "SWZ",
+                 "Eliteserien (Noruega)": "NOR", "Allsvenskan (Suecia)": "SWE", "Ekstraklasa (Polonia)": "POL",
+                 "Liga I (Rumania)": "ROU", "Premier Liga (Rusia)": "RUS", "J1 League (Japón)": "JPN",
+                 "Super League (China)": "CHN", "Premier Division (Irlanda)": "IRL", "Veikkausliiga (Finlandia)": "FIN"}
 TEMPORADAS = {"2026/27": "2627", "2025/26": "2526", "2024/25": "2425", "2023/24": "2324",
               "2022/23": "2223", "2021/22": "2122", "2020/21": "2021", "2019/20": "1920"}
 BASE_URL = "https://www.football-data.co.uk/mmz4281/{season}/{league}.csv"
@@ -301,7 +307,7 @@ def vista_lineas(liga):
 def vista_proximos(liga):
     """Partidos de hoy y mañana con su pronóstico; «Analizar» lleva a «Líneas» con los dos equipos ya cargados."""
     import football_proximos
-    football_proximos.proximos(liga)
+    football_proximos.proximos_todas()   # cartelera de todas las ligas: ya no se elige liga ni temporadas
 
 
 def vista_jugador(liga):
@@ -626,6 +632,12 @@ def render():
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas
         VISTAS[grupo][nombre](None)
         diag.marca("Buscador de jugadores")
+        diag.panel()
+        return
+    if nombre == PROXIMOS:   # la cartelera junta todas las ligas: no hay selector de liga ni de temporadas
+        _barra_datos()
+        VISTAS[grupo][nombre](None)
+        diag.marca("Cartelera de todas las ligas")
         diag.panel()
         return
     liga = _cargar_liga_unica() if nombre == LINEAS else _cargar_liga()   # en Líneas no se elige liga: están todos los equipos

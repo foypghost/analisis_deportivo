@@ -635,3 +635,278 @@ def proximos(liga):
             _cuerpo(liga)
         except Exception as e:  # noqa: BLE001  (un fallo aquí no debe tumbar el resto de la página)
             st.error(f"No se pudieron mostrar los próximos partidos: {e}")
+
+
+# ===========================================================================
+# CARTELERA DE TODAS LAS LIGAS
+# Un solo panel con los partidos de hoy o mañana de todas las ligas (y copas), con la simulación de cada uno a la vista.
+# El análisis completo (bajas, picks de jugadores, mercado) se calcula solo al abrir un partido, para que la pantalla cargue rápido.
+# ===========================================================================
+# Competiciones que solo tienen calendario (no hay historial cargado para simularlas)
+EXTRA_COMPETICIONES = {
+    "Champions League": "uefa.champions", "Europa League": "uefa.europa", "Conference League": "uefa.europa.conf",
+    "Copa Libertadores": "conmebol.libertadores", "Copa Sudamericana": "conmebol.sudamericana",
+    "Primera División (Chile)": "chi.1", "Concacaf Champions Cup": "concacaf.champions",
+}
+
+_CSS_CARTELERA = """
+.px-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:4px 0 14px}
+.px-dato{background:#fff;border:1px solid #dbe3f0;border-radius:16px;padding:12px 14px;box-shadow:0 10px 24px -18px rgba(30,41,90,.4)}
+.px-dato small{display:block;font-size:.66rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
+.px-dato b{display:block;margin-top:3px;font-size:1.02rem;color:#0f172a;line-height:1.25}
+.px-dato span{font-size:.78rem;color:#6366f1;font-weight:700}
+.px-card{background:#fff;border:1px solid #dbe3f0;border-radius:18px;padding:14px 16px 12px;margin-bottom:8px;
+  box-shadow:0 1px 2px rgba(15,23,42,.05),0 16px 32px -20px rgba(15,23,42,.4)}
+.px-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.7rem;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:#64748b}
+.px-hora{background:#eef2ff;color:#4338ca;border-radius:99px;padding:3px 10px;letter-spacing:.02em}
+.px-vs{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:12px 0 10px}
+.px-eq{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}
+.px-eq img{width:46px;height:46px;object-fit:contain}
+.px-eq b{font-size:1rem;color:#0f172a}
+.px-eq small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.68rem;color:#64748b}
+.px-mid{font-size:.7rem;font-weight:800;color:#94a3b8}
+.px-bar{display:flex;height:9px;border-radius:99px;overflow:hidden;background:#e5e7eb}
+.px-bar i{display:block;height:100%}.px-bar .l{background:#4f46e5}.px-bar .x{background:#cbd5e1}.px-bar .v{background:#f59e0b}
+.px-pct{display:flex;justify-content:space-between;margin-top:4px;font-size:.78rem;font-weight:800;color:#334155}
+.px-pct .m{color:#94a3b8;font-weight:700}
+.px-datos{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:9px;font-size:.78rem;color:#475569}
+.px-datos b{color:#0f172a}
+.px-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.px-tags span{font-size:.7rem;font-weight:700;padding:3px 9px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+.px-tags .hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.px-tags .fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
+.px-tags .eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.px-sin{margin-top:10px;font-size:.78rem;color:#94a3b8}
+"""
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _mapa_ids():
+    """{(liga, nombre de equipo): id} de la lista de «Líneas», para que «Analizar» cargue exactamente a esos equipos."""
+    import football as fb   # aquí dentro: football importa este módulo
+    primera = next(iter(fb.LIGAS))
+    todos, _ = fl._catalogo(fb.universos(primera, None), primera)
+    return {(e["_u"], e["nombre"]): e["id"] for e in todos}
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _sim_cache(_t, nom_l, nom_v, clave):
+    """Resumen de la simulación de un partido (solo el modelo de goles; el análisis completo se abre aparte)."""
+    base = _pronostico_base(_t, nom_l, nom_v)
+    if not base:
+        return None
+    pr = _completar(base)
+    m = pr["m"]
+    n = len(m)
+    top = sorted(((m[i][j], i, j) for i in range(n) for j in range(n)), reverse=True)[:3]
+    return {"p_l": pr["p_l"], "p_x": pr["p_x"], "p_v": pr["p_v"], "ll": pr["ll"], "lv": pr["lv"], "total": pr["total"],
+            "btts": pr["btts"], "o25": sum(m[i][j] for i in range(n) for j in range(n) if i + j >= 3), "top": top}
+
+
+def _etiquetas(sim, ab_l, ab_v):
+    """[(clase, texto)] con lo más llamativo del partido."""
+    t = []
+    if sim["total"] >= 3.0:
+        t.append(("hot", "🔥 Muchos goles"))
+    elif sim["total"] <= 2.1:
+        t.append(("", "🧊 Pocos goles"))
+    if abs(sim["p_l"] - sim["p_v"]) < 0.12:
+        t.append(("eq", "⚖️ Parejo"))
+    elif max(sim["p_l"], sim["p_v"]) >= 0.60:
+        t.append(("fav", f"⭐ Favorito claro: {ab_l if sim['p_l'] > sim['p_v'] else ab_v}"))
+    if sim["btts"] >= 0.60:
+        t.append(("", "🤝 Ambos anotan"))
+    if sim["o25"] >= 0.60:
+        t.append(("", "📈 Más de 2.5 goles"))
+    return t
+
+
+def _tarjeta_cartelera(p, hora, liga_n, sim):
+    L, V = p["local"], p["visita"]
+
+    def eq(e):
+        url = _logo_ok(e.get("logo"))
+        img = f'<img src="{_e(url)}" alt="">' if url else ""
+        return f'<div class="px-eq">{img}<b>{_e(e["abbr"])}</b><small>{_e(e["nombre"])}</small></div>'
+    cab = (f'<div class="px-top"><span>{_e(liga_n)}</span><span class="px-hora">{hora}</span></div>'
+           f'<div class="px-vs">{eq(L)}<div class="px-mid">VS</div>{eq(V)}</div>')
+    if not sim:
+        return (f'<div class="px-card">{cab}<div class="px-sin">Sin simulación: no hay historial suficiente de estos equipos '
+                f'en los datos cargados.</div></div>')
+    pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
+    pv = 100 - pl - px if pl + px + pv != 100 else pv
+    barra = (f'<div class="px-bar"><i class="l" style="width:{pl}%"></i><i class="x" style="width:{px}%"></i>'
+             f'<i class="v" style="width:{pv}%"></i></div>'
+             f'<div class="px-pct"><span>{pl}%</span><span class="m">Empate {px}%</span><span>{pv}%</span></div>')
+    top = " · ".join(f"{i}-{j}" for _, i, j in sim["top"])
+    datos = (f'<div class="px-datos"><span>⚽ Goles esperados <b>{sim["ll"]:.1f} – {sim["lv"]:.1f}</b></span>'
+             f'<span>Marcadores probables <b>{top}</b></span>'
+             f'<span>+2.5 goles <b>{round(100 * sim["o25"])}%</b></span><span>Ambos anotan <b>{round(100 * sim["btts"])}%</b></span></div>')
+    tags = "".join(f'<span class="{c}">{_e(x)}</span>' for c, x in _etiquetas(sim, L["abbr"], V["abbr"]))
+    return f'<div class="px-card">{cab}{barra}{datos}<div class="px-tags">{tags}</div></div>'
+
+
+def _alternar_abierto(pid):
+    ab = st.session_state.setdefault("fut_px_abiertos", set())
+    ab.symmetric_difference_update({pid})
+
+
+def _partidos_de_todas(dia):
+    """[(nombre de liga, código ESPN, partido)] de todos los partidos por jugar de ese día, en todas las ligas y copas."""
+    ligas = {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
+    dias = tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1))
+
+    def uno(item):
+        nombre, espn = item
+        try:
+            crudo = _calendario(espn, dias)
+        except Exception:  # noqa: BLE001
+            return []
+        return [(nombre, espn, p) for p in crudo if p["estado"] == "pre" and p["fecha"]
+                and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
+    with _hilos(12) as ex:
+        return [x for lista in ex.map(uno, ligas.items()) for x in lista]
+
+
+def _abrir_analisis(p, liga_n, espn, t, picks, dia):
+    """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación."""
+    st.markdown(f"<style>{_css_fondos([p])}</style>", unsafe_allow_html=True)
+    hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
+    with st.spinner("Analizando el partido…"):
+        try:
+            try:
+                pr = _calcular_cache(t, p, espn, picks, _clave(t, p))
+            except _Incompleto as parcial:
+                pr = parcial.pr
+            comprobado = _comprobar_cache(t, (_VERSION_MODELO, liga_n, len(t), str(t.Date.max()), float(t.GF.sum())))
+            pr = {**pr, "comprobado": comprobado} if pr else None
+            cuerpo = fa.pronostico_html(p, pr) if pr else None
+        except Exception:  # noqa: BLE001
+            log.exception("cartelera: no se pudo analizar %s", p["id"])
+            cuerpo = None
+    if not cuerpo:
+        st.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
+        return
+    with st.container(key=f"fut_prox_fila_{p['id']}"):
+        st.markdown(f'<details class="gm" open><summary>{fa.cabecera(p, hora)}</summary><div class="gm-b">{cuerpo}</div></details>',
+                    unsafe_allow_html=True)
+    try:   # queda en el historial, como en la pantalla de una sola liga
+        freg.registrar(espn, liga_n, [p], {p["id"]: pr}, {p["id"]: {"cab": fa.cabecera(p, hora), "html": cuerpo}}, dia)
+    except Exception:  # noqa: BLE001
+        log.exception("cartelera: no se pudo registrar en el historial")
+
+
+def proximos_todas():
+    """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
+    import football as fb   # aquí dentro: football importa este módulo
+    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}</style>", unsafe_allow_html=True)
+    st.subheader("📅 Próximos partidos · todas las ligas")
+    cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
+    if cuando == "📊 Historial":
+        try:
+            freg.panel_historial()
+        except Exception as e:  # noqa: BLE001
+            log.exception("historial de fútbol")
+            st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
+        return
+    dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
+
+    with st.spinner("Buscando los partidos de todas las ligas…"):
+        crudos = _partidos_de_todas(dia)
+    if not crudos:
+        st.info("No hay partidos por jugar ese día en las ligas disponibles.")
+        return
+
+    # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
+    claves = sorted({n for n, _, _ in crudos if n in fl.ESPN_LIGA})
+    with _hilos(6) as ex:
+        ligas = dict(zip(claves, ex.map(fb._liga_defecto, claves)))
+    ids = _mapa_ids()
+    por_liga, filas = {}, []
+    for n, espn, p in crudos:
+        por_liga.setdefault((n, espn), []).append(p)
+    for (n, espn), ps in por_liga.items():
+        lg = ligas.get(n)
+        if lg is not None:
+            t = lg.t
+            ultima = t.loc[t.Date.idxmax(), "Temporada"]
+            actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
+            nombres = tuple(sorted(actuales if len(actuales) >= 4 else t.Equipo.unique()))
+            ps = _asignar(ps, nombres, espn)
+            for p in ps:
+                for lado in ("local", "visita"):
+                    p[lado]["id"] = ids.get((n, p[lado]["fd"])) if p[lado].get("fd") else None
+            clave_t = (_VERSION_MODELO, n, len(t), str(t.Date.max()), float(t.GF.sum()))
+        else:   # competición sin historial: solo calendario
+            t, clave_t = None, None
+            for p in ps:
+                for lado in ("local", "visita"):
+                    e = p[lado]
+                    e["fd"], e["id"], e["color"] = None, None, None
+                    e["nombre"] = next((x for x in e["nombres"] if x), "?")
+                    e["abbr"] = e["abbr"] or e["nombre"][:3].upper()
+        for p in ps:
+            sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"])) \
+                if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
+            filas.append({"liga": n, "espn": espn, "t": t, "p": p, "sim": sim,
+                          "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
+
+    # --- resumen "de un vistazo"
+    con_sim = [f for f in filas if f["sim"]]
+    nom = lambda f: f'{f["p"]["local"]["abbr"]} vs {f["p"]["visita"]["abbr"]}'   # noqa: E731
+    tarjetas = [f'<div class="px-dato"><small>Partidos</small><b>{len(filas)}</b><span>{len({f["liga"] for f in filas})} competiciones</span></div>']
+    if con_sim:
+        goles = max(con_sim, key=lambda f: f["sim"]["total"])
+        parejo = min(con_sim, key=lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]))
+        fav = max(con_sim, key=lambda f: max(f["sim"]["p_l"], f["sim"]["p_v"]))
+        pf = max(fav["sim"]["p_l"], fav["sim"]["p_v"])
+        tarjetas += [
+            f'<div class="px-dato"><small>🔥 Más goles esperados</small><b>{_e(nom(goles))}</b><span>{goles["sim"]["total"]:.1f} goles · {_e(goles["liga"])}</span></div>',
+            f'<div class="px-dato"><small>⚖️ Más parejo</small><b>{_e(nom(parejo))}</b><span>{round(100 * parejo["sim"]["p_l"])}% – {round(100 * parejo["sim"]["p_v"])}% · {_e(parejo["liga"])}</span></div>',
+            f'<div class="px-dato"><small>⭐ Favorito más claro</small><b>{_e(fav["p"]["local"]["abbr"] if fav["sim"]["p_l"] >= fav["sim"]["p_v"] else fav["p"]["visita"]["abbr"])}</b><span>{round(100 * pf)}% · {_e(nom(fav))}</span></div>']
+    st.markdown(f'<div class="px-res">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
+
+    # --- filtros
+    c1, c2, c3 = st.columns([3, 3, 2])
+    ligas_hay = sorted({f["liga"] for f in filas})
+    sel = c1.multiselect("Ligas", ligas_hay, key="fut_px_ligas", placeholder="Todas las ligas")
+    q = c2.text_input("Equipo", key="fut_px_q", placeholder="Buscar equipo…")
+    orden = c3.selectbox("Ordenar por", ["Hora", "Más goles esperados", "Más parejos", "Favorito más claro"], key="fut_px_orden")
+    picks = st.toggle("🧍 Incluir datos de jugadores en el análisis completo", value=True, key="fut_prox_jug",
+                      help="Al abrir un partido, descarga las alineaciones recientes (ESPN) para picks, bajas y emparejamientos. "
+                           "La primera vez tarda; luego queda guardado.")
+    busca = fl.normalizar(q).split() if q else []
+    vis = [f for f in filas if (not sel or f["liga"] in sel)
+           and all(w in fl.normalizar(f'{f["p"]["local"]["nombre"]} {f["p"]["visita"]["nombre"]} {f["p"]["local"]["abbr"]} {f["p"]["visita"]["abbr"]}') for w in busca)]
+    claves_orden = {"Hora": lambda f: f["hora"],
+                    "Más goles esperados": lambda f: -(f["sim"]["total"] if f["sim"] else -1),
+                    "Más parejos": lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]) if f["sim"] else 9,
+                    "Favorito más claro": lambda f: -(max(f["sim"]["p_l"], f["sim"]["p_v"]) if f["sim"] else -1)}
+    vis.sort(key=claves_orden[orden])
+    if not vis:
+        st.info("Ningún partido coincide con esos filtros.")
+        return
+
+    # --- tarjetas en dos columnas; el análisis completo se abre debajo, a todo el ancho
+    abiertos = st.session_state.setdefault("fut_px_abiertos", set())
+    for i in range(0, len(vis), 2):
+        par = vis[i:i + 2]
+        for col, f in zip(st.columns(2), par):
+            p = f["p"]
+            with col:
+                st.markdown(_tarjeta_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"]), unsafe_allow_html=True)
+                b1, b2 = st.columns(2)
+                abierto = p["id"] in abiertos
+                b1.button("▲ Cerrar análisis" if abierto else "🔎 Análisis completo", key=f"fut_px_ab_{p['id']}",
+                          on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
+                          help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
+                analizable = bool(p["local"]["id"] and p["visita"]["id"])
+                b2.button("🎯 Analizar en Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
+                          on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
+                          help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
+                          else "Estos equipos no están en la lista de Líneas.")
+        for f in par:
+            if f["p"]["id"] in abiertos and f["t"] is not None:
+                _abrir_analisis(f["p"], f["liga"], f["espn"], f["t"], picks, dia)
+    st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
+               "Las competiciones sin historial (copas internacionales, Chile) solo muestran el calendario.")

@@ -167,6 +167,11 @@ ESPN_LIGA = {
     "2. Bundesliga (Alemania)": "ger.2", "Serie B (Italia)": "ita.2", "Ligue 2 (Francia)": "fra.2", "Pro League (Bélgica)": "bel.1",
     "Süper Lig (Turquía)": "tur.1", "Super League (Grecia)": "gre.1", "Liga Argentina": "arg.1", "Brasileirão (Brasil)": "bra.1",
     "MLS (EE.UU.)": "usa.1", "Liga MX (México)": "mex.1",
+    "League One (Inglaterra, 3ª)": "eng.3", "League Two (Inglaterra, 4ª)": "eng.4", "Championship (Escocia, 2ª)": "sco.2",
+    "Bundesliga (Austria)": "aut.1", "Superliga (Dinamarca)": "den.1", "Super League (Suiza)": "sui.1",
+    "Eliteserien (Noruega)": "nor.1", "Allsvenskan (Suecia)": "swe.1", "Ekstraklasa (Polonia)": "pol.1",
+    "Liga I (Rumania)": "rou.1", "Premier Liga (Rusia)": "rus.1", "J1 League (Japón)": "jpn.1",
+    "Super League (China)": "chn.1", "Premier Division (Irlanda)": "irl.1", "Veikkausliiga (Finlandia)": "fin.1",
 }
 ESPN_EQUIPOS = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams"
 
