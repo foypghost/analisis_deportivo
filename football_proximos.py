@@ -662,16 +662,44 @@ _CSS_CARTELERA = """
 .cr-fecha{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:6px 0 12px;font-size:.84rem;color:#475569;font-weight:600}
 .cr-fecha b{color:#0f172a;font-weight:800}
 .cr-fecha i{width:4px;height:4px;border-radius:50%;background:#cbd5e1;display:inline-block}
-/* ---- resumen «de un vistazo» ---- */
-.cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:2px 0 18px}
-.cr-dato{display:flex;align-items:center;gap:12px;min-width:0;background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 14px;
+/* ---- resumen «de un vistazo» y tablas de líneas ---- */
+.cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:2px 0 20px}
+.cr-dato{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;min-height:112px;
+  background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 15px 12px 18px;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5);transition:transform .18s,box-shadow .18s,border-color .18s}
+.cr-dato::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#6366f1)}
 .cr-dato:hover{transform:translateY(-1px);border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
-.cr-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;font-size:1.1rem;background:#eef2ff;border:1px solid #e0e7ff}
-.cr-dato>div:last-child{min-width:0}
-.cr-dato small{display:block;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
-.cr-dato b{display:block;margin-top:2px;font-size:1.08rem;font-weight:800;color:#0f172a;line-height:1.2;letter-spacing:-.01em}
-.cr-dato span{display:block;margin-top:1px;font-size:.76rem;color:#6366f1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-dato small{display:flex;align-items:center;gap:7px;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
+.cr-dato small em,.cr-th em{font-style:normal;font-size:.95rem;letter-spacing:0}
+.cr-num{font-size:2.1rem;line-height:1;font-weight:800;letter-spacing:-.03em;color:#0f172a}
+.cr-dato .sub{display:block;font-size:.76rem;color:var(--c,#6366f1);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-par{display:flex;align-items:center;gap:6px;min-width:0}
+.cr-par b{font-size:.84rem;font-weight:800;color:#0f172a;white-space:nowrap}
+.cr-par b.dim{color:#64748b;font-weight:700}
+.cr-par i{font-style:normal;font-size:.62rem;font-weight:800;color:#cbd5e1;padding:0 1px}
+.cr-esc{width:22px;height:22px;flex:none;object-fit:contain}
+.cr-esc.ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.5rem;font-weight:800}
+.cr-dato .cr-par{gap:8px}
+.cr-dato .cr-par b{font-size:1.12rem;letter-spacing:-.01em}
+.cr-dato .cr-esc{width:32px;height:32px}.cr-dato .cr-esc.ph{font-size:.62rem}
+.cr-dato .cr-par i{font-size:.7rem}
+.cr-sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin:4px 0 10px}
+.cr-sec-t{font-size:1.05rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
+.cr-sec-s{font-size:.8rem;color:#64748b;font-weight:500}
+.cr-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin:0 0 22px}
+.cr-t{background:#fff;border:1px solid #e2e8f4;border-top:3px solid var(--c,#6366f1);border-radius:16px;padding:12px 14px 4px;min-width:0;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5)}
+.cr-th{display:flex;align-items:center;gap:8px;padding-bottom:8px;font-size:.84rem;font-weight:800;color:#0f172a}
+.cr-th span{margin-left:auto;font-size:.6rem;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;font-weight:800}
+.cr-r{display:grid;grid-template-columns:20px minmax(0,1fr) auto 38px;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eef2f8}
+.cr-n{display:grid;place-items:center;width:20px;height:20px;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:.68rem;font-weight:800}
+.cr-r.top .cr-n{background:var(--c,#6366f1);color:#fff}
+.cr-v{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.cr-v b{min-width:36px;text-align:right;font-size:.9rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cr-b{flex:none;display:flex;width:42px;height:6px;border-radius:99px;background:#e8edf6;overflow:hidden}
+.cr-b i{display:block;height:100%;background:var(--c,#6366f1)}
+.cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}}
 /* ---- barra de probabilidades ---- */
 .pxr-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;background:#e5e7eb}
 .pxr-bar i{display:block;height:100%}.pxr-bar .l{background:#4f46e5}.pxr-bar .x{background:#cbd5e1}.pxr-bar .v{background:#f59e0b}
@@ -864,6 +892,95 @@ _JS_BUSCADOR = r"""
 """
 
 
+def _esc_cr(e):
+    """Escudo del resumen; sin logo (o con URL no segura) un círculo con las siglas."""
+    url = _logo_ok(e.get("logo"))
+    if url:
+        return f'<img class="cr-esc" src="{_e(url)}" alt="">'
+    return f'<span class="cr-esc ph">{_e((e.get("abbr") or "?")[:3])}</span>'
+
+
+def _par_html(L, V, fav=None):
+    """Escudo + siglas de los dos equipos; el no favorito (fav = «l» o «v») va atenuado."""
+    bl = ' class="dim"' if fav == "v" else ""
+    bv = ' class="dim"' if fav == "l" else ""
+    return f'{_esc_cr(L)}<b{bl}>{_e(L["abbr"])}</b><i>vs</i>{_esc_cr(V)}<b{bv}>{_e(V["abbr"])}</b>'
+
+
+def _lado_fav(sim):
+    return "l" if sim["p_l"] >= sim["p_v"] else "v"
+
+
+def _barra1(pct):
+    return f'<span class="cr-b"><i style="width:{max(0, min(100, pct))}%"></i></span>'
+
+
+def _barra3(a, b, c):
+    return (f'<span class="cr-b"><i style="width:{a}%;background:#4f46e5"></i><i style="width:{b}%;background:#cbd5e1"></i>'
+            f'<i style="width:{c}%;background:#f59e0b"></i></span>')
+
+
+def _resumen_html(filas, n_top=5):
+    """Tarjetas «de un vistazo» y tablas Top con las líneas más claras del día, con los escudos de cada partido."""
+    con = [f for f in filas if f["sim"]]
+    pct = lambda x: round(100 * x)   # noqa: E731
+
+    def tarjeta(ico, rot, color, cuerpo, sub):
+        return (f'<div class="cr-dato" style="--c:{color}"><small><em>{ico}</em>{rot}</small>{cuerpo}'
+                f'<span class="sub" title="{_e(sub)}">{_e(sub)}</span></div>')
+    tarjetas = [tarjeta("📅", "Partidos", "#6366f1", f'<div class="cr-num">{len(filas)}</div>',
+                        f'{len({f["liga"] for f in filas})} competiciones')]
+    if con:
+        goles = max(con, key=lambda f: f["sim"]["total"])
+        parejo = min(con, key=lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]))
+        fav = max(con, key=lambda f: max(f["sim"]["p_l"], f["sim"]["p_v"]))
+        par = lambda f, lado=None: f'<div class="cr-par">{_par_html(f["p"]["local"], f["p"]["visita"], lado)}</div>'   # noqa: E731
+        tarjetas += [
+            tarjeta("🔥", "Más goles esperados", "#f97316", par(goles), f'{goles["sim"]["total"]:.1f} goles · {goles["liga"]}'),
+            tarjeta("⚖️", "Más parejo", "#0ea5e9", par(parejo),
+                    f'{pct(parejo["sim"]["p_l"])}% – {pct(parejo["sim"]["p_v"])}% · {parejo["liga"]}'),
+            tarjeta("⭐", "Favorito más claro", "#f59e0b", par(fav, _lado_fav(fav["sim"])),
+                    f'{pct(max(fav["sim"]["p_l"], fav["sim"]["p_v"]))}% de ganar · {fav["liga"]}')]
+    out = f'<div class="cr-res">{"".join(tarjetas)}</div>'
+    if not con:
+        return out
+
+    def fila(i, f, valor, barra, lado=None):
+        p = f["p"]
+        tip = f'{p["local"]["nombre"]} vs {p["visita"]["nombre"]} · {f["liga"]}'
+        return (f'<div class="cr-r{" top" if i == 0 else ""}" title="{_e(tip)}"><span class="cr-n">{i + 1}</span>'
+                f'<div class="cr-par">{_par_html(p["local"], p["visita"], lado)}</div>'
+                f'<div class="cr-v"><b>{valor}</b>{barra}</div><span class="cr-h">{f["hora"].strftime("%H:%M")}</span></div>')
+
+    def tabla(ico, titulo, color, orden, valor):
+        filas_t = "".join(fila(i, f, *valor(f)) for i, f in enumerate(sorted(con, key=orden)[:n_top]))
+        return (f'<div class="cr-t" style="--c:{color}"><div class="cr-th"><em>{ico}</em>{titulo}<span>Top {min(n_top, len(con))}</span></div>'
+                f'{filas_t}</div>')
+
+    def tres(f):
+        s_ = f["sim"]
+        a, b = pct(s_["p_l"]), pct(s_["p_x"])
+        return a, b, max(0, 100 - a - b)
+    tablas = [
+        tabla("📈", "Más de 2.5 goles", "#4f46e5", lambda f: -f["sim"]["o25"],
+              lambda f: (f'{pct(f["sim"]["o25"])}%', _barra1(pct(f["sim"]["o25"])))),
+        tabla("🤝", "Ambos anotan", "#10b981", lambda f: -f["sim"]["btts"],
+              lambda f: (f'{pct(f["sim"]["btts"])}%', _barra1(pct(f["sim"]["btts"])))),
+        tabla("⭐", "Favoritos claros", "#f59e0b", lambda f: -max(f["sim"]["p_l"], f["sim"]["p_v"]),
+              lambda f: (f'{pct(max(f["sim"]["p_l"], f["sim"]["p_v"]))}%', _barra1(pct(max(f["sim"]["p_l"], f["sim"]["p_v"]))),
+                         _lado_fav(f["sim"]))),
+        tabla("⚖️", "Partidos parejos", "#0ea5e9", lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]),
+              lambda f: (f'{pct(f["sim"]["p_l"])}–{pct(f["sim"]["p_v"])}%', _barra3(*tres(f)))),
+        tabla("🧊", "Menos de 2.5 goles", "#64748b", lambda f: f["sim"]["o25"],
+              lambda f: (f'{100 - pct(f["sim"]["o25"])}%', _barra1(100 - pct(f["sim"]["o25"])))),
+        tabla("🔥", "Más goles esperados", "#f97316", lambda f: -f["sim"]["total"],
+              lambda f: (f'{f["sim"]["total"]:.1f}', _barra1(round(100 * min(f["sim"]["total"], 5) / 5)))),
+    ]
+    return (out + f'<div class="cr-sec"><div class="cr-sec-t">Líneas del día</div>'
+            f'<div class="cr-sec-s">Los {n_top} partidos con más probabilidad en cada línea, según el modelo</div></div>'
+            f'<div class="cr-tabs">{"".join(tablas)}</div>')
+
+
 _DIAS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 _MESES_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 
@@ -980,25 +1097,8 @@ def proximos_todas():
             filas.append({"liga": n, "espn": espn, "t": t, "p": p, "sim": sim,
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
-    # --- resumen "de un vistazo"
-    con_sim = [f for f in filas if f["sim"]]
-    nom = lambda f: f'{f["p"]["local"]["abbr"]} vs {f["p"]["visita"]["abbr"]}'   # noqa: E731
-    def dato(ico, rot, valor, sub):
-        return (f'<div class="cr-dato"><div class="cr-ic">{ico}</div><div><small>{rot}</small><b>{valor}</b>'
-                f'<span title="{_e(sub)}">{_e(sub)}</span></div></div>')
-    tarjetas = [dato("📅", "Partidos", len(filas), f'{len({f["liga"] for f in filas})} competiciones')]
-    if con_sim:
-        goles = max(con_sim, key=lambda f: f["sim"]["total"])
-        parejo = min(con_sim, key=lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]))
-        fav = max(con_sim, key=lambda f: max(f["sim"]["p_l"], f["sim"]["p_v"]))
-        pf = max(fav["sim"]["p_l"], fav["sim"]["p_v"])
-        ab_fav = fav["p"]["local"]["abbr"] if fav["sim"]["p_l"] >= fav["sim"]["p_v"] else fav["p"]["visita"]["abbr"]
-        tarjetas += [
-            dato("🔥", "Más goles esperados", _e(nom(goles)), f'{goles["sim"]["total"]:.1f} goles · {goles["liga"]}'),
-            dato("⚖️", "Más parejo", _e(nom(parejo)),
-                 f'{round(100 * parejo["sim"]["p_l"])}% – {round(100 * parejo["sim"]["p_v"])}% · {parejo["liga"]}'),
-            dato("⭐", "Favorito más claro", _e(ab_fav), f'{round(100 * pf)}% · {nom(fav)}')]
-    st.markdown(f'<div class="cr-res">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
+    # --- resumen "de un vistazo" y tablas con las líneas del día
+    st.markdown(_resumen_html(filas), unsafe_allow_html=True)
 
     # --- filtros
     c1, c2, c3 = st.columns([3, 3, 2])
