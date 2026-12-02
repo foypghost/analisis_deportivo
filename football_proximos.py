@@ -384,12 +384,19 @@ def _linea_total(p):
 # ---------------------------------------------------------------------------
 # Botón «Analizar» y pantalla
 # ---------------------------------------------------------------------------
+_fragmento = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)
+_HAY_FRAGMENTOS = _fragmento is not None
+if not _HAY_FRAGMENTOS:
+    _fragmento = lambda f: f   # noqa: E731
+
+
 def _a_lineas(id_local, id_visita, linea):
     """Callback de «Analizar»: deja elegidos en «Líneas» el local (A), la visita (B), el mercado Total de goles y su línea.
 
     Corre antes de dibujar los widgets, por eso puede fijar sus valores. Las claves son las de football_lineas.render()."""
     ss = st.session_state
     ss["f_ir_a_lineas"] = True   # football.render() cambia a la pestaña «Líneas»
+    ss["fut_px_ir_full"] = True  # la fila es un fragmento: pide recargar TODA la pantalla para que cambie de pestaña
     ss["fe_a"], ss["fe_b"] = id_local, id_visita
     ss["ff_grupo_mercado"] = "⚽ Goles"
     ss["ff_mercado_⚽ Goles"] = "Total de goles del partido (más/menos)"
@@ -1243,6 +1250,63 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia):
         log.exception("cartelera: no se pudo registrar en el historial")
 
 
+@_fragmento
+def _fila_partido(f, picks, dia):
+    """Una fila de la cartelera. Va en un fragmento: abrir o cerrar el análisis vuelve a dibujar SOLO esta tarjeta,
+    no toda la pantalla (calendario, tablas, filtros y las demás filas se quedan como están)."""
+    if _HAY_FRAGMENTOS and st.session_state.pop("fut_px_ir_full", False):
+        st.rerun()   # «En Líneas»: aquí sí hace falta recargar todo para cambiar de pestaña
+    p = f["p"]
+    abierto = p["id"] in st.session_state.setdefault("fut_px_abiertos", set())
+    with st.container(key=f"fut_px_fila_{p['id']}"):
+        c_info, c_ab, c_lin = st.columns([8, 1.5, 1.6], vertical_alignment="center", gap="small")
+        c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"], abierto), unsafe_allow_html=True)
+        c_ab.button("▲ Cerrar" if abierto else "🔎 Análisis", key=f"fut_px_ab_{p['id']}",
+                    on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
+                    help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
+        analizable = bool(p["local"]["id"] and p["visita"]["id"])
+        c_lin.button("🎯 En Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
+                     on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
+                     help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
+                     else "Estos equipos no están en la lista de Líneas.")
+        if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
+            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
+
+
+@_fragmento
+def _seccion_mercados(filas):
+    """«Más mercados»: remates, tarjetas, córners, tiempos y (con ESPN) fueras de juego y minutos de gol. En un fragmento: cambiar
+    «Más de / Menos de» o activar ESPN solo vuelve a dibujar esta sección."""
+    st.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners, goles por tiempo '
+                'y minutos de gol, según el historial de cada equipo</div></div>', unsafe_allow_html=True)
+    c_dir, c_espn = st.columns([2, 5], vertical_alignment="center")
+    mas = c_dir.radio("Sentido de la línea", ["Más de", "Menos de"], horizontal=True, key="fut_px_dir", label_visibility="collapsed",
+                      help="Se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia).") == "Más de"
+    espn_on = c_espn.toggle("Ampliar con ESPN: fueras de juego y minuto de los goles", value=False, key="fut_px_espn",
+                            help="Descarga los últimos 10 partidos de cada equipo (todas las competiciones). La primera vez tarda; luego queda guardado.")
+    for f in filas:
+        f["m"], f["x"] = None, None
+        p_ = f["p"]
+        if f["t"] is not None and p_["local"].get("fd") and p_["visita"].get("fd"):
+            fl_, fv_ = p_["local"]["fd"], p_["visita"]["fd"]
+            f["m"] = _mercados_cache(f["t"], fl_, fv_, (f["clave_t"], fl_, fv_))
+    if espn_on:
+        def _ext(f):
+            p_ = f["p"]
+            if f["t"] is None or not (p_["local"].get("espn_id") and p_["visita"].get("espn_id")):
+                return None
+            return _espn_extra(f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
+        with st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
+            with _hilos(6) as ex:
+                for f, x in zip(filas, ex.map(_ext, filas)):
+                    f["x"] = x or None
+    html_m = _mercados_html(filas, mas)
+    if html_m:
+        st.markdown(html_m, unsafe_allow_html=True)
+    else:
+        st.caption("Todavía no hay historial suficiente para estos mercados.")
+
+
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
@@ -1303,35 +1367,7 @@ def proximos_todas():
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas), unsafe_allow_html=True)
 
-    # --- más mercados: remates, tarjetas, córners, tiempos y (con ESPN) fueras de juego y minutos de gol
-    st.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners, goles por tiempo '
-                'y minutos de gol, según el historial de cada equipo</div></div>', unsafe_allow_html=True)
-    c_dir, c_espn = st.columns([2, 5], vertical_alignment="center")
-    mas = c_dir.radio("Sentido de la línea", ["Más de", "Menos de"], horizontal=True, key="fut_px_dir", label_visibility="collapsed",
-                      help="Se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia).") == "Más de"
-    espn_on = c_espn.toggle("Ampliar con ESPN: fueras de juego y minuto de los goles", value=False, key="fut_px_espn",
-                            help="Descarga los últimos 10 partidos de cada equipo (todas las competiciones). La primera vez tarda; luego queda guardado.")
-    for f in filas:
-        f["m"], f["x"] = None, None
-        p_ = f["p"]
-        if f["t"] is not None and p_["local"].get("fd") and p_["visita"].get("fd"):
-            fl_, fv_ = p_["local"]["fd"], p_["visita"]["fd"]
-            f["m"] = _mercados_cache(f["t"], fl_, fv_, (f["clave_t"], fl_, fv_))
-    if espn_on:
-        def _ext(f):
-            p_ = f["p"]
-            if f["t"] is None or not (p_["local"].get("espn_id") and p_["visita"].get("espn_id")):
-                return None
-            return _espn_extra(f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
-        with st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
-            with _hilos(6) as ex:
-                for f, x in zip(filas, ex.map(_ext, filas)):
-                    f["x"] = x or None
-    html_m = _mercados_html(filas, mas)
-    if html_m:
-        st.markdown(html_m, unsafe_allow_html=True)
-    else:
-        st.caption("Todavía no hay historial suficiente para estos mercados.")
+    _seccion_mercados(filas)
 
     # --- filtros
     c1, c2, c3 = st.columns([3, 3, 2])
@@ -1358,23 +1394,8 @@ def proximos_todas():
         st.info("Ningún partido coincide con esos filtros.")
         return
 
-    # --- vista «Contenido»: una fila por partido; el análisis completo se abre debajo, a todo el ancho
-    abiertos = st.session_state.setdefault("fut_px_abiertos", set())
+    # --- vista «Contenido»: una fila por partido; el análisis completo se abre dentro de la misma tarjeta
     for f in vis:
-        p = f["p"]
-        abierto = p["id"] in abiertos
-        with st.container(key=f"fut_px_fila_{p['id']}"):
-            c_info, c_ab, c_lin = st.columns([8, 1.5, 1.6], vertical_alignment="center", gap="small")
-            c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"], abierto), unsafe_allow_html=True)
-            c_ab.button("▲ Cerrar" if abierto else "🔎 Análisis", key=f"fut_px_ab_{p['id']}",
-                        on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
-                        help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
-            analizable = bool(p["local"]["id"] and p["visita"]["id"])
-            c_lin.button("🎯 En Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
-                         on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
-                         help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
-                         else "Estos equipos no están en la lista de Líneas.")
-            if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
-                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
+        _fila_partido(f, picks, dia)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
                "Las competiciones sin historial (copas internacionales, Chile) solo muestran el calendario.")
