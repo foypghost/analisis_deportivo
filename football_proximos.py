@@ -887,7 +887,39 @@ def _tabla_copa(ligas, espn):
     if not partes:
         return None
     t = pd.concat(partes, ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
-    return t, tuple(sorted(nombres)), de_liga
+    return t, tuple(sorted(nombres)), de_liga, partes[-1]
+
+
+# Equipo de copa sin datos (Primera RFEF, Tercera, National League…): casi siempre es de una categoría más baja que las cargadas.
+# Se le arma un historial «de referencia» con los partidos de los equipos más flojos de la liga más baja que sí hay, rebajado
+# una categoría. Es una estimación: la fila lo avisa.
+_ATAQUE_INF, _DEFENSA_INF = 0.80, 1.25   # goles (y remates) a favor ×0,80 y en contra ×1,25 por bajar una categoría
+_N_FLOJOS = 4
+
+
+def _historial_inferior(t_baja, nombre):
+    """Filas de referencia (formato de la tabla por equipo) para un equipo sin datos, con su nombre. None si no se puede."""
+    if t_baja is None or t_baja.empty:
+        return None
+    ultima = t_baja.loc[t_baja.Date.idxmax(), "Temporada"]
+    d = t_baja[t_baja.Temporada == ultima]
+    ppp = d.groupby("Equipo")["Puntos"].mean()
+    if len(ppp) < _N_FLOJOS + 2:
+        return None
+    flojos = ppp.nsmallest(_N_FLOJOS).index
+    ref = (t_baja[t_baja.Equipo.isin(flojos)].sort_values("Date").groupby("Equipo").tail(10)
+           .sort_values("Date").tail(20).copy())
+    if len(ref) < 5:
+        return None
+    for c in ("GF", "GF1T", "Tiros", "TP"):
+        if c in ref:
+            ref[c] = ref[c] * _ATAQUE_INF
+    for c in ("GC", "GC1T", "TirosRival", "TPRival"):
+        if c in ref:
+            ref[c] = ref[c] * _DEFENSA_INF
+    ref["Total"], ref["Margen"] = ref.GF + ref.GC, ref.GF - ref.GC
+    ref["Equipo"] = nombre
+    return ref
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -965,6 +997,10 @@ def _pie_cartelera(p, liga_n, sim):
     if sim:
         tags = "".join(f'<span class="t {c}">{_e(x)}</span>'
                        for c, x in _etiquetas(sim, p["local"]["abbr"], p["visita"]["abbr"]))
+        est = [p[lado]["nombre"] for lado in ("local", "visita") if p[lado].get("estimado")]
+        if est:
+            tags += (f'<span class="t" title="Sin historial propio: se estima como equipo de categoría inferior (los más flojos de la '
+                     f'liga más baja cargada, rebajados una categoría). Tómalo como orientación.">⚠️ Estimado: {_e(", ".join(est))}</span>')
     return f'<div class="pxr-foot"><span class="pxr-liga">{_e(liga_n)}</span>{tags}</div>'
 
 
@@ -1445,15 +1481,26 @@ def proximos_todas():
         copa = _tabla_copa(ligas, espn) if lg is None and espn in COPA_LIGAS else None
         espn_ana = espn   # código con el que se piden bajas, jugadores y últimos partidos
         if copa is not None:   # copa nacional: historial combinado de las ligas del país
-            t, nombres, de_liga = copa
+            t, nombres, de_liga, t_baja = copa
             espn_ana = fl.ESPN_LIGA.get(COPA_LIGAS[espn][0], espn)
             ps = _asignar(ps, nombres, espn_ana)   # escudos con la liga principal del país (y su vecina)
+            extra, hechos = [], set()
             for p in ps:
                 for lado in ("local", "visita"):
                     fd = p[lado].get("fd")
                     p[lado]["id"] = ids.get((de_liga.get(fd), fd)) if fd else None
                     if not p[lado]["id"]:
                         p[lado]["id"] = ids_espn.get(str(p[lado].get("espn_id")))
+                    if not fd:   # equipo de categoría inferior sin datos: historial estimado
+                        nombre = p[lado]["nombre"]
+                        ref = None if nombre in hechos else _historial_inferior(t_baja, nombre)
+                        if ref is not None:
+                            extra.append(ref)
+                            hechos.add(nombre)
+                        if nombre in hechos:
+                            p[lado]["fd"], p[lado]["estimado"] = nombre, True
+            if extra:
+                t = pd.concat([t, *extra], ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
             clave_t = (_VERSION_MODELO, n, len(t), str(t.Date.max()), float(t.GF.sum()))
         elif lg is not None:
             t = lg.t
