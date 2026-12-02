@@ -20,6 +20,7 @@ Uso desde football_proximos.py:
     football_registro.panel_historial()                                                    # pestaña «📊 Historial»
 """
 import json
+from html import escape as _esc
 import logging
 import os
 import re
@@ -717,6 +718,64 @@ def _hora_local(e):
     return "" if f is None else f.astimezone(ZoneInfo(ZONA)).strftime("%d/%m/%Y %H:%M")
 
 
+_CSS_BANDA = """
+.hr-c{margin:0 0 10px;padding:16px 18px;border-radius:16px;background:#fff;border:1px solid #e2e8f4;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.hr-c small.t{display:block;margin-bottom:8px;font-size:.64rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b;text-align:center}
+.hr-c .bar{display:flex;height:9px;border-radius:99px;overflow:hidden;background:#e2e8f0}
+.hr-c .bar i{display:block;height:100%}
+.hr-c .pct{display:flex;justify-content:space-between;margin:6px 0 12px;font-size:.78rem;color:#64748b;font-weight:600}
+.hr-c .pct b{color:#0f172a}
+.hr-c .st{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.hr-c .st div{padding:8px 10px;border-radius:12px;background:#f8fafc;border:1px solid #eef2f7}
+.hr-c .st small{display:block;font-size:.6rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
+.hr-c .st b{font-size:1.05rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.hr-b{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin:2px 0 12px;padding:12px 16px;border-radius:14px;
+  background:#fff;border:1px solid #e2e8f4;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.hr-b.fin{border-left:4px solid #0f172a}.hr-b.pend{border-left:4px solid #f59e0b;background:#fffbeb}
+.hr-m{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.05rem;color:#0f172a}
+.hr-m b{padding:2px 10px;border-radius:9px;background:#0f172a;color:#fff;font-variant-numeric:tabular-nums}
+.hr-m small{font-size:.62rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
+.hr-ok{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.hr-ok span{padding:3px 10px;border-radius:99px;font-size:.74rem;font-weight:700;border:1px solid #e2e8f0;background:#f8fafc;color:#475569}
+.hr-ok span.si{background:#ecfdf5;border-color:#a7f3d0;color:#047857}.hr-ok span.no{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+"""
+
+
+def _tarjeta_corta(e, L, V):
+    """Versión corta de la tarjeta (con los datos guardados) para los partidos sin tarjeta completa."""
+    if any(e.get(k) is None for k in ("p_l", "p_x", "p_v")):
+        return ""
+    pl, px, pv = (round(100 * e[k]) for k in ("p_l", "p_x", "p_v"))
+    datos = []
+    if e.get("ll") is not None and e.get("lv") is not None:
+        datos.append(("Goles esperados", f"{e['ll']:.1f} – {e['lv']:.1f}"))
+    if e.get("total") is not None:
+        datos.append(("Total esperado", f"{e['total']:.1f}"))
+    if e.get("btts") is not None:
+        datos.append(("Ambos anotan", f"{round(100 * e['btts'])}%"))
+    if e.get("marcador"):
+        datos.append(("Marcador probable", f"{int(e['marcador'][0])} – {int(e['marcador'][1])}"))
+    st_ = "".join(f"<div><small>{a}</small><b>{b}</b></div>" for a, b in datos)
+    return (f'<div class="hr-c"><small class="t">Pronóstico del modelo</small><div class="bar"><i style="width:{pl}%;background:#4f46e5"></i>'
+            f'<i style="width:{px}%;background:#cbd5e1"></i><i style="width:{max(0, 100 - pl - px)}%;background:#f59e0b"></i></div>'
+            f'<div class="pct"><span>{_esc(str(L))} <b>{pl}%</b></span><span>Empate {px}%</span><span><b>{pv}%</b> {_esc(str(V))}</span></div>'
+            f'<div class="st">{st_}</div></div>')
+
+
+def _banda_resultado(e, L, V):
+    """Franja sobre la tarjeta: resultado final y qué acertó el modelo (o «pendiente»)."""
+    f, res = e.get("final"), e.get("res") or {}
+    css = f"<style>{_CSS_BANDA}</style>"
+    if not f:
+        txt = f"🚫 Anulado: {e['anulado']}" if e.get("anulado") else "⏳ Pendiente: cuando termine el partido aquí aparece el resultado y si acertó"
+        return css + f'<div class="hr-b pend"><span class="hr-m"><small>Resultado</small></span><span>{txt}</span></div>'
+    nombres = {"1x2": "Ganador", "total": "Total de goles", "btts": "Ambos anotan", "marcador": "Marcador exacto"}
+    chips = "".join(f'<span class="{"si" if r.get("ok") else "no"}">{"✅" if r.get("ok") else "❌"} {nombres.get(k, k)}</span>'
+                    for k, r in res.items() if k in nombres and r.get("ok") is not None)
+    return (css + f'<div class="hr-b fin"><span class="hr-m"><small>Final</small>{_esc(str(L))} <b>{f["gl"]:g} – {f["gv"]:g}</b> {_esc(str(V))}</span>'
+            f'<span class="hr-ok">{chips}</span></div>')
+
+
 def panel_historial():
     """Pestaña «📊 Historial»: aciertos del modelo y de los picks, y cada partido guardado con su tarjeta."""
     reg = cargar()
@@ -777,34 +836,37 @@ def panel_historial():
         else:
             titulo = f"⏳ {L} vs {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
         with st.expander(titulo):
-            st.caption(f"{e.get('liga', '')} · visto por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
+            v = _leer_vista(f"{e['liga_espn']}:{e['id']}")
+            st.markdown(_banda_resultado(e, L, V), unsafe_allow_html=True)
             if e.get("tarde"):
                 st.caption("⏱ Guardado con el partido ya empezado o terminado: el pronóstico se calculó entonces y pudo ver datos del propio partido.")
-            if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
-                extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
-                st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
-            t = _tabla_partido(e)
-            if not t.empty:
-                st.dataframe(t, hide_index=True, use_container_width=True)
-            tp = _tabla_picks(e)
-            if not tp.empty:
-                st.markdown("**Picks de jugadores**")
-                st.dataframe(tp, hide_index=True, use_container_width=True)
-                if f and e.get("jug_error"):
-                    st.caption("ESPN no trajo las alineaciones de este partido: los picks de jugadores quedaron sin resultado.")
-            elif not e.get("con_picks"):
-                st.caption("Este partido se vio con «Datos de jugadores» apagado: no hay picks guardados.")
-            if e.get("sim"):
-                with st.container():
-                    if st.toggle("Ver la simulación guardada (datos)", key=f"fut_hist_sim_{e['liga_espn']}_{e['id']}"):
-                        st.json(e["sim"], expanded=False)
-            if st.toggle("Ver la tarjeta tal como se vio", key=f"fut_hist_v_{e['liga_espn']}_{e['id']}"):
-                v = _leer_vista(f"{e['liga_espn']}:{e['id']}")
-                if v:
-                    st.markdown(f'<details class="gm" open><summary>{v.get("cab", "")}</summary>'
-                                f'<div class="gm-b">{v["html"]}</div></details>', unsafe_allow_html=True)
-                else:
-                    st.caption("No se guardó la tarjeta de este partido.")
+            if v and v.get("html"):
+                # la MISMA tarjeta de simulación de «Próximos», tal como se vio antes del partido (mismos estilos)
+                with st.container(key=f"fut_prox_fila_h_{re.sub(r'[^0-9A-Za-z_]', '_', str(e['liga_espn']))}_{e['id']}"):
+                    st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{v.get("cab", "")}</summary>'
+                                f'<div class="gm-b">{v["html"]}</div></details></div>', unsafe_allow_html=True)
+            else:
+                corta = _tarjeta_corta(e, L, V)
+                if corta:
+                    st.markdown(corta, unsafe_allow_html=True)
+                st.caption("La tarjeta completa (picks de tarjetas, córners, total y jugadores) se guarda al abrir «🔎 Análisis» del "
+                           "partido antes de que empiece.")
+            if st.toggle("Ver detalle en tablas", key=f"fut_hist_tab_{e['liga_espn']}_{e['id']}"):
+                if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
+                    extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
+                    st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
+                t = _tabla_partido(e)
+                if not t.empty:
+                    st.dataframe(t, hide_index=True, use_container_width=True)
+                tp = _tabla_picks(e)
+                if not tp.empty:
+                    st.markdown("**Picks de jugadores**")
+                    st.dataframe(tp, hide_index=True, use_container_width=True)
+                    if f and e.get("jug_error"):
+                        st.caption("ESPN no trajo las alineaciones de este partido: los picks de jugadores quedaron sin resultado.")
+                elif not e.get("con_picks"):
+                    st.caption("Este partido se vio con «Datos de jugadores» apagado: no hay picks guardados.")
+            st.caption(f"{e.get('liga', '')} · guardado por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
     if len(entradas) > tope:
         st.caption(f"Hay {len(entradas) - tope} partidos más; sube el control «Partidos a mostrar».")
     with st.expander("♻️ Restaurar una copia (JSON)"):
