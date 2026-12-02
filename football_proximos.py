@@ -1459,9 +1459,13 @@ _CSS_COMP = """
   border:1px solid #eef2f7}
 .cp-kpi small{font-size:.6rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
 .cp-kpi b{font-size:1.15rem;line-height:1.15;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
-.cp-g{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:.66rem;font-weight:800;letter-spacing:.1em;
-  text-transform:uppercase;color:#64748b}
-.cp-g span{padding:1px 8px;border-radius:99px;background:#eef2ff;color:#4f46e5;letter-spacing:0;font-size:.68rem}
+.cp-g{display:flex;align-items:center;gap:8px;margin:14px 0 0;padding:0 0 2px;min-height:22px;line-height:22px;font-size:.66rem;
+  font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
+/* Streamlit pega cada bloque de texto al siguiente con un margen negativo: aquí el título del grupo necesita su propio espacio */
+.st-key-fut_px_comp_card [data-testid="stMarkdownContainer"]:has(.cp-g),
+.st-key-fut_px_comp_card [data-testid="stMarkdown"]:has(.cp-g){margin-bottom:6px !important;overflow:visible}
+.st-key-fut_px_comp_card [data-testid="stElementContainer"]:has(.cp-g){margin-bottom:4px !important;overflow:visible;height:auto !important}
+.cp-g span{padding:0 8px;border-radius:99px;background:#eef2ff;color:#4f46e5;letter-spacing:0;font-size:.68rem;line-height:18px}
 .cp-g::after{content:"";flex:1;height:1px;background:#eef2f7}
 .cp-viendo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px;font-size:.8rem;color:#475569}
 .cp-viendo b{color:#4f46e5}
