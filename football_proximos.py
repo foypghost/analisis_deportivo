@@ -1439,6 +1439,104 @@ def _seccion_mercados(filas):
         st.caption("Todavía no hay historial suficiente para estos mercados.")
 
 
+# ---------------------------------------------------------------------------
+# Panel «Competiciones de hoy»: qué ligas y copas se juegan, agrupadas, y un clic para ver solo esas
+# ---------------------------------------------------------------------------
+_PREFIJOS_INTER = ("uefa.", "conmebol.", "concacaf.", "afc.", "caf.", "fifa.", "campeones.")
+_GRUPOS_COMP = (("ligas", "🏟️", "Ligas"), ("copas", "🏆", "Copas nacionales"), ("inter", "🌍", "Internacionales"))
+
+_CSS_COMP = """
+.st-key-fut_px_comp_card{margin:4px 0 14px;padding:16px 18px 14px;border-radius:18px;background:#fff;border:1px solid #e2e8f4;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 36px -28px rgba(30,41,90,.55);gap:4px !important}
+.st-key-fut_px_comp_card::before{content:"";display:block;height:3px;margin:-16px -18px 10px;border-radius:18px 18px 0 0;
+  background:linear-gradient(90deg,#6366f1,#8b5cf6 55%,#38bdf8)}
+.cp-card{margin:0}
+.cp-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 18px;margin-bottom:12px}
+.cp-top h3{margin:0;padding:0;font-size:1.02rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
+.cp-top p{margin:2px 0 0;font-size:.78rem;color:#64748b;font-weight:500}
+.cp-kpis{display:flex;gap:8px;flex-wrap:wrap}
+.cp-kpi{display:flex;flex-direction:column;align-items:flex-start;min-width:92px;padding:7px 12px;border-radius:12px;background:#f8fafc;
+  border:1px solid #eef2f7}
+.cp-kpi small{font-size:.6rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
+.cp-kpi b{font-size:1.15rem;line-height:1.15;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.cp-g{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:.66rem;font-weight:800;letter-spacing:.1em;
+  text-transform:uppercase;color:#64748b}
+.cp-g span{padding:1px 8px;border-radius:99px;background:#eef2ff;color:#4f46e5;letter-spacing:0;font-size:.68rem}
+.cp-g::after{content:"";flex:1;height:1px;background:#eef2f7}
+.cp-viendo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px;font-size:.8rem;color:#475569}
+.cp-viendo b{color:#4f46e5}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{gap:6px}
+[class*="st-key-fut_px_comp_"] button{border-radius:999px !important;border:1px solid #e2e8f4 !important;background:#fff !important;
+  color:#334155 !important;font-weight:600 !important;font-size:.82rem !important;padding:4px 12px !important;min-height:34px !important;
+  box-shadow:0 1px 2px rgba(15,23,42,.04);transition:transform .15s,box-shadow .15s,border-color .15s}
+[class*="st-key-fut_px_comp_"] button:hover{transform:translateY(-1px);border-color:#c7d2fe !important;
+  box-shadow:0 8px 16px -10px rgba(79,70,229,.55)}
+[class*="st-key-fut_px_comp_"] button[kind*="Active"],[class*="st-key-fut_px_comp_"] button[data-testid*="Active"]{
+  background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;color:#fff !important;border-color:transparent !important;
+  box-shadow:0 8px 18px -8px rgba(99,102,241,.7)}
+[class*="st-key-fut_px_comp_"] button p{color:inherit !important}
+"""
+
+
+def _grupo_comp(nombre, espn):
+    if str(espn).startswith(_PREFIJOS_INTER):
+        return "inter"
+    return "ligas" if nombre in fl.ESPN_LIGA else "copas"
+
+
+def _limpiar_comp(dia_txt):
+    for g, _, _ in _GRUPOS_COMP:
+        st.session_state[f"fut_px_comp_{g}_{dia_txt}"] = []
+
+
+def _panel_competiciones(crudos, dia):
+    """Tarjeta al inicio de la cartelera: cuántos partidos y competiciones hay ese día, y las competiciones agrupadas en chips
+    (nombre · partidos · primera hora). Devuelve el conjunto de competiciones elegidas (vacío = todas)."""
+    info = {}
+    for n, espn, p in crudos:
+        h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
+        d = info.setdefault(n, {"espn": espn, "n": 0, "h": h})
+        d["n"] += 1
+        d["h"] = min(d["h"], h)
+    por_grupo = {g: [] for g, _, _ in _GRUPOS_COMP}
+    for n, d in info.items():
+        por_grupo[_grupo_comp(n, d["espn"])].append(n)
+    for g in por_grupo:   # primero las que empiezan antes; a igual hora, las que tienen más partidos
+        por_grupo[g].sort(key=lambda n: (info[n]["h"], -info[n]["n"], n))
+    primera = min(d["h"] for d in info.values())
+    kpi = lambda rot, val: f'<div class="cp-kpi"><small>{rot}</small><b>{val}</b></div>'  # noqa: E731
+    st.markdown(f"<style>{_CSS_COMP}</style>", unsafe_allow_html=True)
+    dia_txt = f"{dia:%Y%m%d}"
+    with st.container(key="fut_px_comp_card"):
+        st.markdown(
+            '<div class="cp-card"><div class="cp-top"><div><h3>Competiciones de hoy</h3>'
+            '<p>Toca una o varias para ver solo esos partidos</p></div><div class="cp-kpis">'
+            + kpi("Partidos", len(crudos)) + kpi("Competiciones", len(info)) + kpi("Primer partido", primera.strftime("%H:%M"))
+            + "</div></div></div>", unsafe_allow_html=True)
+        elegidas = set()
+        for g, icono, titulo in _GRUPOS_COMP:
+            nombres = por_grupo[g]
+            if not nombres:
+                continue
+            st.markdown(f'<div class="cp-g">{icono} {titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
+            key = f"fut_px_comp_{g}_{dia_txt}"
+            previo = [x for x in (st.session_state.get(key) or []) if x in nombres]   # un partido que ya empezó puede quitar opciones
+            st.session_state[key] = previo
+            fmt = lambda n: f"{n}  ·  {info[n]['n']}  ·  {info[n]['h']:%H:%M}"  # noqa: E731
+            if hasattr(st, "pills"):
+                v = st.pills(titulo, nombres, selection_mode="multi", format_func=fmt, key=key, label_visibility="collapsed")
+            else:   # Streamlit antiguo
+                v = st.multiselect(titulo, nombres, format_func=fmt, key=key, label_visibility="collapsed", placeholder="Todas")
+            elegidas |= set(v or [])
+        if elegidas:
+            c_t, c_b = st.columns([5, 1.2], vertical_alignment="center")
+            n_sel = sum(info[n]["n"] for n in elegidas)
+            c_t.markdown(f'<div class="cp-viendo">Viendo <b>{n_sel} partido{"s" if n_sel != 1 else ""}</b> de '
+                         f'<b>{len(elegidas)}</b> competición{"es" if len(elegidas) != 1 else ""}</div>', unsafe_allow_html=True)
+            c_b.button("✕ Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,), use_container_width=True)
+    return elegidas
+
+
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
@@ -1461,6 +1559,9 @@ def proximos_todas():
     if not crudos:
         st.info("No hay partidos por jugar ese día en las ligas disponibles.")
         return
+    sel = _panel_competiciones(crudos, dia)
+    if sel:   # solo se cargan y simulan las competiciones elegidas: además de ordenar, la pantalla va más rápido
+        crudos = [x for x in crudos if x[0] in sel]
 
     # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
     claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA}
@@ -1533,9 +1634,7 @@ def proximos_todas():
     _seccion_mercados(filas)
 
     # --- filtros
-    c1, c2, c3 = st.columns([3, 3, 2])
-    ligas_hay = sorted({f["liga"] for f in filas})
-    sel = c1.multiselect("Ligas", ligas_hay, key="fut_px_ligas", placeholder="Todas las ligas")
+    c2, c3 = st.columns([3, 2])   # las competiciones se eligen en el panel del inicio
     # buscador con sugerencias al instante: al escribir cada letra el desplegable filtra los equipos de hoy (sin pulsar Enter)
     equipos = sorted({e["nombre"] for f in filas if not sel or f["liga"] in sel for e in (f["p"]["local"], f["p"]["visita"])},
                      key=fl.normalizar)
