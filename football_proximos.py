@@ -96,8 +96,12 @@ def _equipo_espn(c):
             "nombres": [t.get(k) for k in ("displayName", "shortDisplayName", "name", "location")]}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def _calendario(liga_espn, dias):
+# Cuotas y líneas de ANTES del partido, por id de ESPN. Cuando el partido empieza, ESPN puede cambiarlas (o quitarlas): el análisis
+# de un partido en vivo usa estas, así es el mismo que se veía antes del pitazo.
+_PREVIA: dict = {}
+
+
+def _bajar_calendario(liga_espn, dias):
     """Partidos de ESPN de los días dados (tupla de 'YYYYMMDD'), una consulta por día (ESPN rechaza los rangos con 400).
 
     Si falla un día se ignora; solo LANZA error si fallan todos, así no se guarda un resultado vacío en caché."""
@@ -128,10 +132,21 @@ def _calendario(liga_espn, dias):
         if not loc or not vis:
             continue
         odds = (comp.get("odds") or [{}])[0] or {}
-        out.append({"id": str(ev.get("id")), "fecha": ev.get("date"), "estado": tipo.get("state"), "local": _equipo_espn(loc),
-                    "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or ""),
-                    "cuotas": fa.cuotas_espn(odds)})
+        st_ = comp.get("status") or ev.get("status") or {}
+        p = {"id": str(ev.get("id")), "fecha": ev.get("date"), "estado": tipo.get("state"), "local": _equipo_espn(loc),
+             "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or ""),
+             "cuotas": fa.cuotas_espn(odds),
+             # marcador en vivo: goles, minuto («67'», «HT»…) y texto corto del estado
+             "gl": _num(loc.get("score")), "gv": _num(vis.get("score")),
+             "reloj": str(st_.get("displayClock") or ""), "detalle": str(tipo.get("shortDetail") or tipo.get("detail") or "")}
+        if p["estado"] == "pre":
+            _PREVIA[p["id"]] = {k: p[k] for k in ("linea_total", "linea_txt", "cuotas")}
+        out.append(p)
     return out
+
+
+_calendario = st.cache_data(ttl=600, show_spinner=False)(_bajar_calendario)
+_calendario_vivo = st.cache_data(ttl=30, show_spinner=False)(_bajar_calendario)   # marcadores en vivo: cada 30 s
 
 
 def _asignar(partidos, nombres, liga_espn):
@@ -777,6 +792,20 @@ _CSS_CARTELERA = """
 .pxr-hora{flex:none;min-width:58px;text-align:center;padding:8px 6px;border-radius:12px;background:#eef2ff;border:1px solid #e0e7ff;
   color:#4338ca;font-weight:800;font-size:.95rem;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .pxr-eqs{min-width:0;display:flex;flex-direction:column;gap:6px}
+/* en vivo */
+.pxr-hora.vivo{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fef2f2;border-color:#fecaca;color:#dc2626}
+.pxr-hora.vivo i{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 0 rgba(239,68,68,.55);animation:pxr-vivo 1.6s infinite}
+@keyframes pxr-vivo{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%{box-shadow:0 0 0 7px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+.pxr-eqs:has(.pxr-gol){min-width:220px}
+.pxr-eq:has(.pxr-gol) > span{font-size:1rem;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pxr-eq:has(.pxr-gol):not(.gana) > span{color:#334155}
+.pxr-gol{margin-left:auto;min-width:26px;padding:1px 8px;border-radius:8px;background:#f1f5f9;color:#0f172a;font-size:1rem;font-weight:800;
+  text-align:center;font-variant-numeric:tabular-nums}
+.pxr-eq.gana .pxr-gol{background:#0f172a;color:#fff}
+.cr-vivo{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:2px 0 12px;font-size:.8rem;color:#64748b}
+.cr-vivo b{display:inline-flex;align-items:center;gap:7px;color:#dc2626;font-weight:800}
+.cr-vivo b i{width:8px;height:8px;border-radius:50%;background:#ef4444;animation:pxr-vivo 1.6s infinite}
+@media (prefers-reduced-motion:reduce){.pxr-hora.vivo i,.cr-vivo b i{animation:none}}
 .pxr-eq{display:flex;align-items:center;gap:9px;min-width:0}
 .pxr-eq img,.pxr-ph{width:26px;height:26px;flex:none;object-fit:contain}
 .pxr-ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.55rem;font-weight:800}
@@ -968,9 +997,23 @@ def _escudo(e):
 def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
     """Un partido como fila: hora, los dos equipos (uno sobre otro), probabilidades y tres datos clave."""
     L, V = p["local"], p["visita"]
-    ident = (f'<div class="pxr-id"><div class="pxr-hora">{_e(hora)}</div><div class="pxr-eqs">'
-             f'<div class="pxr-eq">{_escudo(L)}<span>{_e(L["nombre"])}</span></div>'
-             f'<div class="pxr-eq">{_escudo(V)}<span>{_e(V["nombre"])}</span></div></div></div>')
+    vivo = p.get("estado") == "in"
+    if vivo:   # en vivo: minuto en rojo y el marcador al lado de cada equipo
+        minuto = p.get("reloj") or p.get("detalle") or "En vivo"
+        if p.get("detalle", "").upper() in ("HT", "HALFTIME", "MEDIO TIEMPO"):
+            minuto = "ET"
+        caja = f'<div class="pxr-hora vivo"><i></i>{_e(minuto)}</div>'
+        gol = lambda g: f'<b class="pxr-gol">{"–" if g is None else int(g)}</b>'  # noqa: E731
+        gl, gv = p.get("gl"), p.get("gv")
+        ml = " gana" if gl is not None and gv is not None and gl > gv else ""
+        mv = " gana" if gl is not None and gv is not None and gv > gl else ""
+        ident = (f'<div class="pxr-id">{caja}<div class="pxr-eqs">'
+                 f'<div class="pxr-eq{ml}">{_escudo(L)}<span>{_e(L["nombre"])}</span>{gol(gl)}</div>'
+                 f'<div class="pxr-eq{mv}">{_escudo(V)}<span>{_e(V["nombre"])}</span>{gol(gv)}</div></div></div>')
+    else:
+        ident = (f'<div class="pxr-id"><div class="pxr-hora">{_e(hora)}</div><div class="pxr-eqs">'
+                 f'<div class="pxr-eq">{_escudo(L)}<span>{_e(L["nombre"])}</span></div>'
+                 f'<div class="pxr-eq">{_escudo(V)}<span>{_e(V["nombre"])}</span></div></div></div>')
     on = " on" if abierto else ""
     if not sim:
         return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div>'
@@ -1347,6 +1390,51 @@ def _partidos_de_todas(dia):
         return [x for lista in ex.map(uno, ligas.items()) for x in lista]
 
 
+def _partidos_en_vivo(dia):
+    """[(liga, código ESPN, partido)] de los partidos que se están jugando AHORA. Para no pedirle todo a ESPN cada 30 s, primero se
+    mira el calendario guardado (10 min) y solo se refrescan las competiciones con algún partido ya empezado o a punto de empezar."""
+    ligas = {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
+    dias = tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1))
+    ahora = pd.Timestamp.now(tz="UTC")
+
+    def candidata(item):
+        _, espn = item
+        try:
+            crudo = _calendario(espn, dias)
+        except Exception:  # noqa: BLE001
+            return False
+        for p in crudo:
+            if p["estado"] == "in":
+                return True
+            if p["estado"] == "pre" and p["fecha"]:
+                ini = pd.to_datetime(p["fecha"], utc=True)
+                if ini - pd.Timedelta(minutes=10) <= ahora <= ini + pd.Timedelta(hours=3):
+                    return True
+        return False
+
+    def uno(item):
+        nombre, espn = item
+        try:
+            crudo = _calendario_vivo(espn, dias)
+        except Exception:  # noqa: BLE001
+            return []
+        out = []
+        for p in crudo:
+            if p["estado"] != "in":
+                continue
+            p = dict(p)
+            previa = _PREVIA.get(p["id"])
+            if previa:   # mismas cuotas y líneas de antes del partido: el análisis no cambia al empezar
+                p.update(previa)
+            p["previa_ok"] = bool(previa)
+            out.append((nombre, espn, p))
+        return out
+    with _hilos(8) as ex:
+        marcadas = [it for it, ok in zip(ligas.items(), ex.map(candidata, ligas.items())) if ok]
+    with _hilos(6) as ex:
+        return [x for lista in ex.map(uno, marcadas) for x in lista]
+
+
 def _cuotas_html(p):
     """Franja con las cuotas 1X2 (local, empate, visita) para la parte alta del análisis desplegado; '' si ESPN no las publica."""
     ml = (p.get("cuotas") or {}).get("ml") or {}
@@ -1383,6 +1471,8 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     with st.container(key=f"fut_prox_fila_{p['id']}"):
         st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{cuerpo}</div></details></div>',
                     unsafe_allow_html=True)
+    if p.get("estado") == "in":   # en vivo: se muestra el análisis de antes del partido, pero no se registra como pronóstico nuevo
+        return
     try:   # queda en el historial, como en la pantalla de una sola liga
         freg.registrar(espn, liga_n, [p], {p["id"]: pr}, {p["id"]: {"cab": fa.cabecera(p, hora), "html": cuerpo}}, dia)
     except Exception:  # noqa: BLE001
@@ -1659,7 +1749,7 @@ def _limpiar_comp(dia_txt):
         st.session_state[f"fut_px_comp_{g}_{dia_txt}"] = []
 
 
-def _panel_competiciones(crudos, dia):
+def _panel_competiciones(crudos, dia, vivo=False):
     """Tarjeta al inicio de la cartelera: cuántos partidos y competiciones hay ese día, y las competiciones agrupadas en chips
     (nombre · partidos · primera hora). Devuelve el conjunto de competiciones elegidas (vacío = todas)."""
     info = {}
@@ -1676,13 +1766,15 @@ def _panel_competiciones(crudos, dia):
     primera = min(d["h"] for d in info.values())
     kpi = lambda rot, val: f'<div class="cp-kpi"><small>{rot}</small><b>{val}</b></div>'  # noqa: E731
     st.markdown(f"<style>{_CSS_COMP}</style>", unsafe_allow_html=True)
-    dia_txt = f"{dia:%Y%m%d}"
+    dia_txt = f"{dia:%Y%m%d}" + ("v" if vivo else "")   # «En vivo» guarda su propia selección
     con_md = hasattr(st, "pills")   # las píldoras aceptan Markdown: el número va en gris, más discreto que el nombre
     with st.container(key="fut_px_comp_card"):
         st.markdown(
-            '<div class="cp-top"><div><h3>Competiciones de hoy</h3><p>Elige una o varias para ver solo esos partidos</p></div>'
-            '<div class="cp-kpis">' + kpi("Partidos", len(crudos)) + kpi("Competiciones", len(info))
-            + kpi("Primer partido", primera.strftime("%H:%M")) + "</div></div>", unsafe_allow_html=True)
+            f'<div class="cp-top"><div><h3>{"En vivo ahora" if vivo else "Competiciones de hoy"}</h3>'
+            '<p>Elige una o varias para ver solo esos partidos</p></div>'
+            '<div class="cp-kpis">' + kpi("En juego" if vivo else "Partidos", len(crudos)) + kpi("Competiciones", len(info))
+            + (kpi("Goles", int(sum((p.get("gl") or 0) + (p.get("gv") or 0) for _, _, p in crudos))) if vivo
+               else kpi("Primer partido", primera.strftime("%H:%M"))) + "</div></div>", unsafe_allow_html=True)
         elegidas = set()
         for g, icono, titulo in _GRUPOS_COMP:
             nombres = por_grupo[g]
@@ -1719,7 +1811,9 @@ def proximos_todas():
                    '<p>Todas las ligas y copas · simulación de cada partido</p></div></div>', unsafe_allow_html=True)
     c_act.button("🔄 Actualizar datos", on_click=fb._actualizar, use_container_width=True, key="f_actualizar",
                  help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
-    cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
+    if st.session_state.get("fut_prox_dia") not in ("Hoy", "🔴 En vivo", "Mañana", "📊 Historial"):
+        st.session_state.pop("fut_prox_dia", None)
+    cuando = st.radio("Día", ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     if cuando == "📊 Historial":
         try:
             freg.panel_historial()
@@ -1728,14 +1822,26 @@ def proximos_todas():
             st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
         return
     dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
-    st.markdown(f'<div class="cr-fecha"><b>{_fecha_larga(dia)}</b><i></i><span>Horarios en hora local</span></div>', unsafe_allow_html=True)
-
-    with st.spinner("Buscando los partidos de todas las ligas…"):
-        crudos = _partidos_de_todas(dia)
-    if not crudos:
-        st.info("No hay partidos por jugar ese día en las ligas disponibles.")
-        return
-    sel = _panel_competiciones(crudos, dia)
+    en_vivo = cuando == "🔴 En vivo"
+    if en_vivo:
+        c_v, c_r = st.columns([5, 1.35], vertical_alignment="center")
+        c_v.markdown(f'<div class="cr-vivo"><b><i></i>En vivo</b><span>Marcadores de ESPN (con 30 s de retraso como máximo) · '
+                     f'actualizado {pd.Timestamp.now(tz=ZONA):%H:%M:%S}</span><span>El análisis es el de antes del partido.</span></div>',
+                     unsafe_allow_html=True)
+        c_r.button("↻ Actualizar marcadores", key="fut_px_vivo_ref", use_container_width=True)   # un clic = volver a dibujar
+        with st.spinner("Buscando los partidos que se están jugando…"):
+            crudos = _partidos_en_vivo(dia)
+        if not crudos:
+            st.info("No hay partidos en vivo en este momento. Mira «Hoy» para los próximos.")
+            return
+    else:
+        st.markdown(f'<div class="cr-fecha"><b>{_fecha_larga(dia)}</b><i></i><span>Horarios en hora local</span></div>', unsafe_allow_html=True)
+        with st.spinner("Buscando los partidos de todas las ligas…"):
+            crudos = _partidos_de_todas(dia)
+        if not crudos:
+            st.info("No hay partidos por jugar ese día en las ligas disponibles.")
+            return
+    sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
     if sel:   # solo se cargan y simulan las competiciones elegidas: además de ordenar, la pantalla va más rápido
         crudos = [x for x in crudos if x[0] in sel]
 
