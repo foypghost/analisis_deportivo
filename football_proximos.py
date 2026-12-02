@@ -1038,11 +1038,21 @@ def _resumen_html(filas, n_top=5):
 # Probabilidad = misma mezcla que usa el análisis completo: historial reciente de cada equipo (lo reciente y la misma sede pesan más),
 # racha de los últimos 5 y cruces entre ambos, suavizada hacia el 50 %. Cada mercado se compara en una línea de referencia fija.
 # ---------------------------------------------------------------------------
+def _atajadas(r):
+    """Atajadas de los dos arqueros en un partido (aprox.): remates a puerta de ambos menos los goles. None si falta algún dato."""
+    tp, tpr, gf, gc = (fa._val(r, c) for c in ("TP", "TPRival", "GF", "GC"))
+    if None in (tp, tpr, gf, gc):
+        return None
+    return max(0.0, tp + tpr - gf - gc)
+
+
 _CONTEO_DIA = {            # clave: (columnas local+rival, línea de referencia)
     "corners": (("Corners", "CornersRival"), 9.5),
     "tarjetas": (("Amarillas", "AmarillasRival"), 3.5),
     "tp": (("TP", "TPRival"), 8.5),
     "tiros": (("Tiros", "TirosRival"), 24.5),
+    "atajadas": (_atajadas, 5.5),
+    "faltas": (("Faltas", "FaltasRival"), 24.5),
 }
 _FJ_REF = ("FueraJuego", "FueraJuegoRival"), 4.5     # solo con datos de ESPN
 _MIN_ESPN = 6              # partidos mínimos con el dato (ESPN trae 10 como máximo)
@@ -1071,12 +1081,14 @@ def _p_blend(h_l, h_v, h2h, cumple, minimo, p0=0.5):
 
 
 def _conteo(h_l, h_v, h2h, cols, ref, minimo):
-    """{mas, menos, tipico} de un total (local + rival) frente a la línea `ref`, o None sin datos."""
-    hl, hv, hh = ([r for r in h if _tot(r, cols) is not None] for h in (h_l, h_v, h2h))
-    p = _p_blend(hl, hv, hh, lambda r: _tot(r, cols) > ref, minimo)
+    """{mas, menos, tipico} de un total frente a la línea `ref`, o None sin datos. `cols` = (columna propia, columna del rival)
+    o una función partido -> total."""
+    total = cols if callable(cols) else (lambda r: _tot(r, cols))
+    hl, hv, hh = ([r for r in h if total(r) is not None] for h in (h_l, h_v, h2h))
+    p = _p_blend(hl, hv, hh, lambda r: total(r) > ref, minimo)
     if p is None:
         return None
-    tot = sorted(_tot(r, cols) for h in (hl, hv) for r in h)
+    tot = sorted(total(r) for h in (hl, hv) for r in h)
     n = len(tot)
     return {"mas": p, "menos": 1 - p, "tipico": (tot[(n - 1) // 2] + tot[n // 2]) / 2}
 
@@ -1106,9 +1118,7 @@ def _mercados_cache(_t, nom_l, nom_v, clave):
             out[k] = c
     ok = lambda r: _goles_t(r) is not None   # noqa: E731
     hl, hv, hh = ([r for r in h if ok(r)] for h in (h_l, h_v, h2h))
-    for k, (cumple, p0) in {"g1": (lambda r: _goles_t(r)[0] > 0, 0.70), "g2": (lambda r: _goles_t(r)[1] > 0, 0.78),
-                            "m1": (lambda r: _goles_t(r)[0] > _goles_t(r)[1], 0.33),
-                            "m2": (lambda r: _goles_t(r)[1] > _goles_t(r)[0], 0.45)}.items():
+    for k, (cumple, p0) in {"g1": (lambda r: _goles_t(r)[0] > 0, 0.70), "g2": (lambda r: _goles_t(r)[1] > 0, 0.78)}.items():
         p = _p_blend(hl, hv, hh, cumple, fa._MIN_CONTEO, p0)
         if p is not None:
             out[k] = {"mas": p, "menos": 1 - p}
@@ -1162,16 +1172,14 @@ def _mercados_html(filas, mas=True, n_top=5):
                 out.append((f, d["mas"] if (siempre_mas or mas) else d["menos"], f'típico {d["tipico"]:.0f}' if "tipico" in d else ""))
         return out
     for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas amarillas", "🟨", "#ca8a04"),
-                                      ("tp", "Remates al arco", "🎯", "#7c3aed"), ("tiros", "Remates totales", "👟", "#db2777")):
+                                      ("tp", "Remates al arco", "🎯", "#7c3aed"), ("atajadas", "Atajadas de los arqueros", "🧤", "#0f766e"),
+                                      ("tiros", "Remates totales", "👟", "#db2777"), ("faltas", "Faltas", "🦵", "#b45309")):
         agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave][1]:g}")
     if any(f.get("x") for f in filas):
         agregar("⛔", "Fueras de juego", "#0284c7", de("x", "fj"), f"{dirx} {_FJ_REF[1]:g}")
     sn = "Sí" if mas else "No"   # en los mercados de sí/no, «Más de» = Sí y «Menos de» = No
     for clave, titulo, ico, color in (("g1", "¿Gol en el 1.er tiempo?", "1️⃣", "#16a34a"), ("g2", "¿Gol en el 2.º tiempo?", "2️⃣", "#8b5cf6")):
         agregar(ico, titulo, color, de("m", clave), sn)
-    for clave, titulo, ico, color, chip in (("m1", "Más goles en el 1.er tiempo", "🌅", "#ea580c", "1T > 2T"),
-                                            ("m2", "Más goles en el 2.º tiempo", "🌙", "#4f46e5", "2T > 1T")):
-        agregar(ico, titulo, color, de("m", clave, True), chip)
     if any(f.get("x") for f in filas):
         agregar("⚡", f"¿Gol antes del min. {_MIN_TEMPRANO}?", "#e11d48", de("x", "temprano"), sn)
         agregar("⏳", f"¿Gol desde el min. {_MIN_TARDIO}?", "#9333ea", de("x", "tardio"), sn)
