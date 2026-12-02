@@ -16,6 +16,7 @@ import pandas as pd
 import streamlit as st
 
 import confederaciones
+import football_espn
 import pulido
 import selecciones
 from common import (COLOR_A, COLOR_B, COLOR_NEG, COLOR_NEUTRO, COLOR_POS, ZONA, get_bytes, get_json,
@@ -40,6 +41,8 @@ LIGAS_AMERICA = {"Liga Argentina": "ARG", "Brasileirão (Brasil)": "BRA", "MLS (
                  "Eliteserien (Noruega)": "NOR", "Allsvenskan (Suecia)": "SWE", "Ekstraklasa (Polonia)": "POL",
                  "Liga I (Rumania)": "ROU", "Premier Liga (Rusia)": "RUS", "J1 League (Japón)": "JPN",
                  "Super League (China)": "CHN", "Premier Division (Irlanda)": "IRL", "Veikkausliiga (Finlandia)": "FIN"}
+# Ligas que football-data.co.uk no trae (Chile, Israel, Colombia, Perú, Arabia Saudita…): se arman con los marcadores de ESPN
+LIGAS_ESPN = {nombre: cod for nombre, (cod, _tipo) in football_espn.LIGAS_ESPN.items()}
 TEMPORADAS = {"2026/27": "2627", "2025/26": "2526", "2024/25": "2425", "2023/24": "2324",
               "2022/23": "2223", "2021/22": "2122", "2020/21": "2021", "2019/20": "1920"}
 BASE_URL = "https://www.football-data.co.uk/mmz4281/{season}/{league}.csv"
@@ -49,10 +52,14 @@ NUM = ["FTHG", "FTAG", "HTHG", "HTAG", "HS", "AS", "HST", "AST", "HC", "AC", "HF
 # Códigos de liga de ESPN para el marcador en vivo
 LIGAS_VIVO = {
     "Primera División de Chile": "chi.1", "Premier League": "eng.1", "La Liga": "esp.1",
-    "Bundesliga": "ger.1", "Serie A": "ita.1", "Ligue 1": "fra.1", "Champions League": "uefa.champions",
+    "Bundesliga": "ger.1", "Serie A": "ita.1", "Ligue 1": "fra.1", "Eredivisie": "ned.1", "Primeira Liga": "por.1",
+    "Champions League": "uefa.champions", "Europa League": "uefa.europa", "Conference League": "uefa.europa.conf",
+    "Copa del Rey": "esp.copa_del_rey", "Coppa Italia": "ita.coppa_italia", "DFB-Pokal": "ger.dfb_pokal",
+    "FA Cup": "eng.fa", "Carabao Cup": "eng.league_cup", "Coupe de France": "fra.coupe_de_france",
     "Copa Libertadores": "conmebol.libertadores", "Copa Sudamericana": "conmebol.sudamericana",
-    "MLS": "usa.1", "Liga Argentina": "arg.1", "Brasileirão": "bra.1",
-    "Mundial (selecciones)": "fifa.world", "Amistosos de selecciones": "fifa.friendly",
+    "MLS": "usa.1", "Liga Argentina": "arg.1", "Brasileirão": "bra.1", "Liga MX": "mex.1",
+    "Primera A (Colombia)": "col.1", "Ligat ha'Al (Israel)": "isr.1", "Saudi Pro League": "ksa.1",
+    "Mundial de Clubes": "fifa.cwc", "Mundial (selecciones)": "fifa.world", "Amistosos de selecciones": "fifa.friendly",
 }
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
 
@@ -421,6 +428,7 @@ def _actualizar():
         f.clear()
     import football_recientes
     football_recientes.limpiar_cache()
+    football_espn.limpiar_cache()
     with _MEMO_LOCK:
         _MEMO.clear()
     st.session_state.pop(_CLAVE_TS, None)
@@ -518,6 +526,37 @@ def _liga_america(liga_n, temps):
     return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
 
 
+def _espn_df(liga_n):
+    """Partidos de una liga de ESPN (formato football-data, ya limpio). Se recuerda 1 hora."""
+    cod, tipo = football_espn.LIGAS_ESPN[liga_n]
+    return _memo(("espn", cod), 3600, lambda: (limpiar(football_espn.bajar_liga(cod, tipo)), True), viejo=True)
+
+
+def _liga_espn(liga_n, temps):
+    def armar():
+        try:
+            base = _espn_df(liga_n)
+        except Exception as e:  # noqa: BLE001
+            return (None, [f"No se pudo cargar {liga_n} desde ESPN: {e}"]), False
+        if base is None or base.empty:
+            return (None, [f"ESPN no tiene partidos recientes de {liga_n}."]), False
+        df = base[base["Temporada"].isin(temps)].copy().sort_values("Date").reset_index(drop=True)
+        if df.empty:
+            return (None, []), False
+        rat, hist = _elo(df)
+        return (Liga(df, partidos_por_equipo(df), rat, hist, LIGAS_ESPN[liga_n]), []), True
+    return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
+
+
+def _temps_espn(liga_n):
+    """Temporadas disponibles de una liga de ESPN (la más reciente primero); [] si no se pudo cargar."""
+    try:
+        base = _espn_df(liga_n)
+    except Exception:  # noqa: BLE001
+        return []
+    return sorted(base["Temporada"].unique(), reverse=True) if base is not None and not base.empty else []
+
+
 def _liga_defecto(clave):
     """La liga (o las selecciones) con la configuración por defecto de la pantalla: temporada actual y anterior / últimos 3 años.
     Es la misma que arma _cargar_liga, así comparten memoria. None si no se puede cargar."""
@@ -539,6 +578,9 @@ def _liga_defecto(clave):
             if base is None or base.empty:
                 return None
             return _liga_america(clave, tuple(sorted(base["Temporada"].unique(), reverse=True)[:2]))[0]
+        if clave in LIGAS_ESPN:
+            temps = _temps_espn(clave)[:2]
+            return _liga_espn(clave, tuple(temps))[0] if temps else None
         return _liga_europa(clave, tuple(_temporadas_por_defecto()))[0]
     except Exception:  # noqa: BLE001
         return None
@@ -547,7 +589,7 @@ def _liga_defecto(clave):
 def universos(actual_clave=None, actual_liga=None):
     """{nombre de liga: Liga} de TODAS las ligas y de las selecciones que se puedan cargar, en el orden del selector.
     Se cargan a la vez y quedan en memoria; la liga que el usuario tiene elegida entra con sus propios filtros."""
-    claves = list(LIGAS) + list(LIGAS_AMERICA) + [SELECCIONES]
+    claves = list(LIGAS) + list(LIGAS_AMERICA) + list(LIGAS_ESPN) + [SELECCIONES]
 
     def cargar(c):
         return actual_liga if (c == actual_clave and actual_liga is not None) else _liga_defecto(c)
@@ -560,11 +602,18 @@ def _cargar_liga():
     """Selector de liga y temporadas dentro de la página (ya no en el menú lateral) + carga de datos.
     Devuelve Liga o None si falla."""
     c1, c2 = st.columns([2, 3], vertical_alignment="bottom")
-    liga_n = c1.selectbox("Liga", list(LIGAS) + list(LIGAS_AMERICA) + [SELECCIONES], key="f_liga")
+    liga_n = c1.selectbox("Liga", list(LIGAS) + list(LIGAS_AMERICA) + list(LIGAS_ESPN) + [SELECCIONES], key="f_liga")
     if liga_n == SELECCIONES:
         return _cargar_selecciones(c2)
     america = liga_n in LIGAS_AMERICA
-    if america:
+    de_espn = liga_n in LIGAS_ESPN
+    if de_espn:
+        with st.spinner(f"Descargando {liga_n} desde ESPN…"):
+            opciones = _temps_espn(liga_n)
+        if not opciones:
+            st.error(f"No se pudo descargar {liga_n} desde ESPN.")
+        temps = c2.multiselect("Temporadas", opciones, default=opciones[:2], key=f"f_temps_espn_{LIGAS_ESPN[liga_n]}")
+    elif america:
         base_am = None
         try:
             base_am = _america_df(LIGAS_AMERICA[liga_n])
@@ -579,7 +628,7 @@ def _cargar_liga():
         st.info("Elige al menos una temporada arriba.")
         return None
 
-    liga, avisos = (_liga_america if america else _liga_europa)(liga_n, tuple(temps))
+    liga, avisos = (_liga_espn if de_espn else _liga_america if america else _liga_europa)(liga_n, tuple(temps))
     for a in avisos:
         st.warning(a)
     if liga is None:

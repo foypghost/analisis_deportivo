@@ -21,6 +21,8 @@ tabla y días de descanso. El árbitro sí influye mucho en las tarjetas, pero E
 No hay datos para xG real, grandes ocasiones, altura de la línea, presión, centros, clima ni VAR: no se inventan.
 """
 import math
+import re
+import unicodedata
 
 import pandas as pd
 
@@ -62,12 +64,33 @@ DERBIS = {frozenset(x) for x in (
     ("Groningen", "Heerenveen"), ("Twente", "Heracles"), ("Ajax", "AZ Alkmaar"), ("Utrecht", "Ajax"),
     # Portugal
     ("Benfica", "Sp Lisbon"), ("Benfica", "Porto"), ("Porto", "Sp Lisbon"), ("Sp Braga", "Guimaraes"), ("Porto", "Boavista"),
+    # Escocia y Turquía
+    ("Celtic", "Rangers"), ("Hearts", "Hibernian"), ("Galatasaray", "Fenerbahce"), ("Galatasaray", "Besiktas"), ("Fenerbahce", "Besiktas"),
+    # Ligas armadas con ESPN (nombres de ESPN; se comparan sin tildes, guiones ni mayúsculas)
+    ("Colo Colo", "Universidad de Chile"), ("Colo Colo", "Universidad Catolica"), ("Universidad de Chile", "Universidad Catolica"),
+    ("Maccabi Tel Aviv", "Hapoel Tel Aviv"), ("Maccabi Haifa", "Hapoel Haifa"), ("Maccabi Tel Aviv", "Maccabi Haifa"),
+    ("Beitar Jerusalem", "Hapoel Jerusalem"), ("Maccabi Tel Aviv", "Beitar Jerusalem"),
+    ("Atletico Nacional", "Independiente Medellin"), ("Millonarios", "Independiente Santa Fe"), ("Millonarios", "Santa Fe"),
+    ("America de Cali", "Deportivo Cali"), ("Atletico Nacional", "Millonarios"),
+    ("Alianza Lima", "Universitario"), ("Penarol", "Nacional"), ("Olimpia", "Cerro Porteno"), ("Barcelona SC", "Emelec"),
+    ("Al Hilal", "Al Nassr"), ("Al Ittihad", "Al Ahli"), ("Al Hilal", "Al Ittihad"),
+    ("Boca Juniors", "River Plate"), ("Racing Club", "Independiente"), ("Rosario Central", "Newells Old Boys"),
+    ("America", "Guadalajara"), ("Club America", "Guadalajara"), ("Monterrey", "Tigres UANL"), ("Club America", "Cruz Azul"),
 )}
+
+
+def _clave_derbi(nombre):
+    t = unicodedata.normalize("NFD", str(nombre or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+_DERBIS_N = {frozenset(_clave_derbi(x) for x in par) for par in DERBIS}
 
 
 def es_derbi(a, b):
     """¿Es un derbi o una rivalidad directa? (nombres de football-data.co.uk)."""
-    return bool(a and b) and frozenset((a, b)) in DERBIS
+    return bool(a and b) and (frozenset((a, b)) in DERBIS or frozenset((_clave_derbi(a), _clave_derbi(b))) in _DERBIS_N)
 
 
 # ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ import diag
 import estilos
 import confederaciones
 import ficha_equipos as fe
+import football_espn
 import football_recientes as fr
 import football_historia
 import football_tarjeta
@@ -173,6 +174,8 @@ ESPN_LIGA = {
     "Liga I (Rumania)": "rou.1", "Premier Liga (Rusia)": "rus.1", "J1 League (Japón)": "jpn.1",
     "Super League (China)": "chn.1", "Premier Division (Irlanda)": "irl.1", "Veikkausliiga (Finlandia)": "fin.1",
 }
+# Ligas armadas con ESPN (Chile, Israel, Colombia…): su código ya es el de ESPN
+ESPN_LIGA.update({nombre: cod for nombre, (cod, _tipo) in football_espn.LIGAS_ESPN.items()})
 ESPN_EQUIPOS = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams"
 
 # Nombres de football-data.co.uk (normalizados) que ESPN escribe distinto
@@ -197,7 +200,9 @@ UMBRAL_NOMBRE = 0.78
 # Segunda división de cada liga: ESPN solo lista los equipos de la temporada actual, así que los que descendieron
 # (o ascendieron) se buscan también aquí.
 LIGA_VECINA = {"eng.1": ["eng.2"], "esp.1": ["esp.2"], "ger.1": ["ger.2"], "ita.1": ["ita.2"], "fra.1": ["fra.2"],
-               "eng.2": ["eng.1"], "esp.2": ["esp.1"], "ger.2": ["ger.1"], "ita.2": ["ita.1"], "fra.2": ["fra.1"]}
+               "eng.2": ["eng.1", "eng.3"], "esp.2": ["esp.1"], "ger.2": ["ger.1", "ger.3"], "ita.2": ["ita.1"], "fra.2": ["fra.1"],
+               "ger.3": ["ger.2"], "eng.3": ["eng.2", "eng.4"], "eng.4": ["eng.3"], "sco.1": ["sco.2"], "sco.2": ["sco.1"],
+               "chi.1": ["chi.2"], "chi.2": ["chi.1"], "bra.1": ["bra.2"], "bra.2": ["bra.1"], "mex.1": ["mex.2"], "mex.2": ["mex.1"]}
 
 # Escudos fijos por nombre (el de football-data.co.uk, normalizado) -> (abreviatura, id del equipo en ESPN).
 # Sirve de respaldo cuando ESPN no devuelve el equipo. Para añadir otro: busca su id en espn.com y agrégalo aquí.
@@ -360,6 +365,9 @@ def _tabla_historica(liga_n):
                 return None
             ult = sorted(base["Temporada"].unique(), reverse=True)[:_TEMPORADAS_H2H]
             return _fb.partidos_por_equipo(base[base["Temporada"].isin(ult)].copy())
+        if liga_n in _fb.LIGAS_ESPN:   # ESPN: se usa todo lo descargado (algo más de dos temporadas)
+            base = _fb._espn_df(liga_n)
+            return None if base is None or base.empty else _fb.partidos_por_equipo(base.copy())
         if liga_n in _fb.LIGAS:
             temps = list(_fb.TEMPORADAS)[:_TEMPORADAS_H2H]
 

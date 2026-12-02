@@ -654,9 +654,41 @@ def proximos(liga):
 # ===========================================================================
 # Competiciones que solo tienen calendario (no hay historial cargado para simularlas)
 EXTRA_COMPETICIONES = {
+    # internacionales de clubes
     "Champions League": "uefa.champions", "Europa League": "uefa.europa", "Conference League": "uefa.europa.conf",
-    "Copa Libertadores": "conmebol.libertadores", "Copa Sudamericana": "conmebol.sudamericana",
-    "Primera División (Chile)": "chi.1", "Concacaf Champions Cup": "concacaf.champions",
+    "Champions League (previa)": "uefa.champions_qual", "Europa League (previa)": "uefa.europa_qual",
+    "Conference League (previa)": "uefa.europa.conf_qual", "Supercopa de Europa": "uefa.super_cup",
+    "Copa Libertadores": "conmebol.libertadores", "Copa Sudamericana": "conmebol.sudamericana", "Recopa Sudamericana": "conmebol.recopa",
+    "Concacaf Champions Cup": "concacaf.champions", "Leagues Cup": "concacaf.leagues.cup", "AFC Champions League": "afc.champions",
+    "Mundial de Clubes": "fifa.cwc",
+    # copas nacionales
+    "Copa del Rey (España)": "esp.copa_del_rey", "Supercopa de España": "esp.super_cup",
+    "Coppa Italia": "ita.coppa_italia", "Supercopa de Italia": "ita.super_cup",
+    "DFB-Pokal (Alemania)": "ger.dfb_pokal", "Supercopa de Alemania": "ger.super_cup",
+    "FA Cup (Inglaterra)": "eng.fa", "Carabao Cup (Inglaterra)": "eng.league_cup", "Community Shield": "eng.charity",
+    "Coupe de France": "fra.coupe_de_france", "Trophée des Champions (Francia)": "fra.super_cup",
+    "KNVB Beker (Países Bajos)": "ned.cup", "Taça de Portugal": "por.taca.portugal", "Taça da Liga (Portugal)": "por.liga_cup",
+    "Scottish Cup": "sco.tennents", "Copa de la Liga (Escocia)": "sco.cis",
+    "Copa do Brasil": "bra.copa_do_brazil", "Copa Argentina": "arg.copa", "Copa Chile": "chi.copa_chi",
+    "US Open Cup": "usa.open",
+}
+
+# Copas nacionales que se pueden analizar con el historial de las ligas de ese país (los equipos de 1.ª y 2.ª están ahí;
+# un equipo amateur o de una categoría sin datos solo muestra el calendario). Las copas internacionales mezclan ligas de
+# distinto nivel, así que siguen siendo solo calendario (pero «🎯 En Líneas» sí funciona: usa todos sus partidos).
+COPA_LIGAS = {
+    "esp.copa_del_rey": ["La Liga (España)", "Segunda División (España)"], "esp.super_cup": ["La Liga (España)"],
+    "ita.coppa_italia": ["Serie A (Italia)", "Serie B (Italia)"], "ita.super_cup": ["Serie A (Italia)"],
+    "ger.dfb_pokal": ["Bundesliga (Alemania)", "2. Bundesliga (Alemania)", "3. Liga (Alemania, 3ª)"], "ger.super_cup": ["Bundesliga (Alemania)"],
+    "eng.fa": ["Premier League (Inglaterra)", "Championship (Inglaterra, 2ª)", "League One (Inglaterra, 3ª)", "League Two (Inglaterra, 4ª)"],
+    "eng.league_cup": ["Premier League (Inglaterra)", "Championship (Inglaterra, 2ª)", "League One (Inglaterra, 3ª)",
+                       "League Two (Inglaterra, 4ª)"],
+    "eng.charity": ["Premier League (Inglaterra)"],
+    "fra.coupe_de_france": ["Ligue 1 (Francia)", "Ligue 2 (Francia)"], "fra.super_cup": ["Ligue 1 (Francia)"],
+    "ned.cup": ["Eredivisie (Países Bajos)"], "por.taca.portugal": ["Primeira Liga (Portugal)"], "por.liga_cup": ["Primeira Liga (Portugal)"],
+    "sco.tennents": ["Premiership (Escocia)", "Championship (Escocia, 2ª)"], "sco.cis": ["Premiership (Escocia)", "Championship (Escocia, 2ª)"],
+    "bra.copa_do_brazil": ["Brasileirão (Brasil)", "Serie B (Brasil)"], "arg.copa": ["Liga Argentina"],
+    "chi.copa_chi": ["Primera División (Chile)", "Primera B (Chile)"], "usa.open": ["MLS (EE.UU.)", "USL Championship (EE.UU.)"],
 }
 
 _CSS_CARTELERA = """
@@ -802,6 +834,40 @@ def _mapa_ids():
     primera = next(iter(fb.LIGAS))
     todos, _ = fl._catalogo(fb.universos(primera, None), primera)
     return {(e["_u"], e["nombre"]): e["id"] for e in todos}
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _mapa_espn():
+    """{id de ESPN: id en la lista de «Líneas»}: sirve para llevar a Líneas los equipos de una copa o torneo internacional."""
+    import football as fb   # aquí dentro: football importa este módulo
+    primera = next(iter(fb.LIGAS))
+    todos, _ = fl._catalogo(fb.universos(primera, None), primera)
+    out = {}
+    for e in todos:
+        if e.get("espn_id") and not e.get("_nacional"):
+            out.setdefault(str(e["espn_id"]), e["id"])
+    return out
+
+
+def _tabla_copa(ligas, espn):
+    """(tabla combinada, nombres de los equipos actuales, {equipo: liga}) de las ligas del país de una copa; None si no hay datos."""
+    partes, nombres, de_liga = [], set(), {}
+    for nombre_liga in COPA_LIGAS.get(espn, []):
+        lg = ligas.get(nombre_liga)
+        if lg is None:
+            continue
+        t = lg.t
+        ultima = t.loc[t.Date.idxmax(), "Temporada"]
+        actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
+        actuales = actuales if len(actuales) >= 4 else set(t.Equipo.unique())
+        nombres |= actuales
+        for eq in actuales:
+            de_liga.setdefault(eq, nombre_liga)
+        partes.append(t)
+    if not partes:
+        return None
+    t = pd.concat(partes, ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
+    return t, tuple(sorted(nombres)), de_liga
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -1230,14 +1296,14 @@ def _cuotas_html(p):
             + c(p["visita"]["abbr"], cv, bool(cl and cv and cv < cl)) + "</div>")
 
 
-def _abrir_analisis(p, liga_n, espn, t, picks, dia):
+def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
     with st.spinner("Analizando el partido…"):
         try:
             try:
-                pr = _calcular_cache(t, p, espn, picks, _clave(t, p))
+                pr = _calcular_cache(t, p, espn_ana or espn, picks, _clave(t, p))
             except _Incompleto as parcial:
                 pr = parcial.pr
             comprobado = _comprobar_cache(t, (_VERSION_MODELO, liga_n, len(t), str(t.Date.max()), float(t.GF.sum())))
@@ -1279,7 +1345,7 @@ def _fila_partido(f, picks, dia):
                      help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
                      else "Estos equipos no están en la lista de Líneas.")
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
-            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
+            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
 
 
 @_fragmento
@@ -1305,7 +1371,7 @@ def _seccion_mercados(filas):
             p_ = f["p"]
             if f["t"] is None or not (p_["local"].get("espn_id") and p_["visita"].get("espn_id")):
                 return None
-            return _espn_extra(f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
+            return _espn_extra(f.get("espn_ana") or f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
         with st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
             with _hilos(6) as ex:
                 for f, x in zip(filas, ex.map(_ext, filas)):
@@ -1341,16 +1407,35 @@ def proximos_todas():
         return
 
     # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
-    claves = sorted({n for n, _, _ in crudos if n in fl.ESPN_LIGA})
+    claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA}
+    claves |= {x for _, espn, _ in crudos for x in COPA_LIGAS.get(espn, [])}   # copas nacionales: las ligas de ese país
+    claves = sorted(claves)
     with _hilos(6) as ex:
         ligas = dict(zip(claves, ex.map(fb._liga_defecto, claves)))
     ids = _mapa_ids()
+    try:
+        ids_espn = _mapa_espn()
+    except Exception:  # noqa: BLE001
+        ids_espn = {}
     por_liga, filas = {}, []
     for n, espn, p in crudos:
         por_liga.setdefault((n, espn), []).append(p)
     for (n, espn), ps in por_liga.items():
-        lg = ligas.get(n)
-        if lg is not None:
+        lg = ligas.get(n) if n in fl.ESPN_LIGA else None
+        copa = _tabla_copa(ligas, espn) if lg is None and espn in COPA_LIGAS else None
+        espn_ana = espn   # código con el que se piden bajas, jugadores y últimos partidos
+        if copa is not None:   # copa nacional: historial combinado de las ligas del país
+            t, nombres, de_liga = copa
+            espn_ana = fl.ESPN_LIGA.get(COPA_LIGAS[espn][0], espn)
+            ps = _asignar(ps, nombres, espn_ana)   # escudos con la liga principal del país (y su vecina)
+            for p in ps:
+                for lado in ("local", "visita"):
+                    fd = p[lado].get("fd")
+                    p[lado]["id"] = ids.get((de_liga.get(fd), fd)) if fd else None
+                    if not p[lado]["id"]:
+                        p[lado]["id"] = ids_espn.get(str(p[lado].get("espn_id")))
+            clave_t = (_VERSION_MODELO, n, len(t), str(t.Date.max()), float(t.GF.sum()))
+        elif lg is not None:
             t = lg.t
             ultima = t.loc[t.Date.idxmax(), "Temporada"]
             actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
@@ -1368,10 +1453,11 @@ def proximos_todas():
                     e["fd"], e["id"], e["color"] = None, None, None
                     e["nombre"] = next((x for x in e["nombres"] if x), "?")
                     e["abbr"] = e["abbr"] or e["nombre"][:3].upper()
+                    e["id"] = ids_espn.get(str(e.get("espn_id")))   # si el club está en Líneas, «🎯 En Líneas» funciona igual
         for p in ps:
             sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"])) \
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
-            filas.append({"liga": n, "espn": espn, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
+            filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
@@ -1408,4 +1494,6 @@ def proximos_todas():
     for f in vis:
         _fila_partido(f, picks, dia)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
-               "Las competiciones sin historial (copas internacionales, Chile) solo muestran el calendario.")
+               "Las copas nacionales se simulan con el historial de las ligas de ese país. Las copas internacionales (Champions, "
+               "Libertadores…) mezclan ligas de distinto nivel: solo muestran el calendario, pero «🎯 En Líneas» analiza a cada equipo "
+               "con todos sus partidos.")
