@@ -32,6 +32,7 @@ import pandas as pd
 import streamlit as st
 
 import football_lineas as fl
+import respaldo_github as rgh
 from common import ZONA, get_json
 
 log = logging.getLogger(__name__)
@@ -86,9 +87,45 @@ def _leer_dict(ruta):
     return d
 
 
+def _fusionar_remoto(rel, datos) -> bool:
+    """Junta un archivo traído de GitHub con el que ya hay en el disco (no se pierde nada de ninguno de los dos)."""
+    remoto = json.loads(datos.decode("utf-8"))
+    if rel == "picks.json" and isinstance(remoto, dict):
+        local = _leer_dict(_RUTA)
+        if _union(local, remoto):
+            tmp = _RUTA.with_suffix(".tmp")
+            tmp.write_text(json.dumps(local, ensure_ascii=False, default=_json_def), encoding="utf-8")
+            os.replace(tmp, _RUTA)
+            rgh.encolar(_RUTA, _DIR)
+        return True
+    if rel.startswith("lineas/") and isinstance(remoto, dict):
+        ruta = _DIR / rel
+        local = json.loads(ruta.read_text(encoding="utf-8"))
+        part = {**(remoto.get("partidos") or {}), **(local.get("partidos") or {})}   # lo local (más nuevo) manda
+        if len(part) != len(local.get("partidos") or {}):
+            local["partidos"] = part
+            tmp = ruta.with_suffix(".tmp")
+            tmp.write_text(json.dumps(local, ensure_ascii=False, default=_json_def), encoding="utf-8")
+            os.replace(tmp, ruta)
+            rgh.encolar(ruta, _DIR)
+        return True
+    return False
+
+
+def _restaurar():
+    """Al arrancar (Streamlit Cloud borra el disco): trae el historial guardado en GitHub. Solo hace algo la primera vez."""
+    if rgh.activo() and not rgh.estado()["restaurado"]:
+        try:
+            _DIR.mkdir(parents=True, exist_ok=True)
+            rgh.restaurar(_DIR, _fusionar_remoto)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo restaurar el historial desde GitHub")
+
+
 def cargar() -> dict:
     """El historial guardado. {} si no existe; si está dañado, se aparta una copia y se usa la última copia buena
     (nunca se devuelve {} en silencio, porque el siguiente guardado pisaría todo)."""
+    _restaurar()
     _migrar_carpeta_antigua()
     if not _RUTA.exists():
         for origen in (_RUTA_BAK, *_copias_recientes()):
@@ -165,6 +202,7 @@ def _union(reg: dict, otro: dict) -> int:
 
 
 def guardar(reg: dict) -> bool:
+    _restaurar()   # primero lo que ya hay en GitHub: así este guardado lo incluye
     try:
         _DIR.mkdir(parents=True, exist_ok=True)
         try:   # nunca se pierde un partido ya guardado: lo que está en el archivo y falta en `reg` se conserva
@@ -180,6 +218,7 @@ def guardar(reg: dict) -> bool:
         tmp = _RUTA.with_suffix(".tmp")
         tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def), encoding="utf-8")
         os.replace(tmp, _RUTA)
+        rgh.encolar(_RUTA, _DIR)   # copia permanente en GitHub (si está configurado)
         _copia_mensual()
         return True
     except Exception as e:  # noqa: BLE001
@@ -198,6 +237,7 @@ def _ruta_lineas(dia_txt):
 
 def leer_lineas(dia_txt) -> dict:
     """{id de partido: datos} de ese día ({} si no hay). Si el archivo está dañado, se usa su copia .bak."""
+    _restaurar()
     for ruta in (_ruta_lineas(dia_txt), _ruta_lineas(dia_txt).with_suffix(".bak")):
         try:
             d = json.loads(ruta.read_text(encoding="utf-8"))
@@ -229,6 +269,7 @@ def guardar_lineas(dia_txt, partidos: dict) -> bool:
         tmp.write_text(json.dumps({"version": 1, "dia": dia_txt, "actualizado": time.time(), "partidos": _limpio(todo)},
                                   ensure_ascii=False, default=_json_def), encoding="utf-8")
         os.replace(tmp, ruta)
+        rgh.encolar(ruta, _DIR)
         return True
     except Exception as e:  # noqa: BLE001
         log.exception("líneas guardadas: no se pudo guardar %s", dia_txt)
@@ -238,6 +279,7 @@ def guardar_lineas(dia_txt, partidos: dict) -> bool:
 
 def dias_lineas() -> list:
     """Días con líneas guardadas ('AAAA-MM-DD'), del más reciente al más antiguo."""
+    _restaurar()
     try:
         return sorted((r.stem for r in _DIR_LINEAS.glob("*.json") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", r.stem)), reverse=True)
     except Exception:  # noqa: BLE001
@@ -296,6 +338,7 @@ def exportar(dia_txt, archivos: dict) -> bool:
             # utf-8 con BOM en los CSV: Excel muestra bien tildes y eñes al abrirlos con doble clic
             tmp.write_text(texto, encoding="utf-8-sig" if nombre.endswith(".csv") else "utf-8")
             os.replace(tmp, destino / nombre)
+            rgh.encolar(destino / nombre, rel=f"exportados/{dia_txt[:7]}/{dia_txt}/{nombre}")   # se ven directo en GitHub
         return True
     except Exception as e:  # noqa: BLE001
         log.exception("exportación: no se pudo escribir %s", dia_txt)
@@ -344,6 +387,7 @@ def _guardar_vista(clave, vista):
         tmp = ruta.with_suffix(".tmp")
         tmp.write_text(json.dumps(vista, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, ruta)
+        rgh.encolar(ruta, _DIR)
         return True
     except Exception:  # noqa: BLE001
         log.exception("no se pudo guardar la tarjeta de %s", clave)

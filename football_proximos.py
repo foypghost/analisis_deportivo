@@ -31,6 +31,7 @@ import football_analisis as fa
 import football_lineas as fl
 import football_modelo as fm
 import football_registro as freg
+import respaldo_github as rgh
 from common import ZONA, get_json
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
@@ -1725,11 +1726,42 @@ def _exportar_dia(dia_txt, forzar=False):
 
 def _exportar_auto(dia):
     """Tras abrir la cartelera: el día que se ve y el anterior (así el CSV de pronósticos recoge los resultados de ayer)."""
+    if not hasattr(freg, "exportar"):   # football_registro.py viejo: el aviso sale en el Historial
+        return
     for d in (dia, dia - timedelta(days=1)):
         try:
             _exportar_dia(f"{d:%Y-%m-%d}")
         except Exception:  # noqa: BLE001
             log.exception("exportación automática %s", d)
+
+
+def _panel_respaldo():
+    """Estado del respaldo permanente en GitHub (imprescindible en Streamlit Cloud, que borra el disco al reiniciar)."""
+    e = rgh.estado()
+    en_nube = str(freg._DIR).startswith("/mount/src")
+    if e["activo"]:
+        url = f"https://github.com/{e['repo']}/tree/{e['rama']}/{e['carpeta']}"
+        ult = time.strftime("%H:%M", time.localtime(e["ultimo_ok"])) if e["ultimo_ok"] else "aún nada"
+        txt = (f"☁️ **Respaldo en GitHub activo** · rama `{e['rama']}` · último envío: {ult}"
+               + (f" · {e['pendientes']} por enviar" if e["pendientes"] else "")
+               + (f" · {e['restaurados']} archivos recuperados al arrancar" if e["restaurados"] else "")
+               + f" · [ver en GitHub]({url}) · [copias HTML/CSV]({url}/exportados)")
+        st.success(txt)
+        if e["ultimo_error"]:
+            st.warning(f"Último problema con GitHub: {e['ultimo_error']}. Se reintenta solo.")
+        return
+    if en_nube:
+        st.error("⚠️ **Tu app está en Streamlit Cloud, que borra el historial cada vez que se reinicia.** Para que sea permanente, "
+                 "activa el respaldo en GitHub (abre la guía de abajo).")
+    with st.expander("☁️ Cómo activar el respaldo permanente en GitHub (5 minutos)", expanded=en_nube):
+        st.markdown(
+            "1. En GitHub ve a **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.\n"
+            "2. En *Repository access* elige **Only select repositories** y marca el repositorio de esta app.\n"
+            "3. En *Permissions → Repository permissions* pon **Contents: Read and write**. Genera el token y cópialo.\n"
+            "4. En Streamlit Cloud abre tu app → **⋮ → Settings → Secrets** y pega (con tus datos):\n\n"
+            "```toml\n[github_historial]\ntoken = \"github_pat_...\"\nrepo = \"tu_usuario/tu_repositorio\"\n```\n"
+            "5. Guarda: la app se reinicia sola. Desde ese momento todo el historial se guarda también en la rama **historial** de "
+            "tu repositorio (no reinicia la app) y vuelve solo después de cada reinicio.")
 
 
 def _panel_carpeta():
@@ -1760,6 +1792,9 @@ def _panel_carpeta():
 
 def _historial_lineas():
     """«📋 Líneas guardadas»: las tablas de un día pasado, exactamente como se vieron (con los datos de ese momento)."""
+    if not hasattr(freg, "dias_lineas"):
+        st.warning("Esta vista necesita la versión nueva de **football_registro.py**. Reemplázalo y reinicia la app.")
+        return
     dias = freg.dias_lineas()
     if not dias:
         st.info("Todavía no hay líneas guardadas. Se guardan solas cada vez que abres «Hoy» o «Mañana».")
@@ -2002,10 +2037,22 @@ def proximos_todas():
     if cuando == "📊 Historial":
         vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
                          label_visibility="collapsed")
-        try:
-            _panel_carpeta()
-        except Exception:  # noqa: BLE001
-            log.exception("panel de carpeta de exportación")
+        faltan = [f for f in ("carpeta_exportacion", "fijar_carpeta_exportacion", "exportar", "pronosticos_csv",
+                              "leer_lineas", "guardar_lineas", "dias_lineas") if not hasattr(freg, f)]
+        if faltan:   # versión vieja de football_registro.py: se avisa en vez de esconder la sección
+            st.warning("📁 Las copias automáticas en carpeta necesitan la versión nueva de **football_registro.py**. Reemplaza ese "
+                       "archivo y reinicia la app (detenla y vuelve a lanzarla).")
+        else:
+            try:
+                _panel_respaldo()
+            except Exception as e:  # noqa: BLE001
+                log.exception("estado del respaldo en GitHub")
+                st.warning(f"No se pudo leer el estado del respaldo en GitHub: {type(e).__name__}: {e}")
+            try:
+                _panel_carpeta()
+            except Exception as e:  # noqa: BLE001
+                log.exception("panel de carpeta de exportación")
+                st.warning(f"📁 No se pudo mostrar «Copias automáticas en carpeta»: {type(e).__name__}: {e}")
         try:
             if vista.startswith("📋"):
                 _historial_lineas()
