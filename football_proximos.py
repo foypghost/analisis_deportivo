@@ -729,11 +729,42 @@ _CSS_CARTELERA = """
 .pxr-st b{display:block;margin-top:2px;font-size:1.05rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pxr-st b.hi{color:#4f46e5}
 .pxr-sin{flex:1 1 220px;font-size:.8rem;color:#94a3b8;font-weight:600}
-.pxr-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:10px;border-top:1px dashed #e8edf6}
+.pxr-foot{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:10px;border-top:1px dashed #e8edf6}
 .pxr-liga{font-size:.74rem;font-weight:700;color:#64748b;margin-right:4px}
 .pxr-foot span.t{font-size:.68rem;font-weight:700;padding:2px 9px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
 .pxr-foot .t.hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.pxr-foot .t.fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
 .pxr-foot .t.eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+/* Streamlit resta 1rem al contenedor del texto: sin esto el pie se montaba sobre los datos */
+[data-testid="stMarkdown"]:has(.pxr),[data-testid="stMarkdownContainer"]:has(> .pxr){margin-bottom:0 !important}
+.pxr{padding-bottom:2px}
+/* ---- análisis desplegado dentro de la misma tarjeta ---- */
+[class*="st-key-fut_px_fila_"] [class*="st-key-fut_prox_fila_"]{background:none !important;border:0 !important;box-shadow:none !important;
+  padding:0 !important;margin:0 !important;border-radius:0 !important;overflow:visible !important;min-height:0 !important;transform:none !important}
+[class*="st-key-fut_px_fila_"] [class*="st-key-fut_prox_fila_"]::before,[class*="st-key-fut_px_fila_"] [class*="st-key-fut_prox_fila_"]::after{
+  display:none !important;content:none !important}
+.cr-ana{animation:cr-abrir .26s ease-out both}
+@keyframes cr-abrir{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+[class*="st-key-fut_px_fila_"] details.gm{border:0 !important;box-shadow:none !important;background:transparent !important;margin:0 !important;
+  border-radius:0 !important;overflow:visible !important}
+[class*="st-key-fut_px_fila_"] details.gm>summary{list-style:none;cursor:default;pointer-events:none;padding:0 0 12px !important;
+  background:none !important;border:0 !important;min-height:0 !important}
+[class*="st-key-fut_px_fila_"] details.gm>summary:empty{display:none}
+[class*="st-key-fut_px_fila_"] details.gm>summary::-webkit-details-marker{display:none}
+[class*="st-key-fut_px_fila_"] details.gm>summary::marker{content:""}
+[class*="st-key-fut_px_fila_"] details.gm>summary::before,[class*="st-key-fut_px_fila_"] details.gm>summary::after{display:none !important;content:none !important}
+[class*="st-key-fut_px_fila_"] details.gm>.gm-b{padding:14px 0 0 !important;border-top:1px dashed #e8edf6;background:transparent !important}
+.cr-cuotas{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px 0 2px}
+.cr-cuotas em{font-style:normal;font-size:.62rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;margin-right:2px}
+.cr-cu{display:inline-flex;align-items:baseline;gap:6px;padding:5px 11px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
+.cr-cu small{font-size:.66rem;font-weight:800;color:#64748b}
+.cr-cu b{font-size:.92rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.cr-cu.fav{background:#eef2ff;border-color:#c7d2fe}.cr-cu.fav b{color:#4338ca}
+/* sin contorno de color del tema al hacer clic en los botones de la fila */
+[class*="st-key-fut_px_ab_"] button:focus:not(:active),[class*="st-key-fut_px_ab_"] button:active{color:#1e293b !important;border-color:#d5dcea !important;background:#fff !important}
+[class*="st-key-fut_px_ab_"] button:focus:not(:focus-visible),[class*="st-key-fut_px_lin_"] button:focus:not(:focus-visible){box-shadow:none !important;outline:none !important}
+[class*="st-key-fut_px_ab_"] button:focus-visible,[class*="st-key-fut_px_lin_"] button:focus-visible{outline:none !important;border-color:#6366f1 !important;
+  box-shadow:0 0 0 3px rgba(99,102,241,.3) !important}
+[class*="st-key-fut_px_lin_"] button:focus:not(:active){color:#fff !important}
 /* ---- botones de la fila ---- */
 [class*="st-key-fut_px_ab_"] button,[class*="st-key-fut_px_lin_"] button{min-height:42px;border-radius:12px;font-weight:700;font-size:.88rem;
   white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s,transform .15s}
@@ -814,7 +845,8 @@ def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
              f'<div class="pxr-eq">{_escudo(V)}<span>{_e(V["nombre"])}</span></div></div></div>')
     on = " on" if abierto else ""
     if not sim:
-        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div></div>')
+        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div>'
+                f'{_pie_cartelera(p, liga_n, sim)}</div>')
     pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
     pv = 100 - pl - px if pl + px + pv != 100 else pv
     ab_l, ab_v = _e(L["abbr"]), _e(V["abbr"])
@@ -831,7 +863,7 @@ def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
         return f"<div><small>{rot}</small><b{clase}>{val}</b></div>"
     datos = ('<div class="pxr-st">' + d("Goles esperados", goles) + d("+2.5 goles", f"{o25}%", o25 >= 60)
              + d("Ambos anotan", f"{btts}%", btts >= 60) + "</div>")
-    return f'<div class="pxr{on}">{ident}{barra}{datos}</div>'
+    return f'<div class="pxr{on}">{ident}{barra}{datos}{_pie_cartelera(p, liga_n, sim)}</div>'
 
 
 def _pie_cartelera(p, liga_n, sim):
@@ -1169,9 +1201,22 @@ def _partidos_de_todas(dia):
         return [x for lista in ex.map(uno, ligas.items()) for x in lista]
 
 
+def _cuotas_html(p):
+    """Franja con las cuotas 1X2 (local, empate, visita) para la parte alta del análisis desplegado; '' si ESPN no las publica."""
+    ml = (p.get("cuotas") or {}).get("ml") or {}
+    cl, cv, ce = ml.get("local"), ml.get("visita"), ml.get("empate")
+    if not (cl or cv or ce):
+        return ""
+
+    def c(rot, v, fav=False):
+        return f'<span class="cr-cu{" fav" if fav else ""}"><small>{_e(rot)}</small><b>{v:.2f}</b></span>' if v else ""
+    return ('<div class="cr-cuotas"><em>Cuotas</em>' + c(p["local"]["abbr"], cl, bool(cl and cv and cl < cv)) + c("Empate", ce)
+            + c(p["visita"]["abbr"], cv, bool(cl and cv and cv < cl)) + "</div>")
+
+
 def _abrir_analisis(p, liga_n, espn, t, picks, dia):
-    """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación."""
-    st.markdown(f"<style>{_css_fondos([p])}</style>", unsafe_allow_html=True)
+    """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
+    Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
     with st.spinner("Analizando el partido…"):
         try:
@@ -1188,8 +1233,9 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia):
     if not cuerpo:
         st.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
         return
+    # el contenedor «fut_prox_fila_» conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia
     with st.container(key=f"fut_prox_fila_{p['id']}"):
-        st.markdown(f'<details class="gm" open><summary>{fa.cabecera(p, hora)}</summary><div class="gm-b">{cuerpo}</div></details>',
+        st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{cuerpo}</div></details></div>',
                     unsafe_allow_html=True)
     try:   # queda en el historial, como en la pantalla de una sola liga
         freg.registrar(espn, liga_n, [p], {p["id"]: pr}, {p["id"]: {"cab": fa.cabecera(p, hora), "html": cuerpo}}, dia)
@@ -1328,8 +1374,7 @@ def proximos_todas():
                          on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
                          help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
                          else "Estos equipos no están en la lista de Líneas.")
-            st.markdown(_pie_cartelera(p, f["liga"], f["sim"]), unsafe_allow_html=True)
-        if p["id"] in abiertos and f["t"] is not None:
-            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
+            if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
+                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
                "Las competiciones sin historial (copas internacionales, Chile) solo muestran el calendario.")
