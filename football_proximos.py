@@ -1504,11 +1504,32 @@ _CSS_COMP = """
   margin:0 7px 0 0 !important;border-radius:2px;box-shadow:0 0 0 1px rgba(15,23,42,.12);vertical-align:-1px}
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stIconMaterial"]{margin-right:5px;color:#6366f1;font-size:1rem}
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] [data-testid="stIconMaterial"]{color:#fff}
+/* ---- rejilla: columnas iguales, todo alineado (bandera y nombre a la izquierda, número a la derecha) ---- */
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"],
+[class*="st-key-fut_px_comp_"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]){width:100% !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;
+  grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{width:100% !important;justify-content:flex-start !important;
+  border-radius:10px !important;height:36px !important;min-height:36px !important;padding:0 12px !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button > div,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stMarkdownContainer"]{width:100% !important;min-width:0}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut]{display:flex !important;align-items:center}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{display:flex !important;align-items:center;width:100%;
+  white-space:nowrap;overflow:hidden;text-align:left}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p > span{margin-left:auto !important;padding-left:10px;
+  font-variant-numeric:tabular-nums}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button img{flex:none}
+/* rótulo del grupo alineado con la primera fila de la rejilla */
+.cp-g{height:36px}
 /* «Ver todas»: enlace discreto */
 .st-key-fut_px_comp_limpiar button{border:0 !important;background:transparent !important;box-shadow:none !important;min-height:28px !important;
   padding:0 4px !important;color:#6366f1 !important;font-weight:700 !important;font-size:.78rem !important;justify-content:flex-end}
 .st-key-fut_px_comp_limpiar button:hover{color:#4338ca !important;text-decoration:underline}
-.st-key-fut_px_comp_limpiar button p{color:inherit !important;font-size:inherit !important}
+.st-key-fut_px_comp_limpiar button p,.st-key-fut_px_comp_limpiar button *{color:inherit !important;font-size:.78rem !important}
+.st-key-fut_px_comp_limpiar{display:flex !important;justify-content:flex-end;width:100% !important}
+.st-key-fut_px_comp_limpiar .stButton,.st-key-fut_px_comp_limpiar [data-testid="stButton"]{display:flex !important;justify-content:flex-end}
+.st-key-fut_px_comp_limpiar button{width:auto !important}
 .cp-pie{display:flex;align-items:center;min-height:30px}
 .st-key-fut_px_comp_pie{margin-top:8px;padding-top:8px;border-top:1px solid #f1f4f9}
 @media(max-width:640px){.cp-kpi{padding:0 10px}.cp-kpi b{font-size:1.05rem}}
@@ -1536,6 +1557,14 @@ def _bandera_md(espn):
     if iso:
         return f"![{iso}](https://flagcdn.com/w40/{iso}.png) "
     return (_ICONO_CONF.get(pref, "") + " ") if pref in _ICONO_CONF else ""
+
+
+def _nombre_corto(nombre):
+    """Nombre sin el país (lo dice la bandera): «Primera Nacional (Argentina, 2ª)» -> «Primera Nacional · 2ª»."""
+    def quitar(m):
+        partes = [x.strip() for x in m.group(1).split(",")]
+        return f" · {partes[-1]}" if len(partes) > 1 else ""
+    return re.sub(r"\s*\(([^)]*)\)", quitar, str(nombre)).strip() or str(nombre)
 
 
 def _grupo_comp(nombre, espn):
@@ -1585,7 +1614,7 @@ def _panel_competiciones(crudos, dia):
             c_rot.markdown(f'<div class="cp-g"><i>{icono}</i>{titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
             if con_md:
                 v = c_chips.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
-                                  format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{n}  :gray[{info[n]['n']}]")
+                                  format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]")
             else:   # Streamlit antiguo
                 v = c_chips.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
                                         format_func=lambda n: f"{n} · {info[n]['n']}")
