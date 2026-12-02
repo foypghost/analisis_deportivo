@@ -1499,6 +1499,11 @@ _CSS_COMP = """
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] p{color:#fff !important;opacity:1 !important}
 .st-key-fut_px_comp_card [data-testid="stHorizontalBlock"] + [data-testid="stHorizontalBlock"],
 .st-key-fut_px_comp_card [data-testid="stLayoutWrapper"] + [data-testid="stLayoutWrapper"]{margin-top:4px}
+/* bandera: rectángulo con esquinas suaves y un filete para que las blancas (Inglaterra, Japón…) no se pierdan */
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button img{height:.82rem !important;width:auto !important;max-height:none !important;
+  margin:0 7px 0 0 !important;border-radius:2px;box-shadow:0 0 0 1px rgba(15,23,42,.12);vertical-align:-1px}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stIconMaterial"]{margin-right:5px;color:#6366f1;font-size:1rem}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] [data-testid="stIconMaterial"]{color:#fff}
 /* «Ver todas»: enlace discreto */
 .st-key-fut_px_comp_limpiar button{border:0 !important;background:transparent !important;box-shadow:none !important;min-height:28px !important;
   padding:0 4px !important;color:#6366f1 !important;font-weight:700 !important;font-size:.78rem !important;justify-content:flex-end}
@@ -1508,6 +1513,29 @@ _CSS_COMP = """
 .st-key-fut_px_comp_pie{margin-top:8px;padding-top:8px;border-top:1px solid #f1f4f9}
 @media(max-width:640px){.cp-kpi{padding:0 10px}.cp-kpi b{font-size:1.05rem}}
 """
+
+
+# Bandera de cada competición según el país de su código ESPN (imágenes de flagcdn.com: Windows no dibuja los emojis de bandera)
+_PAIS_ISO = {
+    "eng": "gb-eng", "sco": "gb-sct", "wal": "gb-wls", "nir": "gb-nir", "esp": "es", "ger": "de", "ita": "it", "fra": "fr", "ned": "nl",
+    "por": "pt", "bel": "be", "tur": "tr", "gre": "gr", "aut": "at", "sui": "ch", "den": "dk", "nor": "no", "swe": "se", "fin": "fi",
+    "pol": "pl", "rou": "ro", "rus": "ru", "irl": "ie", "isr": "il", "cro": "hr", "cze": "cz", "cyp": "cy", "srb": "rs", "ukr": "ua",
+    "arg": "ar", "bra": "br", "chi": "cl", "col": "co", "per": "pe", "uru": "uy", "par": "py", "ecu": "ec", "bol": "bo", "ven": "ve",
+    "mex": "mx", "usa": "us", "can": "ca", "crc": "cr", "hon": "hn", "gua": "gt", "slv": "sv", "pan": "pa", "jam": "jm",
+    "ksa": "sa", "jpn": "jp", "kor": "kr", "chn": "cn", "aus": "au", "qat": "qa", "uae": "ae", "ind": "in", "egy": "eg", "mar": "ma",
+    "rsa": "za", "uefa": "eu", "campeones": "us",
+}
+_ICONO_CONF = {"conmebol": ":material/public:", "concacaf": ":material/public:", "afc": ":material/public:", "caf": ":material/public:",
+               "fifa": ":material/language:"}
+
+
+def _bandera_md(espn):
+    """Markdown de la bandera (imagen pequeña) o del icono de la competición; '' si no se conoce."""
+    pref = str(espn or "").split(".")[0]
+    iso = _PAIS_ISO.get(pref)
+    if iso:
+        return f"![{iso}](https://flagcdn.com/w40/{iso}.png) "
+    return (_ICONO_CONF.get(pref, "") + " ") if pref in _ICONO_CONF else ""
 
 
 def _grupo_comp(nombre, espn):
@@ -1557,7 +1585,7 @@ def _panel_competiciones(crudos, dia):
             c_rot.markdown(f'<div class="cp-g"><i>{icono}</i>{titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
             if con_md:
                 v = c_chips.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
-                                  format_func=lambda n: f"{n}  :gray[{info[n]['n']}]")
+                                  format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{n}  :gray[{info[n]['n']}]")
             else:   # Streamlit antiguo
                 v = c_chips.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
                                         format_func=lambda n: f"{n} · {info[n]['n']}")
