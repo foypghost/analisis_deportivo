@@ -1299,7 +1299,7 @@ def _partidos_de_todas(dia):
             return []
         return [(nombre, espn, p) for p in crudo if p["estado"] == "pre" and p["fecha"]
                 and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
-    with _hilos(12) as ex:
+    with _hilos(8) as ex:   # ~100 competiciones: sin ráfagas grandes (ESPN bloquea la IP unos minutos si se le pide demasiado)
         return [x for lista in ex.map(uno, ligas.items()) for x in lista]
 
 
@@ -1513,6 +1513,10 @@ def proximos_todas():
     # --- vista «Contenido»: una fila por partido; el análisis completo se abre dentro de la misma tarjeta
     for f in vis:
         _fila_partido(f, picks, dia)
+    pend = fb.espn_pendientes(sorted({f["liga"] for f in filas} | set(claves)))
+    if pend:
+        st.caption("⏳ Descargando el historial de " + ", ".join(pend) + " desde ESPN: por ahora esos partidos salen solo con "
+                   "calendario. Vuelve a esta pestaña en un par de minutos para ver su simulación.")
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
                "Las copas nacionales se simulan con el historial de las ligas de ese país. Las copas internacionales (Champions, "
                "Libertadores…) mezclan ligas de distinto nivel: solo muestran el calendario, pero «🎯 En Líneas» analiza a cada equipo "

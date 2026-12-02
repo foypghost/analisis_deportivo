@@ -429,8 +429,7 @@ def _actualizar():
     for f in (descargar, descargar_america, descargar_selecciones, calcular_elo, marcador_en_vivo):
         f.clear()
     import football_recientes
-    football_recientes.limpiar_cache()
-    football_espn.limpiar_cache()
+    football_recientes.limpiar_cache()   # (los bloques de ESPN ya cerrados no cambian: no se vuelven a pedir)
     with _MEMO_LOCK:
         _MEMO.clear()
     st.session_state.pop(_CLAVE_TS, None)
@@ -559,6 +558,64 @@ def _temps_espn(liga_n):
     return sorted(base["Temporada"].unique(), reverse=True) if base is not None and not base.empty else []
 
 
+# ---- ligas de ESPN en segundo plano: NUNCA hacen esperar a la pantalla ----
+# Cada liga de ESPN son ~16 peticiones; con 40 ligas, cargarlas al abrir «Próximos» o «Líneas» dejaba la página colgada varios
+# minutos (y ESPN bloquea la IP si se le pide todo a la vez). Por eso se cargan de una en una en un hilo aparte; mientras no
+# estén listas, esas ligas simplemente no aparecen (o salen solo con calendario) y se suman solas al siguiente refresco.
+_ESPN_LISTO: dict = {}          # liga -> (Liga o None, momento en que se cargó)
+_ESPN_PRIORIDAD: list = []      # ligas que pidió la pantalla (van primero)
+_ESPN_LOCK = threading.Lock()
+_ESPN_REFRESCO = 1800           # cada cuánto se renueva una liga ya cargada (segundos)
+
+
+def _armar_espn_defecto(clave):
+    temps = _temps_espn(clave)[:2]
+    return _liga_espn(clave, tuple(temps))[0] if temps else None
+
+
+def _hilo_espn():
+    while True:
+        with _ESPN_LOCK:
+            ahora = time.time()
+            pend = [c for c in _ESPN_PRIORIDAD if c in LIGAS_ESPN]
+            pend += [c for c in LIGAS_ESPN if c not in pend and (c not in _ESPN_LISTO or ahora - _ESPN_LISTO[c][1] > _ESPN_REFRESCO)]
+            clave = pend[0] if pend else None
+            if clave in _ESPN_PRIORIDAD:
+                _ESPN_PRIORIDAD.remove(clave)
+        if clave is None:
+            time.sleep(30)
+            continue
+        try:
+            lg = _armar_espn_defecto(clave)
+        except Exception:  # noqa: BLE001
+            lg = None
+        with _ESPN_LOCK:
+            viejo = _ESPN_LISTO.get(clave, (None, 0))[0]
+            _ESPN_LISTO[clave] = (lg if lg is not None else viejo, time.time() if lg is not None else time.time() - _ESPN_REFRESCO + 300)
+        time.sleep(1.0)   # respiro entre ligas: ESPN no ve ráfagas
+
+
+def _lanzar_hilo_espn():
+    if not any(h.name == "ligas-espn" for h in threading.enumerate()):
+        threading.Thread(target=_hilo_espn, daemon=True, name="ligas-espn").start()
+
+
+def liga_espn_lista(clave, prioridad=True):
+    """Liga de ESPN ya cargada o None (sin esperar). Si no está, la pone primera en la cola del hilo de fondo."""
+    _lanzar_hilo_espn()
+    with _ESPN_LOCK:
+        hit = _ESPN_LISTO.get(clave)
+        if prioridad and (hit is None or hit[0] is None) and clave not in _ESPN_PRIORIDAD:
+            _ESPN_PRIORIDAD.insert(0, clave)
+    return hit[0] if hit else None
+
+
+def espn_pendientes(claves):
+    """De esas ligas de ESPN, las que aún se están descargando."""
+    with _ESPN_LOCK:
+        return [c for c in claves if c in LIGAS_ESPN and (_ESPN_LISTO.get(c) or (None,))[0] is None]
+
+
 def _liga_defecto(clave):
     """La liga (o las selecciones) con la configuración por defecto de la pantalla: temporada actual y anterior / últimos 3 años.
     Es la misma que arma _cargar_liga, así comparten memoria. None si no se puede cargar."""
@@ -581,8 +638,7 @@ def _liga_defecto(clave):
                 return None
             return _liga_america(clave, tuple(sorted(base["Temporada"].unique(), reverse=True)[:2]))[0]
         if clave in LIGAS_ESPN:
-            temps = _temps_espn(clave)[:2]
-            return _liga_espn(clave, tuple(temps))[0] if temps else None
+            return liga_espn_lista(clave)   # sin esperar: la carga va por detrás
         return _liga_europa(clave, tuple(_temporadas_por_defecto()))[0]
     except Exception:  # noqa: BLE001
         return None
@@ -594,7 +650,9 @@ def universos(actual_clave=None, actual_liga=None):
     claves = list(LIGAS) + list(LIGAS_AMERICA) + list(LIGAS_ESPN) + [SELECCIONES]
 
     def cargar(c):
-        return actual_liga if (c == actual_clave and actual_liga is not None) else _liga_defecto(c)
+        if c == actual_clave and actual_liga is not None:
+            return actual_liga
+        return liga_espn_lista(c, prioridad=False) if c in LIGAS_ESPN else _liga_defecto(c)
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(cargar, claves))
     return {c: lg for c, lg in zip(claves, res) if lg is not None}
