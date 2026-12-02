@@ -713,7 +713,7 @@ COPA_LIGAS = {
 
 _CSS_CARTELERA = """
 /* ---- encabezado de la pantalla ---- */
-.cr-head{display:flex;align-items:center;gap:12px;margin:2px 0 10px}
+.cr-head{display:flex;align-items:center;gap:12px;margin:0 0 6px}
 .cr-head-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;font-size:1.25rem;flex:none;
   background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe;box-shadow:0 8px 18px -12px rgba(79,70,229,.6)}
 .cr-head h2{margin:0;padding:0;font-size:1.45rem;line-height:1.15;font-weight:800;letter-spacing:-.015em;color:#0f172a}
@@ -1713,8 +1713,12 @@ def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
     st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}</style>", unsafe_allow_html=True)
-    st.markdown('<div class="cr-head"><div class="cr-head-ic">📅</div><div><h2>Próximos partidos</h2>'
-                '<p>Todas las ligas y copas · simulación de cada partido</p></div></div>', unsafe_allow_html=True)
+    # título y «Actualizar datos» en la misma fila (antes el botón ocupaba una fila propia y dejaba un hueco arriba)
+    c_tit, c_act = st.columns([5, 1.35], vertical_alignment="center")
+    c_tit.markdown('<div class="cr-head"><div class="cr-head-ic">📅</div><div><h2>Próximos partidos</h2>'
+                   '<p>Todas las ligas y copas · simulación de cada partido</p></div></div>', unsafe_allow_html=True)
+    c_act.button("🔄 Actualizar datos", on_click=fb._actualizar, use_container_width=True, key="f_actualizar",
+                 help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
     cuando = st.radio("Día", ["Hoy", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     if cuando == "📊 Historial":
         try:

@@ -736,7 +736,8 @@ def render():
         nombre = next(iter(VISTAS[grupo]))
         st.session_state[f"sl_f_vista_{grupo}"] = nombre
     pulido.cabecera("Fútbol", nombre)   # migas de pan: dónde estás
-    st.divider()
+    if nombre != PROXIMOS:   # en Próximos la cabecera propia ya separa (y el botón de actualizar va junto al título)
+        st.divider()
     diag.marca("Cabecera, fondo y selector de vista")
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas
         VISTAS[grupo][nombre](None)
@@ -744,7 +745,6 @@ def render():
         diag.panel()
         return
     if nombre == PROXIMOS:   # la cartelera junta todas las ligas: no hay selector de liga ni de temporadas
-        _barra_datos()
         VISTAS[grupo][nombre](None)
         diag.marca("Cartelera de todas las ligas")
         diag.panel()
