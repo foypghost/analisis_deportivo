@@ -1111,7 +1111,7 @@ def _mercados_cache(_t, nom_l, nom_v, clave):
                             "m2": (lambda r: _goles_t(r)[1] > _goles_t(r)[0], 0.45)}.items():
         p = _p_blend(hl, hv, hh, cumple, fa._MIN_CONTEO, p0)
         if p is not None:
-            out[k] = {"mas": p}
+            out[k] = {"mas": p, "menos": 1 - p}
     return out
 
 
@@ -1133,7 +1133,7 @@ def _espn_extra(liga_espn, id_l, nom_l, id_v, nom_v):
             hs = [[{"Condicion": "", "x": any(pred(m) for m in g)} for g in lista] for lista in (ml, mv)]
             p = _p_blend(hs[0], hs[1], [], lambda r: r["x"], _MIN_ESPN, p0)
             if p is not None:
-                out[k] = {"mas": p}
+                out[k] = {"mas": p, "menos": 1 - p}
     except Exception:  # noqa: BLE001
         log.exception("mercados del día: ESPN no entregó datos de %s - %s", nom_l, nom_v)
     return out
@@ -1166,14 +1166,15 @@ def _mercados_html(filas, mas=True, n_top=5):
         agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave][1]:g}")
     if any(f.get("x") for f in filas):
         agregar("⛔", "Fueras de juego", "#0284c7", de("x", "fj"), f"{dirx} {_FJ_REF[1]:g}")
-    for clave, titulo, ico, color, chip in (("g1", "Gol en el 1.er tiempo", "1️⃣", "#16a34a", "Al menos 1 gol"),
-                                            ("g2", "Gol en el 2.º tiempo", "2️⃣", "#8b5cf6", "Al menos 1 gol"),
-                                            ("m1", "Más goles en el 1.er tiempo", "🌅", "#ea580c", "1T > 2T"),
+    sn = "Sí" if mas else "No"   # en los mercados de sí/no, «Más de» = Sí y «Menos de» = No
+    for clave, titulo, ico, color in (("g1", "¿Gol en el 1.er tiempo?", "1️⃣", "#16a34a"), ("g2", "¿Gol en el 2.º tiempo?", "2️⃣", "#8b5cf6")):
+        agregar(ico, titulo, color, de("m", clave), sn)
+    for clave, titulo, ico, color, chip in (("m1", "Más goles en el 1.er tiempo", "🌅", "#ea580c", "1T > 2T"),
                                             ("m2", "Más goles en el 2.º tiempo", "🌙", "#4f46e5", "2T > 1T")):
         agregar(ico, titulo, color, de("m", clave, True), chip)
     if any(f.get("x") for f in filas):
-        agregar("⚡", "Gol temprano", "#e11d48", de("x", "temprano", True), f"Antes del min. {_MIN_TEMPRANO}")
-        agregar("⏳", "Gol tardío", "#9333ea", de("x", "tardio", True), f"Desde el min. {_MIN_TARDIO}")
+        agregar("⚡", f"¿Gol antes del min. {_MIN_TEMPRANO}?", "#e11d48", de("x", "temprano"), sn)
+        agregar("⏳", f"¿Gol desde el min. {_MIN_TARDIO}?", "#9333ea", de("x", "tardio"), sn)
     return f'<div class="cr-tabs">{"".join(tablas)}</div>' if tablas else ""
 
 
@@ -1279,9 +1280,10 @@ def _seccion_mercados(filas):
     «Más de / Menos de» o activar ESPN solo vuelve a dibujar esta sección."""
     st.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners, goles por tiempo '
                 'y minutos de gol, según el historial de cada equipo</div></div>', unsafe_allow_html=True)
-    c_dir, c_espn = st.columns([2, 5], vertical_alignment="center")
-    mas = c_dir.radio("Sentido de la línea", ["Más de", "Menos de"], horizontal=True, key="fut_px_dir", label_visibility="collapsed",
-                      help="Se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia).") == "Más de"
+    c_dir, c_espn = st.columns([3, 5], vertical_alignment="center")
+    mas = c_dir.radio("Sentido de la línea", ["Más de · Sí", "Menos de · No"], horizontal=True, key="fut_px_dir2", label_visibility="collapsed",
+                      help="«Más de» / «Menos de» se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia). "
+                           "En los mercados de gol por tiempo y minuto, «Sí» o «No» según el sentido elegido.").startswith("Más")
     espn_on = c_espn.toggle("Ampliar con ESPN: fueras de juego y minuto de los goles", value=False, key="fut_px_espn",
                             help="Descarga los últimos 10 partidos de cada equipo (todas las competiciones). La primera vez tarda; luego queda guardado.")
     for f in filas:
