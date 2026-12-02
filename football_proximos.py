@@ -736,6 +736,9 @@ _CSS_CARTELERA = """
 .cr-par b{font-size:.84rem;font-weight:800;color:#0f172a;white-space:nowrap}
 .cr-par b.dim{color:#64748b;font-weight:700}
 .cr-par i{font-style:normal;font-size:.62rem;font-weight:800;color:#cbd5e1;padding:0 1px}
+.cr-fav{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:-2px;border-radius:50%;background:#fef3c7;
+  color:#d97706;font-size:.62rem;line-height:1;flex:none;box-shadow:0 0 0 1px rgba(217,119,6,.25)}
+.cr-dato .cr-fav{width:20px;height:20px;font-size:.74rem}
 .cr-esc{width:22px;height:22px;flex:none;object-fit:contain}
 .cr-esc.ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.5rem;font-weight:800}
 .cr-dato .cr-par{gap:8px}
@@ -1063,10 +1066,12 @@ def _esc_cr(e):
 
 
 def _par_html(L, V, fav=None):
-    """Escudo + siglas de los dos equipos; el no favorito (fav = «l» o «v») va atenuado."""
+    """Escudo + siglas de los dos equipos; con fav = «l» o «v», el favorito lleva la marca ★ y el otro va atenuado."""
     bl = ' class="dim"' if fav == "v" else ""
     bv = ' class="dim"' if fav == "l" else ""
-    return f'{_esc_cr(L)}<b{bl}>{_e(L["abbr"])}</b><i>vs</i>{_esc_cr(V)}<b{bv}>{_e(V["abbr"])}</b>'
+    ml = '<span class="cr-fav" title="Favorito">★</span>' if fav == "l" else ""
+    mv = '<span class="cr-fav" title="Favorito">★</span>' if fav == "v" else ""
+    return f'{_esc_cr(L)}<b{bl}>{_e(L["abbr"])}</b>{ml}<i>vs</i>{_esc_cr(V)}<b{bv}>{_e(V["abbr"])}</b>{mv}'
 
 
 def _lado_fav(sim):
@@ -1099,7 +1104,7 @@ def _tabla_top(ico, titulo, color, items, n_top=5, chip=""):
             f'{filas_t}</div>')
 
 
-def _resumen_html(filas, n_top=5):
+def _resumen_html(filas, n_top=5, solo_tarjetas=False, solo_tablas=False):
     """Tarjetas «de un vistazo» y tablas Top con las líneas más claras del día, con los escudos de cada partido."""
     con = [f for f in filas if f["sim"]]
     pct = lambda x: round(100 * x)   # noqa: E731
@@ -1119,9 +1124,10 @@ def _resumen_html(filas, n_top=5):
             tarjeta("⚖️", "Más parejo", "#0ea5e9", par(parejo),
                     f'{pct(parejo["sim"]["p_l"])}% – {pct(parejo["sim"]["p_v"])}% · {parejo["liga"]}'),
             tarjeta("⭐", "Favorito más claro", "#f59e0b", par(fav, _lado_fav(fav["sim"])),
-                    f'{pct(max(fav["sim"]["p_l"], fav["sim"]["p_v"]))}% de ganar · {fav["liga"]}')]
+                    f'Favorito: {fav["p"]["local" if _lado_fav(fav["sim"]) == "l" else "visita"]["nombre"]} · '
+                    f'{pct(max(fav["sim"]["p_l"], fav["sim"]["p_v"]))}% de ganar')]
     out = f'<div class="cr-res">{"".join(tarjetas)}</div>'
-    if not con:
+    if solo_tarjetas or not con:
         return out
 
     def tabla(ico, titulo, color, orden, valor):
@@ -1150,6 +1156,8 @@ def _resumen_html(filas, n_top=5):
         tabla("🔥", "Más goles esperados", "#f97316", lambda f: -f["sim"]["total"],
               lambda f: (f'{f["sim"]["total"]:.1f}', _barra1(round(100 * min(f["sim"]["total"], 5) / 5)))),
     ]
+    if solo_tablas:
+        return f'<div class="cr-tabs">{"".join(tablas)}</div>'
     return (out + f'<div class="cr-sec"><div class="cr-sec-t">Líneas del día</div>'
             f'<div class="cr-sec-s">Los {n_top} partidos con más probabilidad en cada línea, según el modelo</div></div>'
             f'<div class="cr-tabs">{"".join(tablas)}</div>')
@@ -1404,13 +1412,86 @@ def _fila_partido(f, picks, dia):
             _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
 
 
+# ---------------------------------------------------------------------------
+# Secciones plegables: una franja-botón (título, descripción, resumen y flecha). Lo de dentro solo se calcula al abrirla,
+# y como cada sección va en un fragmento, abrir o cerrar solo vuelve a dibujar esa sección.
+# ---------------------------------------------------------------------------
+_CSS_PLEGABLE = """
+[class*="st-key-fut_pl_caja_"]{position:relative;gap:0 !important;margin:2px 0 12px}
+.pl-h{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:#fff;border:1px solid #e2e8f4;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -24px rgba(30,41,90,.5);transition:border-color .18s,box-shadow .18s,background .18s}
+.pl-ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;font-size:1.1rem;
+  background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe}
+.pl-tx{min-width:0;flex:1}
+.pl-tx b{display:block;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
+.pl-tx small{display:block;margin-top:2px;font-size:.78rem;font-weight:500;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pl-chips span{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;
+  white-space:nowrap}
+.pl-flecha{display:flex;align-items:center;gap:6px;flex:none;padding:7px 14px;border-radius:10px;font-size:.78rem;font-weight:800;
+  color:#4f46e5;background:#eef2ff;transition:background .18s,color .18s}
+.pl-flecha i{display:inline-block;font-style:normal;transition:transform .25s}
+.pl-h.on{border-color:#c7d2fe;border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.pl-h.on .pl-flecha{background:#4f46e5;color:#fff}
+.pl-h.on .pl-flecha i{transform:rotate(180deg)}
+[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h{border-color:#a5b4fc;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
+[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h:not(.on) .pl-flecha{background:#e0e7ff}
+/* el botón real ocupa toda la franja, invisible: toda la franja es clicable y accesible con el teclado */
+[class*="st-key-fut_pl_btn_"]{position:absolute !important;inset:0;margin:0 !important;z-index:2}
+[class*="st-key-fut_pl_btn_"] .stButton,[class*="st-key-fut_pl_btn_"] [data-testid="stButton"],
+[class*="st-key-fut_pl_btn_"] button{width:100% !important;height:100% !important;min-height:0 !important}
+[class*="st-key-fut_pl_btn_"] button{opacity:0;cursor:pointer;border:0 !important}
+[class*="st-key-fut_pl_btn_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #6366f1 !important;
+  outline-offset:2px;border-radius:16px !important;color:transparent !important}
+[class*="st-key-fut_pl_cuerpo_"]{margin:-6px 0 14px;padding:16px 16px 6px;border:1px solid #c7d2fe;border-top:0;border-radius:0 0 16px 16px;
+  background:rgba(248,250,255,.85)}
+[class*="st-key-fut_pl_cuerpo_"] .cr-tabs{margin-bottom:10px}
+@media(max-width:640px){.pl-chips{display:none}.pl-h{padding:12px 14px;gap:10px}}
+"""
+
+
+def _alternar_plegable(clave):
+    st.session_state[clave] = not st.session_state.get(clave, False)
+
+
+def _plegable(nombre, icono, titulo, sub, chips=()):
+    """Franja-botón de una sección plegable. Devuelve True si está abierta."""
+    clave = f"fut_pl_abierto_{nombre}"
+    abierto = st.session_state.get(clave, False)
+    st.markdown(f"<style>{_CSS_PLEGABLE}</style>", unsafe_allow_html=True)
+    with st.container(key=f"fut_pl_caja_{nombre}"):
+        st.markdown(
+            f'<div class="pl-h{" on" if abierto else ""}"><div class="pl-ic">{icono}</div>'
+            f'<div class="pl-tx"><b>{_e(titulo)}</b><small>{_e(sub)}</small></div>'
+            f'<div class="pl-chips">{"".join(f"<span>{_e(c)}</span>" for c in chips)}</div>'
+            f'<div class="pl-flecha">{"Ocultar" if abierto else "Ver"} <i>▾</i></div></div>', unsafe_allow_html=True)
+        st.button(f"{'Ocultar' if abierto else 'Mostrar'} {titulo}", key=f"fut_pl_btn_{nombre}", on_click=_alternar_plegable,
+                  args=(clave,), use_container_width=True)
+    return abierto
+
+
+@_fragmento
+def _seccion_lineas(filas):
+    """«Líneas del día» plegada: los Top de cada línea solo se arman al abrirla."""
+    con = sum(1 for f in filas if f["sim"])
+    if not con:
+        return
+    if not _plegable("lineas", "📊", "Líneas del día", "Los 5 partidos con más probabilidad en cada línea, según el modelo",
+                     ("Más/Menos de 2.5", "Ambos anotan", "Favoritos", "Parejos", f"{con} partidos")):
+        return
+    with st.container(key="fut_pl_cuerpo_lineas"):
+        st.markdown(_resumen_html(filas, solo_tablas=True), unsafe_allow_html=True)
+
+
 @_fragmento
 def _seccion_mercados(filas):
     """«Más mercados»: remates, tarjetas, córners, tiempos y (con ESPN) fueras de juego y minutos de gol. En un fragmento: cambiar
     «Más de / Menos de» o activar ESPN solo vuelve a dibujar esta sección."""
-    st.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners, goles por tiempo '
-                'y minutos de gol, según el historial de cada equipo</div></div>', unsafe_allow_html=True)
-    c_dir, c_espn = st.columns([3, 5], vertical_alignment="center")
+    if not _plegable("mercados", "🎯", "Más mercados", "Remates, tarjetas, córners, goles por tiempo y minutos de gol, según el historial "
+                     "de cada equipo", ("Córners", "Tarjetas", "Remates", "Atajadas", "Goles por tiempo")):
+        return   # cerrada: no se calcula nada (la pantalla carga más rápido)
+    cuerpo = st.container(key="fut_pl_cuerpo_mercados")
+    c_dir, c_espn = cuerpo.columns([3, 5], vertical_alignment="center")
     mas = c_dir.radio("Sentido de la línea", ["Más de · Sí", "Menos de · No"], horizontal=True, key="fut_px_dir2", label_visibility="collapsed",
                       help="«Más de» / «Menos de» se aplica a córners, tarjetas, remates y fueras de juego (cada uno con su línea de referencia). "
                            "En los mercados de gol por tiempo y minuto, «Sí» o «No» según el sentido elegido.").startswith("Más")
@@ -1428,15 +1509,15 @@ def _seccion_mercados(filas):
             if f["t"] is None or not (p_["local"].get("espn_id") and p_["visita"].get("espn_id")):
                 return None
             return _espn_extra(f.get("espn_ana") or f["espn"], p_["local"]["espn_id"], p_["local"]["nombre"], p_["visita"]["espn_id"], p_["visita"]["nombre"])
-        with st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
+        with cuerpo, st.spinner("Descargando las estadísticas de ESPN (la primera vez tarda)…"):
             with _hilos(6) as ex:
                 for f, x in zip(filas, ex.map(_ext, filas)):
                     f["x"] = x or None
     html_m = _mercados_html(filas, mas)
     if html_m:
-        st.markdown(html_m, unsafe_allow_html=True)
+        cuerpo.markdown(html_m, unsafe_allow_html=True)
     else:
-        st.caption("Todavía no hay historial suficiente para estos mercados.")
+        cuerpo.caption("Todavía no hay historial suficiente para estos mercados.")
 
 
 # ---------------------------------------------------------------------------
@@ -1720,7 +1801,8 @@ def proximos_todas():
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
-    st.markdown(_resumen_html(filas), unsafe_allow_html=True)
+    st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
+    _seccion_lineas(filas)   # plegada: se abre con su franja
 
     _seccion_mercados(filas)
 
