@@ -59,6 +59,8 @@ LIGAS_VIVO = {
     "Copa Libertadores": "conmebol.libertadores", "Copa Sudamericana": "conmebol.sudamericana",
     "MLS": "usa.1", "Liga Argentina": "arg.1", "Brasileirão": "bra.1", "Liga MX": "mex.1",
     "Primera A (Colombia)": "col.1", "Ligat ha'Al (Israel)": "isr.1", "Saudi Pro League": "ksa.1",
+    "Copa Chile": "chi.copa_chi", "Copa do Brasil": "bra.copa_do_brazil", "Copa Argentina": "arg.copa",
+    "AFC Champions League": "afc.champions", "Supercopa de España": "esp.super_cup",
     "Mundial de Clubes": "fifa.cwc", "Mundial (selecciones)": "fifa.world", "Amistosos de selecciones": "fifa.friendly",
 }
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"

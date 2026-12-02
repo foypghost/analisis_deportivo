@@ -28,6 +28,7 @@ ESPN_SCORE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreb
 # "europea" = de julio a junio (se etiqueta «2025/26»)
 LIGAS_ESPN = {
     # Sudamérica
+    "Primera Nacional (Argentina, 2ª)": ("arg.2", "anual"), "Segunda División (Uruguay)": ("uru.2", "anual"),
     "Primera División (Chile)": ("chi.1", "anual"), "Primera B (Chile)": ("chi.2", "anual"),
     "Primera A (Colombia)": ("col.1", "anual"), "Liga 1 (Perú)": ("per.1", "anual"),
     "Primera División (Uruguay)": ("uru.1", "anual"), "Primera División (Paraguay)": ("par.1", "anual"),
@@ -35,21 +36,24 @@ LIGAS_ESPN = {
     "Liga FUTVE (Venezuela)": ("ven.1", "anual"), "Serie B (Brasil)": ("bra.2", "anual"),
     # Norte y Centroamérica
     "Liga de Expansión MX (México, 2ª)": ("mex.2", "europea"), "Primera División (Costa Rica)": ("crc.1", "europea"),
-    "USL Championship (EE.UU.)": ("usa.usl.1", "anual"),
+    "USL Championship (EE.UU.)": ("usa.usl.1", "anual"), "USL League One (EE.UU.)": ("usa.usl.l1", "anual"),
+    "Liga Nacional (Honduras)": ("hon.1", "europea"), "Liga Nacional (Guatemala)": ("gua.1", "europea"),
+    "Primera División (El Salvador)": ("slv.1", "europea"),
     # Europa (las que football-data no trae)
     "Ligat ha'Al (Israel)": ("isr.1", "europea"), "3. Liga (Alemania, 3ª)": ("ger.3", "europea"),
+    "Eerste Divisie (Países Bajos, 2ª)": ("ned.2", "europea"), "National League (Inglaterra, 5ª)": ("eng.5", "europea"),
     "HNL (Croacia)": ("cro.1", "europea"), "Chance Liga (Rep. Checa)": ("cze.1", "europea"),
     "First Division (Chipre)": ("cyp.1", "europea"), "SuperLiga (Serbia)": ("srb.1", "europea"),
     "Premier League (Ucrania)": ("ukr.1", "europea"),
     # Asia, Oceanía y África
     "Saudi Pro League (Arabia Saudita)": ("ksa.1", "europea"), "K League 1 (Corea del Sur)": ("kor.1", "anual"),
     "A-League (Australia)": ("aus.1", "europea"), "Stars League (Catar)": ("qat.1", "europea"),
-    "Pro League (Emiratos Árabes)": ("uae.1", "europea"), "Super League (India)": ("ind.1", "europea"),
+    "Pro League (Emiratos Árabes)": ("uae.1", "europea"), "Super League (India)": ("ind.1", "europea"), "I-League (India)": ("ind.2", "europea"),
     "Premier League (Egipto)": ("egy.1", "europea"), "Botola Pro (Marruecos)": ("mar.1", "europea"),
     "Premiership (Sudáfrica)": ("rsa.1", "europea"),
 }
 
-TROZO_DIAS = 90               # cada petición cubre 90 días (≈ 100 partidos de una liga; ESPN corta en `limit`)
+TROZO_DIAS = 50               # igual que football_recientes (rango probado con ESPN); ≈ 60 partidos de una liga por petición
 DIAS_HISTORIA = 2 * 365 + 60  # algo más de dos temporadas: la actual y la anterior completas
 _ANCLA = pd.Timestamp("2020-01-01")   # los bloques empiezan siempre en el mismo día: así se reaprovechan en caché
 
@@ -58,6 +62,8 @@ _STATS = {"totalShots": "S", "shotsOnTarget": "ST", "wonCorners": "C", "foulsCom
 
 _lock = threading.Lock()
 _cache: dict = {}
+# ESPN (Akamai) bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 3 en vuelo para TODAS las ligas
+_turno = threading.BoundedSemaphore(3)
 
 
 def limpiar_cache():
@@ -162,7 +168,9 @@ def _bloque(slug, tipo, k):
     if hit and ahora < hit[0]:
         return hit[1]
     try:
-        js = get_json(ESPN_SCORE.format(slug=slug), params={"dates": f"{ini:%Y%m%d}-{fin:%Y%m%d}", "limit": 900}, retries=1)
+        with _turno:
+            js = get_json(ESPN_SCORE.format(slug=slug), params={"dates": f"{ini:%Y%m%d}-{fin:%Y%m%d}", "limit": 400}, retries=1)
+            time.sleep(0.15)
         valor = _partidos_de(js, tipo)
     except Exception:  # noqa: BLE001
         valor = None
@@ -176,7 +184,7 @@ def _bloque(slug, tipo, k):
 def bajar_liga(slug, tipo="europea", dias=DIAS_HISTORIA):
     """DataFrame en formato football-data (sin limpiar) con las últimas ~2 temporadas. Vacío si ESPN no respondió nada."""
     n = -(-dias // TROZO_DIAS)
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(3) as ex:
         bloques = list(ex.map(lambda k: _bloque(slug, tipo, k), range(n)))
     if all(b is None for b in bloques):
         raise RuntimeError(f"ESPN no respondió para {slug}")

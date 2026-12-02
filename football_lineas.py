@@ -202,7 +202,9 @@ UMBRAL_NOMBRE = 0.78
 LIGA_VECINA = {"eng.1": ["eng.2"], "esp.1": ["esp.2"], "ger.1": ["ger.2"], "ita.1": ["ita.2"], "fra.1": ["fra.2"],
                "eng.2": ["eng.1", "eng.3"], "esp.2": ["esp.1"], "ger.2": ["ger.1", "ger.3"], "ita.2": ["ita.1"], "fra.2": ["fra.1"],
                "ger.3": ["ger.2"], "eng.3": ["eng.2", "eng.4"], "eng.4": ["eng.3"], "sco.1": ["sco.2"], "sco.2": ["sco.1"],
-               "chi.1": ["chi.2"], "chi.2": ["chi.1"], "bra.1": ["bra.2"], "bra.2": ["bra.1"], "mex.1": ["mex.2"], "mex.2": ["mex.1"]}
+               "chi.1": ["chi.2"], "chi.2": ["chi.1"], "bra.1": ["bra.2"], "bra.2": ["bra.1"], "mex.1": ["mex.2"], "mex.2": ["mex.1"],
+               "ned.1": ["ned.2"], "ned.2": ["ned.1"], "arg.1": ["arg.2"], "arg.2": ["arg.1"], "eng.5": ["eng.4"],
+               "uru.1": ["uru.2"], "uru.2": ["uru.1"]}
 
 # Escudos fijos por nombre (el de football-data.co.uk, normalizado) -> (abreviatura, id del equipo en ESPN).
 # Sirve de respaldo cuando ESPN no devuelve el equipo. Para añadir otro: busca su id en espn.com y agrégalo aquí.

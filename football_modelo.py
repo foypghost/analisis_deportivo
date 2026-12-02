@@ -69,7 +69,8 @@ DERBIS = {frozenset(x) for x in (
     # Ligas armadas con ESPN (nombres de ESPN; se comparan sin tildes, guiones ni mayúsculas)
     ("Colo Colo", "Universidad de Chile"), ("Colo Colo", "Universidad Catolica"), ("Universidad de Chile", "Universidad Catolica"),
     ("Maccabi Tel Aviv", "Hapoel Tel Aviv"), ("Maccabi Haifa", "Hapoel Haifa"), ("Maccabi Tel Aviv", "Maccabi Haifa"),
-    ("Beitar Jerusalem", "Hapoel Jerusalem"), ("Maccabi Tel Aviv", "Beitar Jerusalem"),
+    ("Beitar Jerusalem", "Hapoel Jerusalem"), ("Maccabi Tel Aviv", "Beitar Jerusalem"), ("Maccabi Haifa", "Beitar Jerusalem"),
+    ("Hapoel Beer Sheva", "Maccabi Tel Aviv"), ("Hapoel Beer Sheva", "Maccabi Haifa"),
     ("Atletico Nacional", "Independiente Medellin"), ("Millonarios", "Independiente Santa Fe"), ("Millonarios", "Santa Fe"),
     ("America de Cali", "Deportivo Cali"), ("Atletico Nacional", "Millonarios"),
     ("Alianza Lima", "Universitario"), ("Penarol", "Nacional"), ("Olimpia", "Cerro Porteno"), ("Barcelona SC", "Emelec"),

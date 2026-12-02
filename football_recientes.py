@@ -26,21 +26,26 @@ EUROPA = ["uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup",
           "uefa.champions_qual", "uefa.europa_qual", "uefa.europa.conf_qual"]   # con las previas (equipos de Israel, Chipre, Croacia…)
 SUDAMERICA = ["conmebol.libertadores", "conmebol.sudamericana", "conmebol.recopa"]
 CONCACAF = ["concacaf.champions", "concacaf.leagues.cup"]
-ASIA = ["afc.champions"]
+ASIA = ["afc.champions", "afc.champions_qual", "afc.cup"]
 AFRICA = ["caf.champions", "caf.confed"]
 MUNDIAL_CLUBES = ["fifa.cwc"]
 # Copas nacionales (y supercopas) de cada liga. Un código que ESPN no reconozca simplemente no devuelve partidos.
 COPAS = {
     "eng.1": ["eng.fa", "eng.league_cup", "eng.charity"], "esp.1": ["esp.copa_del_rey", "esp.super_cup"],
     "ger.1": ["ger.dfb_pokal", "ger.super_cup"], "ita.1": ["ita.coppa_italia", "ita.super_cup"],
-    "fra.1": ["fra.coupe_de_france", "fra.super_cup"], "ned.1": ["ned.cup", "ned.supercup"], "por.1": ["por.taca.portugal", "por.liga_cup"],
+    "fra.1": ["fra.coupe_de_france", "fra.super_cup"], "ned.1": ["ned.cup", "ned.supercup"], "ned.2": ["ned.cup"], "por.1": ["por.taca.portugal"],
     "sco.1": ["sco.tennents", "sco.cis"], "eng.2": ["eng.fa", "eng.league_cup"], "esp.2": ["esp.copa_del_rey"],
     "ger.2": ["ger.dfb_pokal"], "ger.3": ["ger.dfb_pokal"], "ita.2": ["ita.coppa_italia"], "fra.2": ["fra.coupe_de_france"],
     "eng.3": ["eng.fa", "eng.league_cup", "eng.trophy"], "eng.4": ["eng.fa", "eng.league_cup", "eng.trophy"],
     "sco.2": ["sco.tennents", "sco.cis"],
-    "arg.1": ["arg.copa"], "bra.1": ["bra.copa_do_brazil"], "bra.2": ["bra.copa_do_brazil"],
-    "chi.1": ["chi.copa_chi"], "chi.2": ["chi.copa_chi"], "col.1": ["col.copa"], "mex.1": [], "usa.1": ["usa.open"],
-    "usa.usl.1": ["usa.open"],
+    "eng.5": ["eng.fa", "eng.trophy"],
+    "arg.1": ["arg.copa", "arg.supercopa", "arg.trofeo_de_la_campeones"], "arg.2": ["arg.copa"],
+    "bra.1": ["bra.copa_do_brazil", "bra.supercopa_do_brazil", "bra.camp.paulista", "bra.camp.carioca", "bra.camp.gaucho",
+              "bra.camp.mineiro"],
+    "bra.2": ["bra.copa_do_brazil", "bra.camp.paulista", "bra.camp.carioca", "bra.camp.gaucho", "bra.camp.mineiro"],
+    "chi.1": ["chi.copa_chi", "chi.super_cup"], "chi.2": ["chi.copa_chi"], "col.1": ["col.copa", "col.superliga"],
+    "par.1": ["par.1.supercopa"], "bol.1": ["bol.copa"], "ksa.1": ["ksa.kings.cup"],
+    "mex.1": ["mex.campeon"], "usa.1": ["usa.open", "campeones.cup"], "usa.usl.1": ["usa.open"], "usa.usl.l1": ["usa.open", "usa.usl.l1.cup"],
 }
 
 
