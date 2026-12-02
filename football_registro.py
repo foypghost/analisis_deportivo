@@ -244,6 +244,95 @@ def dias_lineas() -> list:
         return []
 
 
+# ---------------------------------------------------------------------------
+# Exportación automática a una carpeta (archivos para abrir a mano: HTML y CSV/Excel), un subcarpeta por día:
+#   <carpeta>/AAAA-MM/AAAA-MM-DD/lineas.html · lineas.csv · pronosticos.csv
+# La carpeta se elige en el Historial (se recuerda en historial_futbol/config.json) o con la variable FUT_EXPORT_DIR.
+# ---------------------------------------------------------------------------
+_RUTA_CONFIG = _DIR / "config.json"
+
+
+def _config() -> dict:
+    try:
+        return json.loads(_RUTA_CONFIG.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def carpeta_exportacion() -> Path:
+    """Carpeta donde se escriben las copias legibles. Por defecto historial_futbol/exportados."""
+    c = _config().get("export_dir") or os.environ.get("FUT_EXPORT_DIR")
+    return Path(c).expanduser() if c else _DIR / "exportados"
+
+
+def fijar_carpeta_exportacion(ruta: str):
+    """Guarda la carpeta elegida (texto vacío = volver a la de por defecto). Devuelve (ok, mensaje)."""
+    ruta = str(ruta or "").strip().strip('"')
+    try:
+        if ruta:
+            p = Path(ruta).expanduser()
+            p.mkdir(parents=True, exist_ok=True)
+            prueba = p / ".prueba_escritura"
+            prueba.write_text("ok", encoding="utf-8")
+            prueba.unlink()
+        _DIR.mkdir(parents=True, exist_ok=True)
+        cfg = _config()
+        cfg["export_dir"] = ruta or None
+        _RUTA_CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True, f"Las copias se guardarán en: {carpeta_exportacion()}"
+    except Exception as e:  # noqa: BLE001
+        return False, f"No se puede escribir en esa carpeta ({type(e).__name__}: {e}). Revisa la ruta o los permisos."
+
+
+def exportar(dia_txt, archivos: dict) -> bool:
+    """Escribe {nombre: texto} en <carpeta>/AAAA-MM/AAAA-MM-DD/ (escritura atómica). True si se pudo."""
+    try:
+        destino = carpeta_exportacion() / dia_txt[:7] / dia_txt
+        destino.mkdir(parents=True, exist_ok=True)
+        for nombre, texto in archivos.items():
+            if texto is None:
+                continue
+            tmp = destino / (nombre + ".tmp")
+            # utf-8 con BOM en los CSV: Excel muestra bien tildes y eñes al abrirlos con doble clic
+            tmp.write_text(texto, encoding="utf-8-sig" if nombre.endswith(".csv") else "utf-8")
+            os.replace(tmp, destino / nombre)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.exception("exportación: no se pudo escribir %s", dia_txt)
+        st.session_state[_ERR] = f"no se pudo exportar el {dia_txt} a {carpeta_exportacion()}: {e}"
+        return False
+
+
+def pronosticos_csv(dia_txt) -> str | None:
+    """CSV (separado por «;», como lo abre Excel en español) con los pronósticos de ese día y, si ya terminó, su resultado."""
+    filas = []
+    for e in cargar().values():
+        try:
+            f_loc = pd.Timestamp(e.get("fecha")).tz_convert(ZONA)
+        except Exception:  # noqa: BLE001
+            continue
+        if f"{f_loc:%Y-%m-%d}" != dia_txt:
+            continue
+        fin, res = e.get("final") or {}, e.get("res") or {}
+        ok = lambda k: "" if k not in res or res[k].get("ok") is None else ("Sí" if res[k]["ok"] else "No")  # noqa: E731
+        pc = lambda k: None if e.get(k) is None else round(100 * e[k])  # noqa: E731
+        filas.append({"Hora": f"{f_loc:%H:%M}", "Liga": e.get("liga") or e.get("liga_espn"),
+                      "Local": (e.get("local") or {}).get("nombre"), "Visita": (e.get("visita") or {}).get("nombre"),
+                      "% Local": pc("p_l"), "% Empate": pc("p_x"), "% Visita": pc("p_v"),
+                      "Goles esp. local": None if e.get("ll") is None else round(e["ll"], 2),
+                      "Goles esp. visita": None if e.get("lv") is None else round(e["lv"], 2),
+                      "% Ambos anotan": pc("btts"),
+                      "Resultado": f'{fin["gl"]:g}-{fin["gv"]:g}' if fin else ("Anulado" if e.get("anulado") else "Pendiente"),
+                      "Acertó 1X2": ok("1x2"), "Acertó total": ok("total"), "Acertó ambos anotan": ok("btts"),
+                      "Acertó marcador": ok("marcador"), "Guardado tarde": "Sí" if e.get("tarde") else ""})
+    if not filas:
+        return None
+    df = pd.DataFrame(filas).sort_values(["Hora", "Liga"])
+    for c in [c for c in df.columns if c.startswith("%")]:
+        df[c] = df[c].astype("Int64")   # «66», no «66,0», aunque haya celdas vacías
+    return df.to_csv(index=False, sep=";", decimal=",")
+
+
 def _ruta_vista(clave):
     return _DIR_VISTAS / (re.sub(r"[^\w.-]", "_", clave) + ".json")
 

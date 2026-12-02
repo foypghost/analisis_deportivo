@@ -17,6 +17,7 @@ Pronóstico (modelo de Poisson, el estándar para goles de fútbol; detalle y pr
 """
 import math
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from html import escape as _e
@@ -1654,6 +1655,109 @@ def _desde_snap(pid, d):
             "p": {"id": pid, "local": d["local"], "visita": d["visita"]}, "sim": d.get("sim"), "m": d.get("m"), "x": None, "t": None}
 
 
+# ---- copia legible automática (HTML + CSV) en la carpeta de exportación ----
+_NOMBRE_MERCADO = {"corners": "córners", "tarjetas": "amarillas", "tp": "remates al arco", "tiros": "remates totales",
+                   "atajadas": "atajadas", "faltas": "faltas"}
+_EXPORTADO: dict = {}   # dia -> (firma, momento): no se reescribe si nada cambió (y como mucho cada 10 min)
+
+
+def _lineas_csv(filas):
+    pc = lambda x: None if x is None else round(100 * x)  # noqa: E731
+    out = []
+    for f in sorted(filas, key=lambda f: f["hora"]):
+        s_, m = f["sim"] or {}, f["m"] or {}
+        fila = {"Hora": f"{f['hora']:%H:%M}", "Competición": f["liga"], "Local": f["p"]["local"].get("nombre"),
+                "Visita": f["p"]["visita"].get("nombre"), "% Local": pc(s_.get("p_l")), "% Empate": pc(s_.get("p_x")),
+                "% Visita": pc(s_.get("p_v")), "Goles esperados": None if s_.get("total") is None else round(s_["total"], 2),
+                "% Más de 2.5": pc(s_.get("o25")), "% Ambos anotan": pc(s_.get("btts"))}
+        for k, (_c, ref) in _CONTEO_DIA.items():
+            if k in m:
+                fila[f"% Más de {ref:g} {_NOMBRE_MERCADO.get(k, k)}"] = pc(m[k].get("mas"))
+        for k, txt in (("g1", "% Gol en el 1.er tiempo"), ("g2", "% Gol en el 2.º tiempo")):
+            if k in m:
+                fila[txt] = pc(m[k].get("mas"))
+        out.append(fila)
+    if not out:
+        return None
+    df = pd.DataFrame(out)
+    for c in [c for c in df.columns if c.startswith("%")]:
+        df[c] = df[c].astype("Int64")
+    return df.to_csv(index=False, sep=";", decimal=",")
+
+
+def _lineas_pagina(dia_txt, filas):
+    """Página HTML independiente con las tablas del día (se abre con doble clic, sin la app)."""
+    fecha = _fecha_larga(pd.Timestamp(dia_txt).date())
+    cuerpo = ""
+    if any(f["sim"] for f in filas):
+        cuerpo += ('<div class="cr-sec"><div class="cr-sec-t">Líneas del día</div><div class="cr-sec-s">Los 5 partidos con más '
+                   'probabilidad en cada línea, según el modelo</div></div>' + _resumen_html(filas, solo_tablas=True))
+    for mas, txt in ((True, "Más de · Sí"), (False, "Menos de · No")):
+        h = _mercados_html(filas, mas) if any(f["m"] for f in filas) else ""
+        if h:
+            cuerpo += f'<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">{txt}</div></div>{h}'
+    return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>Líneas · {fecha}</title><style>body{{margin:0;padding:28px clamp(14px,4vw,48px);background:#f6f8fc;'
+            'font-family:"Source Sans Pro",system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f172a}'
+            'h1{margin:0 0 4px;font-size:1.5rem;letter-spacing:-.02em}.meta{margin:0 0 22px;color:#64748b;font-size:.9rem}'
+            f'{_CSS_CARTELERA}</style></head><body><h1>{_e(fecha)}</h1>'
+            f'<p class="meta">{len(filas)} partido{"s" if len(filas) != 1 else ""} · {len({f["liga"] for f in filas})} '
+            f'competici{"ones" if len({f["liga"] for f in filas}) != 1 else "ón"} · '
+            f'exportado {pd.Timestamp.now(tz=ZONA):%d/%m/%Y %H:%M} · datos de antes de cada partido</p>{cuerpo}</body></html>')
+
+
+def _exportar_dia(dia_txt, forzar=False):
+    """Escribe lineas.html, lineas.csv y pronosticos.csv de ese día en la carpeta de exportación. True si escribió algo."""
+    filas = [_desde_snap(pid, d) for pid, d in freg.leer_lineas(dia_txt).items() if d.get("hora") and d.get("local")]
+    pron = freg.pronosticos_csv(dia_txt)
+    if not filas and not pron:
+        return False
+    firma = hash((str(sorted((f["p"]["id"], str(f["sim"]), bool(f["m"])) for f in filas)), pron, str(freg.carpeta_exportacion())))
+    previo = _EXPORTADO.get(dia_txt)
+    if not forzar and previo and (previo[0] == firma or time.time() - previo[1] < 600):
+        return False
+    ok = freg.exportar(dia_txt, {"lineas.html": _lineas_pagina(dia_txt, filas) if filas else None,
+                                 "lineas.csv": _lineas_csv(filas) if filas else None, "pronosticos.csv": pron})
+    if ok:
+        _EXPORTADO[dia_txt] = (firma, time.time())
+    return ok
+
+
+def _exportar_auto(dia):
+    """Tras abrir la cartelera: el día que se ve y el anterior (así el CSV de pronósticos recoge los resultados de ayer)."""
+    for d in (dia, dia - timedelta(days=1)):
+        try:
+            _exportar_dia(f"{d:%Y-%m-%d}")
+        except Exception:  # noqa: BLE001
+            log.exception("exportación automática %s", d)
+
+
+def _panel_carpeta():
+    """Dónde se exportan las copias y cómo cambiarlo."""
+    with st.expander(f"📁 Copias automáticas en carpeta · {freg.carpeta_exportacion()}"):
+        st.caption("Cada día se escribe solo, en una subcarpeta por mes y por día: **lineas.html** (las tablas tal cual, se abre con doble "
+                   "clic), **lineas.csv** y **pronosticos.csv** (se abren en Excel; el de pronósticos se completa con los resultados). "
+                   "La carpeta es la del computador donde corre la app: puede ser Documentos o una carpeta de Google Drive / OneDrive.")
+        c_r, c_g = st.columns([4, 1.2], vertical_alignment="bottom")
+        ruta = c_r.text_input("Carpeta", value=str(freg.carpeta_exportacion()), key="fut_exp_ruta",
+                              help="Ej.: C:\\Users\\tu_usuario\\Documents\\Historial fútbol  ·  Déjalo vacío para volver a la de por defecto.")
+        if c_g.button("Guardar carpeta", key="fut_exp_guardar", use_container_width=True):
+            ok, msg = freg.fijar_carpeta_exportacion(ruta)
+            (st.success if ok else st.error)(msg)
+            if ok:
+                _EXPORTADO.clear()
+        if st.button("⬇️ Exportar ahora todos los días guardados", key="fut_exp_todo"):
+            dias = set(freg.dias_lineas())
+            for e in freg.cargar().values():
+                try:
+                    dias.add(f"{pd.Timestamp(e.get('fecha')).tz_convert(ZONA):%Y-%m-%d}")
+                except Exception:  # noqa: BLE001
+                    pass
+            with st.spinner(f"Exportando {len(dias)} días…"):
+                n = sum(bool(_exportar_dia(d, forzar=True)) for d in sorted(dias))
+            st.success(f"Listo: {n} días exportados en {freg.carpeta_exportacion()}")
+
+
 def _historial_lineas():
     """«📋 Líneas guardadas»: las tablas de un día pasado, exactamente como se vieron (con los datos de ese momento)."""
     dias = freg.dias_lineas()
@@ -1899,6 +2003,10 @@ def proximos_todas():
         vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
                          label_visibility="collapsed")
         try:
+            _panel_carpeta()
+        except Exception:  # noqa: BLE001
+            log.exception("panel de carpeta de exportación")
+        try:
             if vista.startswith("📋"):
                 _historial_lineas()
             else:
@@ -2002,6 +2110,7 @@ def proximos_todas():
             _guardar_lineas_dia(dia, filas)
         except Exception:  # noqa: BLE001
             log.exception("cartelera: no se pudieron guardar las líneas del día")
+        _exportar_auto(dia)   # copia legible (HTML + CSV) en la carpeta elegida
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
