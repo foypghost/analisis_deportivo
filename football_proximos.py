@@ -1446,39 +1446,67 @@ _PREFIJOS_INTER = ("uefa.", "conmebol.", "concacaf.", "afc.", "caf.", "fifa.", "
 _GRUPOS_COMP = (("ligas", "🏟️", "Ligas"), ("copas", "🏆", "Copas nacionales"), ("inter", "🌍", "Internacionales"))
 
 _CSS_COMP = """
-.st-key-fut_px_comp_card{margin:4px 0 14px;padding:16px 18px 14px;border-radius:18px;background:#fff;border:1px solid #e2e8f4;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 36px -28px rgba(30,41,90,.55);gap:4px !important}
-.st-key-fut_px_comp_card::before{content:"";display:block;height:3px;margin:-16px -18px 10px;border-radius:18px 18px 0 0;
+.st-key-fut_px_comp_card{margin:4px 0 16px;padding:18px 22px 16px;border-radius:18px;background:#fff;border:1px solid #e6eaf2;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 20px 40px -32px rgba(30,41,90,.55);gap:.35rem !important;position:relative;overflow:hidden}
+.st-key-fut_px_comp_card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;
   background:linear-gradient(90deg,#6366f1,#8b5cf6 55%,#38bdf8)}
-.cp-card{margin:0}
-.cp-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 18px;margin-bottom:12px}
-.cp-top h3{margin:0;padding:0;font-size:1.02rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
-.cp-top p{margin:2px 0 0;font-size:.78rem;color:#64748b;font-weight:500}
-.cp-kpis{display:flex;gap:8px;flex-wrap:wrap}
-.cp-kpi{display:flex;flex-direction:column;align-items:flex-start;min-width:92px;padding:7px 12px;border-radius:12px;background:#f8fafc;
-  border:1px solid #eef2f7}
-.cp-kpi small{font-size:.6rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8}
-.cp-kpi b{font-size:1.15rem;line-height:1.15;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
-.cp-g{display:flex;align-items:center;gap:8px;margin:14px 0 0;padding:0 0 2px;min-height:22px;line-height:22px;font-size:.66rem;
-  font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
-/* Streamlit pega cada bloque de texto al siguiente con un margen negativo: aquí el título del grupo necesita su propio espacio */
-.st-key-fut_px_comp_card [data-testid="stMarkdownContainer"]:has(.cp-g),
-.st-key-fut_px_comp_card [data-testid="stMarkdown"]:has(.cp-g){margin-bottom:6px !important;overflow:visible}
-.st-key-fut_px_comp_card [data-testid="stElementContainer"]:has(.cp-g){margin-bottom:4px !important;overflow:visible;height:auto !important}
-.cp-g span{padding:0 8px;border-radius:99px;background:#eef2ff;color:#4f46e5;letter-spacing:0;font-size:.68rem;line-height:18px}
-.cp-g::after{content:"";flex:1;height:1px;background:#eef2f7}
-.cp-viendo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px;font-size:.8rem;color:#475569}
-.cp-viendo b{color:#4f46e5}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{gap:6px}
-[class*="st-key-fut_px_comp_"] button{border-radius:999px !important;border:1px solid #e2e8f4 !important;background:#fff !important;
-  color:#334155 !important;font-weight:600 !important;font-size:.82rem !important;padding:4px 12px !important;min-height:34px !important;
-  box-shadow:0 1px 2px rgba(15,23,42,.04);transition:transform .15s,box-shadow .15s,border-color .15s}
-[class*="st-key-fut_px_comp_"] button:hover{transform:translateY(-1px);border-color:#c7d2fe !important;
-  box-shadow:0 8px 16px -10px rgba(79,70,229,.55)}
-[class*="st-key-fut_px_comp_"] button[kind*="Active"],[class*="st-key-fut_px_comp_"] button[data-testid*="Active"]{
-  background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;color:#fff !important;border-color:transparent !important;
-  box-shadow:0 8px 18px -8px rgba(99,102,241,.7)}
-[class*="st-key-fut_px_comp_"] button p{color:inherit !important}
+.cp-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding-bottom:14px;
+  margin-bottom:10px;border-bottom:1px solid #f1f4f9}
+.cp-top h3{margin:0;padding:0;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
+.cp-top p{margin:3px 0 0;font-size:.76rem;color:#94a3b8;font-weight:500}
+.cp-kpis{display:flex;align-items:center;gap:0}
+.cp-kpi{display:flex;flex-direction:column;align-items:flex-end;padding:0 18px;border-left:1px solid #eef2f7}
+.cp-kpi:first-child{border-left:0}
+.cp-kpi:last-child{padding-right:0}
+.cp-kpi small{font-size:.58rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
+.cp-kpi b{font-size:1.25rem;line-height:1.2;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.cp-g{display:flex;align-items:center;gap:8px;height:34px;font-size:.64rem;font-weight:800;letter-spacing:.1em;
+  text-transform:uppercase;color:#64748b;white-space:nowrap}
+.cp-g i{font-style:normal;font-size:.85rem;filter:grayscale(.15)}
+.cp-g span{min-width:20px;padding:0 6px;border-radius:99px;background:#f1f5f9;color:#64748b;letter-spacing:0;font-size:.66rem;
+  line-height:18px;text-align:center}
+.st-key-fut_px_comp_card [data-testid="stHorizontalBlock"]{gap:.6rem !important;align-items:flex-start}
+.cp-viendo{font-size:.78rem;color:#64748b}
+.cp-viendo b{color:#4f46e5;font-weight:700}
+/* chips */
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{gap:6px !important}
+/* Streamlit reciente deja las píldoras en una sola fila con barra de desplazamiento: aquí bajan a la línea siguiente */
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] > div{flex-wrap:wrap !important;overflow:visible !important;gap:6px !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{border-radius:999px !important;border:1px solid #e6eaf2 !important;
+  background:#fafbfd !important;color:#1e293b !important;font-weight:600 !important;font-size:.8rem !important;padding:0 12px !important;
+  min-height:32px !important;height:32px;box-shadow:none !important;outline:none !important;transition:background .15s,border-color .15s,box-shadow .15s}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:hover{background:#fff !important;border-color:#c7d2fe !important;
+  box-shadow:0 6px 14px -10px rgba(79,70,229,.6) !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:focus,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:focus-visible{outline:none !important;box-shadow:0 0 0 3px rgba(99,102,241,.18) !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{color:inherit !important;font-size:inherit !important;margin:0 !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stMarkdownColoredText"],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p span{color:#94a3b8 !important;font-weight:700;margin-left:2px}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-testid$="Active"],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-checked="true"],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"],
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-selected="true"]{
+  background:linear-gradient(135deg,#6366f1,#7c3aed) !important;color:#fff !important;border-color:transparent !important;
+  box-shadow:0 6px 16px -8px rgba(99,102,241,.75) !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] p span,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-testid$="Active"] p span,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-checked="true"] p span,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] p span,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] span span,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] [data-testid="stMarkdownColoredText"]{color:#ddd6fe !important}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] p,
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] p{color:#fff !important;opacity:1 !important}
+.st-key-fut_px_comp_card [data-testid="stHorizontalBlock"] + [data-testid="stHorizontalBlock"],
+.st-key-fut_px_comp_card [data-testid="stLayoutWrapper"] + [data-testid="stLayoutWrapper"]{margin-top:4px}
+/* «Ver todas»: enlace discreto */
+.st-key-fut_px_comp_limpiar button{border:0 !important;background:transparent !important;box-shadow:none !important;min-height:28px !important;
+  padding:0 4px !important;color:#6366f1 !important;font-weight:700 !important;font-size:.78rem !important;justify-content:flex-end}
+.st-key-fut_px_comp_limpiar button:hover{color:#4338ca !important;text-decoration:underline}
+.st-key-fut_px_comp_limpiar button p{color:inherit !important;font-size:inherit !important}
+.cp-pie{display:flex;align-items:center;min-height:30px}
+.st-key-fut_px_comp_pie{margin-top:8px;padding-top:8px;border-top:1px solid #f1f4f9}
+@media(max-width:640px){.cp-kpi{padding:0 10px}.cp-kpi b{font-size:1.05rem}}
 """
 
 
@@ -1511,33 +1539,35 @@ def _panel_competiciones(crudos, dia):
     kpi = lambda rot, val: f'<div class="cp-kpi"><small>{rot}</small><b>{val}</b></div>'  # noqa: E731
     st.markdown(f"<style>{_CSS_COMP}</style>", unsafe_allow_html=True)
     dia_txt = f"{dia:%Y%m%d}"
+    con_md = hasattr(st, "pills")   # las píldoras aceptan Markdown: el número va en gris, más discreto que el nombre
     with st.container(key="fut_px_comp_card"):
         st.markdown(
-            '<div class="cp-card"><div class="cp-top"><div><h3>Competiciones de hoy</h3>'
-            '<p>Toca una o varias para ver solo esos partidos</p></div><div class="cp-kpis">'
-            + kpi("Partidos", len(crudos)) + kpi("Competiciones", len(info)) + kpi("Primer partido", primera.strftime("%H:%M"))
-            + "</div></div></div>", unsafe_allow_html=True)
+            '<div class="cp-top"><div><h3>Competiciones de hoy</h3><p>Elige una o varias para ver solo esos partidos</p></div>'
+            '<div class="cp-kpis">' + kpi("Partidos", len(crudos)) + kpi("Competiciones", len(info))
+            + kpi("Primer partido", primera.strftime("%H:%M")) + "</div></div>", unsafe_allow_html=True)
         elegidas = set()
         for g, icono, titulo in _GRUPOS_COMP:
             nombres = por_grupo[g]
             if not nombres:
                 continue
-            st.markdown(f'<div class="cp-g">{icono} {titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
             key = f"fut_px_comp_{g}_{dia_txt}"
             previo = [x for x in (st.session_state.get(key) or []) if x in nombres]   # un partido que ya empezó puede quitar opciones
             st.session_state[key] = previo
-            fmt = lambda n: f"{n}  ·  {info[n]['n']}  ·  {info[n]['h']:%H:%M}"  # noqa: E731
-            if hasattr(st, "pills"):
-                v = st.pills(titulo, nombres, selection_mode="multi", format_func=fmt, key=key, label_visibility="collapsed")
+            c_rot, c_chips = st.columns([1.35, 8.65])
+            c_rot.markdown(f'<div class="cp-g"><i>{icono}</i>{titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
+            if con_md:
+                v = c_chips.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
+                                  format_func=lambda n: f"{n}  :gray[{info[n]['n']}]")
             else:   # Streamlit antiguo
-                v = st.multiselect(titulo, nombres, format_func=fmt, key=key, label_visibility="collapsed", placeholder="Todas")
+                v = c_chips.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
+                                        format_func=lambda n: f"{n} · {info[n]['n']}")
             elegidas |= set(v or [])
         if elegidas:
-            c_t, c_b = st.columns([5, 1.2], vertical_alignment="center")
             n_sel = sum(info[n]["n"] for n in elegidas)
-            c_t.markdown(f'<div class="cp-viendo">Viendo <b>{n_sel} partido{"s" if n_sel != 1 else ""}</b> de '
-                         f'<b>{len(elegidas)}</b> competición{"es" if len(elegidas) != 1 else ""}</div>', unsafe_allow_html=True)
-            c_b.button("✕ Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,), use_container_width=True)
+            c_t, c_b = st.container(key="fut_px_comp_pie").columns([6, 1.4], vertical_alignment="center")
+            c_t.markdown(f'<div class="cp-pie"><span class="cp-viendo">Mostrando <b>{n_sel} partido{"s" if n_sel != 1 else ""}</b> · '
+                         f'{len(elegidas)} competición{"es" if len(elegidas) != 1 else ""}</span></div>', unsafe_allow_html=True)
+            c_b.button("Ver todas →", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,), use_container_width=True)
     return elegidas
 
 
