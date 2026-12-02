@@ -1611,6 +1611,87 @@ def _seccion_mercados(filas):
 
 
 # ---------------------------------------------------------------------------
+# Líneas guardadas para siempre (football_registro): los datos de cada partido con los que se arman «Líneas del día» y «Más mercados»,
+# para volver a ver esas tablas tal cual cualquier día después.
+# ---------------------------------------------------------------------------
+_SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv")
+_FIRMA_LINEAS: dict = {}   # dia -> firma de lo último guardado (si no cambió nada, no se vuelve a escribir el archivo)
+
+
+def _equipo_snap(e):
+    return {"abbr": e.get("abbr"), "nombre": e.get("nombre"), "logo": _logo_ok(e.get("logo")) or "", "estimado": bool(e.get("estimado"))}
+
+
+def _guardar_lineas_dia(dia, filas):
+    """Guarda (sumando a lo ya guardado del día) los datos de los partidos de la cartelera. Los mercados de cada partido se calculan
+    una sola vez por partido y día aunque «Más mercados» esté cerrada."""
+    dia_txt = f"{dia:%Y-%m-%d}"
+    ya = freg.leer_lineas(dia_txt)
+    snaps = {}
+    for f in filas:
+        p = f["p"]
+        if not f["sim"] and f["t"] is None:
+            continue
+        m = f.get("m")
+        if not m and not (ya.get(p["id"]) or {}).get("m") and f["t"] is not None and p["local"].get("fd") and p["visita"].get("fd"):
+            m = _mercados_cache(f["t"], p["local"]["fd"], p["visita"]["fd"], (f["clave_t"], p["local"]["fd"], p["visita"]["fd"]))
+        snaps[p["id"]] = {"liga": f["liga"], "espn": f["espn"], "hora": f["hora"].isoformat(),
+                          "local": _equipo_snap(p["local"]), "visita": _equipo_snap(p["visita"]),
+                          "sim": {k: f["sim"][k] for k in _SIM_GUARDAR if k in f["sim"]} if f["sim"] else None,
+                          "m": m or None, "guardado": pd.Timestamp.now(tz=ZONA).isoformat()}
+    if not snaps:
+        return
+    firma = hash(str(sorted((k, str(v["sim"]), bool(v["m"])) for k, v in snaps.items())))
+    if _FIRMA_LINEAS.get(dia_txt) == firma:
+        return
+    if freg.guardar_lineas(dia_txt, snaps):
+        _FIRMA_LINEAS[dia_txt] = firma
+
+
+def _desde_snap(pid, d):
+    """Fila con la forma que esperan _resumen_html y _mercados_html, a partir de lo guardado."""
+    return {"liga": d.get("liga", ""), "espn": d.get("espn", ""), "hora": pd.Timestamp(d["hora"]).tz_convert(ZONA),
+            "p": {"id": pid, "local": d["local"], "visita": d["visita"]}, "sim": d.get("sim"), "m": d.get("m"), "x": None, "t": None}
+
+
+def _historial_lineas():
+    """«📋 Líneas guardadas»: las tablas de un día pasado, exactamente como se vieron (con los datos de ese momento)."""
+    dias = freg.dias_lineas()
+    if not dias:
+        st.info("Todavía no hay líneas guardadas. Se guardan solas cada vez que abres «Hoy» o «Mañana».")
+        return
+    fecha = lambda d: _fecha_larga(pd.Timestamp(d).date())  # noqa: E731
+    c_d, c_c = st.columns([2, 3], vertical_alignment="bottom")
+    dia_txt = c_d.selectbox("Día", dias, format_func=fecha, key="fut_hist_lin_dia")
+    filas = [_desde_snap(pid, d) for pid, d in freg.leer_lineas(dia_txt).items() if d.get("hora") and d.get("local")]
+    if not filas:
+        st.info("Ese día no tiene partidos guardados.")
+        return
+    ligas = sorted({f["liga"] for f in filas})
+    sel = c_c.multiselect("Competiciones", ligas, key=f"fut_hist_lin_comp_{dia_txt}", placeholder="Todas las competiciones")
+    if sel:
+        filas = [f for f in filas if f["liga"] in sel]
+    filas.sort(key=lambda f: f["hora"])
+    n_c = len({f["liga"] for f in filas})
+    st.markdown(f'<div class="cr-fecha"><b>{fecha(dia_txt)}</b><i></i><span>{len(filas)} partido{"s" if len(filas) != 1 else ""} · '
+                f'{n_c} competición{"es" if n_c != 1 else ""} · guardado tal como se vio antes de cada partido</span></div>',
+                unsafe_allow_html=True)
+    if any(f["sim"] for f in filas):
+        st.markdown('<div class="cr-sec"><div class="cr-sec-t">Líneas del día</div><div class="cr-sec-s">Los 5 partidos con más '
+                    'probabilidad en cada línea, según el modelo</div></div>', unsafe_allow_html=True)
+        st.markdown(_resumen_html(filas, solo_tablas=True), unsafe_allow_html=True)
+    if any(f["m"] for f in filas):
+        c_t, c_r = st.columns([3, 2], vertical_alignment="center")
+        c_t.markdown('<div class="cr-sec"><div class="cr-sec-t">Más mercados</div><div class="cr-sec-s">Remates, tarjetas, córners y goles '
+                     'por tiempo</div></div>', unsafe_allow_html=True)
+        mas = c_r.radio("Sentido", ["Más de · Sí", "Menos de · No"], horizontal=True, key="fut_hist_lin_dir",
+                        label_visibility="collapsed").startswith("Más")
+        html_m = _mercados_html(filas, mas)
+        if html_m:
+            st.markdown(html_m, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
 # Panel «Competiciones de hoy»: qué ligas y copas se juegan, agrupadas, y un clic para ver solo esas
 # ---------------------------------------------------------------------------
 _PREFIJOS_INTER = ("uefa.", "conmebol.", "concacaf.", "afc.", "caf.", "fifa.", "campeones.")
@@ -1815,8 +1896,13 @@ def proximos_todas():
         st.session_state.pop("fut_prox_dia", None)
     cuando = st.radio("Día", ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
     if cuando == "📊 Historial":
+        vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
+                         label_visibility="collapsed")
         try:
-            freg.panel_historial()
+            if vista.startswith("📋"):
+                _historial_lineas()
+            else:
+                freg.panel_historial()
         except Exception as e:  # noqa: BLE001
             log.exception("historial de fútbol")
             st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
@@ -1909,6 +1995,13 @@ def proximos_todas():
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
             filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
+
+    # --- las líneas del día quedan guardadas para siempre (Historial → «📋 Líneas guardadas»); en vivo no se guarda nada
+    if not en_vivo:
+        try:
+            _guardar_lineas_dia(dia, filas)
+        except Exception:  # noqa: BLE001
+            log.exception("cartelera: no se pudieron guardar las líneas del día")
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)

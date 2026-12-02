@@ -44,6 +44,7 @@ _DIR_COPIAS = _DIR / "copias"                 # una copia por mes; NUNCA se borr
 _RUTA = _DIR / "picks.json"
 _RUTA_BAK = _DIR / "picks.bak.json"          # última copia buena, antes de cada guardado
 _DIR_VISTAS = _DIR / "vistas"                 # una tarjeta HTML por partido
+_DIR_LINEAS = _DIR / "lineas"                 # «Líneas del día» y «Más mercados»: un archivo por día, nunca se borra
 _ERR = "fut_pk_err"                           # último error de guardado (se muestra en el Historial)
 _TS_RES = "fut_pk_res_ts"
 _ESPERA_RESOLVER_S = 90                       # cada cuánto se buscan resultados nuevos (como máximo)
@@ -185,6 +186,62 @@ def guardar(reg: dict) -> bool:
         log.exception("no se pudo guardar el historial de fútbol")
         st.session_state[_ERR] = f"{type(e).__name__}: {e}"
         return False
+
+
+# ---------------------------------------------------------------------------
+# Líneas del día (tablas Top) guardadas para siempre: un JSON por día con los datos de cada partido tal como se vieron.
+# Se suman partidos a lo largo del día (los que ya empezaron dejan de salir en «Hoy», pero aquí se quedan).
+# ---------------------------------------------------------------------------
+def _ruta_lineas(dia_txt):
+    return _DIR_LINEAS / f"{re.sub(r'[^0-9-]', '', dia_txt)}.json"
+
+
+def leer_lineas(dia_txt) -> dict:
+    """{id de partido: datos} de ese día ({} si no hay). Si el archivo está dañado, se usa su copia .bak."""
+    for ruta in (_ruta_lineas(dia_txt), _ruta_lineas(dia_txt).with_suffix(".bak")):
+        try:
+            d = json.loads(ruta.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d.get("partidos", d)
+        except FileNotFoundError:
+            continue
+        except Exception:  # noqa: BLE001
+            log.exception("líneas guardadas: no se pudo leer %s", ruta)
+    return {}
+
+
+def guardar_lineas(dia_txt, partidos: dict) -> bool:
+    """Suma `partidos` ({id: datos}) a los ya guardados de ese día (lo nuevo reemplaza a lo viejo del MISMO partido, pero si lo nuevo
+    no trae «m» se conserva el anterior). Escritura atómica con copia .bak. True si se guardó."""
+    try:
+        _DIR_LINEAS.mkdir(parents=True, exist_ok=True)
+        ruta = _ruta_lineas(dia_txt)
+        todo = leer_lineas(dia_txt)
+        for pid, d in partidos.items():
+            viejo = todo.get(pid) or {}
+            nuevo = {**viejo, **{k: v for k, v in d.items() if v is not None}}
+            todo[pid] = nuevo
+        if ruta.exists():
+            previo = ruta.read_bytes()
+            json.loads(previo)                      # solo se respalda una copia buena
+            ruta.with_suffix(".bak").write_bytes(previo)
+        tmp = ruta.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"version": 1, "dia": dia_txt, "actualizado": time.time(), "partidos": _limpio(todo)},
+                                  ensure_ascii=False, default=_json_def), encoding="utf-8")
+        os.replace(tmp, ruta)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.exception("líneas guardadas: no se pudo guardar %s", dia_txt)
+        st.session_state[_ERR] = f"no se pudieron guardar las líneas del {dia_txt}: {e}"
+        return False
+
+
+def dias_lineas() -> list:
+    """Días con líneas guardadas ('AAAA-MM-DD'), del más reciente al más antiguo."""
+    try:
+        return sorted((r.stem for r in _DIR_LINEAS.glob("*.json") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", r.stem)), reverse=True)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _ruta_vista(clave):
