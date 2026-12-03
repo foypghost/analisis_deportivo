@@ -28,6 +28,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import football_analisis as fa
+import football_espn
 import football_lineas as fl
 import football_modelo as fm
 import football_registro as freg
@@ -669,7 +670,8 @@ def proximos(liga):
 # Un solo panel con los partidos de hoy o mañana de todas las ligas (y copas), con la simulación de cada uno a la vista.
 # El análisis completo (bajas, picks de jugadores, mercado) se calcula solo al abrir un partido, para que la pantalla cargue rápido.
 # ===========================================================================
-# Competiciones que solo tienen calendario (no hay historial cargado para simularlas)
+# Competiciones que no son ligas. Las copas nacionales se simulan con COPA_LIGAS y los torneos internacionales con sus propios partidos
+# (football_espn.TORNEOS_ESPN); las demás (supercopas, previas…) tienen muy pocos partidos y solo muestran el calendario
 EXTRA_COMPETICIONES = {
     # internacionales de clubes
     "Champions League": "uefa.champions", "Europa League": "uefa.europa", "Conference League": "uefa.europa.conf",
@@ -700,8 +702,7 @@ EXTRA_COMPETICIONES = {
 }
 
 # Copas nacionales que se pueden analizar con el historial de las ligas de ese país (los equipos de 1.ª y 2.ª están ahí;
-# un equipo amateur o de una categoría sin datos solo muestra el calendario). Las copas internacionales mezclan ligas de
-# distinto nivel, así que siguen siendo solo calendario (pero «🎯 En Líneas» sí funciona: usa todos sus partidos).
+# un equipo amateur o de una categoría sin datos solo muestra el calendario).
 COPA_LIGAS = {
     "esp.copa_del_rey": ["La Liga (España)", "Segunda División (España)"], "esp.super_cup": ["La Liga (España)"],
     "ita.coppa_italia": ["Serie A (Italia)", "Serie B (Italia)"], "ita.super_cup": ["Serie A (Italia)"],
@@ -882,8 +883,9 @@ _CSS_CARTELERA = """
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _mapa_ids():
-    """{(liga, nombre de equipo): id} de la lista de «Líneas», para que «Analizar» cargue exactamente a esos equipos."""
+def _mapa_ids(cargadas=()):
+    """{(liga, nombre de equipo): id} de la lista de «Líneas», para que «Analizar» cargue exactamente a esos equipos.
+    `cargadas` solo distingue la caché: al llegar una liga nueva, la lista se vuelve a armar con sus equipos."""
     import football as fb   # aquí dentro: football importa este módulo
     primera = next(iter(fb.LIGAS))
     todos, _ = fl._catalogo(fb.universos(primera, None), primera)
@@ -891,7 +893,7 @@ def _mapa_ids():
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _mapa_espn():
+def _mapa_espn(cargadas=()):
     """{id de ESPN: id en la lista de «Líneas»}: sirve para llevar a Líneas los equipos de una copa o torneo internacional."""
     import football as fb   # aquí dentro: football importa este módulo
     primera = next(iter(fb.LIGAS))
@@ -997,7 +999,7 @@ def _escudo(e):
     return f'<span class="pxr-ph">{_e((e.get("abbr") or "?")[:3])}</span>'
 
 
-def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
+def _fila_cartelera(p, hora, liga_n, sim, abierto=False, cargando=False):
     """Un partido como fila: hora, los dos equipos (uno sobre otro), probabilidades y tres datos clave."""
     L, V = p["local"], p["visita"]
     vivo = p.get("estado") == "in"
@@ -1019,7 +1021,9 @@ def _fila_cartelera(p, hora, liga_n, sim, abierto=False):
                  f'<div class="pxr-eq">{_escudo(V)}<span>{_e(V["nombre"])}</span></div></div></div>')
     on = " on" if abierto else ""
     if not sim:
-        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">Solo calendario: no hay historial suficiente para simular este partido.</div>'
+        motivo = ("Descargando el historial de esta liga. La simulación aparece sola en unos segundos." if cargando
+                  else "Solo calendario: no hay historial suficiente para simular este partido.")
+        return (f'<div class="pxr{on}">{ident}<div class="pxr-sin">{motivo}</div>'
                 f'{_pie_cartelera(p, liga_n, sim)}</div>')
     pl, px, pv = round(100 * sim["p_l"]), round(100 * sim["p_x"]), round(100 * sim["p_v"])
     pv = 100 - pl - px if pl + px + pv != 100 else pv
@@ -1482,6 +1486,19 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
         log.exception("cartelera: no se pudo registrar en el historial")
 
 
+def _esperar_historial(pend):
+    """Mientras faltan ligas por descargar, mira cada 5 s si ya se intentaron todas y entonces vuelve a dibujar la pantalla."""
+    if not _HAY_FRAGMENTOS:
+        return
+    import football as fb   # aquí dentro: football importa este módulo
+
+    @_fragmento(run_every=5)
+    def mirar():
+        if not fb.espn_sin_probar(pend):
+            st.rerun()
+    mirar()
+
+
 @_fragmento
 def _fila_partido(f, picks, dia):
     """Una fila de la cartelera. Va en un fragmento: abrir o cerrar el análisis vuelve a dibujar SOLO esta tarjeta,
@@ -1492,7 +1509,7 @@ def _fila_partido(f, picks, dia):
     abierto = p["id"] in st.session_state.setdefault("fut_px_abiertos", set())
     with st.container(key=f"fut_px_fila_{p['id']}"):
         c_info, c_ab, c_lin = st.columns([8, 1.5, 1.6], vertical_alignment="center", gap="small")
-        c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"], abierto), unsafe_allow_html=True)
+        c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"], abierto, f["cargando"]), unsafe_allow_html=True)
         c_ab.button("▲ Cerrar" if abierto else "🔎 Análisis", key=f"fut_px_ab_{p['id']}",
                     on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
                     help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
@@ -2088,21 +2105,24 @@ def proximos_todas():
         crudos = [x for x in crudos if x[0] in sel]
 
     # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
-    claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA}
+    claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA or n in football_espn.TORNEOS_ESPN}
     claves |= {x for _, espn, _ in crudos for x in COPA_LIGAS.get(espn, [])}   # copas nacionales: las ligas de ese país
     claves = sorted(claves)
+    nuevas = fb.espn_sin_probar(claves)   # antes de leer las ligas: la descarga sigue en segundo plano y puede acabar entre medias
     with _hilos(6) as ex:
         ligas = dict(zip(claves, ex.map(fb._liga_defecto, claves)))
-    ids = _mapa_ids()
+    pend = [c for c in nuevas if ligas[c] is None]
+    cargadas = tuple(c for c in claves if ligas[c] is not None)
+    ids = _mapa_ids(cargadas)
     try:
-        ids_espn = _mapa_espn()
+        ids_espn = _mapa_espn(cargadas)
     except Exception:  # noqa: BLE001
         ids_espn = {}
     por_liga, filas = {}, []
     for n, espn, p in crudos:
         por_liga.setdefault((n, espn), []).append(p)
     for (n, espn), ps in por_liga.items():
-        lg = ligas.get(n) if n in fl.ESPN_LIGA else None
+        lg = ligas.get(n)
         copa = _tabla_copa(ligas, espn) if lg is None and espn in COPA_LIGAS else None
         espn_ana = espn   # código con el que se piden bajas, jugadores y últimos partidos
         if copa is not None:   # copa nacional: historial combinado de las ligas del país
@@ -2135,7 +2155,7 @@ def proximos_todas():
             ps = _asignar(ps, nombres, espn)
             for p in ps:
                 for lado in ("local", "visita"):
-                    p[lado]["id"] = ids.get((n, p[lado]["fd"])) if p[lado].get("fd") else None
+                    p[lado]["id"] = (ids.get((n, p[lado]["fd"])) if p[lado].get("fd") else None) or ids_espn.get(str(p[lado].get("espn_id")))
             clave_t = (_VERSION_MODELO, n, len(t), str(t.Date.max()), float(t.GF.sum()))
         else:   # competición sin historial: solo calendario
             t, clave_t = None, None
@@ -2150,6 +2170,7 @@ def proximos_todas():
             sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"])) \
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
             filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
+                          "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])),
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
     # --- las líneas del día quedan guardadas para siempre (Historial → «📋 Líneas guardadas»); en vivo no se guarda nada
@@ -2192,11 +2213,9 @@ def proximos_todas():
     # --- vista «Contenido»: una fila por partido; el análisis completo se abre dentro de la misma tarjeta
     for f in vis:
         _fila_partido(f, picks, dia)
-    pend = fb.espn_pendientes(sorted({f["liga"] for f in filas} | set(claves)))
     if pend:
-        st.caption("⏳ Descargando el historial de " + ", ".join(pend) + " desde ESPN: por ahora esos partidos salen solo con "
-                   "calendario. Vuelve a esta pestaña en un par de minutos para ver su simulación.")
+        st.caption("⏳ Descargando el historial de " + ", ".join(pend) + " desde ESPN. Su simulación aparece sola en unos segundos.")
+        _esperar_historial(pend)
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
                "Las copas nacionales se simulan con el historial de las ligas de ese país. Las copas internacionales (Champions, "
-               "Libertadores…) mezclan ligas de distinto nivel: solo muestran el calendario, pero «🎯 En Líneas» analiza a cada equipo "
-               "con todos sus partidos.")
+               "Libertadores…), solo con los partidos de ese mismo torneo.")

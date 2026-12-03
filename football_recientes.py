@@ -1,8 +1,8 @@
 """Fútbol · últimos partidos de un equipo en TODAS las competiciones (liga, Champions, Europa League, copas, amistosos).
 
 football-data.co.uk solo trae partidos de liga y con retraso, así que los «Últimos 5/10/...» salían incompletos
-(faltaban Champions y los partidos más nuevos). Aquí se leen los marcadores de ESPN (scoreboard por rango de fechas) y,
-para cada partido terminado, sus estadísticas (tiros, tiros a puerta, córners, faltas, tarjetas).
+(faltaban Champions y los partidos más nuevos). Aquí se lee la agenda de cada equipo en ESPN (una petición por temporada, con
+todas las competiciones) y, para cada partido terminado, sus estadísticas (tiros, tiros a puerta, córners, faltas, tarjetas).
 
 Devuelve un DataFrame con las MISMAS columnas que football.partidos_por_equipo, así que el resto de la app no cambia.
 Si ESPN falla, football_lineas usa los datos de liga como antes.
@@ -17,53 +17,10 @@ import pandas as pd
 
 from common import get_json
 
-ESPN_SCORE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
 ESPN_RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
 
-DIAS_ATRAS = 200      # tope de la búsqueda hacia atrás (4 bloques de 50 días); solo se llega hasta ahí si hacen falta más partidos
-TROZO_DIAS = 50       # el scoreboard se pide en trozos para que ESPN no recorte la lista
-EUROPA = ["uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup",
-          "uefa.champions_qual", "uefa.europa_qual", "uefa.europa.conf_qual"]   # con las previas (equipos de Israel, Chipre, Croacia…)
-SUDAMERICA = ["conmebol.libertadores", "conmebol.sudamericana", "conmebol.recopa"]
-CONCACAF = ["concacaf.champions", "concacaf.leagues.cup"]
-ASIA = ["afc.champions", "afc.champions_qual", "afc.cup"]
-AFRICA = ["caf.champions", "caf.confed"]
-MUNDIAL_CLUBES = ["fifa.cwc"]
-# Copas nacionales (y supercopas) de cada liga. Un código que ESPN no reconozca simplemente no devuelve partidos.
-COPAS = {
-    "eng.1": ["eng.fa", "eng.league_cup", "eng.charity"], "esp.1": ["esp.copa_del_rey", "esp.super_cup"],
-    "ger.1": ["ger.dfb_pokal", "ger.super_cup"], "ita.1": ["ita.coppa_italia", "ita.super_cup"],
-    "fra.1": ["fra.coupe_de_france", "fra.super_cup"], "ned.1": ["ned.cup", "ned.supercup"], "ned.2": ["ned.cup"], "por.1": ["por.taca.portugal"],
-    "sco.1": ["sco.tennents", "sco.cis"], "eng.2": ["eng.fa", "eng.league_cup"], "esp.2": ["esp.copa_del_rey"],
-    "ger.2": ["ger.dfb_pokal"], "ger.3": ["ger.dfb_pokal"], "ita.2": ["ita.coppa_italia"], "fra.2": ["fra.coupe_de_france"],
-    "eng.3": ["eng.fa", "eng.league_cup", "eng.trophy"], "eng.4": ["eng.fa", "eng.league_cup", "eng.trophy"],
-    "sco.2": ["sco.tennents", "sco.cis"],
-    "eng.5": ["eng.fa", "eng.trophy"],
-    "arg.1": ["arg.copa", "arg.supercopa", "arg.trofeo_de_la_campeones"], "arg.2": ["arg.copa"],
-    "bra.1": ["bra.copa_do_brazil", "bra.supercopa_do_brazil", "bra.camp.paulista", "bra.camp.carioca", "bra.camp.gaucho",
-              "bra.camp.mineiro"],
-    "bra.2": ["bra.copa_do_brazil", "bra.camp.paulista", "bra.camp.carioca", "bra.camp.gaucho", "bra.camp.mineiro"],
-    "chi.1": ["chi.copa_chi", "chi.super_cup"], "chi.2": ["chi.copa_chi"], "col.1": ["col.copa", "col.superliga"],
-    "par.1": ["par.1.supercopa"], "bol.1": ["bol.copa"], "ksa.1": ["ksa.kings.cup"],
-    "mex.1": ["mex.campeon"], "usa.1": ["usa.open", "campeones.cup"], "usa.usl.1": ["usa.open"], "usa.usl.l1": ["usa.open", "usa.usl.l1.cup"],
-}
-
-
-def _region(liga_espn):
-    """Torneos internacionales de clubes a los que pueden ir los equipos de esa liga."""
-    pais = str(liga_espn or "").split(".")[0]
-    if pais in ("arg", "bra", "chi", "col", "per", "uru", "par", "ecu", "bol", "ven"):
-        return SUDAMERICA
-    if pais in ("mex", "usa", "crc", "can", "gua", "hon", "slv", "pan", "jam"):
-        return CONCACAF
-    if pais in ("ksa", "jpn", "kor", "chn", "aus", "qat", "uae", "ind", "irn", "tha"):
-        return ASIA
-    if pais in ("egy", "mar", "rsa", "tun", "alg", "nga"):
-        return AFRICA
-    return EUROPA
-
-
-AMISTOSOS = ["club.friendly"]
+# ESPN bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 6 en vuelo entre todas las pantallas
+_turno = threading.BoundedSemaphore(6)
 
 _lock = threading.Lock()
 _cache: dict = {}
@@ -120,12 +77,6 @@ def _cacheado(clave, ttl, fn):
     return valor
 
 
-def competiciones(liga_espn):
-    """Códigos de ESPN donde puede haber jugado un equipo de esta liga."""
-    out = [liga_espn] + COPAS.get(liga_espn, []) + _region(liga_espn) + MUNDIAL_CLUBES + AMISTOSOS
-    return list(dict.fromkeys(out))
-
-
 def _num(v):
     if isinstance(v, dict):
         v = v.get("value", v.get("displayValue"))
@@ -136,12 +87,12 @@ def _num(v):
 
 
 def _minutos_de(comp):
-    """Minuto (entero, sin el tiempo añadido) de cada gol de un partido, leído de los eventos del marcador de ESPN."""
+    """Minuto (entero, sin el tiempo añadido) de cada gol de un partido, leído de los eventos de ESPN."""
     out = []
     for d in comp.get("details") or []:
         tx = str((d.get("type") or {}).get("text") or "").lower()
         gol = bool(d.get("scoringPlay")) or ("goal" in tx and "no goal" not in tx and "disallowed" not in tx) or "penalty - scored" in tx
-        if not gol:
+        if not gol or d.get("shootout"):
             continue
         m = re.search(r"\d+", str((d.get("clock") or {}).get("displayValue") or ""))
         if m:
@@ -149,77 +100,10 @@ def _minutos_de(comp):
     return out
 
 
-# ---------------------------------------------------------------- marcadores
-def _eventos(slug, d1, d2):
-    """Partidos terminados de una competición entre dos fechas (YYYYMMDD). Si falla devuelve [] sin romper nada."""
-    def pedir():
-        try:
-            js = get_json(ESPN_SCORE.format(slug=slug), params={"dates": f"{d1}-{d2}", "limit": 400}, retries=1)
-        except Exception:  # noqa: BLE001
-            return None
-        out = []
-        for e in js.get("events", []):
-            comp = (e.get("competitions") or [{}])[0]
-            est = (comp.get("status") or e.get("status") or {}).get("type") or {}
-            if not (est.get("completed") or est.get("state") == "post"):
-                continue
-            cs = comp.get("competitors") or []
-            loc = next((c for c in cs if c.get("homeAway") == "home"), None)
-            vis = next((c for c in cs if c.get("homeAway") == "away"), None)
-            if not loc or not vis:
-                continue
-            gl, gv = _num(loc.get("score")), _num(vis.get("score"))
-            if np.isnan(gl) or np.isnan(gv):
-                continue
-            eq = lambda c: {"id": str((c.get("team") or {}).get("id")), "nombre": (c.get("team") or {}).get("displayName") or "?",  # noqa: E731
-                           "abbr": (c.get("team") or {}).get("abbreviation") or ""}
-            out.append({"id": str(e.get("id")), "slug": slug, "fecha": e.get("date"), "neutral": bool(comp.get("neutralSite")),
-                        "local": eq(loc), "visita": eq(vis), "gl": gl, "gv": gv, "goles": _minutos_de(comp)})
-        return out
-    # un fallo no se guarda mucho rato en caché (para reintentar pronto); un acierto, 15 min
-    return _cacheado(("ev", slug, d1, d2), 900, pedir) or []
-
-
-def _bloques(k):
-    """Bloque k (0 = el más reciente) de TROZO_DIAS días, anclado al día de hoy: así todas las consultas comparten las mismas
-    peticiones en caché (pedir 5 partidos y luego 25 no repite lo ya descargado)."""
-    hoy = pd.Timestamp.today().normalize()
-    fin = hoy - pd.Timedelta(days=TROZO_DIAS * k)
-    ini = fin - pd.Timedelta(days=TROZO_DIAS - 1)
-    return ini.strftime("%Y%m%d"), fin.strftime("%Y%m%d")
-
-
 def _de_sede(eventos, espn_id, sede):
     if not sede:   # «Local» / «Visita»: sin los de cancha neutral
         return eventos
     return [e for e in eventos if (e["local"]["id"] == str(espn_id)) == (sede == "Local") and not e["neutral"]]
-
-
-def _partidos_equipo(espn_id, liga_espn, n=25, sede=None):
-    """Partidos terminados del equipo, del más antiguo al más reciente. Empieza por pocas semanas (lo normal para 5-10 partidos)
-    y solo si no alcanzan retrocede hasta DIAS_ATRAS. Todas las peticiones salen a la vez (16 hilos)."""
-    def buscar():
-        comps = competiciones(liga_espn)
-        total = -(-DIAS_ATRAS // TROZO_DIAS)
-        primero = min(total, max(1, -(-(n * 9) // TROZO_DIAS)))
-        vistos, mios, hechos = set(), [], 0
-        for hasta in sorted({primero, total}):
-            tareas = [(s_, *_bloques(k)) for s_ in comps for k in range(hechos, hasta)]
-            hechos = hasta
-            with ThreadPoolExecutor(16) as ex:
-                resultados = list(ex.map(lambda x: _eventos(*x), tareas))
-            for lista in resultados:
-                for e in lista:
-                    if e["id"] in vistos:
-                        continue
-                    if str(espn_id) in (e["local"]["id"], e["visita"]["id"]):
-                        vistos.add(e["id"])
-                        mios.append(e)
-            mios.sort(key=lambda e: e["fecha"] or "")
-            if len(_de_sede(mios, espn_id, sede)) >= n:
-                break
-        return mios or None   # None = no se guarda mucho rato (se reintenta pronto)
-    return _cacheado(("pe", str(espn_id), liga_espn, n, sede), 300, buscar) or []
 
 
 # ---------------------------------------------------------------- agenda real de un equipo y cara a cara oficial
@@ -233,7 +117,8 @@ def _agenda(espn_id, anio):
     None si ESPN no respondió. Una temporada vieja ya no cambia: se recuerda 7 días."""
     def pedir():
         try:
-            js = get_json(ESPN_AGENDA.format(id=espn_id), params={"season": anio}, retries=1)
+            with _turno:
+                js = get_json(ESPN_AGENDA.format(id=espn_id), params={"season": anio}, retries=1)
         except Exception:  # noqa: BLE001
             return None
         out = []
@@ -256,12 +141,18 @@ def _agenda(espn_id, anio):
                         **{k: {"id": str((c.get("team") or {}).get("id")), "abbr": (c.get("team") or {}).get("abbreviation") or "",
                                "nombre": (c.get("team") or {}).get("displayName") or "?"} for k, c in (("local", loc), ("visita", vis))}})
         return out
-    return _cacheado(("ag", str(espn_id), anio), 7 * 86400 if anio < pd.Timestamp.today().year - 1 else 900, pedir)
+    hoy = pd.Timestamp.today()
+    cerrada = anio < hoy.year - (hoy.month <= 7)      # hasta julio, la temporada europea que empezó el año pasado sigue en juego
+    return _cacheado(("ag", str(espn_id), anio), 7 * 86400 if cerrada else 900, pedir)
+
+
+# torneos amistosos de pretemporada que ESPN no marca como «friendly»: International Champions Cup, Audi Cup, Joan Gamper
+_AMISTOSOS = {"global.champs_cup", "ger.audi_cup", "esp.joan_gamper", "nonfifa"}
 
 
 def es_oficial(e):
-    """Los amistosos de ESPN llevan «friendly» en su código (club.friendly, fifa.friendly, friendly.emirates_cup…)."""
-    return "friendly" not in e["slug"]
+    """Los amistosos de ESPN llevan «friendly» en su código (club.friendly, fifa.friendly, friendly.emirates_cup…), salvo _AMISTOSOS."""
+    return "friendly" not in e["slug"] and e["slug"] not in _AMISTOSOS
 
 
 def _agendas(espn_id, anios, antes):
@@ -300,13 +191,15 @@ _STATS = {"totalShots": "Tiros", "shotsOnTarget": "TP", "wonCorners": "Corners",
 
 
 def _stats_partido(slug, evento_id):
-    """{id de equipo ESPN: {Tiros, TP, Corners, Faltas, Amarillas, Rojas}}. Un partido terminado no cambia: caché de 7 días."""
+    """{id de equipo ESPN: {Tiros, TP, Corners, Faltas, Amarillas, Rojas}, "goles": minuto de cada gol}. Un partido terminado no
+    cambia: caché de 7 días."""
     def pedir():
         try:
-            js = get_json(ESPN_RESUMEN.format(slug=slug), params={"event": evento_id})
+            with _turno:
+                js = get_json(ESPN_RESUMEN.format(slug=slug), params={"event": evento_id})
         except Exception:  # noqa: BLE001
             return None
-        out = {}
+        out = {"goles": _minutos_de(((js.get("header") or {}).get("competitions") or [{}])[0])}
         for t in (js.get("boxscore") or {}).get("teams", []):
             d = {}
             for s in t.get("statistics") or []:
@@ -314,6 +207,13 @@ def _stats_partido(slug, evento_id):
                 if k:
                     d[k] = _num(s.get("value", s.get("displayValue")))
             out[str((t.get("team") or {}).get("id"))] = d
+        equipos = [d for k, d in out.items() if k != "goles"]
+        if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Tiros", "Corners", "Faltas")]):
+            # ESPN publica a cero las estadísticas que no tiene: es «sin dato». Las tarjetas solo valen si hay alguna
+            tarjetas = np.nansum([d.get(k, np.nan) for d in equipos for k in ("Amarillas", "Rojas")])
+            for d in equipos:
+                for k in [k for k in d if not tarjetas or k not in ("Amarillas", "Rojas")]:
+                    del d[k]
         return out
     return _cacheado(("st", slug, evento_id), 7 * 86400, pedir) or {}
 
@@ -324,7 +224,7 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame vacío si ESPN no responde."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
-    eventos = _partidos_equipo(espn_id, liga_espn, n, sede)
+    eventos = jugados(espn_id, pd.Timestamp.now(tz="UTC")) or []
     eventos = _de_sede(eventos, espn_id, sede)[-n:]   # se filtra ANTES de tomar los últimos n (los n últimos de esa sede)
     if not eventos:
         return pd.DataFrame()
@@ -396,18 +296,13 @@ def precalentar(espn_id, nombre_equipo, liga_espn, n=25):
     threading.Thread(target=tarea, daemon=True).start()
 
 
-def calentar_eventos(liga_espn):
-    """Baja (en paralelo) todos los marcadores recientes de las competiciones de la liga: sirven a TODOS sus equipos."""
-    tareas = [(s_, *_bloques(k)) for s_ in competiciones(liga_espn) for k in range(-(-DIAS_ATRAS // TROZO_DIAS))]
-    with ThreadPoolExecutor(16) as ex:
-        list(ex.map(lambda x: _eventos(*x), tareas))
-
-
 def minutos_goles(espn_id, liga_espn, n=10):
     """Minutos de TODOS los goles (de ambos equipos) en cada uno de los últimos `n` partidos terminados del equipo, en todas las
     competiciones. Una lista por partido. Solo cuentan los partidos cuyos goles con minuto suman el marcador (si ESPN no trae el
     detalle, ese partido se descarta: así nunca se confunde «sin dato» con «sin goles»). [] si ESPN no responde."""
     if not espn_id or not liga_espn:
         return []
-    eventos = _partidos_equipo(espn_id, liga_espn, n)[-n:]
-    return [e.get("goles") or [] for e in eventos if len(e.get("goles") or []) == int(e["gl"] + e["gv"])]
+    eventos = (jugados(espn_id, pd.Timestamp.now(tz="UTC")) or [])[-n:]
+    with ThreadPoolExecutor(8) as ex:
+        goles = list(ex.map(lambda e: _stats_partido(e["slug"], e["id"]).get("goles") or [], eventos))
+    return [g for g, e in zip(goles, eventos) if len(g) == e["gl"] + e["gv"]]

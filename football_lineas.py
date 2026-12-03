@@ -1571,7 +1571,6 @@ def _precargar_liga(equipos, liga_espn):
         entrar()
         try:
             _proximos_de(liga_espn, [])
-            fr.calentar_eventos(liga_espn)
             with ThreadPoolExecutor(4, initializer=entrar) as ex:
                 list(ex.map(uno, [e for e in equipos if e.get("espn_id")]))
         except Exception:  # noqa: BLE001

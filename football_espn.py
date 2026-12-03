@@ -1,6 +1,6 @@
 """Fútbol · ligas que NO están en football-data.co.uk (Chile, Israel, Colombia, Perú, Arabia Saudita…), armadas con ESPN.
 
-Se leen los marcadores de ESPN (scoreboard por rangos de fechas) y se convierten al MISMO formato que los CSV de
+Se leen los marcadores de ESPN (scoreboard por años) y se convierten al MISMO formato que los CSV de
 football-data (HomeTeam, AwayTeam, FTHG, FTAG, HTHG, HTAG, HS, AS, HST, AST, HC, AC, HF, AF, HY, AY, HR, AR, Temporada),
 así el resto de la app (Elo, tabla por equipo, Líneas, Próximos) no cambia.
 
@@ -10,7 +10,8 @@ así el resto de la app (Elo, tabla por equipo, Líneas, Próximos) no cambia.
     las publica quedan vacías (NaN) y la tarjeta muestra «sin datos» en esos mercados, como en las ligas /new/.
   · Los nombres de los equipos son los de ESPN, así los escudos se emparejan sin alias.
 
-Los bloques de fechas van anclados a una fecha fija: un bloque ya terminado se guarda 24 h y no se vuelve a pedir.
+ESPN rechaza los rangos de fechas (error 400), pero entrega un año entero en una sola petición: cada liga son 3 (una por año), que
+se guardan 24 h. Entre medias solo se renueva el mes en curso.
 """
 import re
 import threading
@@ -53,9 +54,20 @@ LIGAS_ESPN = {
     "Premiership (Sudáfrica)": ("rsa.1", "europea"),
 }
 
-TROZO_DIAS = 50               # igual que football_recientes (rango probado con ESPN); ≈ 60 partidos de una liga por petición
+# Torneos internacionales de clubes: se simulan SOLO con los partidos del propio torneo. Así todos los datos salen de rivales de ese
+# mismo nivel y no se comparan los goles de una liga fuerte con los de una débil. No aparecen en la lista de «Líneas».
+# Medido en el último año (pronóstico del ganador, partido a partido): en todos estos el modelo mejora a las frecuencias del torneo.
+# Fuera quedan la Concacaf Champions Cup y las dos copas de la CAF, donde salía peor (sus equipos juegan muy pocos partidos).
+TORNEOS_ESPN = {
+    "Champions League": ("uefa.champions", "europea"), "Europa League": ("uefa.europa", "europea"),
+    "Conference League": ("uefa.europa.conf", "europea"),
+    "Copa Libertadores": ("conmebol.libertadores", "anual"), "Copa Sudamericana": ("conmebol.sudamericana", "anual"),
+    "Leagues Cup": ("concacaf.leagues.cup", "anual"), "Copa Centroamericana": ("concacaf.central.american.cup", "anual"),
+    "AFC Champions League": ("afc.champions", "europea"), "AFC Champions League Two": ("afc.cup", "europea"),
+}
+TODAS = {**LIGAS_ESPN, **TORNEOS_ESPN}
+
 DIAS_HISTORIA = 2 * 365 + 60  # algo más de dos temporadas: la actual y la anterior completas
-_ANCLA = pd.Timestamp("2020-01-01")   # los bloques empiezan siempre en el mismo día: así se reaprovechan en caché
 
 _STATS = {"totalShots": "S", "shotsOnTarget": "ST", "wonCorners": "C", "foulsCommitted": "F",
           "yellowCards": "Y", "redCards": "R"}
@@ -141,7 +153,13 @@ def _partidos_de(js, tipo):
             st_ = {s.get("name"): s for s in (c.get("statistics") or [])}
             for nombre, col in _STATS.items():
                 fila[f"{p}{col}"] = _num(st_[nombre].get("displayValue", st_[nombre].get("value"))) if nombre in st_ else np.nan
+        # Cuando ESPN no tiene las estadísticas de un partido las publica a cero: 0 tiros, 0 córners y 0 faltas es «sin dato»
+        sin_stats = not np.nansum([fila[p + c] for p in "HA" for c in ("S", "C", "F")])
+        if sin_stats:
+            fila.update({p + c: np.nan for p in "HA" for c in _STATS.values()})
         goles, g1, am, ro = _detalles(comp, id_l, id_v)
+        if sin_stats and am is not None and not sum(am.values()) + sum(ro.values()):
+            am = ro = None   # sin estadísticas ni una sola tarjeta: ESPN solo anotó los goles
         if goles[id_l] == gl and goles[id_v] == gv:   # solo si los eventos explican el marcador completo
             fila["HTHG"], fila["HTAG"] = g1[id_l], g1[id_v]
         if am is not None:
@@ -154,44 +172,47 @@ def _partidos_de(js, tipo):
     return filas
 
 
-def _bloque(slug, tipo, k):
-    """Partidos del bloque k (k = 0 es el que contiene a hoy). Un bloque ya cerrado se guarda 24 h; el actual, 15 min.
-    None si ESPN falló (no se guarda mucho rato)."""
-    hoy = pd.Timestamp.today().normalize()
-    n_hoy = (hoy - _ANCLA).days // TROZO_DIAS
-    ini = _ANCLA + pd.Timedelta(days=TROZO_DIAS * (n_hoy - k))
-    fin = ini + pd.Timedelta(days=TROZO_DIAS - 1)
-    clave = (slug, ini.strftime("%Y%m%d"))
-    ahora = time.time()
+def _guardado(clave):
+    """(¿sigue vigente?, valor) de un bloque ya descargado."""
     with _lock:
         hit = _cache.get(clave)
-    if hit and ahora < hit[0]:
-        return hit[1]
+    return (True, hit[1]) if hit and time.time() < hit[0] else (False, None)
+
+
+def _bloque(slug, tipo, fechas, ttl):
+    """Partidos terminados de un año («2026») o de un mes («202612»). None si ESPN falló (no se guarda mucho rato)."""
+    vigente, valor = _guardado((slug, fechas))
+    if vigente:
+        return valor
     try:
         with _turno:
-            js = get_json(ESPN_SCORE.format(slug=slug), params={"dates": f"{ini:%Y%m%d}-{fin:%Y%m%d}", "limit": 400}, retries=1)
+            js = get_json(ESPN_SCORE.format(slug=slug), params={"dates": fechas, "limit": 1000}, retries=1)
             time.sleep(0.15)
         valor = _partidos_de(js, tipo)
     except Exception:  # noqa: BLE001
         valor = None
-    cerrado = fin < hoy - pd.Timedelta(days=3)
-    ttl = (86400 if cerrado else 900) if valor is not None else 120
     with _lock:
-        _cache[clave] = (ahora + ttl, valor)
+        _cache[(slug, fechas)] = (time.time() + (ttl if valor is not None else 120), valor)
     return valor
 
 
 def bajar_liga(slug, tipo="europea", dias=DIAS_HISTORIA):
-    """DataFrame en formato football-data (sin limpiar) con las últimas ~2 temporadas. Vacío si ESPN no respondió nada."""
-    n = -(-dias // TROZO_DIAS)
-    with ThreadPoolExecutor(3) as ex:
-        bloques = list(ex.map(lambda k: _bloque(slug, tipo, k), range(n)))
-    if all(b is None for b in bloques):
+    """DataFrame en formato football-data (sin limpiar) con las últimas ~2 temporadas. Lanza error si ESPN no responde."""
+    hoy = pd.Timestamp.today().normalize()
+    desde = hoy - pd.Timedelta(days=dias)
+    anios = [str(a) for a in range(hoy.year, desde.year - 1, -1)]
+    ya_estaba = _guardado((slug, anios[0]))[0]
+    bloques = [_bloque(slug, tipo, anios[0], 86400)]
+    if bloques[0] is None:   # sin el año en curso la liga saldría desactualizada: mejor reintentar luego (y no pedir los demás años)
         raise RuntimeError(f"ESPN no respondió para {slug}")
-    filas = [f for b in bloques if b for f in b]
+    with ThreadPoolExecutor(3) as ex:
+        bloques += ex.map(lambda a: _bloque(slug, tipo, a, 86400), anios[1:])
+    if ya_estaba:   # el año viene de la memoria: se renueva solo lo más reciente
+        bloques += [_bloque(slug, tipo, m, 900) for m in sorted({f"{hoy - pd.Timedelta(days=d):%Y%m}" for d in (0, 2)})]
+    filas = [f for b in bloques if b for f in b if f["Date"] >= desde]
     if not filas:
         return pd.DataFrame()
-    df = pd.DataFrame(filas).drop_duplicates("EventoESPN")
+    df = pd.DataFrame(filas).drop_duplicates("EventoESPN", keep="last")
     df = df.dropna(subset=["HomeTeam", "AwayTeam"])
     for c in ("HTHG", "HTAG"):
         if c not in df.columns:

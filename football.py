@@ -528,8 +528,8 @@ def _liga_america(liga_n, temps):
 
 
 def _espn_df(liga_n):
-    """Partidos de una liga de ESPN (formato football-data, ya limpio). Se recuerda 1 hora."""
-    cod, tipo = football_espn.LIGAS_ESPN[liga_n]
+    """Partidos de una liga o torneo de ESPN (formato football-data, ya limpio). Se recuerda 1 hora."""
+    cod, tipo = football_espn.TODAS[liga_n]
     return _memo(("espn", cod), 3600, lambda: (limpiar(football_espn.bajar_liga(cod, tipo)), True), viejo=True)
 
 
@@ -545,7 +545,7 @@ def _liga_espn(liga_n, temps):
         if df.empty:
             return (None, []), False
         rat, hist = _elo(df)
-        return (Liga(df, partidos_por_equipo(df), rat, hist, LIGAS_ESPN[liga_n]), []), True
+        return (Liga(df, partidos_por_equipo(df), rat, hist, football_espn.TODAS[liga_n][0]), []), True
     return _memo(("liga", liga_n, tuple(temps)), 3600, armar)
 
 
@@ -559,9 +559,10 @@ def _temps_espn(liga_n):
 
 
 # ---- ligas de ESPN en segundo plano: NUNCA hacen esperar a la pantalla ----
-# Cada liga de ESPN son ~16 peticiones; con 40 ligas, cargarlas al abrir «Próximos» o «Líneas» dejaba la página colgada varios
-# minutos (y ESPN bloquea la IP si se le pide todo a la vez). Por eso se cargan de una en una en un hilo aparte; mientras no
-# estén listas, esas ligas simplemente no aparecen (o salen solo con calendario) y se suman solas al siguiente refresco.
+# Cada liga de ESPN son 3 peticiones; con 40 ligas, cargarlas al abrir «Próximos» o «Líneas» haría esperar a la página (y ESPN
+# bloquea la IP si se le pide todo a la vez). Por eso se cargan de una en una en un hilo aparte; mientras no estén listas, esas
+# ligas simplemente no aparecen (o salen solo con calendario) y se suman solas al siguiente refresco.
+# Los torneos internacionales (TORNEOS_ESPN) solo se cargan si la pantalla los pide, es decir, los días que tienen partidos.
 _ESPN_LISTO: dict = {}          # liga -> (Liga o None, momento en que se cargó)
 _ESPN_PRIORIDAD: list = []      # ligas que pidió la pantalla (van primero)
 _ESPN_LOCK = threading.Lock()
@@ -577,8 +578,9 @@ def _hilo_espn():
     while True:
         with _ESPN_LOCK:
             ahora = time.time()
-            pend = [c for c in _ESPN_PRIORIDAD if c in LIGAS_ESPN]
-            pend += [c for c in LIGAS_ESPN if c not in pend and (c not in _ESPN_LISTO or ahora - _ESPN_LISTO[c][1] > _ESPN_REFRESCO)]
+            pend = [c for c in _ESPN_PRIORIDAD if c in football_espn.TODAS]
+            ciclo = [*LIGAS_ESPN, *(c for c in football_espn.TORNEOS_ESPN if c in _ESPN_LISTO)]
+            pend += [c for c in ciclo if c not in pend and (c not in _ESPN_LISTO or ahora - _ESPN_LISTO[c][1] > _ESPN_REFRESCO)]
             clave = pend[0] if pend else None
             if clave in _ESPN_PRIORIDAD:
                 _ESPN_PRIORIDAD.remove(clave)
@@ -610,10 +612,10 @@ def liga_espn_lista(clave, prioridad=True):
     return hit[0] if hit else None
 
 
-def espn_pendientes(claves):
-    """De esas ligas de ESPN, las que aún se están descargando."""
+def espn_sin_probar(claves):
+    """De esas ligas, las de ESPN que todavía no se intentaron bajar. Una que ya falló no cuenta: ESPN no sirve algunas (3. Liga…)."""
     with _ESPN_LOCK:
-        return [c for c in claves if c in LIGAS_ESPN and (_ESPN_LISTO.get(c) or (None,))[0] is None]
+        return [c for c in claves if c in football_espn.TODAS and c not in _ESPN_LISTO]
 
 
 def _liga_defecto(clave):
@@ -637,7 +639,7 @@ def _liga_defecto(clave):
             if base is None or base.empty:
                 return None
             return _liga_america(clave, tuple(sorted(base["Temporada"].unique(), reverse=True)[:2]))[0]
-        if clave in LIGAS_ESPN:
+        if clave in football_espn.TODAS:
             return liga_espn_lista(clave)   # sin esperar: la carga va por detrás
         return _liga_europa(clave, tuple(_temporadas_por_defecto()))[0]
     except Exception:  # noqa: BLE001
@@ -764,7 +766,6 @@ def render():
 # bajas de todos sus equipos); las demás solo con sus datos, escudos y marcadores.
 def _calentar_una(liga_n, a_fondo):
     import football_lineas as fl
-    import football_recientes as fr
     liga, _avisos = _liga_europa(liga_n, tuple(_temporadas_por_defecto()))
     if liga is None:
         return
@@ -773,7 +774,6 @@ def _calentar_una(liga_n, a_fondo):
     todos = fl._equipos_liga(tuple(sorted(t.Equipo.unique())), liga_espn)   # misma llamada que hace la pantalla
     if not liga_espn:
         return
-    fr.calentar_eventos(liga_espn)
     if a_fondo:
         actuales = set(t.loc[t.Temporada == t.loc[t.Date.idxmax(), "Temporada"], "Equipo"])
         equipos = [e for e in todos if e["nombre"] in actuales] if len(actuales) >= 4 else todos
