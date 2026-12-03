@@ -565,6 +565,8 @@ def _temps_espn(liga_n):
 # Los torneos internacionales (TORNEOS_ESPN) solo se cargan si la pantalla los pide, es decir, los días que tienen partidos.
 _ESPN_LISTO: dict = {}          # liga -> (Liga o None, momento en que se cargó)
 _ESPN_PRIORIDAD: list = []      # ligas que pidió la pantalla (van primero)
+_ESPN_PEDIDA: dict = {}         # liga -> momento en que la pantalla la pidió por primera vez
+_ESPN_ESPERA_MAX = 240          # si pasados estos segundos no hay resultado, la pantalla deja de decir «Descargando…»
 _ESPN_LOCK = threading.Lock()
 _ESPN_REFRESCO = 1800           # cada cuánto se renueva una liga ya cargada (segundos)
 
@@ -575,7 +577,8 @@ def _armar_espn_defecto(clave):
 
 
 def _hilo_espn():
-    while True:
+    yo = threading.current_thread()
+    while getattr(yo, "activo", True):   # un hilo de una versión anterior del módulo se apaga solo
         with _ESPN_LOCK:
             ahora = time.time()
             pend = [c for c in _ESPN_PRIORIDAD if c in football_espn.TODAS]
@@ -598,8 +601,20 @@ def _hilo_espn():
 
 
 def _lanzar_hilo_espn():
-    if not any(h.name == "ligas-espn" for h in threading.enumerate()):
-        threading.Thread(target=_hilo_espn, daemon=True, name="ligas-espn").start()
+    """Streamlit vuelve a importar este archivo cuando cambia; el hilo viejo sigue vivo pero trabaja con las variables de la versión
+    anterior, y el módulo nuevo se quedaba sin nadie que descargara. Por eso cada hilo anota a qué versión pertenece."""
+    propio = None
+    for h in threading.enumerate():
+        if h.name != "ligas-espn":
+            continue
+        if getattr(h, "version", None) is _ESPN_LISTO:
+            propio = h
+        else:
+            h.activo = False
+    if propio is None:
+        h = threading.Thread(target=_hilo_espn, daemon=True, name="ligas-espn")
+        h.version = _ESPN_LISTO
+        h.start()
 
 
 def liga_espn_lista(clave, prioridad=True):
@@ -607,6 +622,7 @@ def liga_espn_lista(clave, prioridad=True):
     _lanzar_hilo_espn()
     with _ESPN_LOCK:
         hit = _ESPN_LISTO.get(clave)
+        _ESPN_PEDIDA.setdefault(clave, time.time())
         if prioridad and (hit is None or hit[0] is None) and clave not in _ESPN_PRIORIDAD:
             _ESPN_PRIORIDAD.insert(0, clave)
     return hit[0] if hit else None
@@ -614,8 +630,10 @@ def liga_espn_lista(clave, prioridad=True):
 
 def espn_sin_probar(claves):
     """De esas ligas, las de ESPN que todavía no se intentaron bajar. Una que ya falló no cuenta: ESPN no sirve algunas (3. Liga…)."""
+    ahora = time.time()
     with _ESPN_LOCK:
-        return [c for c in claves if c in football_espn.TODAS and c not in _ESPN_LISTO]
+        return [c for c in claves if c in football_espn.TODAS and c not in _ESPN_LISTO
+                and ahora - _ESPN_PEDIDA.get(c, ahora) < _ESPN_ESPERA_MAX]
 
 
 def _liga_defecto(clave):
