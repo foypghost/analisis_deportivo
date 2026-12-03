@@ -26,6 +26,7 @@ import estilos
 import nba
 import nba_cuotas
 import nba_extra
+import nba_guia as ng
 import nba_modelo_jug as mj
 import nba_profundo as npf
 import nba_sim_jugadores as sj
@@ -1019,6 +1020,22 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .ok{color:#047857;font-weight:700}.mal{color:#b91c1c;font-weight:700}
 .hp-tit{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#475569;margin:14px 0 4px}
 .hp-ok{color:#047857;font-weight:700}.hp-no{color:#b91c1c;font-weight:700}
+.pr-t .pr-hfs .pr-hf.cr{margin:3px -8px;padding:5px 8px;border-radius:8px;background:#e0e7ff}
+.pr-t .pr-hfs .pr-hf.cr i,.pr-t .pr-hfs .pr-hf.cr span{color:#3730a3;font-weight:800}
+.cu-r{font-weight:800;color:#3730a3;font-variant-numeric:tabular-nums}
+.pk-casa{display:block;margin-top:3px;font-size:.66rem;color:#4338ca}
+.gu-f{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:9px 0;border-top:1px solid #eef2f7;font-size:.76rem;line-height:1.45;color:#334155}
+.cx-h+.gu-f{border-top:0}
+.gu-f>b{font-size:.74rem;font-weight:800;color:#0f172a}
+.gu-v{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 5px;border-radius:99px;background:#dcfce7;font-size:.68rem;font-weight:800;color:#166534;white-space:nowrap}
+.gu-v.no{padding:3px 10px;background:#eef2f7;color:#475569;font-weight:700}
+.gu-t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.gu-t td,.gu-t th{padding:7px 4px;border:0;border-top:1px solid #eef2f7;text-align:center;font-size:.84rem;font-weight:700;color:#475569;background:none}
+.gu-t tr:first-child th{border-top:0;font-size:.7rem;font-weight:800;color:#0f172a}
+.gu-t td:first-child{text-align:left;font-size:.7rem;font-weight:600;color:#475569}
+.gu-t td.g{color:#15803d;font-weight:800}
+.gu-c{margin-top:10px;font-size:.72rem;line-height:1.55;color:#475569}
+@media (max-width:640px){.gu-f{grid-template-columns:minmax(0,1fr) auto}.gu-f>span:nth-child(2){grid-column:1 / -1;grid-row:2}}
 
 """
 
@@ -1057,14 +1074,14 @@ def _jugadores_ventana(serie, team_id, cajas=None):
         mg = abs(pf - pc) if pf is not None and pc is not None else None   # diferencia final de ese partido
         for x in jug:
             a = acum.setdefault(normalizar(x.get("Jugador", "")),
-                                {"nombre": x.get("Jugador", ""), "pts": 0.0, "min": 0.0, "pj": 0, "juegos": []})
+                                {"nombre": x.get("Jugador", ""), "id": str(x.get("id") or ""), "pts": 0.0, "min": 0.0, "pj": 0, "juegos": []})
             a["pts"] += x.get("PTS") or 0
             a["min"] += x.get("MIN") or 0
             a["pj"] += 1
             # PTS/REB/AST/3PM de ese partido; ev = número de partido (para saber cuándo faltó un compañero), mg = diferencia final
             a["juegos"].append({**{s: _valor(x, s) for s in _CLAVES}, "ev": idx, "mg": mg, "loc": g.get("sede") == "home",
                                   "evt": str(g.get("evento")), "MIN": x.get("MIN")})
-    return {k: {"nombre": a["nombre"], "ppg": a["pts"] / a["pj"], "mpg": a["min"] / a["pj"], "pres": a["pj"] / validas,
+    return {k: {"nombre": a["nombre"], "id": a["id"], "ppg": a["pts"] / a["pj"], "mpg": a["min"] / a["pj"], "pres": a["pj"] / validas,
                 "juegos": a["juegos"], "n": validas}
             for k, a in acum.items() if validas and a["pj"]}
 
@@ -1411,37 +1428,37 @@ def _media_stat(d, s, solo=None):
 # --- A quién asiste cada jugador (para juzgar si un pick de asistencias es fiable) ---------------------------------
 # Una asistencia solo existe si el receptor encesta: si el compañero al que más pasa no juega, las asistencias del
 # pasador caen. Los pares «pasador → receptor» salen de las jugadas de cada partido (ESPN) y se guardan en disco.
-_RUTA_ASIST = Path(__file__).parent / ".cache_picks" / "asistencias.json"
-_ASIST_DISCO = None            # {evento: {id_pasador: {id_receptor: n}}}, cargado una vez
 _ASIST_MIN = 15                # asistencias mínimas en la ventana para opinar sobre sus receptores
 _REC_SHARE_MIN = 0.10          # un receptor cuenta desde este % de las asistencias del pasador
 _REC_PERDIDA_RESERVA, _REC_PERDIDA_POCO = 0.12, 0.30
+_RUTA_JUGADAS = Path(__file__).parent / ".cache_picks" / "jugadas.json"
+_JUGADAS_DISCO = None          # {evento: nba_guia.resumir_jugadas}, cargado una vez
 
 
-def _asist_disco():
-    global _ASIST_DISCO
-    if _ASIST_DISCO is None:
+def _jugadas_disco():
+    global _JUGADAS_DISCO
+    if _JUGADAS_DISCO is None:
         try:
-            _ASIST_DISCO = json.loads(_RUTA_ASIST.read_text(encoding="utf-8"))
+            _JUGADAS_DISCO = json.loads(_RUTA_JUGADAS.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            _ASIST_DISCO = {}
-    return _ASIST_DISCO
+            _JUGADAS_DISCO = {}
+    return _JUGADAS_DISCO
 
 
-def _guardar_asist_disco():
+def _guardar_jugadas_disco():
     try:
-        _RUTA_ASIST.parent.mkdir(exist_ok=True)
-        tmp = _RUTA_ASIST.with_suffix(".tmp")
-        tmp.write_text(json.dumps(_asist_disco(), ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, _RUTA_ASIST)
+        _RUTA_JUGADAS.parent.mkdir(exist_ok=True)
+        tmp = _RUTA_JUGADAS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(_jugadas_disco()), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _RUTA_JUGADAS)
     except OSError:
         pass
 
 
-def _pares_evento(evento):
-    """{id pasador: {id receptor: asistencias}} de un partido terminado; None si ESPN no trae las jugadas."""
+def _jugadas_evento(evento):
+    """Resumen de las jugadas de un partido terminado (asistencias, tiros por zona y quiénes lo cerraron); None si ESPN no las trae."""
     ev = str(evento)
-    cache = _asist_disco()
+    cache = _jugadas_disco()
     if ev in cache:
         return cache[ev]
     try:
@@ -1450,28 +1467,24 @@ def _pares_evento(evento):
         return None
     if not plays:
         return None                      # no se guarda: puede ser un fallo momentáneo
-    pares = {}
-    for p in plays:
-        part = p.get("participants") or []
-        if not p.get("scoringPlay") or len(part) < 2 or "assist" not in str(p.get("text") or "").lower():
-            continue
-        rec = str(((part[0] or {}).get("athlete") or {}).get("id") or "")     # el primero encesta, el segundo asiste
-        pas = str(((part[1] or {}).get("athlete") or {}).get("id") or "")
-        if pas and rec and pas != rec:
-            pares.setdefault(pas, {})
-            pares[pas][rec] = pares[pas].get(rec, 0) + 1
-    cache[ev] = pares
-    return pares
+    cache[ev] = ng.resumir_jugadas(plays)
+    return cache[ev]
 
 
-def _receptores(serie, team_id, cajas):
+def _jugadas(serie):
+    """Resumen de las jugadas de cada partido de una serie (en paralelo); None donde no hay."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        out = list(pool.map(lambda g: _jugadas_evento(g.get("evento")), serie))
+    _guardar_jugadas_disco()
+    return out
+
+
+def _receptores(jugadas, team_id, cajas):
     """{pasador (nombre normalizado): {tot, rec: {receptor normalizado: n}, nombres}} sobre la ventana; {} sin datos."""
     tid = str(team_id)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        todos = list(pool.map(lambda g: _pares_evento(g.get("evento")), serie))
-    _guardar_asist_disco()
     out, con_datos = {}, 0
-    for pares, c in zip(todos, cajas):
+    for jg, c in zip(jugadas, cajas):
+        pares = (jg or {}).get("a")
         jug = [x for x in (c or {}).get("jugadores", []) if x.get("team_id") == tid and (x.get("MIN") or 0) > 0]
         if pares is None or len(jug) < 5:
             continue
@@ -1598,7 +1611,7 @@ def _picks_equipo(jug, bajas, vj, p_pal=0.0, rec=None):
             vals = [g[s] for g in reg]
             faltan = [jug[ks]["nombre"].split()[-1] for ks, x in sorted(quien[k][s].items(), key=lambda kv: -abs(kv[1]))
                       if abs(x) >= 0.2][:2]
-            cand.append({"nombre": d["nombre"], "k": k, "stat": s, "riesgo": prob_no.get(k, 0) > 0, "faltan": faltan,
+            cand.append({"nombre": d["nombre"], "k": k, "jid": d["id"], "stat": s, "riesgo": prob_no.get(k, 0) > 0, "faltan": faltan,
                          "asist": _analisis_asist(k, d, rec, prob_no, activos, jug) if s == "AST" else None,
                          "m": {"med": {s: v["med"][s]}, "x": {s: v["x"][s]}, "pf": v["pf"]},       # para nba_modelo_jug
                          "ana": {"n": len(vals), "vals": vals,      # todos sus partidos de la ventana, del más antiguo al más reciente
@@ -1646,16 +1659,35 @@ def _razones_pick(c, pts_casas):
     return sorted(res, key=lambda x: -abs(x[1]))
 
 
-def _cerrar_picks(cands, pts_casas=None):
+_COMISION_JUG = 1.065         # margen de la casa en las líneas de jugadores (medido en 3.100 cuotas de DraftKings)
+_CASA_COMPLETA = 8            # con tantos jugadores con línea, la casa ya publicó esa estadística: quien no está no se puede jugar
+
+
+def _cuota_jug(real, s, linea):
+    """Cuota de superar `linea`: la que pondría la casa según la línea que sí publica (None si no publica ninguna)."""
+    if not real:
+        return None
+    p = (1 / real["mas"]) / (1 / real["mas"] + 1 / real["menos"])          # sin el margen de la casa
+    return max(1.01, 1 / (_COMISION_JUG * mj.prob_sobre(mj.segun_linea(s, real["linea"], p), s, linea)))
+
+
+def _cerrar_picks(cands, pts_casas=None, props=None):
     """Los mejores picks de un equipo, ya con lo que se espera de cada jugador hoy, su línea, su probabilidad y las razones.
 
     `pts_casas` = puntos que las casas esperan de su equipo (total y hándicap); None sin línea. La línea es la más baja que
-    ofrece la casa (real si se conoce; si no, estimada), o la «segura» (_CONF_MIN) si la casa llega tan abajo."""
-    casa, out = _lineas_casa(), []
+    ofrece la casa (real si se conoce; si no, estimada), o la «segura» (_CONF_MIN) si la casa llega tan abajo.
+
+    `props` = líneas de jugadores de la casa (nba_cuotas.jugadores). Dan la cuota, no el %: medido en 190 partidos, mezclarlas con
+    lo que esperamos del jugador no hacía acertar más a los mejores picks."""
+    casa, out, props = _lineas_casa(), [], props or {}
+    publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
     for c in cands or []:
         s, lc = c["stat"], casa.get(normalizar(c["nombre"]))
         if lc is not None and s not in lc:
             continue                        # la casa no ofrece esa estadística para este jugador
+        real = (props.get(c.get("jid")) or {}).get(s)
+        if not lc and not real and publicadas[s] >= _CASA_COMPLETA:
+            continue
         mu = mj.esperado(c["m"], s, pts_casas)
         linea = lc[s] if lc else math.floor(_FRAC_LINEA_EST * mu + 0.5) - 0.5
         linea = max(linea, mj.linea_segura(mu, s, _CONF_MIN, _LINEA_MIN[s]))
@@ -1663,7 +1695,9 @@ def _cerrar_picks(cands, pts_casas=None):
         if conf < _MJ_MIN:
             continue
         c = dict(c, prom=mu, linea=linea, conf=conf, ana=dict(c["ana"], mu=mu, sd=mj.desviacion(mu, s)),
-                 **({"linea_real": True, "cuota_casa": lc.get("$" + s)} if lc else {"linea_est": True}))
+                 casa=real, cuota_est=_cuota_jug(real, s, linea) or _cuota_estimada(conf),
+                 **({"linea_real": True, "cuota_casa": lc.get("$" + s)} if lc else
+                    {"linea_real": True, "cuota_casa": real["mas"]} if real and real["linea"] == linea else {"linea_est": True}))
         c["razones"] = _razones_pick(c, pts_casas)
         c["etq"] = [f"{t}: {_signo(d)} {_NOM_STAT[s]}" for t, d in c["razones"][:3]]
         out.append(c)
@@ -1743,6 +1777,32 @@ def _prof_seguro(*args):
         return None
 
 
+def _puestos_liga() -> dict:
+    """{nombre del equipo: {puesto en su conferencia, g, p}}; {} si ESPN no responde."""
+    try:
+        t = nba_extra.posiciones()
+        n = {c: pd.to_numeric(t[c], errors="coerce") for c in ("playoffSeed", "wins", "losses")}
+        return {e: {"puesto": int(a), "g": int(b), "p": int(c), "conf": "Este" if "east" in str(k).lower() else "Oeste"}
+                for e, k, a, b, c in zip(t["Equipo"], t["Conferencia"], n["playoffSeed"], n["wins"], n["losses"])
+                if a == a and b == b and c == c}
+    except Exception:  # noqa: BLE001
+        log.warning("guía del partido: sin posiciones", exc_info=True)
+        return {}
+
+
+def _guia_seguro(local, visita, nombres, dia):
+    """Los números de la guía del partido (nba_guia); None si algo falla: es información y no puede tirar abajo el pronóstico."""
+    try:
+        puestos = _puestos_liga()
+        pos = [puestos.get(nombres.get(str(x[3]))) for x in (local, visita)]
+        pj = [p["g"] + p["p"] for p in pos if p]
+        return {"l": ng.equipo(*local), "v": ng.equipo(*visita), "pos": pos, "momento": ng.momento(dia, min(pj) if pj else None),
+                "objetivo": [ng.objetivo(p and p["puesto"], dia) for p in pos]}
+    except Exception:  # noqa: BLE001
+        log.exception("guía del partido")
+        return None
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def _pronostico(local_id, visita_id, dia_iso=None):
     """Puntos proyectados de cada equipo = ritmo esperado × (ataque propio + defensa rival) / 2, con ventaja de local,
@@ -1796,7 +1856,8 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     p_pal = _prob_paliza(margen)
     rit = _ritmo_esperado(sl, sv)
     ff_l, ff_v = max(0.94, 1 + aj_l / 100), max(0.94, 1 + aj_v / 100)
-    rec_l, rec_v = _receptores(sl, local_id, caj_l), _receptores(sv, visita_id, caj_v)
+    jgs_l, jgs_v = _jugadas(sl), _jugadas(sv)
+    rec_l, rec_v = _receptores(jgs_l, local_id, caj_l), _receptores(jgs_v, visita_id, caj_v)
     h2h_hist = _enfrentamientos(local_id, visita_id, dia, actual)
     h2h_jug = _h2h_jugadores(fe, h2h_hist, local_id, visita_id)
     mp_l, mp_v = mj.perfil(sl, caj_l, local_id), mj.perfil(sv, caj_v, visita_id)
@@ -1826,6 +1887,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "h2h": _cara_a_cara(comp_l, visita_id, dia),
             "h2h_hist": h2h_hist, "h2h_jug": h2h_jug,
             "ev_l": _mapa_eventos(fe, comp_l), "ev_v": _mapa_eventos(fe, comp_v),
+            "guia": _guia_seguro((sl, caj_l, jgs_l, local_id), (sv, caj_v, jgs_v, visita_id), nombres, dia),
             "prof": _prof_seguro(sl, sv, caj_l, caj_v, bajas_l, bajas_v, local_id, visita_id, _posiciones_liga())}
 
 
@@ -2083,7 +2145,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps(_lineas_casa(), sort_keys=True).encode()), "v3-jug")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v4-casa")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -2133,7 +2195,7 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     p["p_pal_l"], p["p_pal_v"] = _prob_paliza_lado(m)      # quién ganaría la paliza: local o visita
     p["esc"] = _escenario_total(t, m, pr.get("res_tot"), lt if lt > 0 else None, j.get("id"))
     casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
-    p["picks_l"], p["picks_v"] = _cerrar_picks(pr.get("cand_l"), casas[0]), _cerrar_picks(pr.get("cand_v"), casas[1])
+    p["picks_l"], p["picks_v"] = (_cerrar_picks(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
     p["sim_pal"] = None
     if p["p_pal"] >= _AVISO_PALIZA:
@@ -2542,8 +2604,24 @@ def _explica_linea(ab, v) -> str:
     return f"Se cumple si {ab} gana por {math.ceil(-v):.0f} o más"
 
 
-def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl="", ids=None, logos=None):
-    """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y aviso de cuota."""
+def _cuota_hand(j, lec, ab):
+    """(«DraftKings: WSH +10.5», cuota) del hándicap que ofrece la casa a ese equipo; None si no publica la cuota."""
+    cu = j.get("cuotas") or {}
+    c = (cu.get("sp") or {}).get("local" if ab == (j["local"]["abrev"] or j["local"]["nombre"][:3].upper()) else "visita")
+    return (f'{cu.get("prov")}: {ab} {lec["v"] if ab == lec["ab"] else -lec["v"]:+g}', c) if c else None
+
+
+def _cuota_total(j, mas):
+    """(«DraftKings: más de 230.5», cuota) del total que ofrece la casa; None si no publica la cuota."""
+    cu = j.get("cuotas") or {}
+    c = cu.get("over" if mas else "under")
+    return (f'{cu.get("prov")}: {"más" if mas else "menos"} de {float(j["linea_total"]):g}', c) if c else None
+
+
+def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl="", ids=None, logos=None, casa=None):
+    """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y cuotas.
+
+    `casa` = (texto, cuota) de la línea que publica la casa; la del pick es otra línea, más fácil, y su cuota se estima desde esa."""
     p = max(0.0, min(1.0, a["p"]))
     def _item(d):
         """Un partido donde falló: [escudo] vs/@ RIVAL · fecha  →  resultado."""
@@ -2567,7 +2645,10 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
         items = "".join(_item(d) for d in det)
         return (f'<details class="pr-hdx"><summary class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
                 f'<span class="pr-hdd">{items}</span></details>')
-    f = "".join(fila(*t) for t in list(filas) + [("Cuota estimada", f'{a["cuota"]:.2f}')])
+    linea = f'{a["ab"]} {a["v"]:+g}' if "ab" in a else f'{"más" if a["mas"] else "menos"} de {a["v"]:g}'
+    f = "".join(fila(*t) for t in list(filas) + [(f"Cuota estimada {linea}", f'{a["cuota"]:.2f}')])
+    if casa:
+        f = f'<span class="pr-hf cr"><i>{_e(casa[0])}</i><span>{casa[1]:.2f}</span></span>' + f
     ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(*t) for t in extra) + "</span>"
           if extra else "")
     chip = f'<span class="pr-hc {conf[1]}">Confianza {_e(conf[0].lower())}</span>' if conf else ""
@@ -2613,6 +2694,15 @@ def _grado_pick(c):
     return "Medio" if c["conf"] >= 0.65 else "Arriesgado"
 
 
+def _casa_jug(c, menos=False) -> str:
+    """«DraftKings: 21+ paga 1.87»: la línea que publica la casa para ese jugador; '' si no hay."""
+    k = c.get("casa")
+    if not k:
+        return ""
+    return (f'{nba_cuotas.CASA_JUG}: {math.ceil(k["linea"])}+ paga <span class="cu-r">{k["mas"]:.2f}</span>'
+            + (f' · menos de {k["linea"]:g} paga <span class="cu-r">{k["menos"]:.2f}</span>' if menos else ""))
+
+
 def _html_analisis(c) -> str:
     """Desplegable con el razonamiento del pick: por qué la línea es viable, qué puede fallar y qué cuota la hace rentable."""
     a = c.get("ana")
@@ -2630,6 +2720,9 @@ def _html_analisis(c) -> str:
     pro.append(f'Rol: {rol}, {a["mpg"]:.0f} min por partido{est}; probabilidad de jugar {a["p_juega"]:.0%}.')
     if c.get("razones"):
         pro.append("Qué cambia hoy: " + "; ".join(_e(f"{t} ({_signo(d)})") for t, d in c["razones"]) + ".")
+    if c.get("casa"):
+        p_casa = mj.prob_sobre(a["mu"], c["stat"], c["casa"]["linea"]) * a["p_juega"]
+        pro.append(f'{_casa_jug(c, True)}. A esa línea de la casa le damos <b>{p_casa:.0%}</b>.')
     if c.get("p_sim") is not None:
         pro.append(f'La simulación de este partido (quinteto, minutos y bajas) da <b>{c["p_sim"]:.0%}</b> de superar la línea.')
     con = []
@@ -2717,8 +2810,11 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
                 sub = (f'<span class="pk-as {a["nivel"]}">🅰 {_e(a["txt"])}'
                        + '</span>') if a else ""
                 real = bool(c.get("cuota_casa"))
-                cu = c["cuota_casa"] if real else _cuota_estimada(c["conf"])
-                nota = "Línea y cuota reales de la casa" if real else "Línea y cuota estimadas (sin línea real de la casa)"
+                cu = c["cuota_casa"] if real else c.get("cuota_est") or _cuota_estimada(c["conf"])
+                nota = ("Línea y cuota reales de la casa" if real else "Cuota calculada desde la línea que publica la casa" if c.get("casa")
+                        else "Línea y cuota estimadas (la casa aún no publica la línea de este jugador)")
+                if c.get("casa") and not real:
+                    sub += f'<span class="pk-casa">{_casa_jug(c, True)}</span>'
                 ficha = f'<span class="pk-cu{"" if real else " est"}" title="{nota}">cuota <b>{"" if real else "~"}{cu:.2f}</b></span>'
                 items.append(f'<div class="pk-it {clase}" title="{nota}"><span><b>{_e(c["nombre"])}</b>{aviso} · Más de {"~" if c.get("linea_est") else ""}{c["linea"]:.1f} '
                              f'{_NOM_STAT[c["stat"]]}{sube}{enlace}{sub}{_html_analisis(c)}</span>'
@@ -3519,10 +3615,15 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
 
     def fila(titulo, cas, nos, chip, tono):
         return (f'<div class="vs-r"><div class="vs-t"><span>{titulo}</span><span class="vs-c {tono}">{chip}</span></div>'
-                f'<div class="vs-g"><div><small>Casas</small>{cas}</div><div><small>Nosotros</small>{nos}</div></div></div>')
+                f'<div class="vs-g"><div><small>{_e((j.get("cuotas") or {}).get("prov") or "Casas")}</small>{cas}</div><div><small>Nosotros</small>{nos}</div></div></div>')
 
     filas, distinto, dif_m = [], None, None
-    ml = (j.get("cuotas") or {}).get("ml") or {}
+    cu = j.get("cuotas") or {}
+    ml, sp = cu.get("ml") or {}, cu.get("sp") or {}
+
+    def paga(*pares):
+        """«paga MIA 1.21 · WSH 4.50»: cuotas reales de la casa; '' si falta alguna."""
+        return f'<span class="vs-cap">paga {" · ".join(f"{_e(t)} <b>{c:.2f}</b>" for t, c in pares)}</span>' if all(c for _, c in pares) else ""
     if ml.get("local") and ml.get("visita"):
         il, iv = 1 / ml["local"], 1 / ml["visita"]
         p_cas_l = il / (il + iv)                       # probabilidad implícita sin el margen de la casa
@@ -3530,7 +3631,7 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
         w_cas, w_nos = (rl if p_cas_l >= .5 else rv), (rl if p_nos_l >= .5 else rv)
         distinto = w_cas != w_nos
         c = lambda w, p: f'{eq(w)}<span class="vs-v">{max(p, 1 - p):.0%}</span>'      # noqa: E731
-        filas.append(fila("Quién gana", c(w_cas, p_cas_l), c(w_nos, p_nos_l),
+        filas.append(fila("Quién gana", c(w_cas, p_cas_l) + paga((rl, ml["local"]), (rv, ml["visita"])), c(w_nos, p_nos_l),
                           "No coinciden" if distinto else "Coinciden", "med" if distinto else "ok"))
     m = _RE_HANDICAP.match(str(j.get("linea_txt") or "").strip())
     if m and m.group(1) in (rl, rv):
@@ -3543,12 +3644,12 @@ def _html_vs_casas(j, pr, rl, rv, ids=None, logos=None) -> str:
                 return '<span class="vs-v">parejo</span><span class="vs-cap">sin favorito</span>'
             cap = f'favorito: {"ganaría" if futuro else "debe ganar"} por {"" if futuro else "más de "}{abs(x):.1f}'
             return f'{eq(rl if x >= 0 else rv)}<span class="vs-v">\u2212{abs(x):.1f}</span><span class="vs-cap">{cap}</span>'
-        filas.append(fila("Ventaja (hándicap)", por(mm, False), por(pr["margen"], True), f"{dif_m:.1f} pts de diferencia",
+        filas.append(fila("Ventaja (hándicap)", por(mm, False) + paga((f"{rl} {-mm:+g}", sp.get("local")), (f"{rv} {mm:+g}", sp.get("visita"))), por(pr["margen"], True), f"{dif_m:.1f} pts de diferencia",
                           "med" if dif_m >= 3 else "ok"))
     lt = j.get("linea_total")
     if lt:
         d = pr["total"] - float(lt)
-        filas.append(fila("Total de puntos", f'<span class="vs-v">{float(lt):.1f}</span>',
+        filas.append(fila("Total de puntos", f'<span class="vs-v">{float(lt):.1f}</span>' + paga(("más", cu.get("over")), ("menos", cu.get("under"))),
                           f'<span class="vs-v">{pr["total"]:.1f}</span>', _sg(d) + " pts", "med" if abs(d) >= 3 else "ok"))
     if not filas:
         return ""
@@ -3584,6 +3685,96 @@ def _plegar_picks(html) -> str:
 
 def _plegar_sim(html) -> str:
     return _plegable("🎲 Simulación de jugadores y rotaciones", html, "sim") if html else ""
+
+
+def _html_guia(rl, rv, pr, ids=None, logos=None) -> str:
+    """Guía del partido: revisión rápida con quién tiene la ventaja en cada punto y, debajo, los números de donde sale."""
+    g = pr.get("guia")
+    if not g:
+        return ""
+    L, V, n = g["l"], g["v"], ng.redondo
+    filas = []
+
+    def ventaja(dif, minimo):
+        """Escudo del equipo con ventaja (dif > 0 = local) si la diferencia es clara."""
+        if dif is None or abs(dif) < minimo:
+            return '<span class="gu-v no">Parejo</span>'
+        ab = rl if dif > 0 else rv
+        return f'<span class="gu-v">{_img_escudo(ab, ids, logos)}{_e(ab)}</span>'
+
+    def fila(tema, texto, chip=""):
+        filas.append(f'<div class="gu-f"><b>{tema}</b><span>{texto}</span>{chip}</div>')
+
+    # bajas y cansancio
+    if pr.get("bajas_l") is not None and pr.get("bajas_v") is not None:
+        def bajas(ab, det):
+            t = ", ".join(f'{_e(nom)}{"" if "out" in str(est).lower() else " (duda)"}' for nom, est, _ in det)
+            return f"<b>{_e(ab)}</b> {'sin ' + t if t else 'sin bajas de peso'}"
+        fila("🏥 Bajas", f'{bajas(rl, pr["bajas_l"])} · {bajas(rv, pr["bajas_v"])}', ventaja((pr.get("perd_v") or 0) - (pr.get("perd_l") or 0), 1.5))
+    fl, fv = pr.get("fat_l"), pr.get("fat_v")
+    if fl and fv:
+        def carga(ab, f):
+            t = ("jugó ayer" if f["b2b"] else f'{f["desc"]} {"día" if f["desc"] == 1 else "días"} de descanso' if f["desc"] is not None else "viene de un parón")
+            return f'<b>{_e(ab)}</b> {t}, {f["g7"]} {"partido" if f["g7"] == 1 else "partidos"} en 7 días' + (f', {f["gira"]} seguidos fuera' if f["gira"] >= 3 else "")
+        fila("😴 Cansancio", f"{carga(rl, fl)} · {carga(rv, fv)}", ventaja(fl["aj"] - fv["aj"], 0.6))
+
+    # fuerza, ritmo y cuatro factores
+    if None not in (L["net"], V["net"]):
+        signo = lambda x: ("+" if x > 0 else "") + n(x)                                              # noqa: E731
+        fila("💪 Fuerza real", f'Diferencia de puntos por cada 100 posesiones: <b>{_e(rl)}</b> {signo(L["net"])} · <b>{_e(rv)}</b> {signo(V["net"])}',
+             ventaja(L["net"] - V["net"], 2))
+    rit = pr.get("ritmo")
+    if rit and None not in (L["ritmo"], V["ritmo"]):
+        dif = L["ritmo"] - V["ritmo"]
+        fila("⏱️ Ritmo", (f'<b>{_e(rl if dif > 0 else rv)}</b> juega más rápido ({n(max(L["ritmo"], V["ritmo"]))} posesiones contra {n(min(L["ritmo"], V["ritmo"]))}): '
+                          "gana quien imponga su tempo" if abs(dif) >= 2 else f'Los dos juegan a un ritmo parecido, cerca de {n(rit["pos"], 0)} posesiones'),
+             f'<span class="gu-v no">{_e(rit["cat"].capitalize())}</span>')
+    factores = ng.cruce(L, V, "f", "fr", ng.FACTORES)
+    if factores:
+        lado = [((a - b) if mas else (b - a)) for _, a, b, mas in factores]
+        clara = [x for x, (_, a, b, _) in zip(lado, factores) if abs(a - b) / max((a + b) / 2, 1e-9) >= 0.03]
+        gl = sum(x > 0 for x in clara)
+        fila("🧮 Cuatro factores", f'<b>{_e(rl)}</b> tiene ventaja en {gl} y <b>{_e(rv)}</b> en {len(clara) - gl} (tiro, pérdidas, rebote ofensivo y libres)',
+             ventaja(2 * gl - len(clara), 1))
+    for d in ng.duelos_clave(L, V):
+        ata, defi = (rl, rv) if d["lado"] == "l" else (rv, rl)
+        fila("🎯 Duelo clave", f'{_e(d["zona"])}: <b>{_e(ata)}</b> anota {n(d["hace"])} puntos por partido desde ahí y <b>{_e(defi)}</b> '
+             + (f'solo permite {n(d["concede"])}' if d["choque"] else f'permite {n(d["concede"])}'),
+             '<span class="gu-v no">Choque</span>' if d["choque"] else ventaja(1 if d["lado"] == "l" else -1, 0))
+    if None not in (L["banca"], V["banca"]):
+        fila("🔁 Banca", f'Los suplentes de <b>{_e(rl)}</b> anotan {n(L["banca"], 0)} y los de <b>{_e(rv)}</b> {n(V["banca"], 0)}', ventaja(L["banca"] - V["banca"], 4))
+    etapa, que = g["momento"]
+    pos = [f'<b>{_e(ab)}</b> {p["g"]}-{p["p"]}, {p["puesto"]}.º del {p["conf"]}' + (f" ({o})" if o else "") for ab, p, o in zip((rl, rv), g["pos"], g["objetivo"]) if p]
+    fila("📅 Momento", f"{etapa}: {que}" + (". " + " · ".join(pos) if pos else ""))
+
+    bloques = [f'<div class="cx-b ancho"><div class="cx-h">✅ Revisión antes del salto inicial</div>{"".join(filas)}</div>']
+    if None not in (L["net"], V["net"], L["ritmo"], V["ritmo"]):
+        def tr(nombre, k, mas):
+            a, b = L[k], V[k]
+            if a is None or b is None:
+                return ""
+            c = ["", ""] if mas is None or abs(a - b) < 0.5 else [" class=g", ""] if (a > b) == mas else ["", " class=g"]
+            return f"<tr><td>{nombre}</td><td{c[0]}>{n(a)}</td><td{c[1]}>{n(b)}</td></tr>"
+        cierres = []
+        for ab, e, bajas_eq in ((rl, L, pr.get("raw_bajas_l")), (rv, V, pr.get("raw_bajas_v"))):
+            c = e["cierre"]
+            if c:
+                fuera = {normalizar(str(b.get("Jugador", ""))) for b in bajas_eq or [] if "out" in str(b.get("Estado")).lower()}
+                js = ", ".join(_e(nom) if normalizar(nom) not in fuera else f'<span class="mal">{_e(nom)} (baja)</span>' for nom, _ in c["jug"][:5])
+                cierres.append(f'<div class="gu-c"><b>{_e(ab)}</b> ganó {c["g"]} de {c["n"]} finales parejos. Los juegan: {js}</div>')
+        bloques.append('<div class="cx-b"><div class="cx-h">💪 Fuerza, banca y cierre</div><table class="gu-t">'
+                       f"<tr><th></th><th>{_e(rl)}</th><th>{_e(rv)}</th></tr>"
+                       + tr("Ataque (ORtg)", "ortg", True) + tr("Defensa (DRtg, menos es mejor)", "drtg", False)
+                       + tr("Diferencia (Net rating)", "net", True) + tr("Posesiones por partido", "ritmo", None)
+                       + tr("Puntos de la banca", "banca", True) + "</table>" + "".join(cierres)
+                       + '<div class="h2-nota">ORtg y DRtg: puntos por cada 100 posesiones · últimos 20 partidos, lo reciente pesa más'
+                       + (" · final parejo: 5 puntos o menos en los últimos 5 minutos" if cierres else "") + "</div></div>")
+    if factores:
+        bloques.append(_html_duelo(rl, rv, factores, ids, logos, "🧮 Los cuatro factores", "", "Lo que hace cada uno más lo que concede el rival · "))
+    zonas = ng.cruce(L, V, "z", "zr", [(k, nom, True) for k, nom, _ in ng.ZONAS])
+    if len(zonas) == len(ng.ZONAS):
+        bloques.append(_html_duelo(rl, rv, zonas, ids, logos, "📍 Puntos por zona", "", "Lo que anota cada uno más lo que concede el rival · "))
+    return _plegable("📋 Guía del partido", f'<div class="cx-grid">{"".join(bloques)}</div>')
 
 
 def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None, extra="") -> str:
@@ -3667,7 +3858,8 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None, extra="") -> str:
     if vs:
         bloques.append(vs)
 
-    partes = []
+    guia = _html_guia(rl, rv, pr, ids, logos)
+    partes = [guia] if guia else []
     if bloques:
         partes.append(_plegable("🧭 Contexto del partido", f'<div class="cx-grid">{"".join(bloques)}</div>'))
     partes += [_plegar_bloque(b) for b in _bloques_profundos(rl, rv, pr, ids, logos)]     # foco, bajas y regresos, emparejamientos
@@ -3955,6 +4147,9 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         nota = "Línea estimada (sin línea real cargada). " if c.get("linea_est") else "Línea real de la casa. " if c.get("linea_real") else ""
         completo = nota + f'Hoy se esperan {c["prom"]:.1f} {nom}. ' + " · ".join(f"{t} ({_signo(d)})" for t, d in rz)
         lineas = []
+        cu = c.get("cuota_casa") or c.get("cuota_est")
+        if cu:
+            lineas.append(f'Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>' + (f" · {_casa_jug(c)}" if c.get("casa") and not c.get("cuota_casa") else ""))
         # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
         if rc:
@@ -3969,9 +4164,9 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         if len(hj) >= 2:
             lineas.append(f'{sum(v > c["linea"] for v in hj)} de {len(hj)} ante este rival')
         else:
-            lineas += [t[0].upper() + t[1:] for t, _ in rz[:1]]
+            lineas += [_e(t[0].upper() + t[1:]) for t, _ in rz[:1]]
         css = 'display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px'
-        return "".join(f'<span class="mj-x" style="{css}">{_e(t)}</span>' for t in lineas), completo
+        return "".join(f'<span class="mj-x" style="{css}">{t}</span>' for t in lineas), completo
 
     filas = ""
     for c, esc, foto in buenos:
@@ -4032,13 +4227,15 @@ def _html_pron(j, pr, logos=None) -> str:
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
         tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
-                      _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]), ids=ids_p, logos=logos)))
+                      _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]), ids=ids_p, logos=logos,
+                                casa=_cuota_hand(j, lec, alt["ab"]))))
     else:
         tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
     altf = _alt_handicap_fav(pr, j) if lec else None
     if altf:
         tiles.append(("med", "Pick favorito", f'{esc(altf["ab"])} {altf["v"]:+g}',
-                      _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]), ids=ids_p, logos=logos)))
+                      _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]), ids=ids_p, logos=logos,
+                                casa=_cuota_hand(j, lec, altf["ab"]))))
     elif lec:
         desc = _fav_descartado(pr, j)
         if desc:
@@ -4058,7 +4255,7 @@ def _html_pron(j, pr, logos=None) -> str:
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Mezcla con línea", f'{alt["tot_mezcla"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')]
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
-                                         f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos)))
+                                         f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
     tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
@@ -4138,14 +4335,14 @@ def _linea_prox(j, pr=None) -> str:
     if alt:
         tono = (alt.get("etq") or (None, _tono_p(alt["p"])))[1]
         cards.append(k(tono, "Pick hándicap", f'<b>{_e(alt["ab"])} {alt["v"]:+g}</b>',
-                       f'<strong>{alt["p"]:.0%}</strong> · cuota {alt["cuota"]:.2f}', f"Casas {casas}" if casas else ""))
+                       f'<strong>{alt["p"]:.0%}</strong> · cuota ~{alt["cuota"]:.2f}', f"Casas {casas}" if casas else ""))
     elif casas:
         cards.append(k("", "Hándicap casas", f"<b>{casas}</b>"))
     altf = _alt_handicap_fav(pr, j) if lec else None
     if altf:
         tonof = (altf.get("etq") or (None, _tono_p(altf["p"])))[1]
         cards.append(k(tonof, "Pick favorito", f'<b>{_e(altf["ab"])} {altf["v"]:+g}</b>',
-                       f'<strong>{altf["p"]:.0%}</strong> · cuota {altf["cuota"]:.2f}', "Revisado a fondo ✔"))
+                       f'<strong>{altf["p"]:.0%}</strong> · cuota ~{altf["cuota"]:.2f}', "Revisado a fondo ✔"))
     if j.get("linea_total"):
         t = float(j["linea_total"])
         at = _alt_total(pr, t) if pr else None
@@ -4153,7 +4350,7 @@ def _linea_prox(j, pr=None) -> str:
             cls = "px-mas" if at["mas"] else "px-menos"
             cards.append(k(_tono_p(at["p"]), "Pick total",
                            f'<b class="{cls}">{"▲ Más" if at["mas"] else "▼ Menos"} {at["v"]:.1f}</b>',
-                           f'<strong>{at["p"]:.0%}</strong> · cuota {at["cuota"]:.2f}',
+                           f'<strong>{at["p"]:.0%}</strong> · cuota ~{at["cuota"]:.2f}',
                            f'Línea {t:.1f} · proy. {pr["total"]:.0f}'))
         else:
             cards.append(k("", "Total de puntos", f"<b>{t:.1f}</b>", "ambos equipos"))
@@ -4271,6 +4468,7 @@ def _registro_partido(j, pr, dia) -> dict:
                     mejores.append({"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"],
                                     "linea": c["linea"], "conf": round(c["conf"], 3),
                                     "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
+                                    "cuota": round(c.get("cuota_casa") or c.get("cuota_est") or 0, 2) or None,
                                     "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
                                     "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
         mejores.sort(key=lambda m: -m["conf"])
@@ -5286,7 +5484,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
             caja, chip = "", ""
             cu = None
             if apuesta:
-                mc = re.search(r"Cuota estimada(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3))
+                mc = re.search(r"Cuota estimada[^<]*(?:</i><span>|\s)\s*(\d+\.\d+)", m.group(3))
                 cu = float(mc.group(1)) if mc else None
             elif desde_prob:      # no se ofrece con precio: se estima desde su probabilidad, como los picks de jugadores
                 mp = re.search(r"<em>\s*(\d+)% de probabilidad", m.group(3))
@@ -5325,7 +5523,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
                 pill, cls = '<span class="lg-hz lg-dnp"><span class="lg-hzt">No jugó</span></span>', ""
             else:
                 ok = m["res"] == "ok"
-                cu = _cuota_estimada(m.get("conf") or 0.5)      # no hay cuota real de jugadores: precio típico de casa para esa probabilidad
+                cu = m.get("cuota") or _cuota_estimada(m.get("conf") or 0.5)      # los guardados antes no traen cuota: precio típico para esa probabilidad
                 apuestas.append((ok, cu, "Jugadores"))
                 pill = (f'<span class="lg-hz {"lg-ok" if ok else "lg-no"}"><span class="lg-hzt">{"✓" if ok else "✕"} '
                         f'Hizo {m["real"]:g} {_e(_ETQ_STAT.get(m["stat"], m["stat"]))}</span>'
@@ -5516,6 +5714,9 @@ def _proximos_cuerpo():
     cuotas = nba_cuotas.del_dia(f"{dia:%Y%m%d}")      # cuotas del mercado (ESPN); {} si no hay
     for j in juegos:
         j["cuotas"] = cuotas.get(str(j["id"]))
+    with ThreadPoolExecutor(max_workers=4) as pool:      # líneas de jugadores de la casa; {} si aún no salen
+        for j, props in zip(juegos, pool.map(lambda j: nba_cuotas.jugadores(str(j["id"])), juegos)):
+            j["props"] = props
 
     pron = {}
     if mostrar:

@@ -1,4 +1,4 @@
-"""Cuotas del mercado (moneyline, hándicap y total) de los partidos NBA del día, leídas del marcador de ESPN.
+"""Cuotas del mercado (moneyline, hándicap, total y líneas de jugadores) de los partidos NBA del día, leídas de ESPN.
 
 ESPN publica las cuotas en formato americano (-110, +150); aquí se pasan a decimal (1.91, 2.50), que es el formato que
 ya usa el resto de la app. Si no hay cuotas (o ESPN no responde) devuelve {} y la vista sigue como antes.
@@ -88,3 +88,44 @@ def del_dia(fecha_yyyymmdd: str) -> dict:
         if c:
             out[str(ev.get("id"))] = c
     return out
+
+
+# --- Líneas de jugadores ---------------------------------------------------------------------------------------------
+_URL_JUG = ("https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/{id}/competitions/{id}"
+            "/odds/100/propBets?limit=1000")          # 100 = DraftKings, la casa que publica ESPN
+CASA_JUG = "DraftKings"
+_MERCADOS_JUG = {"Total Points": "PTS", "Total Rebounds": "REB", "Total Assists": "AST", "Total 3-Point Field Goals": "3PM"}
+
+
+def _lineas_jugadores(items) -> dict:
+    """{id del jugador: {estadística: {linea, mas, menos}}} con cuotas decimales.
+
+    Cada línea viene dos veces: primero el «más de» y después el «menos de» (comprobado en 3.300 líneas de 106 partidos). Las demás
+    («Milestones») no se usan: ESPN mezcla en ellas las del primer cuarto."""
+    crudas = {}
+    for x in items or []:
+        s = _MERCADOS_JUG.get(_get(x, "type", "name"))
+        jid = str(_get(x, "athlete", "$ref") or "").split("/athletes/")[-1].split("?")[0]
+        try:
+            fila = float(_get(x, "current", "target", "value")), float(_get(x, "odds", "decimal", "value"))
+        except (TypeError, ValueError):
+            continue
+        if s and jid.isdigit() and fila[1] > 1:
+            crudas.setdefault((jid, s), []).append(fila)
+    out = {}
+    for (jid, s), v in crudas.items():
+        if len(v) == 2 and v[0][0] == v[1][0]:
+            out.setdefault(jid, {})[s] = {"linea": v[0][0], "mas": v[0][1], "menos": v[1][1]}
+    return out
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def jugadores(evento: str) -> dict:
+    """Líneas de jugadores de un partido (ver _lineas_jugadores); {} si la casa aún no las publicó (salen el mismo día)."""
+    try:
+        req = urllib.request.Request(_URL_JUG.format(id=evento), headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:      # noqa: S310 (URL fija de ESPN)
+            return _lineas_jugadores(json.load(r).get("items"))
+    except Exception as e:  # noqa: BLE001 — 404 = todavía no hay líneas
+        log.info("Sin líneas de jugadores para %s: %s", evento, e)
+        return {}

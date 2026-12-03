@@ -144,6 +144,15 @@ def prob_sobre(mu, s, linea):
     return max(0.0, 1 - ac)
 
 
+def segun_linea(s, linea, p_mas):
+    """Lo que espera la casa de un jugador: la cifra con la que superar `linea` tiene probabilidad `p_mas`."""
+    a, b = 0.05, 70.0
+    for _ in range(30):
+        m = (a + b) / 2
+        a, b = (m, b) if prob_sobre(m, s, linea) < p_mas else (a, m)
+    return (a + b) / 2
+
+
 def desviacion(mu, s):
     """Cuánto se suele alejar de lo esperado en un partido."""
     return math.sqrt(mu + mu * mu / _DISP[s])
