@@ -20,17 +20,17 @@ import nba_hoy as nh
 from common import ZONA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
-# Umbrales elegidos con una prueba hacia atrás en 8 ligas (ver football_modelo.py): con cuota estimada desde 1.30 y al menos
-# 70 % de probabilidad, los picks de partidos no vistos acertaron ~74 % (córners), ~76 % (tarjetas) y ~74 % (total de goles),
-# frente a 63-65 % con los umbrales anteriores (1.40 y 52 %). A cambio, hay menos picks y pagan algo menos.
-_CUOTA_MIN, _CUOTA_MAX = 1.30, 2.20   # rango de cuota estimada de los picks del partido
+# Umbrales elegidos con 7.465 partidos pasados de 16 ligas (25/26 y 26/27): con cuota estimada desde 1.20 y al menos 75 % de
+# probabilidad, los picks acertaron 79 % (tarjetas), 77 % (córners), 78 % (total) y 78 % (hándicap). Antes, con 1.30, 70 % y el historial
+# mezclado en el %, acertaban 76, 73, 71 y 71 %. Con una cuota mínima más alta no se puede: una línea que paga 1.30 se cumple, como mucho, el 73 %.
+_CUOTA_MIN, _CUOTA_MAX = 1.20, 2.20   # rango de cuota estimada de los picks del partido
 _COMISION = 1.05                      # margen habitual de la casa
-_P_MIN_PICK = 0.70                    # con menos probabilidad no se ofrece pick
-_HIST_N, _HIST_MIN, _HIST_PRIOR = 20, 8, 20
-_HIST_DECAY, _HIST_SEDE, _HIST_TOPE = 0.94, 1.4, 0.10
+_COMISION_J = 1.11                    # en las líneas de jugadores se queda con más (medido con las cuotas de DraftKings)
+_P_MIN_PICK = 0.75                    # con menos probabilidad no se ofrece pick
+_HIST_N = 20
+_HIST_DECAY, _HIST_SEDE = 0.94, 1.4
 _PESO_MERCADO = 0.85                  # mezcla modelo / casas (solo si ESPN publica las cuotas): las casas son lo más preciso
 _MAX_DESVIO_TOTAL = 0.9               # goles: si el modelo se aleja más que esto de las casas, no hay pick de total
-_FAV_P_MIN, _FAV_DISC_MAX = _P_MIN_PICK, 0.08
 _FAV_SORPRESA = 0.22                  # el favorito se descarta si el rival gana con esta probabilidad o más
 _FAV_FORMA_MIN = -0.8                 # goles de diferencia por partido (últimos 5 contra su promedio)
 _MJ_MAX, _MJ_MIN = 4, 0.60
@@ -177,53 +177,43 @@ def _tasa(filas, cumple, casa_hoy):
     return sk / sw, n, sum(cumple(r) for r in filas), n
 
 
-def _mezclar(p_mod, partes):
-    """Mezcla la probabilidad del modelo con las tasas del historial; el historial no la mueve más de ±10 %."""
-    vals = [(w * tasa + _HIST_PRIOR * p_mod) / (w + _HIST_PRIOR) for tasa, w in partes]
-    p = sum(vals) / len(vals) if vals else p_mod
-    disc = bool(vals) and abs(p - p_mod) > _HIST_TOPE
-    return max(0.05, min(0.95, max(p_mod - _HIST_TOPE, min(p_mod + _HIST_TOPE, p)))), disc
-
-
 def _llega(p, minimo=_P_MIN_PICK):
     """¿Llega al mínimo tal como se ve en la tarjeta (en % redondeado)? Así nunca se lee «70 %» en un pick rechazado por no llegar al 70 %."""
     return round(p * 100) >= round(minimo * 100)
 
 
-def _etiqueta(p, disc=False):
-    if p >= 0.75 and not disc:
-        return ("Alta", "alta")
-    return ("Media", "media") if _llega(p) else ("Baja", "baja")
+def _etiqueta(p):
+    return ("Alta", "alta") if _llega(p) else ("Baja", "baja")
 
 
 def _dif(r):
     return r["GF"] - r["GC"]
 
 
-def _parte_h2h(partes, h2h, cumple):
-    """Suma el cara a cara a la mezcla (pesa según cuántos cruces haya; con menos de 3 no se usa)."""
-    if len(h2h) >= _H2H_MIN:
-        partes.append((sum(map(cumple, h2h)) / len(h2h), len(h2h)))
+def _fila_hist(titulo, hist, cumple):
+    """«k de n» de esa línea en el historial, con los partidos donde falló ([] si no hay partidos)."""
+    if not hist:
+        return []
+    fallos = [r for r in hist if not cumple(r)]
+    return [(titulo, f"{len(hist) - len(fallos)} de {len(hist)}", _detalle(fallos, lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}'))]
 
 
 def _cand_handicap(pr, ab, rival, local):
-    """La línea más fácil de este lado cuya cuota estimada entra en el rango, mezclada con el historial. None si no hay."""
+    """La línea más fácil de este lado cuya cuota estimada entra en el rango. None si no hay.
+
+    El % sale del modelo y las cuotas; el historial solo se muestra (mezclarlo bajaba el acierto: 71 % frente a 74 %)."""
     for h in (2.5, 1.5, 0.5, -0.5, -1.5, -2.5):
         cuota = _cuota_est(pr, lambda m: _p_cubre(m, h, local))
         if cuota < _CUOTA_MIN:
             continue
         if cuota > _CUOTA_MAX:
             return None
-        p_mod = _p_cubre(pr["m"], h, local)
+        p = _p_cubre(pr["m"], h, local)
         mias, suyas = (pr["h_l"], pr["h_v"]) if local else (pr["h_v"], pr["h_l"])
-        partes, filas = [], []
-        for hist, cumple, casa, titulo in ((mias, lambda r: _dif(r) + h > 0, local, f"{ab} cubrió {h:+g}"),
-                                           (suyas, lambda r: -_dif(r) + h > 0, not local, f"{rival} dejó cubrir")):
-            tasa, w, k, n = _tasa(hist, cumple, casa)
-            if n >= _HIST_MIN:
-                partes.append((tasa, w))
-                filas.append((titulo, f"{k} de {n}", _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
-        _parte_h2h(partes, pr["h2h"], lambda r, h=h: (1 if local else -1) * _dif(r) + h > 0)
+        filas = []
+        for hist, cumple, titulo in ((mias, lambda r: _dif(r) + h > 0, f"{ab} cubrió {h:+g}"),
+                                     (suyas, lambda r: -_dif(r) + h > 0, f"{rival} dejó cubrir")):
+            filas += _fila_hist(titulo, hist, cumple)
         if pr["h2h"]:
             signo = 1 if local else -1
             ok = [signo * _dif(r) + h > 0 for r in pr["h2h"]]
@@ -234,24 +224,13 @@ def _cand_handicap(pr, ab, rival, local):
             if fallos:
                 peor = min(signo * _dif(r) for r in fallos)
                 filas.append(("Peor derrota", f"por {abs(peor):.0f} gol{'es' if peor < -1 else ''}" if peor < 0 else "ninguna"))
-        p, disc = _mezclar(p_mod, partes)
-        return {"ab": ab, "v": h, "p": p, "p_modelo": p_mod, "cuota": cuota, "filas": filas, "etq": _etiqueta(p, disc), "local": local,
+        return {"ab": ab, "v": h, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p), "local": local,
                 "p_puro": _p_cubre(pr["m_modelo"], h, local)}
     return None
 
 
-def prob_total(pr, x, mas):
-    """«Más/menos de x goles», modelo + historial como en el pick: (probabilidad, récord local, récord visita)."""
-    p_mod = _p_mas(pr["m"], x) if mas else 1 - _p_mas(pr["m"], x)
-    cumple = (lambda r: r["GF"] + r["GC"] > x) if mas else (lambda r: r["GF"] + r["GC"] < x)
-    partes, recs = [], []
-    for hist, casa in ((pr["h_l"], True), (pr["h_v"], False)):
-        tasa, w, k, n = _tasa(hist, cumple, casa)
-        if n >= _HIST_MIN:
-            partes.append((tasa, w))
-        recs.append((k, n) if n else None)
-    _parte_h2h(partes, pr["h2h"], cumple)
-    return _mezclar(p_mod, partes)[0], recs[0], recs[1]
+def _cumple_total(x, mas):
+    return (lambda r: r["GF"] + r["GC"] > x) if mas else (lambda r: r["GF"] + r["GC"] < x)
 
 
 def _forma_dif(filas):
@@ -262,17 +241,14 @@ def _forma_dif(filas):
 
 
 def _revision_favorito(pr, c):
-    """Las 6 pruebas del favorito: [(requisito, ¿pasa?, dato medido, lo que se pide, texto si falla)]."""
+    """Las pruebas del favorito: [(requisito, ¿pasa?, dato medido, lo que se pide, texto si falla)]."""
     loc = c["local"]
     det = pr.get("det_l" if loc else "det_v")
     dudas = [d for d in det or [] if d["p"] < 0.85 and d["aporte"] >= 0.15]
     f = _forma_dif(pr["h_l"] if loc else pr["h_v"])
-    dif = abs(c["p"] - c["p_modelo"])
     sorpresa = pr["p_v"] if loc else pr["p_l"]
-    return [("Probabilidad", _llega(c["p"], _FAV_P_MIN), f'{c["p"]:.0%}', f"mín. {_FAV_P_MIN:.0%}", f"no llega al {_FAV_P_MIN:.0%}"),
+    return [("Probabilidad", _llega(c["p"]), f'{c["p"]:.0%}', f"mín. {_P_MIN_PICK:.0%}", f"no llega al {_P_MIN_PICK:.0%}"),
             ("Modelo sin mercado", c["p_puro"] >= 0.55, f'{c["p_puro"]:.0%}', "mín. 55%", "el modelo puro (sin mercado) no lo respalda"),
-            ("Modelo vs historial", dif <= _FAV_DISC_MAX, f"{dif * 100:.0f} pts", f"máx. {_FAV_DISC_MAX * 100:.0f} pts",
-             "modelo e historial no coinciden"),
             ("Dudas por lesión", not dudas, "sin dato" if det is None else str(len(dudas)), "ninguna de peso", "tiene dudas de peso por lesión"),
             ("Racha (últ. 5)", f is None or f >= _FAV_FORMA_MIN, "sin dato" if f is None else f"{f:+.1f} gol",
              f"mín. {_FAV_FORMA_MIN:+.1f}", "viene a la baja en los últimos 5"),
@@ -309,27 +285,20 @@ def pick_total(pr, linea_casas):
                 continue
             if cuota > _CUOTA_MAX:
                 break
-            cumple = (lambda r, x=x: r["GF"] + r["GC"] > x) if mas else (lambda r, x=x: r["GF"] + r["GC"] < x)
-            partes, filas = [], []
-            for ab, hist, casa in ((pr["rl"], pr["h_l"], True), (pr["rv"], pr["h_v"], False)):
-                tasa, w, k, n = _tasa(hist, cumple, casa)
-                if n >= _HIST_MIN:
-                    partes.append((tasa, w))
-                    filas.append((f"En partidos de {ab}", f"{k} de {n}",
-                                  _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
+            cumple = _cumple_total(x, mas)
+            filas = _fila_hist(f'En partidos de {pr["rl"]}', pr["h_l"], cumple) + _fila_hist(f'En partidos de {pr["rv"]}', pr["h_v"], cumple)
             if pr["h2h"]:
                 filas.append(("Cara a cara", f'{sum(cumple(r) for r in pr["h2h"])} de {len(pr["h2h"])}'))
-            _parte_h2h(partes, pr["h2h"], cumple)
-            p, disc = _mezclar(pf(pr["m"]), partes)
-            cands.append({"mas": mas, "v": x, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p, disc)})
+            p = pf(pr["m"])
+            cands.append({"mas": mas, "v": x, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p)})
             break                         # en cada lado basta la línea más fácil dentro del rango
     validos = [c for c in cands if _llega(c["p"])]
     if validos:
         return "pick", max(validos, key=lambda c: c["p"])
     if cands:
-        c = cands[0]
-        return "parejo", (f'{"Más" if c["mas"] else "Menos"} de {c["v"]:g} goles se queda en {c["p"]:.0%} al sumar el '
-                          f'historial (se pide al menos {_P_MIN_PICK:.0%}).')
+        c = max(cands, key=lambda c: c["p"])
+        return "parejo", (f'{"Más" if c["mas"] else "Menos"} de {c["v"]:g} goles se queda en {c["p"]:.0%} '
+                          f'(se pide al menos {_P_MIN_PICK:.0%}).')
     return None, None
 
 
@@ -360,19 +329,12 @@ def _n_goles(n):
 def pick_ambos(pr):
     si = pr["btts"] >= 0.5
     cumple = (lambda r: r["GF"] > 0 and r["GC"] > 0) if si else (lambda r: not (r["GF"] > 0 and r["GC"] > 0))
-    partes, filas = [], []
-    for ab, hist, casa in ((pr["rl"], pr["h_l"], True), (pr["rv"], pr["h_v"], False)):
-        tasa, w, k, n = _tasa(hist, cumple, casa)
-        if n >= _HIST_MIN:
-            partes.append((tasa, w))
-            filas.append((f"En partidos de {ab}", f"{k} de {n}",
-                          _detalle([r for r in hist if not cumple(r)], lambda r: f'{r["GF"]:.0f}-{r["GC"]:.0f}')))
+    filas = _fila_hist(f'En partidos de {pr["rl"]}', pr["h_l"], cumple) + _fila_hist(f'En partidos de {pr["rv"]}', pr["h_v"], cumple)
     if pr["h2h"]:
         filas.append(("Cara a cara", f'{sum(cumple(r) for r in pr["h2h"])} de {len(pr["h2h"])}'))
-    _parte_h2h(partes, pr["h2h"], cumple)
-    p, disc = _mezclar(pr["btts"] if si else 1 - pr["btts"], partes)
+    p = pr["btts"] if si else 1 - pr["btts"]
     return {"si": si, "p": p, "cuota": _cuota_est(pr, lambda m: _suma(m, lambda i, j: (i > 0 and j > 0) == si)),
-            "filas": filas, "etq": _etiqueta(p, disc)}
+            "filas": filas, "etq": _etiqueta(p)}
 
 
 # ---------------------------------------------------------------------------
@@ -670,6 +632,18 @@ def _tiempos(h_l, h_v):
 # ---------------------------------------------------------------------------
 # Preparación de un partido (todo lo que necesita la tarjeta; sin dibujar nada)
 # ---------------------------------------------------------------------------
+def _avance(t, equipo, fecha):
+    """Parte de la temporada que lleva jugada un equipo. Si hace dos meses que no juega, la temporada nueva aún no empieza."""
+    d = t[t.Equipo == equipo]
+    if d.empty:
+        return None
+    ultimo = d.loc[d.Date.idxmax()]
+    if (pd.to_datetime(fecha, utc=True).tz_localize(None) - ultimo.Date).days > 55:
+        return 0.0
+    temp = t[t.Temporada == ultimo.Temporada]
+    return fm.avance_temporada(int((temp.Equipo == equipo).sum()), temp.Equipo.nunique())
+
+
 def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     """Completa el pronóstico `pr` (de football_proximos) con picks, contexto y análisis de jugadores."""
     L, V = p["local"], p["visita"]
@@ -683,6 +657,8 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     (pr["hs_l"], f_l), (pr["hs_v"], f_v) = (_hist_estadisticas(pr["h_l"], L, liga_espn), _hist_estadisticas(pr["h_v"], V, liga_espn))
     pr["fuente_st"] = "espn" if "espn" in (f_l, f_v) else "liga"
     pr["nom_v"] = V.get("nombre")
+    pr["liga_ct"] = fm.promedios_conteo(t)
+    pr["avance"] = _avance(t, L["fd"], p["fecha"])
     pr["duelo"] = _duelo(pr["h_l"], pr["h_v"])
     pr["tiempos"] = _tiempos(pr["h_l"], pr["h_v"])
     _reales(p, pr)
@@ -940,15 +916,15 @@ def _mejores_jugadores(p, pr):
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
-_CONTEOS = {   # recuadros de una sola línea que salen del historial: columnas, líneas posibles y cómo se nombran
-    "tarjetas": {"cols": ("Amarillas", "AmarillasRival"), "lineas": (2.5, 3.5, 4.5, 5.5, 6.5), "rot": "tarjetas",
-                 "uno": "amarilla", "varios": "amarillas", "tipicas": "Amarillas típicas", "icono": "🟨"},
-    "corners": {"cols": ("Corners", "CornersRival"), "lineas": (7.5, 8.5, 9.5, 10.5, 11.5, 12.5), "rot": "córners",
-                "uno": "córner", "varios": "córners", "tipicas": "Córners típicos", "icono": "🚩"},
+_CONTEOS = {   # tarjetas y córners del partido: columnas, líneas posibles y cómo se nombran
+    "tarjetas": {"cols": ("Amarillas", "AmarillasRival"), "lineas": (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), "rot": "tarjetas",
+                 "uno": "amarilla", "varios": "amarillas", "esperadas": "Amarillas esperadas", "icono": "🟨"},
+    "corners": {"cols": ("Corners", "CornersRival"), "lineas": (6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5), "rot": "córners",
+                "uno": "córner", "varios": "córners", "esperadas": "Córners esperados", "icono": "🚩"},
 }
-_PRIOR_CONTEO = 4          # partidos «imaginarios» al 50 % para no exagerar con poco historial
-_PESO_RACHA = 0.5          # cada uno de los últimos 5 partidos de cada equipo suma este peso extra
-_PESO_H2H = 1.0            # peso de cada cruce entre ambos
+_PRIOR_CONTEO = 4          # fueras de juego y minutos de gol (football_proximos): partidos «imaginarios» para no exagerar,
+_PESO_RACHA = 0.5          # peso extra de cada uno de los últimos 5 partidos
+_PESO_H2H = 1.0            # y de cada cruce entre ambos
 _MIN_CONTEO = 8            # partidos mínimos con el dato, por equipo
 
 
@@ -974,60 +950,48 @@ def _hist_estadisticas(h, eq, liga_espn, cols=("Amarillas", "AmarillasRival", "C
 
 
 def linea_conteo(pr, clave):
-    """La mejor línea (una sola) de amarillas o córners del partido, desde el historial de liga. None si faltan datos.
+    """La mejor línea (una sola) de amarillas o córners del partido. None si faltan datos.
 
-    De todas las líneas «más» y «menos» se elige la de mayor probabilidad cuya cuota estimada está dentro del rango de picks y que
-    el contexto no contradice (guion probable del partido y derbis, ver football_modelo.veto)."""
+    El total esperado sale de football_modelo (liga, equipos, guion del partido, derbi, árbitro…). De todas las líneas «más» y
+    «menos» se elige la más probable cuya cuota estimada está dentro del rango de picks. El historial solo se muestra."""
     c = _CONTEOS[clave]
     hists = [[r for r in h if _total_de(r, c["cols"]) is not None] for h in (pr.get("hs_l") or pr["h_l"], pr.get("hs_v") or pr["h_v"])]
     if min(map(len, hists)) < _MIN_CONTEO:
         return None
-    h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
-    if not h2h and pr.get("fuente_st") == "espn":   # cruces directos dentro de los partidos de ESPN
-        rival = {str(pr.get("nom_v") or "").lower()}
-        h2h = [r for r in hists[0] if str(r.get("Rival") or "").lower() in rival][-10:]
-    margen, derbi = pr.get("margen"), bool(pr.get("derbi"))
+    liga = pr.get("liga_ct")
+    if pr.get("fuente_st") == "espn" or not (liga or {}).get(c["cols"][0]):
+        liga = fm.medias_de(hists[0] + hists[1])
+    arb = (liga.get("arbitros") or {}).get(pr.get("arbitro"))
+    esperado = fm.conteo_esperado(clave, *hists, liga, pr.get("margen"), pr.get("total"), pr.get("derbi"), pr.get("avance"), arb)
     ops = []
     for x in c["lineas"]:
-        for mas in (True, False):
-            cumple = lambda r, x=x, mas=mas: (_total_de(r, c["cols"]) > x) == mas      # noqa: E731
-            num, den = 0.5 * _PRIOR_CONTEO, _PRIOR_CONTEO
-            for h, casa in zip(hists, (True, False)):
-                tasa, w, _, _ = _tasa(h, cumple, casa)     # lo reciente y la misma sede pesan más
-                num, den = num + tasa * w, den + w
-                u = h[-5:]                                          # rendimiento actual: los últimos 5
-                num, den = num + _PESO_RACHA * sum(map(cumple, u)), den + _PESO_RACHA * len(u)
-            if len(h2h) >= _H2H_MIN:                                # cómo se dan los cruces entre estos dos
-                num, den = num + _PESO_H2H * sum(map(cumple, h2h)), den + _PESO_H2H * len(h2h)
-            q = num / den
-            ops.append({"v": x, "mas": mas, "p": q, "cuota": 1 / (q * _COMISION), "cumple": cumple,
-                        "veto": fm.veto(clave, mas, margen, derbi)})
+        p = fm.prob_mas(clave, esperado, x)
+        ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
     en_rango = [o for o in ops if _CUOTA_MIN <= o["cuota"] <= _CUOTA_MAX]
-    validas = [o for o in en_rango if not o["veto"]]
-    a = (max(validas, key=lambda o: o["p"]) if validas else
-         min([o for o in ops if not o["veto"]] or ops, key=lambda o: abs(o["p"] - 0.62)))
-    a["es_pick"] = bool(validas) and _llega(a["p"])
-    # si el contexto descartó la línea que habría sido el pick, se dice por qué
-    tapada = max((o for o in en_rango if o["veto"] and _llega(o["p"])), key=lambda o: o["p"], default=None)
-    a["motivo"] = None if a["es_pick"] or not tapada else (
-        f'{"Más" if tapada["mas"] else "Menos"} de {tapada["v"]:g} llegaba al {tapada["p"]:.0%}, pero {tapada["veto"]}.')
+    a = max(en_rango, key=lambda o: o["p"]) if en_rango else min(ops, key=lambda o: abs(o["p"] - 0.62))
+    a["es_pick"] = bool(en_rango) and _llega(a["p"])
+
+    def cumple(r):
+        return (_total_de(r, c["cols"]) > a["v"]) == a["mas"]
+    h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
+    if not h2h and pr.get("fuente_st") == "espn":   # cruces directos dentro de los partidos de ESPN
+        h2h = [r for r in hists[0] if str(r.get("Rival") or "").lower() == str(pr.get("nom_v") or "").lower()][-10:]
     filas = []
     for ab, h in zip((pr["rl"], pr["rv"]), hists):
-        filas.append((f"En partidos de {ab}", f'{sum(map(a["cumple"], h))} de {len(h)}',
-                      _detalle([r for r in h if not a["cumple"](r)], lambda r: f'{_total_de(r, c["cols"]):.0f} {c["varios"]}')))
-    ult = [r for h in hists for r in h[-5:]]
-    filas.insert(0, ("Racha: últimos 5 de cada uno", f'{sum(map(a["cumple"], ult))} de {len(ult)}'))
+        filas.append((f"En partidos de {ab}", f"{sum(map(cumple, h))} de {len(h)}",
+                      _detalle([r for r in h if not cumple(r)], lambda r: f'{_total_de(r, c["cols"]):.0f} {c["varios"]}')))
     if h2h:
-        filas.append(("Cara a cara", f'{sum(map(a["cumple"], h2h))} de {len(h2h)}'))
-    if pr.get("fuente_st") == "espn":
-        filas.append(("Fuente", "ESPN · todas las competiciones"))
-    ctx = [x for x in ("derbi" if derbi else None, {"parejo": "partido parejo", "desigual": "partido desigual"}.get(fm.guion(margen))) if x]
+        filas.append(("Cara a cara", f"{sum(map(cumple, h2h))} de {len(h2h)}"))
+    if clave == "tarjetas" and arb is not None:
+        dif = math.exp(arb) - 1
+        filas.append((f'Árbitro: {pr["arbitro"]}', "en la media" if abs(dif) < 0.03 else f'{abs(dif):.0%} {"más" if dif > 0 else "menos"} tarjetas'))
+    ctx = [x for x in ("derbi" if pr.get("derbi") else None,
+                       {"parejo": "partido parejo", "desigual": "partido desigual"}.get(fm.guion(pr.get("margen")))) if x]
     if ctx:
         filas.append(("Contexto", " · ".join(ctx)))
-    totales = sorted(_total_de(r, c["cols"]) for h in hists for r in h)
-    n = len(totales)
-    mediana = (totales[(n - 1) // 2] + totales[n // 2]) / 2
-    a.update(filas=filas, etq=_etiqueta(a["p"]), tipico=math.floor(mediana + 0.5), n_h2h=len(h2h))
+    if pr.get("fuente_st") == "espn":
+        filas.append(("Fuente", "ESPN · todas las competiciones"))
+    a.update(filas=filas, etq=_etiqueta(a["p"]), esperado=esperado)
     return a
 
 
@@ -1058,15 +1022,19 @@ def comprobar(t, pronostico_base, completar, n_partidos=_BT_PARTIDOS):
         res[k][1] += 1
         res[k][2] += prob
 
-    antes_de, previa = {}, None
+    equipos = base.groupby("Temporada").Equipo.nunique()
+    antes_de, previa, liga_ct = {}, None, None
     for juego in base[base.Condicion == "Local"].tail(n_partidos).to_dict("records"):
         fecha, nl, nv = juego["Date"], juego["Equipo"], juego["Rival"]
         todo_l = [r for r in por_equipo.get(nl, []) if r["Date"] < fecha]
         todo_v = [r for r in por_equipo.get(nv, []) if r["Date"] < fecha]
         pr = {"h_l": todo_l[-_HIST_N:], "h_v": todo_v[-_HIST_N:], "h2h": [r for r in todo_l if r["Rival"] == nv][::-1][:10],
-              "rl": "L", "rv": "V", "derbi": fm.es_derbi(nl, nv)}
+              "rl": "L", "rv": "V", "derbi": fm.es_derbi(nl, nv), "arbitro": juego.get("Arbitro")}
         if fecha != previa:                                  # la tabla «antes del partido» sirve para todos los del mismo día
             antes_de, previa = base[base.Date < fecha], fecha
+            liga_ct = fm.promedios_conteo(antes_de)
+        temp = juego["Temporada"]
+        pr.update(liga_ct=liga_ct, avance=fm.avance_temporada(sum(r["Temporada"] == temp for r in todo_l), equipos[temp]))
         modelo = pronostico_base(antes_de, nl, nv) if len(antes_de) else None
         if modelo:
             dif, goles = juego["GF"] - juego["GC"], juego["GF"] + juego["GC"]
@@ -1075,7 +1043,7 @@ def comprobar(t, pronostico_base, completar, n_partidos=_BT_PARTIDOS):
                 x = {**pr, **completar(modelo)}
                 anclar(x, partido)
                 if not sufijo:
-                    pr["margen"] = x["margen"]                # guion probable: lo usan los filtros de córners y tarjetas
+                    pr.update(margen=x["margen"], total=x["total"])     # guion probable: mueve los córners y las tarjetas
                 mejor = picks_partido(x, "L", "V")[0]
                 if mejor:
                     anotar("handicap" + sufijo, (dif if mejor["local"] else -dif) + mejor["v"] > 0, mejor["p"])
@@ -1130,11 +1098,9 @@ def _recuadro_conteo(p, pr, clave):
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
     etq, es_pick = _segun_prueba(pr, clave, a, a["es_pick"])
-    cuerpo = nh._sub_pick(a, [(c["tipicas"], str(a["tipico"]))], etq, a["filas"], expl=expl, ids=_ids(pr, p), logos=_logos(p))
+    cuerpo = nh._sub_pick(a, [(c["esperadas"], f'{a["esperado"]:.1f}')], etq, a["filas"], expl=expl, ids=_ids(pr, p), logos=_logos(p))
     if not es_pick:
-        if a.get("motivo"):
-            motivo = a["motivo"]
-        elif not a["es_pick"]:
+        if not a["es_pick"]:
             motivo = f"ninguna línea llega al {_P_MIN_PICK:.0%} con cuota estimada de {_CUOTA_MIN:.2f} o más."
         else:
             motivo = "en esta liga este mercado no cumplió lo que prometía en los partidos pasados."
@@ -1157,11 +1123,10 @@ def _recuadros(p, pr):
     if tipo != "pick":      # sin pick: igual se muestra UNA línea (la de las casas o 2.5), sin etiqueta de confianza
         motivo = a or f"ninguna línea tiene cuota estimada entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}."
         x = math.floor(float(lt or 2.5)) + 0.5
-        mas = prob_total(pr, x, True)[0] >= 0.5
-        q, rl_, rv_ = prob_total(pr, x, mas)
-        extra = [(f"En partidos de {ab}", f"{r[0]} de {r[1]}") for ab, r in ((rl, rl_), (rv, rv_)) if r]
-        a = {"v": x, "mas": mas, "p": q, "cuota": _cuota_est(pr, lambda m: _p_mas(m, x) if mas else 1 - _p_mas(m, x)),
-             "filas": extra, "etq": None}
+        mas = _p_mas(pr["m"], x) >= 0.5
+        pf = lambda m: _p_mas(m, x) if mas else 1 - _p_mas(m, x)   # noqa: E731
+        hist = [y for ab, h in ((rl, pr["h_l"]), (rv, pr["h_v"])) for y in _fila_hist(f"En partidos de {ab}", h, _cumple_total(x, mas))]
+        a = {"v": x, "mas": mas, "p": pf(pr["m"]), "cuota": _cuota_est(pr, pf), "filas": hist, "etq": None}
     filas = [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")]
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} gol{"es" if n != 1 else ""} o {"más" if a["mas"] else "menos"}'
@@ -1487,7 +1452,7 @@ def _mercados_seguros(pr):
              ("Más de 1.5 goles", _p_mas(m, 1.5)), ("Más de 2.5 goles", _p_mas(m, 2.5)), ("Menos de 3.5 goles", 1 - _p_mas(m, 3.5)),
              ("Menos de 2.5 goles", 1 - _p_mas(m, 2.5)), (f"{rl} anota", _suma(m, lambda i, j: i > 0)),
              (f"{rv} anota", _suma(m, lambda i, j: j > 0)), ("Ambos anotan: Sí", pr["btts"]), ("Ambos anotan: No", 1 - pr["btts"])]
-    return sorted((c for c in cands if c[1] >= 0.65), key=lambda c: -c[1])[:5]
+    return sorted((c for c in cands if _llega(c[1])), key=lambda c: -c[1])[:5]
 
 
 def _html_picks(p, pr):
@@ -1509,7 +1474,7 @@ def _html_picks(p, pr):
         con.append("Un cambio temprano, una lesión o empezar en el banco pueden arruinarlo.")
         ana = (f'<details class="pk-ana"><summary>🧠 Análisis del pick</summary><div class="an"><h5>Por qué es viable</h5><ul>'
                f'{"".join(f"<li>{x}</li>" for x in pro)}</ul><h5>Qué puede salir mal</h5><ul>{"".join(f"<li class=no>{x}</li>" for x in con)}</ul></div></details>')
-        cuota = 1 / (max(c["conf"], 0.05) * _COMISION)
+        cuota = 1 / (max(c["conf"], 0.05) * _COMISION_J)
         return (f'<div class="pk-it {clase}"><span><b>{_e(c["nombre"])}</b>{" ⚠" if c["riesgo"] else ""} · {_e(_minimo(c))}{ana}</span>'
                 f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span><span class="pk-cu est">cuota <b>~{cuota:.2f}</b></span></span></div>')
     cols = ""

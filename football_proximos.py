@@ -15,6 +15,7 @@ Pronóstico (modelo de Poisson, el estándar para goles de fútbol; detalle y pr
   · Bajas: leídas de la plantilla de ESPN. Con «Datos de jugadores» activo se descuenta lo que el ausente aportaba.
   · Si ESPN publica cuotas, el pronóstico se apoya sobre todo en ellas (85 %), que son lo más preciso que hay.
 """
+import io
 import math
 import re
 import time
@@ -33,10 +34,11 @@ import football_lineas as fl
 import football_modelo as fm
 import football_registro as freg
 import respaldo_github as rgh
-from common import ZONA, get_json
+from common import ZONA, get_bytes, get_json
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
 ESPN_PLANTILLA = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/teams/{id}/roster"
+DESIGNACIONES = "https://www.football-data.co.uk/fixtures.csv"      # trae el árbitro de los próximos partidos de Inglaterra y Escocia
 
 # --- Ajustes del modelo -------------------------------------------------------------------------------------------
 _MIN_PARTIDOS = 5        # menos que esto: no se proyecta
@@ -51,26 +53,19 @@ log = logging.getLogger(__name__)
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
 _MIN_TITULAR = 5         # mínimo de partidos de titular en la ventana
 _FRAC_TITULAR = 0.5      # y haber sido titular en al menos esta fracción de los partidos del equipo
-_ACIERTO_LINEA = 0.8     # la línea elegida es la más alta que el jugador superó al menos esta fracción de las veces
-_CONF_MIN = 0.70         # confianza mínima para mostrar un pick
+_CONF_MIN = 0.75         # confianza mínima para mostrar un pick
+_CONF_MAX = 0.85         # con más que esto la casa paga menos de 1.08 (medido con las cuotas de DraftKings): no vale la pena
 _PICKS_EQUIPO = 5
 
-# (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor, para quién)
-# Las líneas empiezan donde las casas las ofrecen con cuota real: tiros, faltas y faltas recibidas desde 2+ (1.5);
-# «1+» pagaba ~1.08 o ni existe. Si un jugador no supera el 80 % en 2+, simplemente no sale como pick.
+# (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor). Goles, asistencias y tarjetas de un jugador nunca llegan
+# al 75 %: no dan picks.
 _STATS_PICK = [
-    ("tiros", "tiros", (1.5, 2.5, 3.5), "campo"),
-    ("tp", "tiros a puerta", (0.5, 1.5, 2.5), "campo"),
-    ("goles", "goles", (0.5,), "campo"),
-    ("asist", "asistencias", (0.5,), "campo"),
-    ("faltas", "faltas", (1.5, 2.5, 3.5), "todos"),
-    ("faltas_rec", "faltas recibidas", (1.5, 2.5), "campo"),
-    ("amarillas", "tarjetas amarillas", (0.5,), "todos"),
-    ("paradas", "paradas", (1.5, 2.5, 3.5, 4.5), "portero"),
+    ("tiros", "tiros", (0.5, 1.5, 2.5, 3.5)),
+    ("tp", "tiros a puerta", (0.5, 1.5)),
+    ("faltas", "faltas", (0.5, 1.5, 2.5)),
+    ("faltas_rec", "faltas recibidas", (0.5, 1.5, 2.5)),
+    ("paradas", "paradas", (0.5, 1.5, 2.5, 3.5, 4.5)),
 ]
-# estadística del jugador -> (dato del equipo que la mueve, «ag» = lo que el rival concede / «for» = lo que el rival produce)
-_DRIVER = {"tiros": ("tiros", "ag"), "tp": ("tp", "ag"), "goles": ("goles", "ag"), "asist": ("asist", "ag"),
-           "paradas": ("tp", "for"), "faltas_rec": ("faltas", "for")}
 
 _ESTADO_ES = {"out": "Baja", "doubtful": "Duda", "questionable": "Duda", "day-to-day": "Día a día", "suspen": "Suspendido"}
 _GRAVEDAD = {"out": 0, "suspen": 0, "doubtful": 1, "questionable": 2, "day": 3}
@@ -238,6 +233,21 @@ def _bajas_espn(liga_espn, team_id):
     return out
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _designaciones():
+    """{(local, visita): árbitro} de los próximos partidos. Lanza error si no se puede leer (así no se guarda vacío)."""
+    d = pd.read_csv(io.BytesIO(get_bytes(DESIGNACIONES, timeout=10)[1]), encoding="utf-8-sig")
+    return {(r.HomeTeam, r.AwayTeam): str(r.Referee).strip() for r in d.dropna(subset=["HomeTeam", "AwayTeam", "Referee"]).itertuples()}
+
+
+def _arbitro(nom_l, nom_v):
+    try:
+        return _designaciones().get((nom_l, nom_v))
+    except Exception:  # noqa: BLE001
+        log.info("no se pudo leer quién arbitra %s - %s", nom_l, nom_v)
+        return None
+
+
 def _estado_es(estado):
     e = str(estado or "").lower()
     return next((v for k, v in _ESTADO_ES.items() if k in e), str(estado or ""))
@@ -279,61 +289,44 @@ def _impacto_bajas(bajas, df):
 # ---------------------------------------------------------------------------
 # Picks de jugadores
 # ---------------------------------------------------------------------------
-def _factores_rival(df_a, df_r):
-    """{estadística: factor} para los jugadores de A frente al rival R. 1.05 = el rival permite un 5 % más.
-
-    Igual que en la NBA: se compara lo que R concede (o produce) con el promedio de los partidos de ambos, se toma el 60 % de la
-    desviación y se limita a ±12 %, porque con ~12 partidos hay mucho ruido."""
-    res = {}
-    for stat, (col, lado) in _DRIVER.items():
-        todos = [v for d in (df_a, df_r) for v in d.groupby(["evento", "propio"])[col].sum().tolist()]
-        sel = df_r[~df_r.propio] if lado == "ag" else df_r[df_r.propio]
-        x = sel.groupby("evento")[col].sum().tolist()
-        if len(x) < 5 or not todos or sum(todos) <= 0:
-            res[stat] = 1.0
-            continue
-        raw = (sum(x) / len(x)) / (sum(todos) / len(todos))
-        res[stat] = max(0.88, min(1.12, 1 + 0.6 * (raw - 1)))
-    return res
+def _factores_rival(df_r):
+    """{estadística: factor} para los jugadores que se enfrentan a ese rival. 1.05 = suele permitir un 5 % más que un equipo normal."""
+    suyo = df_r[~df_r.propio].sort_values("fecha")
+    return {s: fm.factor_rival(s, suyo.groupby("evento", sort=False)[s].sum()) for s in fm.STATS_JUGADOR}
 
 
-def _picks_equipo(df, bajas, fr):
-    """(picks, notas). Para cada jugador habitual de titular y cada estadística busca la línea «Más de X.5» más alta que superó en al
-    menos el 80 % de sus últimos partidos de titular. Confianza = acierto suavizado × probabilidad de jugar × ajuste por rival."""
+def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False):
+    """(picks, notas). Para cada jugador habitual de titular y cada estadística, la línea «Más de X.5» más alta con al menos _CONF_MIN de
+    probabilidad según football_modelo (su media, su puesto, el rival, los goles esperados y la sede)."""
     d = df[df.propio]
-    eventos = sorted(d.evento.unique(), key=lambda e: d[d.evento == e].fecha.max())[-_N_PARTIDOS_J:]
-    d = d[d.evento.isin(eventos)]
-    ne = len(eventos)
+    eventos = sorted(d.evento.unique(), key=lambda e: d[d.evento == e].fecha.max())
+    ne = len(eventos[-_N_PARTIDOS_J:])
     if ne < _MIN_PARTIDOS:
         return [], []
     prob_no = {str(b["jid"]): _prob_no_juega(b) for b in bajas or []}
     con_dato = {c for c, *_ in _STATS_PICK if d[c].sum() > 0}   # si ESPN no trae esa estadística, no se inventan picks
     cand = []
     for jid, g in d.groupby("jid"):
-        tit = g[g.titular]
-        if len(tit) < _MIN_TITULAR or len(tit) / ne < _FRAC_TITULAR or prob_no.get(jid, 0) >= 0.85:
+        tit = g[g.titular].sort_values("fecha")
+        rec = int(tit.evento.isin(eventos[-_N_PARTIDOS_J:]).sum())
+        if rec < _MIN_TITULAR or rec / ne < _FRAC_TITULAR or prob_no.get(jid, 0) >= 0.5:
             continue
-        grupos = g.grupo.dropna()
+        fijo = int(tit.evento.isin(eventos[-6:]).sum()) / 6
+        grupos = tit.grupo.dropna()
         grupo = grupos.mode().iat[0] if len(grupos) else None
-        p_juega = (1 - prob_no.get(jid, 0)) * (0.5 + 0.5 * len(tit) / ne)
-        for clave, texto, lineas, quien in _STATS_PICK:
+        for clave, texto, lineas in _STATS_PICK:
             if clave not in con_dato:
                 continue
-            if (quien == "portero" and grupo != "Portero") or (quien == "campo" and grupo == "Portero"):
-                continue
             v = tit[clave].tolist()
-            mejor = None
-            for L in lineas:
-                if sum(x > L for x in v) / len(v) >= _ACIERTO_LINEA:
-                    mejor = L
-            if mejor is None:
+            for L in reversed(lineas):
+                p = fm.prob_jugador(clave, v, grupo, L, fr.get(clave, 1.0), goles, goles_rival, casa, fijo)
+                if p is None or p >= _CONF_MIN:
+                    break
+            if p is None or not _CONF_MIN <= p <= _CONF_MAX:
                 continue
-            k = sum(x > mejor for x in v)
-            f = fr.get(clave, 1.0)
-            conf = min(0.99, (k + 1) / (len(v) + 2) * p_juega * (1 + 0.5 * (f - 1)))
-            if conf >= _CONF_MIN:
-                cand.append({"nombre": tit.jugador.iloc[-1], "k": jid, "stat": clave, "texto": texto, "linea": mejor, "conf": conf,
-                             "riesgo": jid in prob_no, "fr": f, "hit": f"{k}/{len(v)}"})
+            u = v[-_N_PARTIDOS_J:]
+            cand.append({"nombre": tit.jugador.iloc[-1], "k": jid, "stat": clave, "texto": texto, "linea": L, "conf": p,
+                         "riesgo": jid in prob_no, "fr": fr.get(clave, 1.0), "hit": f"{sum(x > L for x in u)}/{len(u)}"})
     cand.sort(key=lambda c: (-round(c["conf"], 2), -c["linea"]))
     picks, por_jugador = [], {}
     for c in cand:
@@ -452,11 +445,12 @@ def _calcular(t, p, liga_espn, con_picks):
     pr["bajas_v"] = None if bajas["visita"] is None else det_v
     pr["con_picks"] = False
     if dfs["local"] is not None and dfs["visita"] is not None:
-        fr_l = _factores_rival(dfs["local"], dfs["visita"])
-        fr_v = _factores_rival(dfs["visita"], dfs["local"])
-        pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], fr_l)
-        pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], fr_v)
+        x = fa.anclar(dict(pr), p)               # goles esperados de cada equipo, ya con las cuotas
+        pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], _factores_rival(dfs["visita"]), x["ll"], x["lv"], True)
+        pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], _factores_rival(dfs["local"]), x["lv"], x["ll"])
         pr["con_picks"] = True
+    if liga_espn.startswith(("eng.", "sco.")):
+        pr["arbitro"] = _arbitro(p["local"]["fd"], p["visita"]["fd"])
     res = fa.preparar(t, p, pr, liga_espn, dfs, bajas, _prob_no_juega)
     if isinstance(res, dict):   # para el historial (football_registro): probabilidades del modelo y picks de jugadores
         res["reg"] = {k: pr.get(k) for k in ("p_l", "p_x", "p_v", "ll", "lv", "total", "margen", "marcador", "btts", "con_picks",
@@ -486,7 +480,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 6     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 7     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
@@ -1216,25 +1210,11 @@ def _resumen_html(filas, n_top=5, solo_tarjetas=False, solo_tablas=False):
 
 # ---------------------------------------------------------------------------
 # Más mercados del día (remates, tarjetas, córners, tiempos, fueras de juego y minutos de gol)
-# Probabilidad = misma mezcla que usa el análisis completo: historial reciente de cada equipo (lo reciente y la misma sede pesan más),
-# racha de los últimos 5 y cruces entre ambos, suavizada hacia el 50 %. Cada mercado se compara en una línea de referencia fija.
+# Los conteos salen de football_modelo, igual que en el análisis completo, y los goles por tiempo, de los goles esperados. Cada mercado se
+# compara en una línea de referencia fija. Solo los fueras de juego y los minutos de gol (ESPN) siguen saliendo del historial reciente.
 # ---------------------------------------------------------------------------
-def _atajadas(r):
-    """Atajadas de los dos arqueros en un partido (aprox.): remates a puerta de ambos menos los goles. None si falta algún dato."""
-    tp, tpr, gf, gc = (fa._val(r, c) for c in ("TP", "TPRival", "GF", "GC"))
-    if None in (tp, tpr, gf, gc):
-        return None
-    return max(0.0, tp + tpr - gf - gc)
-
-
-_CONTEO_DIA = {            # clave: (columnas local+rival, línea de referencia)
-    "corners": (("Corners", "CornersRival"), 9.5),
-    "tarjetas": (("Amarillas", "AmarillasRival"), 3.5),
-    "tp": (("TP", "TPRival"), 8.5),
-    "tiros": (("Tiros", "TirosRival"), 24.5),
-    "atajadas": (_atajadas, 5.5),
-    "faltas": (("Faltas", "FaltasRival"), 24.5),
-}
+_CONTEO_DIA = {"corners": 9.5, "tarjetas": 3.5, "tp": 8.5, "tiros": 24.5, "atajadas": 5.5, "faltas": 24.5}     # clave: línea de referencia
+_PARTE_1T = 0.445          # parte de los goles que cae en el 1.er tiempo (7.044 partidos)
 _FJ_REF = ("FueraJuego", "FueraJuegoRival"), 4.5     # solo con datos de ESPN
 _MIN_ESPN = 6              # partidos mínimos con el dato (ESPN trae 10 como máximo)
 _MIN_TEMPRANO, _MIN_TARDIO = 30, 75    # «gol antes del minuto 30» y «gol desde el minuto 75»
@@ -1262,48 +1242,46 @@ def _p_blend(h_l, h_v, h2h, cumple, minimo, p0=0.5):
 
 
 def _conteo(h_l, h_v, h2h, cols, ref, minimo):
-    """{mas, menos, tipico} de un total frente a la línea `ref`, o None sin datos. `cols` = (columna propia, columna del rival)
-    o una función partido -> total."""
-    total = cols if callable(cols) else (lambda r: _tot(r, cols))
-    hl, hv, hh = ([r for r in h if total(r) is not None] for h in (h_l, h_v, h2h))
-    p = _p_blend(hl, hv, hh, lambda r: total(r) > ref, minimo)
+    """{mas, menos, tipico} de un total frente a la línea `ref`, o None sin datos. `cols` = (columna propia, columna del rival)."""
+    hl, hv, hh = ([r for r in h if _tot(r, cols) is not None] for h in (h_l, h_v, h2h))
+    p = _p_blend(hl, hv, hh, lambda r: _tot(r, cols) > ref, minimo)
     if p is None:
         return None
-    tot = sorted(total(r) for h in (hl, hv) for r in h)
+    tot = sorted(_tot(r, cols) for h in (hl, hv) for r in h)
     n = len(tot)
     return {"mas": p, "menos": 1 - p, "tipico": (tot[(n - 1) // 2] + tot[n // 2]) / 2}
 
 
-def _goles_t(r):
-    """(goles 1.er tiempo, goles 2.º tiempo) de un partido, o None si falta el marcador del descanso."""
-    g1 = None if fa._val(r, "GF1T") is None or fa._val(r, "GC1T") is None else fa._val(r, "GF1T") + fa._val(r, "GC1T")
-    gf, gc = fa._val(r, "GF"), fa._val(r, "GC")
-    if g1 is None or gf is None or gc is None:
-        return None
-    return g1, gf + gc - g1
-
-
 @st.cache_data(ttl=900, show_spinner=False)
-def _mercados_cache(_t, nom_l, nom_v, clave):
-    """Probabilidades de los mercados del día para un partido, solo con la tabla de la liga (sin descargar nada más)."""
+def _mercados_cache(_t, nom_l, nom_v, clave, margen=None, total=None):
+    """Probabilidades de los mercados del día para un partido, con la tabla de la liga. `margen` y `total` = goles esperados del partido."""
+    out = {}
     try:
-        h_l, h_v = fa.filas_equipo(_t, nom_l), fa.filas_equipo(_t, nom_v)
-        h2h = fa.cara_a_cara(_t, nom_l, nom_v)
+        hs = [fa.filas_equipo(_t, n) for n in (nom_l, nom_v)]
+        if min(map(len, hs)) >= fa._MIN_CONTEO:
+            liga = fm.promedios_conteo(_t)
+            avance, derbi = fa._avance(_t, nom_l, pd.Timestamp.now(tz="UTC")), fm.es_derbi(nom_l, nom_v)
+            arb = liga["arbitros"].get(_arbitro(nom_l, nom_v)) if liga["arbitros"] else None
+            for k, ref in _CONTEO_DIA.items():
+                n = fm.conteo_esperado(k, *hs, liga, margen, total, derbi, avance, arb)
+                if n:
+                    p = fm.prob_mas(k, n, ref)
+                    out[k] = {"mas": p, "menos": 1 - p, "esperado": n}
     except Exception:  # noqa: BLE001
         log.exception("mercados del día: no se pudo leer el historial de %s - %s", nom_l, nom_v)
-        return {}
-    out = {}
-    for k, (cols, ref) in _CONTEO_DIA.items():
-        c = _conteo(h_l, h_v, h2h, cols, ref, fa._MIN_CONTEO)
-        if c:
-            out[k] = c
-    ok = lambda r: _goles_t(r) is not None   # noqa: E731
-    hl, hv, hh = ([r for r in h if ok(r)] for h in (h_l, h_v, h2h))
-    for k, (cumple, p0) in {"g1": (lambda r: _goles_t(r)[0] > 0, 0.70), "g2": (lambda r: _goles_t(r)[1] > 0, 0.78)}.items():
-        p = _p_blend(hl, hv, hh, cumple, fa._MIN_CONTEO, p0)
-        if p is not None:
-            out[k] = {"mas": p, "menos": 1 - p}
+    if total:
+        for k, parte in (("g1", _PARTE_1T), ("g2", 1 - _PARTE_1T)):
+            q = math.exp(-total * parte)
+            out[k] = {"mas": 1 - q, "menos": q}
     return out
+
+
+def _mercados_de(f):
+    """Los mercados de una fila de la cartelera; None si su liga no tiene historial."""
+    nl, nv, s = f["p"]["local"].get("fd"), f["p"]["visita"].get("fd"), f["sim"] or {}
+    if f["t"] is None or not nl or not nv:
+        return None
+    return _mercados_cache(f["t"], nl, nv, (_VERSION_MODELO, f["clave_t"], nl, nv), s["ll"] - s["lv"] if s else None, s.get("total"))
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -1350,12 +1328,13 @@ def _mercados_html(filas, mas=True, n_top=5):
         for f in filas:
             d = (f.get(fuente) or {}).get(clave)
             if d:
-                out.append((f, d["mas"] if (siempre_mas or mas) else d["menos"], f'típico {d["tipico"]:.0f}' if "tipico" in d else ""))
+                out.append((f, d["mas"] if (siempre_mas or mas) else d["menos"], f'esperado {d["esperado"]:.1f}' if "esperado" in d
+                            else f'típico {d["tipico"]:.0f}' if "tipico" in d else ""))
         return out
     for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas amarillas", "🟨", "#ca8a04"),
                                       ("tp", "Remates al arco", "🎯", "#7c3aed"), ("atajadas", "Atajadas de los arqueros", "🧤", "#0f766e"),
                                       ("tiros", "Remates totales", "👟", "#db2777"), ("faltas", "Faltas", "🦵", "#b45309")):
-        agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave][1]:g}")
+        agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave]:g}")
     if any(f.get("x") for f in filas):
         agregar("⛔", "Fueras de juego", "#0284c7", de("x", "fj"), f"{dirx} {_FJ_REF[1]:g}")
     sn = "Sí" if mas else "No"   # en los mercados de sí/no, «Más de» = Sí y «Menos de» = No
@@ -1598,8 +1577,7 @@ def _seccion_lineas(filas):
 def _seccion_mercados(filas):
     """«Más mercados»: remates, tarjetas, córners, tiempos y (con ESPN) fueras de juego y minutos de gol. En un fragmento: cambiar
     «Más de / Menos de» o activar ESPN solo vuelve a dibujar esta sección."""
-    if not _plegable("mercados", "🎯", "Más mercados", "Remates, tarjetas, córners, goles por tiempo y minutos de gol, según el historial "
-                     "de cada equipo", ("Córners", "Tarjetas", "Remates", "Atajadas", "Goles por tiempo")):
+    if not _plegable("mercados", "🎯", "Más mercados", "Remates, tarjetas, córners, goles por tiempo y minutos de gol, según el modelo", ("Córners", "Tarjetas", "Remates", "Atajadas", "Goles por tiempo")):
         return   # cerrada: no se calcula nada (la pantalla carga más rápido)
     cuerpo = st.container(key="fut_pl_cuerpo_mercados")
     c_dir, c_espn = cuerpo.columns([3, 5], vertical_alignment="center")
@@ -1609,11 +1587,7 @@ def _seccion_mercados(filas):
     espn_on = c_espn.toggle("Ampliar con ESPN: fueras de juego y minuto de los goles", value=False, key="fut_px_espn",
                             help="Descarga los últimos 10 partidos de cada equipo (todas las competiciones). La primera vez tarda; luego queda guardado.")
     for f in filas:
-        f["m"], f["x"] = None, None
-        p_ = f["p"]
-        if f["t"] is not None and p_["local"].get("fd") and p_["visita"].get("fd"):
-            fl_, fv_ = p_["local"]["fd"], p_["visita"]["fd"]
-            f["m"] = _mercados_cache(f["t"], fl_, fv_, (f["clave_t"], fl_, fv_))
+        f["m"], f["x"] = _mercados_de(f), None
     if espn_on:
         def _ext(f):
             p_ = f["p"]
@@ -1654,8 +1628,8 @@ def _guardar_lineas_dia(dia, filas):
         if not f["sim"] and f["t"] is None:
             continue
         m = f.get("m")
-        if not m and not (ya.get(p["id"]) or {}).get("m") and f["t"] is not None and p["local"].get("fd") and p["visita"].get("fd"):
-            m = _mercados_cache(f["t"], p["local"]["fd"], p["visita"]["fd"], (f["clave_t"], p["local"]["fd"], p["visita"]["fd"]))
+        if not m and not (ya.get(p["id"]) or {}).get("m"):
+            m = _mercados_de(f)
         snaps[p["id"]] = {"liga": f["liga"], "espn": f["espn"], "hora": f["hora"].isoformat(),
                           "local": _equipo_snap(p["local"]), "visita": _equipo_snap(p["visita"]),
                           "sim": {k: f["sim"][k] for k in _SIM_GUARDAR if k in f["sim"]} if f["sim"] else None,

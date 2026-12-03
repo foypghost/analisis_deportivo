@@ -218,7 +218,8 @@ def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
             "Tiros": df[f"{p}S"], "TirosRival": df[f"{q}S"], "TP": df[f"{p}ST"], "TPRival": df[f"{q}ST"],
             "Corners": df[f"{p}C"], "CornersRival": df[f"{q}C"], "Faltas": df[f"{p}F"],
             "Amarillas": df[f"{p}Y"], "Rojas": df[f"{p}R"],
-            "FaltasRival": df[f"{q}F"], "AmarillasRival": df[f"{q}Y"], "RojasRival": df[f"{q}R"], **cuotas})
+            "FaltasRival": df[f"{q}F"], "AmarillasRival": df[f"{q}Y"], "RojasRival": df[f"{q}R"],
+            "Arbitro": df["Referee"].astype("string").str.strip() if "Referee" in df.columns else None, **cuotas})
 
     t = pd.concat([lado(True), lado(False)], ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
