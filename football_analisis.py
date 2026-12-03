@@ -644,6 +644,10 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     anclar(pr, p)
     pr.update(rl=rl, rv=rv, det_l=pr.get("bajas_l"), det_v=pr.get("bajas_v"), derbi=fm.es_derbi(L.get("fd"), V.get("fd")),
               h_l=filas_equipo(t, L["fd"]), h_v=filas_equipo(t, V["fd"]), h2h=cara_a_cara(t, L["fd"], V["fd"]))
+    # tarjetas y córners: si la liga no los trae, salen de los últimos partidos de cada equipo en ESPN
+    (pr["hs_l"], f_l), (pr["hs_v"], f_v) = (_hist_estadisticas(pr["h_l"], L, liga_espn), _hist_estadisticas(pr["h_v"], V, liga_espn))
+    pr["fuente_st"] = "espn" if "espn" in (f_l, f_v) else "liga"
+    pr["nom_v"] = V.get("nombre")
     pr["duelo"] = _duelo(pr["h_l"], pr["h_v"])
     pr["tiempos"] = _tiempos(pr["h_l"], pr["h_v"])
     pr["descanso"] = {lado: _descanso(eq, liga_espn, p["fecha"], hist)
@@ -846,16 +850,35 @@ def _total_de(r, cols):
     return None if a is None or b is None else a + b
 
 
+def _hist_estadisticas(h, eq, liga_espn, cols=("Amarillas", "AmarillasRival", "Corners", "CornersRival")):
+    """Historial para tarjetas y córners. Si la liga cargada no trae esos datos (Brasil, Argentina, MLS, Liga MX… en football-data
+    solo vienen los resultados), se usan los últimos partidos del equipo en ESPN, que sí traen amarillas y córners de cada partido.
+    Devuelve (filas, «espn» | «liga»)."""
+    con_dato = sum(1 for r in h if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
+    if con_dato >= _MIN_CONTEO or not eq.get("espn_id") or not liga_espn:
+        return h, "liga"
+    try:
+        d = fr.ultimos(eq["espn_id"], eq.get("fd") or eq.get("nombre"), _HIST_N, liga_espn)
+    except Exception:  # noqa: BLE001
+        return h, "liga"
+    filas = d.to_dict("records") if d is not None and len(d) else []
+    n_espn = sum(1 for r in filas if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
+    return (filas, "espn") if n_espn > con_dato else (h, "liga")
+
+
 def linea_conteo(pr, clave):
     """La mejor línea (una sola) de amarillas o córners del partido, desde el historial de liga. None si faltan datos.
 
     De todas las líneas «más» y «menos» se elige la de mayor probabilidad cuya cuota estimada está dentro del rango de picks y que
     el contexto no contradice (guion probable del partido y derbis, ver football_modelo.veto)."""
     c = _CONTEOS[clave]
-    hists = [[r for r in h if _total_de(r, c["cols"]) is not None] for h in (pr["h_l"], pr["h_v"])]
+    hists = [[r for r in h if _total_de(r, c["cols"]) is not None] for h in (pr.get("hs_l") or pr["h_l"], pr.get("hs_v") or pr["h_v"])]
     if min(map(len, hists)) < _MIN_CONTEO:
         return None
     h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
+    if not h2h and pr.get("fuente_st") == "espn":   # cruces directos dentro de los partidos de ESPN
+        rival = {str(pr.get("nom_v") or "").lower()}
+        h2h = [r for r in hists[0] if str(r.get("Rival") or "").lower() in rival][-10:]
     margen, derbi = pr.get("margen"), bool(pr.get("derbi"))
     ops = []
     for x in c["lineas"]:
@@ -889,6 +912,8 @@ def linea_conteo(pr, clave):
     filas.insert(0, ("Racha: últimos 5 de cada uno", f'{sum(map(a["cumple"], ult))} de {len(ult)}'))
     if h2h:
         filas.append(("Cara a cara", f'{sum(map(a["cumple"], h2h))} de {len(h2h)}'))
+    if pr.get("fuente_st") == "espn":
+        filas.append(("Fuente", "ESPN · todas las competiciones"))
     ctx = [x for x in ("derbi" if derbi else None, {"parejo": "partido parejo", "desigual": "partido desigual"}.get(fm.guion(margen))) if x]
     if ctx:
         filas.append(("Contexto", " · ".join(ctx)))
@@ -994,7 +1019,7 @@ def _recuadro_conteo(p, pr, clave):
     a = linea_conteo(pr, clave)
     if not a:
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
-                     f'La liga cargada no trae suficientes partidos con {c["varios"]} de estos dos equipos.')
+                     f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
     etq, es_pick = _segun_prueba(pr, clave, a, a["es_pick"])
