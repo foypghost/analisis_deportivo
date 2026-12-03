@@ -24,6 +24,7 @@ import streamlit as st
 
 import estilos
 import nba
+import nba_combi
 import nba_cuotas
 import nba_extra
 import nba_guia as ng
@@ -1036,6 +1037,21 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .gu-t td.g{color:#15803d;font-weight:800}
 .gu-c{margin-top:10px;font-size:.72rem;line-height:1.55;color:#475569}
 @media (max-width:640px){.gu-f{grid-template-columns:minmax(0,1fr) auto}.gu-f>span:nth-child(2){grid-column:1 / -1;grid-row:2}}
+.cb{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:8px;padding:12px 16px;border-radius:12px;background:#f5f7ff;border:1px solid #c7d2fe;border-left:4px solid #4f46e5;line-height:1.35}
+.cb-h{flex:1 1 170px;display:block;font-size:.86rem;font-weight:800;color:#1e1b4b}
+.cb-h small{display:block;margin-top:1px;font-size:.68rem;font-weight:600;color:#64748b}
+.cb-j{flex:1 1 200px;display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;background:#fff;border:1px solid #e0e7ff}
+.cb-e{position:relative;display:block;flex:none;width:22px;height:22px;overflow:hidden;font-size:.6rem;font-weight:800;line-height:22px;text-align:center;color:#64748b}
+.cb-e img{position:absolute;left:0;top:0;width:22px !important;height:22px !important;max-width:22px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.cb-n{flex:1;min-width:0;display:block;font-size:.72rem;font-weight:600;color:#475569}
+.cb-n strong{display:block;font-size:.84rem;font-weight:800;color:#0f172a}
+.cb-c{font-size:.78rem;font-weight:700;color:#4338ca;font-variant-numeric:tabular-nums}
+.cb-q{display:block;text-align:center;font-size:.66rem;font-weight:600;color:#64748b}
+.cb-q strong{display:block;font-size:1.4rem;font-weight:800;line-height:1.1;color:#3730a3;font-variant-numeric:tabular-nums}
+.cb-x{flex:1 0 100%;display:block;font-size:.68rem;line-height:1.5;color:#64748b}
+@media (max-width:640px){.cb-q{flex:1 0 100%}}
+.cb-r{font-weight:800}.cb-r.ok{color:#047857}.cb-r.no{color:#b91c1c}
+.cb.lg-ok{background:#f2fdf7;border-color:#a7f3d0;border-left-color:#10b981}.cb.lg-no{background:#fff7f7;border-color:#fecaca;border-left-color:#ef4444}
 
 """
 
@@ -4029,6 +4045,11 @@ def _cara_mj(nombre, url) -> str:
     return f'<span class="mj-fc">{_e(ini) if not url else ""}{img}</span>'
 
 
+def _orden_mj(c):
+    """Orden del ranking de jugadores: por % y, a igual %, primero el de la racha más larga."""
+    return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
+
+
 _MJ_MAX = 4        # cuántos jugadores muestra el ranking
 _MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
@@ -4137,8 +4158,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         for c in _mejor_por_jugador(picks):
             todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
             lado_de[id(c)] = lado
-    # a igual %, primero el de la racha más larga
-    todos.sort(key=lambda x: (-round(x[0]["conf"], 2), -((_forma_linea(x[0]) or {}).get("racha", 0))))
+    todos.sort(key=lambda x: _orden_mj(x[0]))
     buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN][:_MJ_MAX]
     def detalle(c, lado):
         """(líneas cortas que se ven, texto completo para el tooltip): forma y racha con esta línea, cara a cara del
@@ -4188,6 +4208,46 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     if not filas:
         filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
+
+
+def _combinada(j, pr):
+    """La combinada del partido con los mismos jugadores del ranking (nba_combi.armar); None si no hay ninguna."""
+    L, V = j["local"], j["visita"]
+    todos = [(eq["id"], eq["abrev"] or eq["nombre"][:3].upper(), c)
+             for eq, lista in ((L, pr.get("picks_l")), (V, pr.get("picks_v"))) for c in _mejor_por_jugador(lista) if c["conf"] >= _MJ_MIN]
+    return nba_combi.armar(sorted(todos, key=lambda x: _orden_mj(x[2]))[:_MJ_MAX], _cuota_jug)
+
+
+def _html_combinada(co, logos=None, hay_lineas=True) -> str:
+    """Franja de la combinada del partido. Con los resultados puestos (líneas guardadas) marca qué se dio.
+
+    Dentro solo lleva <span>: _marcar_resultados la cambia entera por la que ya tiene resultados."""
+    if not co:
+        txt = (f"Hoy ninguna queda entre {nba_combi.CUOTA_MIN:.2f} y {nba_combi.CUOTA_MAX:.2f} con los jugadores recomendados." if hay_lineas else
+               f"Sale cuando {nba_cuotas.CASA_JUG} publica las líneas de jugadores, normalmente el mismo día del partido.")
+        return f'<div class="cb"><span class="cb-h">Combinada del partido<small>{txt}</small></span></div>'
+    fin, patas = nba_combi.resultado(co), ""
+    for x in co["jug"]:
+        logo = str((logos or {}).get(str(x["tid"]), ""))
+        esc = f'<img src="{_e(logo)}" alt="">' if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else _e(x["ab"])
+        sub = f'{math.ceil(x["linea"])}+ {_ETQ_STAT[x["stat"]]}'
+        if x.get("res") == "dnp":
+            sub += ' · <span class="cb-r">no jugó</span>'
+        elif x.get("res"):
+            sub += f' · <span class="cb-r {x["res"]}">{"✓" if x["res"] == "ok" else "✕"} hizo {x["real"]:g}</span>'
+        elif x["linea"] < x["recomendada"]:
+            sub += f' (recomendado {math.ceil(x["recomendada"])}+)'
+        patas += (f'<span class="cb-j"><span class="cb-e">{esc}</span><span class="cb-n"><strong>{_e(x["jug"])}</strong>{sub}</span>'
+                  f'<span class="cb-c">{x["cuota"]:.2f}</span></span>')
+    if fin:
+        ok, cuota = fin
+        sub, clase, nota = ("Se dio" if ok else "Falló"), (" lg-ok" if ok else " lg-no"), ""
+    else:
+        cuota, clase, sub = co["cuota"], "", f'{co["p"]:.0%} de probabilidad'
+        nota = (f'<span class="cb-x">Cuota estimada con las líneas de {nba_cuotas.CASA_JUG}. Las casas suelen pagar menos por combinar jugadas del '
+                f'mismo partido: por debajo de {nba_combi.CUOTA_MIN:.2f} no compensa.</span>')
+    return (f'<div class="cb{clase}"><span class="cb-h">Combinada del partido<small>{sub}</small></span>{patas}'
+            f'<span class="cb-q">Cuota<strong>{"" if fin else "~"}{cuota:.2f}</strong></span>{nota}</div>')
 
 
 def _html_pron(j, pr, logos=None) -> str:
@@ -4266,6 +4326,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
+            f'{_html_combinada(_combinada(j, pr), logos, bool(j.get("props")))}'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
@@ -4488,7 +4549,7 @@ def _registro_partido(j, pr, dia) -> dict:
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
-            "picks": picks, "mejores": mejores, "cerrado": False, "v_modelo": _VERSION_MODELO,
+            "picks": picks, "mejores": mejores, "combi": _combinada(j, pr), "cerrado": False, "v_modelo": _VERSION_MODELO,
             "sim": pr.get("sim_jug")}      # simulación de jugadores de antes del partido, para verla en el historial
 
 
@@ -4573,7 +4634,7 @@ def _resolver_partido(gid, r, x) -> bool:
     por = {(str(jg.get("team_id")), normalizar(jg.get("Jugador", ""))): jg for jg in jugs}
     equipos_caja = {str(jg.get("team_id")) for jg in jugs}
     completo = True
-    for p in list(r["picks"]) + list(r.get("mejores") or []):
+    for p in list(r["picks"]) + list(r.get("mejores") or []) + list((r.get("combi") or {}).get("jug") or []):
         if p.get("res") in ("ok", "no", "dnp"):
             continue
         if str(p["tid"]) not in equipos_caja:
@@ -5534,6 +5595,13 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
             out += f'<span class="mj-f{cls}"' + parte
         html = out
 
+    # combinada del partido: la misma franja, ya con lo que hizo cada jugador
+    co = r.get("combi")
+    fin = nba_combi.resultado(co)
+    if fin:
+        apuestas.append((*fin, "Combinada"))
+    html = re.sub(r'<div class="cb">.*?</div>', lambda _: _html_combinada(co, logos) if co else "", html, flags=re.S)
+
     # cajas de arriba: quién ganó, total de puntos y ganancia de los picks
     def esc(ab):
         logo = str((logos or {}).get(str((abr_id or {}).get(ab)), ""))
@@ -5570,7 +5638,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
 
 
 _MERC_NOMBRE = {"Pick hándicap": "Hándicap", "Pick favorito": "Favorito (pick)", "Favorito sin pick": "Favorito sin pick",
-                "Pick total": "Total de puntos", "Ganador": "Ganador", "Jugadores": "Jugadores"}
+                "Pick total": "Total de puntos", "Ganador": "Ganador", "Jugadores": "Jugadores", "Combinada": "Combinada"}
 
 
 def _fmt_monto(x, signo=False) -> str:
@@ -5611,7 +5679,7 @@ def _cuerpo_rentabilidad(bets, n_juegos):
     cls, titulo, texto = _veredicto_rent(n, aciertos, esperado, roi)
     cg = "ok" if neto > 0.005 else "no" if neto < -0.005 else ""
     tarjetas = []
-    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Jugadores"):
+    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Jugadores", "Combinada"):
         bb = [b for b in bets if b[2] == k]
         if not bb:
             continue
