@@ -1848,7 +1848,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     bajas y cansancio. También arma el contexto del partido (descanso y viaje, ritmo, cuartos, línea contra el historial
     y cara a cara) y los picks de jugadores. `dia_iso` = día del partido (AAAA-MM-DD, hora del Este); por defecto, hoy."""
     import ficha_equipos as fe
-    # v3: el historial de márgenes guarda fecha, rival e id del rival (cambiar este texto invalida la caché de 30 min)
+    # v4: la guía trae más datos por equipo. Si cambia lo que se guarda aquí, cambia este texto: así no se reutilizan 30 min los pronósticos viejos
     dia = date.fromisoformat(dia_iso) if dia_iso else _hoy_et()
     actual = fe._temporada_actual()
     temps = (actual, actual - 1)
@@ -2184,7 +2184,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v5-casa")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v6-casa")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -3961,7 +3961,11 @@ def _html_contexto(rl, rv, pr, ids=None, logos=None, j=None, extra="") -> str:
     if vs:
         bloques.append(vs)
 
-    guia = _html_guia(rl, rv, pr, ids, logos, j)
+    try:
+        guia = _html_guia(rl, rv, pr, ids, logos, j)
+    except Exception:  # noqa: BLE001 — es información: si falla, el resto de la tarjeta sigue igual
+        log.exception("análisis del partido")
+        guia = ""
     partes = [guia] if guia else []
     if bloques:
         partes.append(_plegable("🧭 Contexto del partido", f'<div class="cx-grid">{"".join(bloques)}</div>'))
