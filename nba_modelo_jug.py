@@ -158,14 +158,6 @@ def desviacion(mu, s):
     return math.sqrt(mu + mu * mu / _DISP[s])
 
 
-def linea_segura(mu, s, p_min, minima):
-    """La línea más alta que supera con probabilidad `p_min` o más (nunca por debajo de `minima`)."""
-    ln = minima
-    while prob_sobre(mu, s, ln + 1) >= p_min:
-        ln += 1
-    return ln
-
-
 _GRUPOS = {"bajas": ("x_aus", "x_ausm", "x_ret", "x_retm"), "minutos": ("l_mw", "l_m5"), "forma": ("l_tu", "l_xp", "l_x3"),
            "rival": ("l_riv",), "equipo": ("l_ipt",), "h2h": ("l_h2h",)}
 

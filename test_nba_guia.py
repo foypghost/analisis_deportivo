@@ -59,6 +59,23 @@ def test_duelos_clave():
     assert G.duelos_clave({"z": {}, "zr": {}}, b) == []
 
 
+def test_factores_decisivos():
+    a = {"f": {"efg": 58.0, "tov": 12.0, "orb": 25.0, "ftr": 25.0}, "fr": {"efg": 52.0, "tov": 13.0, "orb": 25.0, "ftr": 25.0}}
+    b = {"f": {"efg": 52.0, "tov": 13.0, "orb": 25.0, "ftr": 25.0}, "fr": {"efg": 56.0, "tov": 12.0, "orb": 25.0, "ftr": 25.0}}
+    d = G.decisivos(a, b, [("local", 2.4), ("bajas", -3.0), ("cansancio", 0.1)])
+    assert [x[0] for x in d] == ["efg", "bajas", "local"] and d[0][1] > 0 > d[1][1]        # el local tira mejor, pero le faltan jugadores
+    assert G.decisivos({"f": {}, "fr": {}}, b, [("local", 2.4)]) == [("local", 2.4, None, None)]
+
+
+def test_numeros_que_enganan():
+    a = {"t3": (42.0, 36.0), "t3r": (30.0, 36.0), "cierre": {"n": 8, "g": 7, "p": 1, "jug": []}}
+    b = {"t3": (36.0, 36.5), "t3r": None, "cierre": None}
+    t = G.trampas(("AAA", "BBB"), (a, b), (20, 20), ((), ()), 0.1)
+    assert len(t) == 3 and any("42%" in x for x in t) and any("parece mejor" in x for x in t) and any("7 de 8" in x for x in t)
+    assert G.trampas(("AAA", "BBB"), (b, b), (20, 20)) == []
+    assert len(G.trampas(("AAA", "BBB"), (a, b), (8, 8), (["Uno"], ()), 0.4)) == 4
+
+
 def test_momento_de_la_temporada():
     assert G.momento(date(2026, 11, 5), 8)[0] == "Inicio de temporada"
     assert G.momento(date(2026, 12, 20), 28)[0] == "Media temporada"

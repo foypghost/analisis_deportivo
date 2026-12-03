@@ -1,7 +1,7 @@
-"""Guía del partido NBA: lo que conviene mirar antes del salto inicial, con los números de los dos equipos.
+"""Análisis del partido NBA en cinco partes: métricas avanzadas, táctica, contexto, plantilla y conclusión.
 
-Fuerza real (puntos por 100 posesiones a favor, en contra y neto), los cuatro factores (tiro, pérdidas, rebote ofensivo y tiros
-libres), desde dónde tira cada uno y qué concede el otro, la banca, quiénes cierran los partidos parejos y el momento de la temporada.
+De aquí salen los números de los dos equipos: ritmo y puntos por 100 posesiones, los cuatro factores, desde dónde tira cada uno y qué
+permite, cómo juega, la banca, quiénes cierran los partidos parejos, los factores que más pesan hoy y las rachas que engañan.
 
 Solo cuentas sobre box scores y jugadas que la app ya descarga: aquí no hay Streamlit, red ni HTML (ver test_nba_guia.py).
 Es información para leer el partido: medido en 917 partidos, nada de esto acierta más que la línea de las casas, que ya lo incluye,
@@ -118,19 +118,37 @@ def _factores(a, b):
             "orb": 100 * a["oreb"] / max(a["oreb"] + b["dreb"], 1), "ftr": 100 * a["fta"] / a["fga"]}
 
 
+def _estilo(a):
+    """Cómo juega `a` (box score de equipo): pases, triples, pintura, contraataque, robos y tapones; {} si falta algún dato."""
+    if any(a.get(k) is None for k in ("fga", "fgm", "tpm", "tpa", "ftm", "fta", "ast", "paint", "fb", "stl", "blk")) or not a["fga"] or not a["fgm"]:
+        return {}
+    return {"ts": 50 * (2 * a["fgm"] + a["tpm"] + a["ftm"]) / (a["fga"] + 0.44 * a["fta"]), "ast": 100 * a["ast"] / a["fgm"],
+            "tri": 100 * a["tpa"] / a["fga"], "paint": a["paint"], "fb": a["fb"], "stl": a["stl"], "blk": a["blk"]}
+
+
+def _triples(cajas):
+    """(acierto en triples de los últimos 5 partidos, el de toda la ventana) en %; None con pocos partidos."""
+    v = [(a["tpm"], a["tpa"]) for a in cajas if a.get("tpa") and a.get("tpm") is not None]
+    return tuple(100 * sum(m for m, _ in x) / sum(n for _, n in x) for x in (v[-5:], v)) if len(v) >= 12 else None
+
+
 def equipo(serie, cajas, jugadas, tid) -> dict:
     """Los números de un equipo en la ventana; cada dato es None si no hay partidos suficientes.
 
-    ritmo, ortg, drtg, net · f / fr = cuatro factores propios y los que concede · z / zr = puntos por partido desde cada zona,
-    propios y concedidos · banca = puntos de los suplentes · cierre = quiénes terminan los partidos parejos."""
+    ritmo, ortg, drtg, net · f / fr = cuatro factores y estilo de juego, propios y lo que permite · z / zr = puntos por partido desde
+    cada zona, propios y permitidos · s / sr = de cada 100 tiros, cuántos son desde cada zona · t3 / t3r = racha de triples propia y de sus
+    rivales · banca = puntos de los suplentes · cierre = quiénes terminan los partidos parejos."""
     tid = str(tid)
-    prop, conc, z, zr, banca, nombres, veces = {}, {}, {}, {}, [], {}, {}
+    prop, conc, z, zr, s, sr, banca, nombres, veces = {}, {}, {}, {}, {}, {}, [], {}, {}
+    mias, suyas = [], []
     parejos = ganados = 0
     for g, c, jg in zip(serie, cajas, jugadas):
         eq = (c or {}).get("equipos") or {}
         riv = next((k for k in eq if k != tid), None)
         if tid in eq and riv:
-            for dest, d in ((prop, _factores(eq[tid], eq[riv])), (conc, _factores(eq[riv], eq[tid]))):
+            mias.append(eq[tid])
+            suyas.append(eq[riv])
+            for dest, d in ((prop, {**_factores(eq[tid], eq[riv]), **_estilo(eq[tid])}), (conc, {**_factores(eq[riv], eq[tid]), **_estilo(eq[riv])})):
                 for k, v in d.items():
                     dest.setdefault(k, []).append(v)
         mios = [x for x in (c or {}).get("jugadores") or [] if _f(x.get("MIN")) > 0 and str(x.get("team_id")) == tid]
@@ -142,6 +160,8 @@ def equipo(serie, cajas, jugadas, tid) -> dict:
             for k, _, pts in ZONAS:
                 z.setdefault(k, []).append(pts * tiros[tid].get(k, (0, 0))[1])
                 zr.setdefault(k, []).append(pts * tiros[otro].get(k, (0, 0))[1])
+                for dest, e in ((s, tid), (sr, otro)):
+                    dest.setdefault(k, []).append(100 * tiros[e].get(k, (0, 0))[0] / max(sum(n for n, _ in tiros[e].values()), 1))
         ids = {str(x.get("id")): x.get("Jugador", "") for x in mios}
         fin = [i for i in (jg or {}).get("c") or [] if i in ids]
         if fin:
@@ -152,7 +172,8 @@ def equipo(serie, cajas, jugadas, tid) -> dict:
     o, d = _pond([g.get("ortg") for g in serie]), _pond([g.get("drtg") for g in serie])
     prom = lambda dic: {k: _pond(v) for k, v in dic.items()}                                        # noqa: E731
     return {"ritmo": _pond([g.get("ritmo") for g in serie]), "ortg": o, "drtg": d, "net": None if None in (o, d) else o - d,
-            "f": prom(prop), "fr": prom(conc), "z": prom(z), "zr": prom(zr), "banca": _pond(banca),
+            "f": prom(prop), "fr": prom(conc), "z": prom(z), "zr": prom(zr), "s": prom(s), "sr": prom(sr), "banca": _pond(banca),
+            "t3": _triples(mias), "t3r": _triples(suyas),
             "cierre": {"n": parejos, "g": ganados, "p": parejos - ganados,
                        "jug": [(nombres[i], n) for i, n in sorted(veces.items(), key=lambda x: -x[1])]} if parejos >= 3 else None}
 
@@ -186,6 +207,43 @@ def duelos_clave(a, b, maximo=2) -> list:
     for d in sorted(out, key=lambda d: -d["peso"]):
         por_zona.setdefault(d["zona"], d)
     return list(por_zona.values())[:maximo]
+
+
+# --- Conclusión -----------------------------------------------------------------------------------------------------
+# puntos de margen que vale cada unidad de ventaja esperada en los cuatro factores (medido en 917 partidos)
+_PUNTOS = {"efg": 1.81, "tov": -1.53, "orb": 0.66, "ftr": 0.2}
+
+
+def decisivos(a, b, otros=(), maximo=3) -> list:
+    """[(clave, puntos a favor del local, cifra del local, cifra de la visita)] de lo que más inclina el partido, de más a menos.
+
+    `otros` = [(clave, puntos a favor del local)] de lo que no sale del juego: bajas, cansancio, localía."""
+    out = [(k, p, None, None) for k, p in otros]
+    fx = {n: (x, y) for n, x, y, _ in cruce(a, b, "f", "fr", FACTORES)}
+    out += [(k, _PUNTOS[k] * (fx[n][0] - fx[n][1]), *fx[n]) for k, n, _ in FACTORES if n in fx]
+    return sorted((x for x in out if abs(x[1]) >= 0.5), key=lambda x: -abs(x[1]))[:maximo]
+
+
+def trampas(nombres, equipos, pj=(None, None), ausentes=((), ()), p_paliza=0.0, maximo=4) -> list:
+    """Números que engañan en este partido, en texto. Medido en partidos pasados: ni las rachas de triples ni la de finales parejos se mantienen."""
+    out = []
+    for ab, e, n, aus in zip(nombres, equipos, pj, ausentes):
+        for k, txt in (("t3", "{ab} acertó el {u:.0f}% de sus triples en los últimos 5 partidos y suele acertar el {m:.0f}%: {fin}"),
+                       ("t3r", "Los rivales de {ab} acertaron el {u:.0f}% de triples en los últimos 5 partidos, cuando suelen acertar el {m:.0f}%: {fin}")):
+            u, m = e.get(k) or (0, 0)
+            if abs(u - m) >= 4:
+                fin = "esa racha no suele durar" if k == "t3" else "su defensa parece " + ("mejor" if u < m else "peor") + " de lo que es"
+                out.append((abs(u - m), txt.format(ab=ab, u=u, m=m, fin=fin)))
+        c = e.get("cierre")
+        if c and c["n"] >= 5 and not 0.25 < c["g"] / c["n"] < 0.75:
+            out.append((4.5, f'{ab} ganó {c["g"]} de {c["n"]} finales parejos: con más partidos eso suele acercarse a la mitad'))
+        if n is not None and n < 15:
+            out.append((5, f"{ab} lleva solo {n} partidos: parte de sus números son de la temporada pasada"))
+        if aus:
+            out.append((9, f'Los números de {ab} incluyen partidos con {" y ".join(aus[:2])}, que hoy no {"juega" if len(aus) == 1 else "juegan"}'))
+    if p_paliza >= 0.3:
+        out.append((8, f"Hay un {p_paliza:.0%} de opciones de paliza: los titulares pueden jugar menos minutos"))
+    return [t for _, t in sorted(out, key=lambda x: -x[0])[:maximo]]
 
 
 # --- Momento de la temporada ----------------------------------------------------------------------------------------
