@@ -1,59 +1,49 @@
-"""La combinada de cada partido NBA: dos de los jugadores recomendados, con una cuota total de 1.50 como máximo.
+"""La combinada de cada partido NBA: ventaja de un equipo + total de puntos, con una cuota total de 1.50 como máximo.
 
-Parte de los mejores picks de jugadores del partido. Si la línea recomendada se pasa de cuota, usa una más fácil del mismo jugador.
-Solo entran jugadores con línea publicada por la casa: de ahí sale la cuota. Aquí no hay Streamlit, red ni HTML (ver test_nba_combi.py).
+Parte del pick de hándicap y del pick de total del partido, con líneas más fáciles de los dos. No lleva jugadores: su línea más baja ya
+paga cerca de 1.40, así que dos juntos siempre pasan de 1.50. Aquí no hay Streamlit, red ni HTML (ver test_nba_combi.py).
 """
 import itertools
 import math
 
-import nba_modelo_jug as mj
-
-CUOTA_MIN, CUOTA_MAX = 1.35, 1.50      # en 188 partidos pasados acertó el 66 % (cuota media 1.37)
-_PATA_MIN = 1.05         # una línea que paga menos que esto no aporta nada (y las casas casi nunca la ofrecen)
-_P_MAX = 0.97            # ninguna línea puede prometer más
+CUOTA_MIN, CUOTA_MAX = 1.35, 1.50      # en 917 partidos pasados acertó el 71 % (cuota media 1.36)
+_PATA_MIN, _PATA_MAX = 1.15, 1.26      # cuota de cada línea: más fáciles que esto las casas casi no las ofrecen
 
 
-def _lineas(c, cuota):
-    """[(línea, probabilidad, cuota)] de un pick: la recomendada y las más fáciles del mismo jugador."""
-    casa, x, out = c.get("casa"), c["linea"], []
-    while casa and x >= 0.5:
-        paga = casa["mas"] if casa["linea"] == x else cuota(casa, c["stat"], x)
-        if paga < _PATA_MIN:
-            break
-        p = c["conf"] if x == c["linea"] else min(mj.prob_sobre(c["prom"], c["stat"], x) * c["ana"]["p_juega"], _P_MAX)
-        out.append((x, p, paga))
-        x -= 1
-    return out
+def armar(ventajas, totales):
+    """La combinada más probable de una ventaja y un total; None si ninguna queda entre CUOTA_MIN y CUOTA_MAX.
 
-
-def armar(picks, cuota):
-    """La combinada más probable; None si ninguna queda entre CUOTA_MIN y CUOTA_MAX.
-
-    `picks` = [(id del equipo, sigla, pick)], uno por jugador. `cuota(casa, estadística, línea)` = lo que pagaría la casa."""
-    patas = [(i, *ln) for i, (_, _, c) in enumerate(picks) for ln in _lineas(c, cuota)]
+    Cada línea es {"tipo": "hand" o "total", "p": probabilidad, "cuota": lo que paga, "v": línea, ...}."""
     mejor = None
-    for a, b in itertools.combinations(patas, 2):
-        p, total = a[2] * b[2], a[3] * b[3]
-        if a[0] != b[0] and CUOTA_MIN <= total <= CUOTA_MAX and (mejor is None or p > mejor[0]):
-            mejor = p, total, (a, b)
-    if not mejor:
-        return None
-    jug = []
-    for i, linea, p, paga in mejor[2]:
-        tid, ab, c = picks[i]
-        jug.append({"tid": str(tid), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"], "linea": linea,
-                    "recomendada": c["linea"], "p": round(p, 3), "cuota": round(paga, 2), "res": None, "real": None})
-    return {"p": round(mejor[0], 3), "cuota": round(mejor[1], 2), "jug": jug}
+    for patas in itertools.product(ventajas, totales):
+        p, cuota = math.prod(x["p"] for x in patas), math.prod(x["cuota"] for x in patas)
+        if (all(_PATA_MIN <= x["cuota"] <= _PATA_MAX for x in patas) and CUOTA_MIN <= cuota <= CUOTA_MAX
+                and (mejor is None or p > mejor["p"])):
+            mejor = {"p": p, "cuota": cuota, "patas": patas}
+    return mejor and {"p": round(mejor["p"], 3), "cuota": round(mejor["cuota"], 2),
+                      "patas": [dict(x, p=round(x["p"], 3), cuota=round(x["cuota"], 2), res=None, real=None) for x in mejor["patas"]]}
+
+
+def resolver(combi, pl, pv, ab_l):
+    """Anota qué líneas se dieron con el marcador final (local `ab_l` pl, visita pv)."""
+    for x in (combi or {}).get("patas") or []:
+        if x["tipo"] == "hand":
+            x["real"] = pl - pv if x["ab"] == ab_l else pv - pl
+            ok = x["real"] + x["v"] > 0
+        else:
+            x["real"] = pl + pv
+            ok = (x["real"] > x["v"]) == x["mas"]
+        x["res"] = "ok" if ok else "no"
 
 
 def resultado(combi):
     """(¿se dio?, cuota cobrada) de una combinada ya jugada; None si falta algún resultado o no jugó nadie.
 
-    El jugador que no juega se anula y la cuota baja a la de los demás, como hacen las casas."""
-    jug = (combi or {}).get("jug") or []
-    if any(x.get("res") == "no" for x in jug):
+    Las guardadas antes eran de jugadores ("jug"): el que no juega se anula y la cuota baja a la de los demás, como hacen las casas."""
+    patas = (combi or {}).get("patas") or (combi or {}).get("jug") or []
+    if any(x.get("res") == "no" for x in patas):
         return False, combi["cuota"]
-    dados = [x for x in jug if x.get("res") == "ok"]
-    if not dados or any(x.get("res") not in ("ok", "dnp") for x in jug):
+    dados = [x for x in patas if x.get("res") == "ok"]
+    if not dados or any(x.get("res") not in ("ok", "dnp") for x in patas):
         return None
-    return True, combi["cuota"] if len(dados) == len(jug) else round(math.prod(x["cuota"] for x in dados), 2)
+    return True, combi["cuota"] if len(dados) == len(patas) else round(math.prod(x["cuota"] for x in dados), 2)

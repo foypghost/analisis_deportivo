@@ -1685,7 +1685,8 @@ def _razones_pick(c, pts_casas, casa=0.0):
     return sorted(res, key=lambda x: -abs(x[1]))
 
 
-_COMISION_JUG = 1.065         # margen de la casa en las líneas de jugadores (medido en 3.100 cuotas de DraftKings)
+_COMISION_JUG = 1.10          # margen de la casa en las líneas de jugador más fáciles que la principal (medido con cuotas reales)
+_CUOTA_MIN_JUG = 1.36         # la casa no ofrece a un jugador líneas que paguen menos que esto (comprobado en 9 jugadores)
 _PESO_CASA_JUG = 0.7          # cuánto pesa lo que espera la casa de un jugador frente a lo nuestro (medido en 8.800 líneas)
 _CASA_COMPLETA = 8            # con tantos jugadores con línea, la casa ya publicó esa estadística: quien no está no se puede jugar
 
@@ -1701,42 +1702,45 @@ def _cuota_linea(mu, s, linea):
     return max(1.01, 1 / (_COMISION_JUG * mj.prob_sobre(mu, s, linea)))
 
 
-def _cuota_jug(real, s, linea):
-    """Cuota de superar `linea`: la que pondría la casa según la línea que sí publica (None si no publica ninguna)."""
-    return _cuota_linea(_mu_casa(real, s), s, linea) if real else None
+def _linea_minima(principal):
+    """La línea más fácil que puede ofrecer la casa a un jugador según su línea principal: 18.5 puntos → 16.5, 6.5 rebotes → 5.5."""
+    return principal - max(1, math.floor(0.16 * principal))
 
 
 def _cerrar_picks(cands, pts_casas=None, props=None):
     """Los mejores picks de un equipo, ya con lo que se espera de cada jugador hoy, su línea, su probabilidad y las razones.
 
     `pts_casas` = puntos que las casas esperan de su equipo (total y hándicap); None sin línea. La línea es la más fácil que
-    todavía paga _CUOTA_MIN (y nunca más baja que la que ofrece la casa, si se conoce).
+    ofrece la casa: desde _linea_minima, la primera que paga al menos _CUOTA_MIN_JUG.
 
     `props` = líneas de jugadores de la casa (nba_cuotas.jugadores). Dan la cuota y pesan _PESO_CASA_JUG en lo que se espera del
     jugador: en 190 partidos con esas líneas, la mezcla se equivocó menos que nosotros solos en las cuatro estadísticas."""
     casa, out, props = _lineas_casa(), [], props or {}
     publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
     for c in cands or []:
-        s, lc = c["stat"], casa.get(normalizar(c["nombre"]))
-        if lc is not None and s not in lc:
-            continue                        # la casa no ofrece esa estadística para este jugador
+        s, lc = c["stat"], casa.get(normalizar(c["nombre"])) or {}
         real = (props.get(c.get("jid")) or {}).get(s)
-        if not lc and not real and publicadas[s] >= _CASA_COMPLETA:
-            continue
+        if not real and (s not in lc if lc else publicadas[s] >= _CASA_COMPLETA):
+            continue                        # la casa no ofrece esa estadística para este jugador
         mu = mod = mj.esperado(c["m"], s, pts_casas)
         paga = _mu_casa(real, s) if real else mu           # de aquí sale la cuota
         if real:
             mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG
-        linea = max(_LINEA_MIN[s], lc[s] if lc else 0)
-        while _cuota_linea(paga, s, linea) < _CUOTA_MIN:
+        principal = real["linea"] if real else math.floor(0.95 * mu) + 0.5
+        anotada = lc.get(s, 0)              # de lineas_casa.json o The Odds API; si pasa de la principal de hoy, es de otro día
+        linea = max(_LINEA_MIN[s], _linea_minima(principal), anotada if not real or anotada <= principal else 0)
+
+        def cuota(x):
+            return real["mas"] if real and real["linea"] == x else _cuota_linea(paga, s, x)
+        while cuota(linea) < _CUOTA_MIN_JUG:
             linea += 1
         conf = min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)
         if conf < _MJ_MIN:
             continue
         c = dict(c, prom=mu, linea=linea, conf=conf, ana=dict(c["ana"], mu=mu, sd=mj.desviacion(mu, s)),
-                 casa=real, cuota_est=_cuota_linea(paga, s, linea),
-                 **({"linea_real": True, "cuota_casa": lc.get("$" + s)} if lc else
-                    {"linea_real": True, "cuota_casa": real["mas"]} if real and real["linea"] == linea else {"linea_est": True}))
+                 casa=real, cuota_est=cuota(linea),
+                 **({"linea_real": True, "cuota_casa": real["mas"]} if real and real["linea"] == linea else
+                    {"linea_real": True, "cuota_casa": lc.get("$" + s)} if anotada == linea else {"linea_est": True}))
         c["razones"] = _razones_pick(c, pts_casas, mu - mod)
         c["etq"] = [f"{t}: {_signo(d)} {_NOM_STAT[s]}" for t, d in c["razones"][:3]]
         out.append(c)
@@ -2184,7 +2188,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v6-casa")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v7-casa")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -2730,9 +2734,9 @@ def _txt_cuota(cuota, p, que=""):
 
 def _grado_pick(c):
     """Fuerte / Medio / Arriesgado según la probabilidad; con duda de jugar o pocos partidos nunca es «Fuerte»."""
-    if c["conf"] >= 0.73 and not c.get("riesgo") and (c.get("ana") or {}).get("n", 0) >= 12:
+    if c["conf"] >= 0.68 and not c.get("riesgo") and (c.get("ana") or {}).get("n", 0) >= 12:
         return "Fuerte"
-    return "Medio" if c["conf"] >= 0.71 else "Arriesgado"
+    return "Medio" if c["conf"] >= 0.64 else "Arriesgado"
 
 
 def _casa_jug(c, menos=False) -> str:
@@ -4140,8 +4144,8 @@ def _orden_mj(c):
     return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
 
 
-_MJ_MAX = 4        # cuántos jugadores muestra el ranking
-_MJ_MIN = 0.70     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
+_MJ_MAX = 3        # cuántos jugadores muestra el ranking (en 917 partidos aciertan el 66 %; un cuarto jugador bajaba la media)
+_MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 
 
 def _mapa_eventos(fe, completos) -> dict:
@@ -4301,40 +4305,56 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
 
 
 def _combinada(j, pr):
-    """La combinada del partido con los mismos jugadores del ranking (nba_combi.armar); None si no hay ninguna."""
-    L, V = j["local"], j["visita"]
-    todos = [(eq["id"], eq["abrev"] or eq["nombre"][:3].upper(), c)
-             for eq, lista in ((L, pr.get("picks_l")), (V, pr.get("picks_v"))) for c in _mejor_por_jugador(lista) if c["conf"] >= _MJ_MIN]
-    return nba_combi.armar(sorted(todos, key=lambda x: _orden_mj(x[2]))[:_MJ_MAX], _cuota_jug)
+    """La combinada del partido: el pick de hándicap y el de total, con líneas más fáciles (nba_combi.armar); None si falta alguno."""
+    lec, lt = _lectura_handicap(pr, j), j.get("linea_total")
+    h, t = _picks_handicap(pr, j)[0], _alt_total(pr, lt) if lt else None
+    if not h or not t:
+        return None
+    local, signo, sd = h["lado"] == "local", 1 if t["mas"] else -1, _sd_handicap(pr)
+    base = lec["v"] if h["ab"] == lec["ab"] else -lec["v"]
+    margen = (pr["margen"] if local else -pr["margen"]) + h["ajuste_forma"]
+    ventajas = [{"tipo": "hand", "ab": h["ab"], "tid": str(j["local" if local else "visita"]["id"]), "v": v, "p": _phi((margen + v) / sd),
+                 "cuota": _cuota_estimada(_phi((v - base) / _SD_MARGEN))} for v in (h["v"] + i for i in range(15))]
+    totales = [{"tipo": "total", "mas": t["mas"], "v": v, "p": _phi(signo * (t["tot_mezcla"] - v) / _SD_TOTAL),
+                "cuota": _cuota_estimada(_phi(signo * (float(lt) - v) / _SD_TOTAL))} for v in (t["v"] - signo * i for i in range(15))]
+    return nba_combi.armar(ventajas, totales)
 
 
-def _html_combinada(co, logos=None, hay_lineas=True) -> str:
+def _pata_combinada(x):
+    """(título, explicación, lo que pasó) de una línea de la combinada. Las guardadas antes eran de jugadores."""
+    if "jug" in x:
+        return x["jug"], f'{math.ceil(x["linea"])}+ {_ETQ_STAT[x["stat"]]}', "no jugó" if x.get("res") == "dnp" else f'hizo {x["real"] or 0:g}'
+    if x["tipo"] == "total":
+        return (f'{"Más" if x["mas"] else "Menos"} de {x["v"]:g} puntos',
+                f'Entre los dos suman {math.ceil(x["v"]) if x["mas"] else math.floor(x["v"])} o {"más" if x["mas"] else "menos"}', f'sumaron {x["real"] or 0:g}')
+    m = x["real"] or 0
+    return f'{x["ab"]} {x["v"]:+g}', _explica_linea(x["ab"], x["v"]).removeprefix("Se cumple si "), f'{"ganó" if m > 0 else "perdió"} por {abs(m):g}'
+
+
+def _html_combinada(co, logos=None) -> str:
     """Franja de la combinada del partido. Con los resultados puestos (líneas guardadas) marca qué se dio.
 
     Dentro solo lleva <span>: _marcar_resultados la cambia entera por la que ya tiene resultados."""
     if not co:
-        txt = (f"Hoy ninguna queda entre {nba_combi.CUOTA_MIN:.2f} y {nba_combi.CUOTA_MAX:.2f} con los jugadores recomendados." if hay_lineas else
-               f"Sale cuando {nba_cuotas.CASA_JUG} publica las líneas de jugadores, normalmente el mismo día del partido.")
-        return f'<div class="cb"><span class="cb-h">Combinada del partido<small>{txt}</small></span></div>'
+        return ('<div class="cb"><span class="cb-h">Combinada del partido<small>Hoy no hay: hace falta un pick de hándicap y otro de total.'
+                '</small></span></div>')
     fin, patas = nba_combi.resultado(co), ""
-    for x in co["jug"]:
-        logo = str((logos or {}).get(str(x["tid"]), ""))
-        esc = f'<img src="{_e(logo)}" alt="">' if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else _e(x["ab"])
-        sub = f'{math.ceil(x["linea"])}+ {_ETQ_STAT[x["stat"]]}'
-        if x.get("res") == "dnp":
-            sub += ' · <span class="cb-r">no jugó</span>'
-        elif x.get("res"):
-            sub += f' · <span class="cb-r {x["res"]}">{"✓" if x["res"] == "ok" else "✕"} hizo {x["real"]:g}</span>'
-        elif x["linea"] < x["recomendada"]:
-            sub += f' (recomendado {math.ceil(x["recomendada"])}+)'
-        patas += (f'<span class="cb-j"><span class="cb-e">{esc}</span><span class="cb-n"><strong>{_e(x["jug"])}</strong>{sub}</span>'
+    for x in co.get("patas") or co["jug"]:
+        logo = str((logos or {}).get(str(x.get("tid")), ""))
+        esc = (f'<img src="{_e(logo)}" alt="">' if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else
+               _e(x.get("ab") or ("▲" if x["mas"] else "▼")))
+        titulo, sub, paso = _pata_combinada(x)
+        sub = _e(sub)
+        if x.get("res"):
+            sub += f' · <span class="cb-r {x["res"]}">{ {"ok": "✓ ", "no": "✕ "}.get(x["res"], "")}{paso}</span>'
+        patas += (f'<span class="cb-j"><span class="cb-e">{esc}</span><span class="cb-n"><strong>{_e(titulo)}</strong>{sub}</span>'
                   f'<span class="cb-c">{x["cuota"]:.2f}</span></span>')
     if fin:
         ok, cuota = fin
         sub, clase, nota = ("Se dio" if ok else "Falló"), (" lg-ok" if ok else " lg-no"), ""
     else:
         cuota, clase, sub = co["cuota"], "", f'{co["p"]:.0%} de probabilidad'
-        nota = (f'<span class="cb-x">Cuota estimada con las líneas de {nba_cuotas.CASA_JUG}. Las casas suelen pagar menos por combinar jugadas del '
+        nota = ('<span class="cb-x">Cuota estimada con las líneas principales de las casas, que suelen pagar menos por combinar jugadas del '
                 f'mismo partido: si pagan menos de {nba_combi.CUOTA_MIN:.2f}, mejor déjala.</span>')
     return (f'<div class="cb{clase}"><span class="cb-h">Combinada del partido<small>{sub}</small></span>{patas}'
             f'<span class="cb-q">Cuota<strong>{"" if fin else "~"}{cuota:.2f}</strong></span>{nota}</div>')
@@ -4416,7 +4436,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
-            f'{_html_combinada(_combinada(j, pr), logos, bool(j.get("props")))}'
+            f'{_html_combinada(_combinada(j, pr), logos)}'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
@@ -4709,6 +4729,7 @@ def _resolver_partido(gid, r, x) -> bool:
             r["ok_alt_fav"] = ((pl - pv) if af["ab"] == r["ab_l"] else (pv - pl)) + af["v"] > 0
         if at:
             r["ok_alt_total"] = ((pl + pv) > at["v"]) == at["mas"]
+        nba_combi.resolver(r.get("combi"), pl, pv, r["ab_l"])
         cambio = True
     caja = fe._caja(gid)     # el partido ya terminó: es seguro bajar y guardar su box score
     jugs = (caja or {}).get("jugadores") or []
@@ -5685,7 +5706,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
             out += f'<span class="mj-f{cls}"' + parte
         html = out
 
-    # combinada del partido: la misma franja, ya con lo que hizo cada jugador
+    # combinada del partido: la misma franja, ya con lo que pasó
     co = r.get("combi")
     fin = nba_combi.resultado(co)
     if fin:

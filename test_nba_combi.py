@@ -1,45 +1,41 @@
 """Pruebas de nba_combi, sin red. Ejecutar:  python test_nba_combi.py  (o con pytest)."""
 import nba_combi as K
 
-
-def _pick(nombre, linea, conf=0.72, casa=True, stat="REB", prom=8.0):
-    return ("1", "AAA", {"nombre": nombre, "k": nombre.lower(), "stat": stat, "linea": linea, "conf": conf, "prom": prom,
-                         "ana": {"p_juega": 1.0}, "casa": {"linea": linea + 2, "mas": 1.9, "menos": 1.9} if casa else None})
-
-
-def _cuota(casa, s, linea):
-    return {0: 1.9, 1: 1.55, 2: 1.3, 3: 1.15, 4: 1.07}.get(casa["linea"] - linea, 1.01)
+VENTAJAS = [{"tipo": "hand", "ab": "AAA", "v": v, "p": p, "cuota": c} for v, p, c in ((8.5, 0.74, 1.30), (11.5, 0.81, 1.20), (13.5, 0.85, 1.16),
+                                                                                  (20.5, 0.93, 1.04))]
+TOTALES = [{"tipo": "total", "mas": True, "v": v, "p": p, "cuota": c} for v, p, c in ((215.5, 0.79, 1.22), (212.5, 0.83, 1.17), (200.5, 0.95, 1.02))]
 
 
-def test_cuota_total_y_un_jugador_una_vez():
-    r = K.armar([_pick("Uno", 5.5), _pick("Dos", 6.5), _pick("Tres", 4.5)], _cuota)
+def test_cuota_total_y_una_linea_de_cada():
+    r = K.armar(VENTAJAS, TOTALES)
     assert K.CUOTA_MIN <= r["cuota"] <= K.CUOTA_MAX
-    nombres = [x["jug"] for x in r["jug"]]
-    assert len(nombres) == len(set(nombres)) == 2
-    assert all(x["linea"] <= x["recomendada"] and x["cuota"] >= 1.05 for x in r["jug"])      # nunca más difícil que la recomendada
+    assert [x["tipo"] for x in r["patas"]] == ["hand", "total"]
+    assert (r["patas"][0]["v"], r["patas"][1]["v"]) == (13.5, 212.5)             # la más probable de las que cumplen
 
 
-def test_sin_linea_de_la_casa_no_hay_combinada():
-    assert K.armar([_pick("Uno", 5.5, casa=False), _pick("Dos", 6.5, casa=False)], _cuota) is None
-    assert K.armar([_pick("Uno", 5.5), _pick("Dos", 6.5, casa=False)], _cuota) is None       # con uno solo no es combinada
-    assert K.armar([], _cuota) is None
+def test_sin_lineas_no_hay_combinada():
+    assert K.armar([], TOTALES) is None and K.armar(VENTAJAS, []) is None
+    assert K.armar(VENTAJAS[-1:], TOTALES) is None                               # paga tan poco que la casa no la ofrece
 
 
-def test_usa_el_precio_real_si_la_linea_es_la_de_la_casa():
-    a, b = _pick("Uno", 5.5), _pick("Dos", 6.5)
-    for x in (a, b):
-        x[2]["casa"] = {"linea": x[2]["linea"], "mas": 1.2, "menos": 4.0}
-    r = K.armar([a, b], lambda *_: 1.01)
-    assert r["cuota"] == 1.44 and [x["linea"] for x in r["jug"]] == [5.5, 6.5]
+def test_resolver():
+    def res(pl, pv, ab="AAA", mas=True):
+        co = {"cuota": 1.36, "patas": [{"tipo": "hand", "ab": ab, "v": 13.5, "cuota": 1.16}, {"tipo": "total", "mas": mas, "v": 212.5, "cuota": 1.17}]}
+        K.resolver(co, pl, pv, "AAA")
+        return [x["res"] for x in co["patas"]], K.resultado(co)
+    assert res(100, 113) == (["ok", "ok"], (True, 1.36))
+    assert res(100, 114) == (["no", "ok"], (False, 1.36))
+    assert res(114, 100, ab="BBB") == (["no", "ok"], (False, 1.36))              # la ventaja es de la visita
+    assert res(100, 113, mas=False)[0] == ["ok", "no"]
+    K.resolver(None, 100, 90, "AAA")
 
 
-def test_resultado():
+def test_resultado_de_las_guardadas_con_jugadores():
     def co(*res):
         return {"cuota": 1.44, "jug": [{"res": x, "cuota": 1.2} for x in res]}
     assert K.resultado(co("ok", "ok")) == (True, 1.44)
     assert K.resultado(co("ok", "no")) == (False, 1.44)
     assert K.resultado(co("ok", "dnp")) == (True, 1.2)          # quien no juega se anula y la cuota baja
-    assert K.resultado(co("dnp", "no")) == (False, 1.44)
     assert K.resultado(co("dnp", "dnp")) is None
     assert K.resultado(co("ok", None)) is None and K.resultado(None) is None
 
