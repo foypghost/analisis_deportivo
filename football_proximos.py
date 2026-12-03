@@ -485,7 +485,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 5     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 6     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
@@ -953,6 +953,7 @@ def _historial_inferior(t_baja, nombre):
             ref[c] = ref[c] * _DEFENSA_INF
     ref["Total"], ref["Margen"] = ref.GF + ref.GC, ref.GF - ref.GC
     ref["Equipo"] = nombre
+    ref["Rival"] = "(estimado)"   # esos partidos los jugaron otros clubes: con el rival real saldrían como «cara a cara» de este equipo
     return ref
 
 

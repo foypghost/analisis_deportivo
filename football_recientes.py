@@ -222,6 +222,78 @@ def _partidos_equipo(espn_id, liga_espn, n=25, sede=None):
     return _cacheado(("pe", str(espn_id), liga_espn, n, sede), 300, buscar) or []
 
 
+# ---------------------------------------------------------------- agenda real de un equipo y cara a cara oficial
+ESPN_AGENDA = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/{id}/schedule"
+_TRAMOS_H2H = (range(0, 4), range(4, 10))   # temporadas hacia atrás: primero 4 y, solo si hay pocos cruces, hasta 10
+_MIN_H2H = 5
+
+
+def _agenda(espn_id, anio):
+    """Partidos terminados del equipo en la temporada `anio` de ESPN, en TODAS las competiciones y con el torneo de cada uno.
+    None si ESPN no respondió. Una temporada vieja ya no cambia: se recuerda 7 días."""
+    def pedir():
+        try:
+            js = get_json(ESPN_AGENDA.format(id=espn_id), params={"season": anio}, retries=1)
+        except Exception:  # noqa: BLE001
+            return None
+        out = []
+        for e in js.get("events", []):
+            comp = (e.get("competitions") or [{}])[0]
+            est = (comp.get("status") or {}).get("type") or {}
+            cs = comp.get("competitors") or []
+            loc = next((c for c in cs if c.get("homeAway") == "home"), None)
+            vis = next((c for c in cs if c.get("homeAway") == "away"), None)
+            fecha = pd.to_datetime(e.get("date"), utc=True, errors="coerce")
+            if not est.get("completed") or not loc or not vis or pd.isna(fecha):
+                continue
+            gl, gv = _num(loc.get("score")), _num(vis.get("score"))
+            if np.isnan(gl) or np.isnan(gv):
+                continue
+            lg = e.get("league") or {}
+            out.append({"id": str(e.get("id")), "fecha": fecha, "slug": str(lg.get("slug") or ""),
+                        "torneo": lg.get("abbreviation") or lg.get("name") or "", "neutral": bool(comp.get("neutralSite")),
+                        "penales": "PEN" in str(est.get("name") or "").upper(), "gl": int(gl), "gv": int(gv),
+                        **{k: {"id": str((c.get("team") or {}).get("id")), "abbr": (c.get("team") or {}).get("abbreviation") or "",
+                               "nombre": (c.get("team") or {}).get("displayName") or "?"} for k, c in (("local", loc), ("visita", vis))}})
+        return out
+    return _cacheado(("ag", str(espn_id), anio), 7 * 86400 if anio < pd.Timestamp.today().year - 1 else 900, pedir)
+
+
+def es_oficial(e):
+    """Los amistosos de ESPN llevan «friendly» en su código (club.friendly, fifa.friendly, friendly.emirates_cup…)."""
+    return "friendly" not in e["slug"]
+
+
+def _agendas(espn_id, anios, antes):
+    """Partidos del equipo en esas temporadas, jugados antes de `antes`, del más antiguo al más reciente. None si ESPN falló en todas."""
+    with ThreadPoolExecutor(4) as ex:
+        partes = list(ex.map(lambda a: _agenda(espn_id, a), anios))
+    if all(x is None for x in partes):
+        return None
+    unicos = {e["id"]: e for x in partes for e in x or [] if e["fecha"] < antes}
+    return sorted(unicos.values(), key=lambda e: e["fecha"])
+
+
+def jugados(espn_id, antes):
+    """Partidos reales del equipo (esta temporada y la anterior) antes de la fecha `antes`. None si ESPN no responde."""
+    return _agendas(espn_id, (antes.year, antes.year - 1), antes) if espn_id else None
+
+
+def cruces_oficiales(id_a, id_b, antes):
+    """Enfrentamientos OFICIALES entre dos equipos (liga, copas y torneos internacionales; sin amistosos) antes de `antes`, del más
+    reciente al más antiguo. None si ESPN no responde."""
+    if not id_a or not id_b:
+        return None
+    todos, respondio = {}, False
+    for tramo in _TRAMOS_H2H:
+        lista = _agendas(id_a, [antes.year - k for k in tramo], antes)
+        respondio |= lista is not None
+        todos.update({e["id"]: e for e in lista or [] if str(id_b) in (e["local"]["id"], e["visita"]["id"]) and es_oficial(e)})
+        if len(todos) >= _MIN_H2H:
+            break
+    return sorted(todos.values(), key=lambda e: e["fecha"], reverse=True) if respondio else None
+
+
 # ---------------------------------------------------------------- estadísticas del partido
 _STATS = {"totalShots": "Tiros", "shotsOnTarget": "TP", "wonCorners": "Corners", "foulsCommitted": "Faltas",
           "yellowCards": "Amarillas", "redCards": "Rojas", "offsides": "FJ"}

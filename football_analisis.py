@@ -581,24 +581,59 @@ def _vs_rival(df, c, rival_id):
 # ---------------------------------------------------------------------------
 # Contexto del equipo
 # ---------------------------------------------------------------------------
-def _descanso(eq, liga_espn, fecha_partido, respaldo):
-    """Días de descanso y carga reciente, contando TODAS las competiciones si ESPN responde (si no, solo la liga)."""
-    fechas, todas = [], True
-    try:    # solo hacen falta las fechas: se leen los marcadores (compartidos por toda la liga), sin bajar estadísticas
-        evs = fr._partidos_equipo(eq["espn_id"], liga_espn, 10) if eq.get("espn_id") else []
-        fechas = [pd.to_datetime(e["fecha"], utc=True).tz_localize(None) for e in evs if e.get("fecha")]
-    except Exception:  # noqa: BLE001
-        pass
-    if not fechas:
-        fechas, todas = [r["Date"] for r in respaldo], False
-    try:
-        hoy = pd.to_datetime(fecha_partido, utc=True).tz_localize(None).normalize()
-    except (ValueError, TypeError):
-        return None
-    dias = [(hoy - pd.Timestamp(f).normalize()).days for f in fechas if pd.Timestamp(f).normalize() < hoy]
+def _dia_local(f):
+    return pd.Timestamp(f).tz_convert(ZONA).tz_localize(None).normalize()
+
+
+def _descanso(reales, inicio, respaldo):
+    """Días de descanso y carga reciente, contando TODAS las competiciones si ESPN responde (si no, solo la liga).
+    `dias` = hace cuántos días jugó cada partido de los últimos 15."""
+    hoy = _dia_local(inicio)
+    fechas = [_dia_local(e["fecha"]) for e in reales or []] or [pd.Timestamp(r["Date"]).normalize() for r in respaldo]
+    dias = [(hoy - f).days for f in fechas if f < hoy]
     if not dias:
         return None
-    return {"desc": max(min(dias) - 1, 0), "en7": sum(x <= 7 for x in dias), "en15": sum(x <= 15 for x in dias), "todas": todas}
+    return {"desc": max(min(dias) - 1, 0), "en7": sum(x <= 7 for x in dias), "en15": sum(x <= 15 for x in dias), "todas": bool(reales),
+            "dias": sorted({x for x in dias if x <= 15})}
+
+
+def _resultado(e, espn_id):
+    """Un partido real visto desde un equipo: goles a favor y en contra, rival, sede, torneo y fecha."""
+    casa = e["local"]["id"] == str(espn_id)
+    return {"gf": e["gl"] if casa else e["gv"], "gc": e["gv"] if casa else e["gl"], "rival": e["visita" if casa else "local"],
+            "casa": casa, "torneo": e["torneo"], "fecha": _dia_local(e["fecha"]), "penales": e["penales"]}
+
+
+def _de_liga(r):
+    """Lo mismo, a partir de una fila de la liga cargada (respaldo si ESPN no responde)."""
+    rival = str(r.get("Rival") or "?")
+    return {"gf": int(r["GF"]), "gc": int(r["GC"]), "rival": {"abbr": rival[:3].upper(), "nombre": rival}, "casa": r.get("Condicion") == "Local",
+            "torneo": "Liga", "fecha": pd.Timestamp(r["Date"]).normalize(), "penales": False}
+
+
+def _reales(p, pr):
+    """Descanso, forma y cara a cara con los partidos que de verdad jugó cada equipo (agenda de ESPN, todas las competiciones).
+
+    Si ESPN no responde se usa la liga cargada, salvo en los equipos «estimados»: su historial es una referencia hecha con partidos
+    de otros clubes, así que sirve para el modelo pero no se puede mostrar como suyo."""
+    L, V = p["local"], p["visita"]
+    inicio = pd.to_datetime(p["fecha"], utc=True)
+    pr["descanso"], pr["forma"] = {}, {}
+    for lado, eq in (("l", L), ("v", V)):
+        propio = [] if eq.get("estimado") else pr["h_" + lado]
+        try:
+            reales = fr.jugados(eq.get("espn_id"), inicio)
+        except Exception:  # noqa: BLE001
+            reales = None
+        pr["descanso"][lado] = _descanso(reales, inicio, propio)
+        ofi = [_resultado(e, eq["espn_id"]) for e in reales or [] if fr.es_oficial(e)]
+        pr["forma"][lado] = (ofi or [_de_liga(r) for r in propio])[-5:]
+    try:
+        cruces = fr.cruces_oficiales(L.get("espn_id"), V.get("espn_id"), inicio)
+    except Exception:  # noqa: BLE001
+        cruces = None
+    pr["cruces"] = [_de_liga(r) for r in pr["h2h"]] if cruces is None else [_resultado(e, L["espn_id"]) for e in cruces]
+    pr["cruces_espn"] = cruces is not None
 
 
 _METRICAS = (("Tiros", "Tiros", "TirosRival", True), ("Tiros a puerta", "TP", "TPRival", True), ("Córners", "Corners", "CornersRival", True),
@@ -650,8 +685,7 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     pr["nom_v"] = V.get("nombre")
     pr["duelo"] = _duelo(pr["h_l"], pr["h_v"])
     pr["tiempos"] = _tiempos(pr["h_l"], pr["h_v"])
-    pr["descanso"] = {lado: _descanso(eq, liga_espn, p["fecha"], hist)
-                      for lado, eq, hist in (("l", L, pr["h_l"]), ("v", V, pr["h_v"]))}
+    _reales(p, pr)
     pr["prof"], pr["fotos"] = {}, {}
     mostrados = set()
     planteles = {}
@@ -729,6 +763,79 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 [class*="st-key-fut_prox_fila_"] .px.pm .px-eq{flex-direction:column !important;justify-content:center;gap:4px;min-width:0;flex:1 1 0;text-align:center}
 [class*="st-key-fut_prox_fila_"] .px.pm .px-eq>span{text-align:center}
 [class*="st-key-fut_prox_fila_"] .px.pm .px-cen{flex:none}}
+/* ---- Contexto del partido: 6 tarjetas. --l = local, --v = visita: el mismo color por equipo en todas ---- */
+[class*="st-key-fut_prox_fila_"] .plg>.cx-grid.cfg{gap:14px;padding:14px;background:#f3f5f9}
+.cx-b.cf{--l:#4f46e5;--v:#d97706;--x:#cbd5e1;display:flex;flex-direction:column;min-width:0;padding:16px 18px 15px;border:1px solid #dfe5ee;border-radius:14px;
+  box-shadow:0 1px 2px rgba(15,23,42,.04);font-size:.8rem;line-height:1.4;color:#475569;font-variant-numeric:tabular-nums}
+.cf .l{--c:var(--l)}.cf .v{--c:var(--v)}.cf .x{--c:var(--x)}
+.cf-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px}
+.cf-h b{font-size:.95rem;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.cf-h span{font-size:.72rem;color:#64748b;text-align:right}
+.cf-c{flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.cf-2{flex:1;display:flex;flex-direction:column;justify-content:center}
+.cf-2+.cf-2{padding-top:14px;border-top:1px solid #edf1f6}
+.cf-n{margin-top:14px;padding-top:11px;border-top:1px solid #edf1f6;font-size:.72rem;line-height:1.45;color:#64748b}
+.cf-n b{font-weight:700;color:#334155}
+.cf-eq{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.cf-eq b{font-size:.84rem;font-weight:700}
+.cf-f{display:flex;align-items:center;justify-content:space-between;gap:10px}.cf-f>:last-child{flex:none}
+.cf-s{font-size:.72rem;color:#64748b}
+/* barra repartida entre los dos equipos */
+.cf-bar{display:flex;gap:2px;height:6px}
+.cf-bar i{display:block;min-width:2px;background:var(--c)}
+.cf-bar i:first-child{border-radius:4px 0 0 4px}.cf-bar i:last-child{border-radius:0 4px 4px 0}
+/* descanso: un cuadro por día, relleno si jugó */
+.cf-dn{font-size:.76rem;color:#475569}.cf-dn b{margin-right:3px;font-size:1.3rem;font-weight:700;letter-spacing:-.02em;line-height:1}
+.cf-cal{display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:9px 0 6px}
+.cf-cal i{height:16px;border-radius:3px;background:#edf1f6}
+.cf-cal i.on{background:var(--c)}
+.cf-cal i.hoy{background:#fff;box-shadow:inset 0 0 0 1.5px #64748b}
+/* forma: marcador de cada partido */
+.cf-fo{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:9px}
+.cf-fo div{padding:6px 2px 5px;border-radius:8px;background:#f1f5f9;text-align:center;line-height:1.2}
+.cf-fo b{display:block;font-size:.86rem;font-weight:700;white-space:nowrap}
+.cf-fo small{display:block;margin-top:2px;font-size:.66rem;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cf-fo .g{background:#dcfce7}.cf-fo .g b{color:#166534}
+.cf-fo .p{background:#fee2e2}.cf-fo .p b{color:#991b1b}
+/* duelo */
+.cf-du{display:grid;grid-template-columns:3rem 1fr 3rem;align-items:baseline;margin-bottom:5px;text-align:center}
+.cf-du b{font-size:.92rem;font-weight:500;color:#475569;text-align:left}.cf-du b:last-child{text-align:right}
+.cf-du b.g{font-weight:700;color:#0f172a}
+.cf-du span{color:#334155}.cf-du em{margin-left:4px;font-size:.72rem;color:#64748b}
+/* marcador por tiempos */
+.cf-ls{display:grid;align-items:stretch;text-align:center}
+.cf-ls>span{display:flex;align-items:center;justify-content:center;padding:9px 0;border-top:1px solid #edf1f6;font-size:.95rem;color:#475569}
+.cf-ls>.h{padding:0 0 7px;border-top:0;font-size:.72rem;color:#64748b}
+.cf-ls>.e{justify-content:flex-start}
+.cf-ls>.fin{font-size:1.15rem;font-weight:700;color:#0f172a}.cf-ls>.h.fin{font-size:.72rem;font-weight:600;color:#334155}
+.cf-ls>.t{padding:7px 0;font-size:.78rem;font-weight:400;color:#64748b}
+.cf-me{height:6px;margin-top:6px;border-radius:4px;background:#e2e8f0;overflow:hidden}.cf-me i{display:block;height:100%;border-radius:4px;background:#334155}
+/* cara a cara */
+.cf-hh{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;margin-bottom:8px}
+.cf-hh>div{display:flex;align-items:center;gap:9px;line-height:1.1}.cf-hh>div:last-child{flex-direction:row-reverse;text-align:right}
+.cf-hh strong{display:block;font-size:1.5rem;font-weight:700;letter-spacing:-.02em;color:#0f172a}
+.cf-hh small{display:block;font-size:.7rem;color:#64748b}
+.cf-hh>.m{display:block;text-align:center}.cf-hh>.m strong{font-size:1.1rem;font-weight:600;color:#475569}
+.cf-pa{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px;padding:5px 0;border-top:1px solid #edf1f6}
+.cf-pa>span:first-child{min-width:0;font-size:.72rem;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cf-pa small{margin-left:5px;font-size:.7rem;color:#64748b}
+.cf-ma{display:grid;grid-template-columns:1.9rem 2.6rem 1.9rem;align-items:baseline;gap:3px;text-align:center}
+.cf-ma em{font-size:.74rem;text-align:right}.cf-ma em:last-child{text-align:left}
+.cf-ma em.g{font-weight:700;color:#0f172a}
+.cf-ma b{font-size:.88rem;font-weight:700;white-space:nowrap}
+/* modelo frente a las casas: punto lleno = modelo, aro = casas */
+.cf-mc{display:grid;grid-template-columns:1fr 3.6rem 3.2rem 2.4rem;align-items:baseline;text-align:right}
+.cf-mc>span:first-child{text-align:left;color:#334155}
+.cf-mc.h{font-size:.72rem;color:#64748b}
+.cf-mc.h .cf-pt{width:8px;height:8px;margin-right:5px}
+.cf-mc .p{font-size:.95rem;font-weight:700;color:#0f172a}
+.cf-mc .k{font-size:.95rem}
+.cf-tr{position:relative;height:2px;margin:12px 6px 6px;border-radius:2px;background:#e2e8f0}
+.cf-tr u{position:absolute;top:0;height:2px;background:#64748b;text-decoration:none}
+.cf-pt{flex:none;display:inline-block;width:9px;height:9px;border-radius:50%;background:#0f172a}
+.cf-pt.c{background:#fff;box-shadow:inset 0 0 0 2px #64748b}
+.cf-tr .cf-pt{position:absolute;top:1px;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;outline:2px solid #fff}
+@media (max-width:1100px){.cx-grid.cfg{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}}
 """
 
 
@@ -1079,88 +1186,170 @@ def _recuadros(p, pr):
     return "".join(tiles)
 
 
-def _bloque(titulo, cuerpo, ancho=False):
-    return f'<div class="cx-b{" ancho" if ancho else ""}"><div class="cx-h">{titulo}</div>{cuerpo}</div>'
-
-
 def _tabla(cab, filas):
     th = "".join(f"<th>{c}</th>" for c in cab)
     return f'<div class="fx-scroll"><table class="fx-tb"><thead><tr>{th}</tr></thead><tbody>{"".join(filas)}</tbody></table></div>'
 
 
-def _contexto(p, pr):
-    rl, rv = pr["rl"], pr["rv"]
-    ids, logos = _ids(pr, p), _logos(p)
-    esc = lambda ab: nh._img_escudo(ab, ids, logos, "s")   # noqa: E731
-    bloques = []
-    d = pr["descanso"]
-    if d.get("l") or d.get("v"):
-        filas = ""
-        for ab, lado in ((rl, "l"), (rv, "v")):
-            x = d.get(lado)
-            if x:
-                filas += (f'<div class="pf-m"><div>{esc(ab)} <b>{_e(ab)}</b> · {x["desc"]} día{"s" if x["desc"] != 1 else ""} de descanso '
-                          f'{nh._pill("poco descanso", "med") if x["desc"] <= 3 else ""}</div>'
-                          f'<div class="pf-s">{x["en7"]} partido{"s" if x["en7"] != 1 else ""} en 7 días · {x["en15"]} en 15 días'
-                          f'{"" if x["todas"] else " · solo liga"}</div></div>')
-        if d.get("l") and d.get("v") and abs(d["l"]["desc"] - d["v"]["desc"]) >= 2:
-            quien = rl if d["l"]["desc"] > d["v"]["desc"] else rv
-            filas += f'<div class="pf-s"><b>{_e(quien)}</b> llega más descansado.</div>'
-        bloques.append(_bloque("😴 Descanso y carga", filas))
-    forma = ""
-    for ab, hist in ((rl, pr["h_l"]), (rv, pr["h_v"])):
-        u = hist[-5:]
-        if not u:
+def _fecha_corta(f):
+    return f"{f.day} {nh._MESES[f.month - 1]} {f:%y}"
+
+
+def _plural(n, uno, varios=None):
+    return f"{n} {uno if n == 1 else varios or uno + 's'}"
+
+
+def _tarjeta(titulo, cuerpo, dato="", nota=""):
+    """Una de las 6 tarjetas del contexto: título, dato breve a la derecha, cuerpo y nota al pie."""
+    return (f'<div class="cx-b cf"><div class="cf-h"><b>{titulo}</b><span>{dato}</span></div><div class="cf-c">{cuerpo}</div>'
+            + (f'<div class="cf-n">{nota}</div>' if nota else "") + "</div>")
+
+
+def _barra(*partes):
+    """Barra repartida: (clase de color, valor). Los que valen 0 no se dibujan."""
+    return '<div class="cf-bar">' + "".join(f'<i class="{c}" style="flex:{v:.3f}"></i>' for c, v in partes if v > 0) + "</div>"
+
+
+def _ctx_descanso(pr, eq):
+    rl, rv, d = pr["rl"], pr["rv"], pr["descanso"]
+    filas = ""
+    for ab, lado in ((rl, "l"), (rv, "v")):
+        x = d.get(lado)
+        if not x:
+            filas += f'<div class="cf-2"><div class="cf-f">{eq(ab)}<span class="cf-s">Sin partidos recientes</span></div></div>'
             continue
-        letras = "".join(nh._pill("G" if _dif(r) > 0 else "P" if _dif(r) < 0 else "E", "bien" if _dif(r) > 0 else "mal" if _dif(r) < 0 else "med")
-                         for r in u)
-        forma += (f'<div class="pf-m"><div>{esc(ab)} <b>{_e(ab)}</b> {letras}</div><div class="pf-s">Últimos {len(u)} de liga: '
-                  f'{sum(r["GF"] for r in u) / len(u):.1f} goles a favor · {sum(r["GC"] for r in u) / len(u):.1f} en contra · '
-                  f'último cargado {_fecha(u[-1])}</div></div>')
-    if forma:
-        bloques.append(_bloque("📊 Forma actual", forma))
-    if pr["duelo"]:
-        filas = []
-        for nombre, a, b, mas in pr["duelo"]:
-            va = ' class="g"' if mas and a > b * 1.1 else ""
-            vb = ' class="g"' if mas and b > a * 1.1 else ""
-            filas.append(f"<tr><td>{nombre}</td><td{va}>{a:.1f}</td><td{vb}>{b:.1f}</td><td>{a + b:.1f}</td></tr>")
-        bloques.append(_bloque("⚔️ Duelo de estadísticas", _tabla(["Esperado", _e(rl), _e(rv), "Total"], filas)
-                               + '<div class="pf-s"><em>Lo que produce cada equipo cruzado con lo que concede el rival (últimos 15 de liga). '
-                                 'El total da una idea del ritmo del partido.</em></div>'))
+        cal = "".join(f'<i class="{"on" if k in x["dias"] else ""}" title="{"Jugó" if k in x["dias"] else "Sin partido"} {k} días antes"></i>'
+                      for k in range(15, 0, -1))
+        corto = nh._pill("Poco descanso", "med") if x["desc"] <= 3 else ""
+        filas += (f'<div class="cf-2 {lado}"><div class="cf-f">{eq(ab)}<span class="cf-dn"><b>{x["desc"]}</b>'
+                  f'{"día" if x["desc"] == 1 else "días"} de descanso</span></div>'
+                  f'<div class="cf-cal">{cal}<i class="hoy" title="Este partido"></i></div>'
+                  f'<div class="cf-f cf-s"><span>{_plural(x["en7"], "partido")} en 7 días, {x["en15"]} en 15{"" if x["todas"] else " (solo liga)"}</span>'
+                  f'{corto}</div></div>')
+    nota = "Cada cuadro es un día; los de color, días con partido."
+    if d.get("l") and d.get("v"):
+        dif = d["l"]["desc"] - d["v"]["desc"]
+        if abs(dif) >= 2:
+            nota = f"<b>{_e(rl if dif > 0 else rv)}</b> llega con {abs(dif)} días más de descanso. " + nota
+    return _tarjeta("Descanso y carga", filas, "Últimos 15 días", nota)
+
+
+def _ctx_forma(pr, eq):
+    filas = ""
+    for ab, lado in ((pr["rl"], "l"), (pr["rv"], "v")):
+        u = pr["forma"].get(lado)
+        if not u:
+            filas += f'<div class="cf-2"><div class="cf-f">{eq(ab)}<span class="cf-s">Sin partidos recientes</span></div></div>'
+            continue
+        g, e = sum(r["gf"] > r["gc"] for r in u), sum(r["gf"] == r["gc"] for r in u)
+        celdas = ""
+        for r in u:
+            letra = "g" if r["gf"] > r["gc"] else "p" if r["gf"] < r["gc"] else "e"
+            det = (f'{ {"g": "Ganó", "e": "Empató", "p": "Perdió"}[letra]} {r["gf"]}–{r["gc"]} {"en casa" if r["casa"] else "de visita"} '
+                   f'contra {r["rival"]["nombre"]}, {r["torneo"]}, {_fecha_corta(r["fecha"])}')
+            celdas += f'<div class="{letra}" title="{_e(det)}"><b>{r["gf"]}–{r["gc"]}</b><small>{_e(r["rival"]["abbr"])}</small></div>'
+        filas += (f'<div class="cf-2"><div class="cf-f">{eq(ab)}<span class="cf-s">{g}G {e}E {len(u) - g - e}P, goles {sum(r["gf"] for r in u)}–'
+                  f'{sum(r["gc"] for r in u)}</span></div><div class="cf-fo">{celdas}</div></div>')
+    return _tarjeta("Forma actual", filas, "Últimos 5 oficiales", "Goles del equipo primero. El más reciente, a la derecha.")
+
+
+def _ctx_duelo(pr, eq, estimados):
+    rl, rv = pr["rl"], pr["rv"]
+    if not pr["duelo"]:
+        return _tarjeta("Duelo de estadísticas", '<div class="cf-s">La liga cargada no trae tiros, córners ni tarjetas de estos equipos.</div>')
+    filas = f'<div class="cf-f">{eq(rl)}{eq(rv)}</div>'
+    for nombre, a, b, mas in pr["duelo"]:
+        ga, gb = ' class="g"' if mas and a > b * 1.1 else "", ' class="g"' if mas and b > a * 1.1 else ""
+        filas += (f'<div><div class="cf-du"><b{ga}>{a:.1f}</b><span>{nombre}<em>{a + b:.1f} en total</em></span><b{gb}>{b:.1f}</b></div>'
+                  f'{_barra(("l", a), ("v", b))}</div>')
+    return _tarjeta("Duelo de estadísticas", filas, "Cifra esperada",
+                    "Lo que produce cada equipo cruzado con lo que concede su rival (últimos 15 de liga)." + estimados)
+
+
+def _ctx_tiempos(pr, eq, estimados):
+    rl, rv, t = pr["rl"], pr["rv"], pr["tiempos"]
     gl, gv = pr["marcador_sim"]
-    filas = [("Partido completo", gl, gv)]
-    t = pr["tiempos"]
-    nota = "Sin datos del descanso en la liga cargada."
+    cols, pie, nota = [("Final", gl, gv)], "", "La liga cargada no trae los goles por tiempo."
     if t:
         f1 = (t[0][0] + t[1][0]) / 2
         l1, v1 = int(gl * f1 + 0.5), int(gv * f1 + 0.5)      # el 2.º tiempo es el resto, así siempre suman el marcador
-        filas = [("1.er tiempo", l1, v1), ("2.º tiempo", gl - l1, gv - v1)] + filas
-        nota = (f'Hubo gol en el 1.er tiempo en {t[0][1]} de {t[0][2]} partidos de {rl} y {t[1][1]} de {t[1][2]} de {rv}. '
-                f'Probabilidad estimada de gol antes del descanso: {1 - math.exp(-pr["total"] * f1):.0%}.')
-    filas = [f"<tr><td>{n}</td><td>{a}</td><td>{b}</td><td>{a + b}</td></tr>" for n, a, b in filas]
-    bloques.append(_bloque("🕐 Marcador simulado por tiempo", _tabla(["Goles", _e(rl), _e(rv), "Total"], filas) + f'<div class="pf-s"><em>{_e(nota)}</em></div>'))
-    h = pr["h2h"]
-    if h:
-        g, e = sum(_dif(r) > 0 for r in h), sum(_dif(r) == 0 for r in h)
-        filas = "".join(f'<div>{_fecha(r)} · {"en casa" if r.get("Condicion") == "Local" else "de visita"}: {_e(rl)} '
-                        f'<span class="{"ok" if _dif(r) > 0 else "mal" if _dif(r) < 0 else ""}">{r["GF"]:.0f}–{r["GC"]:.0f}</span> {_e(rv)}</div>'
-                        for r in h[:5])
-        cuerpo = (f'<div><b>{_e(rl)}: {g} ganados · {e} empates · {len(h) - g - e} perdidos</b></div>'
-                  f'<div class="pf-s">Goles por partido: <b>{sum(r["GF"] + r["GC"] for r in h) / len(h):.1f}</b> · ambos anotaron en '
-                  f'{sum(r["GF"] > 0 and r["GC"] > 0 for r in h)} de {len(h)}</div>{filas}')
-    else:
-        cuerpo = "<div><em>Sin enfrentamientos en las temporadas cargadas.</em></div>"
-    bloques.append(_bloque("🆚 Cara a cara", cuerpo))
+        cols = [("1T", l1, v1), ("2T", gl - l1, gv - v1)] + cols
+        q = 1 - math.exp(-pr["total"] * f1)
+        pie = (f'<div><div class="cf-f"><span>Gol antes del descanso</span><b>{q:.0%}</b></div>'
+               f'<div class="cf-me"><i style="width:{q * 100:.0f}%"></i></div></div>')
+        nota = f"Hubo gol en el 1.er tiempo en {t[0][1]} de {t[0][2]} partidos de {_e(rl)} y en {t[1][1]} de {t[1][2]} de {_e(rv)}." + estimados
+    fin = lambda i: " fin" if i == len(cols) - 1 else ""   # noqa: E731
+    celdas = '<span class="h"></span>' + "".join(f'<span class="h{fin(i)}">{c[0]}</span>' for i, c in enumerate(cols))
+    for ab, k in ((rl, 1), (rv, 2)):
+        celdas += f'<span class="e">{eq(ab)}</span>' + "".join(f'<span class="{fin(i).strip()}">{c[k]}</span>' for i, c in enumerate(cols))
+    celdas += '<span class="e t">Total</span>' + "".join(f'<span class="t">{c[1] + c[2]}</span>' for c in cols)
+    tabla = f'<div class="cf-ls" style="grid-template-columns:1.4fr repeat({len(cols)},1fr)">{celdas}</div>'
+    return _tarjeta("Marcador por tiempo", tabla + pie, "Simulado", nota)
+
+
+_MAX_CRUCES = 7     # enfrentamientos que se listan en «Cara a cara»
+
+
+def _ctx_cruces(pr, esc):
+    """Enfrentamientos oficiales reales. En cada partido, el equipo de la izquierda fue el local."""
+    rl, rv, h = pr["rl"], pr["rv"], pr["cruces"]
+    aviso = "" if pr["cruces_espn"] else " ESPN no respondió: solo salen los de la liga cargada."
+    if not h:
+        return _tarjeta("Cara a cara", f'<div class="cf-s">{_e(rl)} y {_e(rv)} no tienen enfrentamientos oficiales en las últimas 10 temporadas.</div>'
+                        if pr["cruces_espn"] else '<div class="cf-s">ESPN no respondió. Vuelve a abrir este partido en unos minutos para ver sus enfrentamientos.</div>',
+                        "Partidos oficiales")
+    n = len(h)
+    g, e = sum(r["gf"] > r["gc"] for r in h), sum(r["gf"] == r["gc"] for r in h)
+    p = n - g - e
+    cab = (f'<div><div class="cf-hh"><div>{esc(rl, "g")}<span><strong>{g}</strong><small>{_e(rl)}</small></span></div>'
+           f'<div class="m"><strong>{e}</strong><small>{"Empate" if e == 1 else "Empates"}</small></div>'
+           f'<div>{esc(rv, "g")}<span><strong>{p}</strong><small>{_e(rv)}</small></span></div></div>{_barra(("l", g), ("x", e), ("v", p))}</div>')
+    filas = ""
+    for r in h[:_MAX_CRUCES]:
+        (a, ga), (b, gb) = ((rl, r["gf"]), (rv, r["gc"])) if r["casa"] else ((rv, r["gc"]), (rl, r["gf"]))
+        filas += (f'<div class="cf-pa"><span title="{_e(r["torneo"])}">{_fecha_corta(r["fecha"])}<small>{_e(r["torneo"])}{" (penales)" if r["penales"] else ""}</small></span>'
+                  f'<span class="cf-ma"><em class="{"g" if ga > gb else ""}">{_e(a)}</em><b>{ga} – {gb}</b>'
+                  f'<em class="{"g" if gb > ga else ""}">{_e(b)}</em></span></div>')
+    nota = (f'<b>{sum(r["gf"] + r["gc"] for r in h) / n:.1f}</b> goles por partido. Ambos anotaron en {sum(r["gf"] > 0 and r["gc"] > 0 for r in h)} de {n}.'
+            + (f" Se listan los últimos {_MAX_CRUCES}." if n > _MAX_CRUCES else "") + aviso)
+    return _tarjeta("Cara a cara", f'{cab}<div style="margin-bottom:auto">{filas}</div>', _plural(n, "partido oficial", "partidos oficiales"), nota)
+
+
+def _ctx_casas(p, pr):
     ml = (p.get("cuotas") or {}).get("ml") or {}
+    casas = None
     if all(ml.get(k) for k in ("local", "empate", "visita")):
         inv = [1 / ml["local"], 1 / ml["empate"], 1 / ml["visita"]]
-        mod = _uno_x_dos(pr["m_modelo"])
-        filas = [f'<tr><td>{n}</td><td>{m:.0%}</td><td>{i / sum(inv):.0%}</td><td>{(m - i / sum(inv)) * 100:+.0f} pp</td></tr>'
-                 for n, m, i in zip((f"Gana {_e(rl)}", "Empate", f"Gana {_e(rv)}"), mod, inv)]
-        bloques.append(_bloque("💰 Modelo vs casas", _tabla(["1X2", "Modelo", "Casas", "Diferencia"], filas)
-                               + '<div class="pf-s"><em>Casas: cuotas de ESPN sin su margen.</em></div>'))
-    return nh._plegable("🧭 Contexto del partido", f'<div class="cx-grid">{"".join(bloques)}</div>')
+        casas = [i / sum(inv) for i in inv]
+    mod = _uno_x_dos(pr["m_modelo"])
+    tope = max([*mod, *(casas or [])]) * 1.08
+    pos = lambda q: f"{100 * q / tope:.1f}%"   # noqa: E731
+    filas = ('<div class="cf-mc h"><span></span><span><i class="cf-pt"></i>Modelo</span><span><i class="cf-pt c"></i>Casas</span>'
+             '<span>Dif.</span></div>')
+    for k, n in enumerate((f"Gana {_e(pr['rl'])}", "Empate", f"Gana {_e(pr['rv'])}")):
+        m, c = mod[k], casas[k] if casas else None
+        union = aro = ""
+        if c is not None:
+            union = f'<u style="left:{pos(min(m, c))};width:{pos(abs(m - c))}"></u>'
+            aro = f'<i class="cf-pt c" style="left:{pos(c)}"></i>'
+        d = None if c is None else round(m * 100) - round(c * 100)      # con los porcentajes tal como se leen
+        dif = "–" if d is None else f"{d:+d}".replace("-", "−") if d else "0"
+        filas += (f'<div><div class="cf-mc"><span>{n}</span><span class="p">{m:.0%}</span><span class="k">{"–" if c is None else f"{c:.0%}"}</span>'
+                  f'<span>{dif}</span></div><div class="cf-tr">{union}{aro}<i class="cf-pt" style="left:{pos(m)}"></i></div></div>')
+    nota = ("Casas: probabilidad según las cuotas de ESPN, sin el margen de la casa. La diferencia va en puntos porcentuales." if casas
+            else "ESPN todavía no publica cuotas de este partido.")
+    return _tarjeta("Modelo vs casas", filas, "Resultado final", nota)
+
+
+def _contexto(p, pr):
+    ids, logos = _ids(pr, p), _logos(p)
+    esc = lambda ab, tam="s": nh._img_escudo(ab, ids, logos, tam)   # noqa: E731
+    eq = lambda ab: f'<span class="cf-eq">{esc(ab)}<b>{_e(ab)}</b></span>'   # noqa: E731
+    sin_datos = [ab for ab, lado in ((pr["rl"], "local"), (pr["rv"], "visita")) if p[lado].get("estimado")]
+    estimados = f" <b>{_e(' y '.join(sin_datos))}</b>: estimado, sin historial propio cargado." if sin_datos else ""
+    tarjetas = [_ctx_descanso(pr, eq), _ctx_forma(pr, eq), _ctx_tiempos(pr, eq, estimados),   # las de alto parecido van en la misma fila
+                _ctx_duelo(pr, eq, estimados), _ctx_cruces(pr, esc), _ctx_casas(p, pr)]
+    return nh._plegable("🧭 Contexto del partido", f'<div class="cx-grid cfg">{"".join(tarjetas)}</div>')
 
 
 def _columnas(p, pr, fn, sin_datos=None):
