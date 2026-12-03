@@ -960,12 +960,13 @@ def _historial_inferior(t_baja, nombre):
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _sim_cache(_t, nom_l, nom_v, clave):
-    """Resumen de la simulación de un partido (solo el modelo de goles; el análisis completo se abre aparte)."""
+def _sim_cache(_t, nom_l, nom_v, clave, cuotas=None, linea_total=None):
+    """Resumen de la simulación de un partido: el modelo de goles ajustado con las cuotas, igual que en el análisis completo (que
+    además descuenta las bajas y se abre aparte). Sin cuotas, solo el modelo."""
     base = _pronostico_base(_t, nom_l, nom_v)
     if not base:
         return None
-    pr = _completar(base)
+    pr = fa.anclar(_completar(base), {"cuotas": cuotas, "linea_total": linea_total})
     m = pr["m"]
     n = len(m)
     top = sorted(((m[i][j], i, j) for i in range(n) for j in range(n)), reverse=True)[:3]
@@ -1661,7 +1662,8 @@ def _guardar_lineas_dia(dia, filas):
                           "m": m or None, "guardado": pd.Timestamp.now(tz=ZONA).isoformat()}
     if not snaps:
         return
-    firma = hash(str(sorted((k, str(v["sim"]), bool(v["m"])) for k, v in snaps.items())))
+    # en % enteros, como se ven: las cuotas se mueven todo el día y un cambio mínimo no merece otro guardado (ni otra subida a GitHub)
+    firma = hash(str(sorted((k, str({c: round(x, 2) for c, x in (v["sim"] or {}).items()}), bool(v["m"])) for k, v in snaps.items())))
     if _FIRMA_LINEAS.get(dia_txt) == firma:
         return
     if freg.guardar_lineas(dia_txt, snaps):
@@ -2167,7 +2169,9 @@ def proximos_todas():
                     e["abbr"] = e["abbr"] or e["nombre"][:3].upper()
                     e["id"] = ids_espn.get(str(e.get("espn_id")))   # si el club está en Líneas, «🎯 En Líneas» funciona igual
         for p in ps:
-            sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"])) \
+            previas = p if p.get("previa_ok", True) else {}   # en vivo sin las cuotas de antes del partido: solo el modelo
+            sim = _sim_cache(t, p["local"]["fd"], p["visita"]["fd"], (clave_t, p["local"]["fd"], p["visita"]["fd"]),
+                             previas.get("cuotas"), previas.get("linea_total")) \
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
             filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
                           "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])),
@@ -2216,6 +2220,7 @@ def proximos_todas():
     if pend:
         st.caption("⏳ Descargando el historial de " + ", ".join(pend) + " desde ESPN. Su simulación aparece sola en unos segundos.")
         _esperar_historial(pend)
-    st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga: no son una garantía. "
+    st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga, ajustadas con las cuotas cuando ESPN las "
+               "publica: no son una garantía. "
                "Las copas nacionales se simulan con el historial de las ligas de ese país. Las copas internacionales (Champions, "
                "Libertadores…), solo con los partidos de ese mismo torneo.")
