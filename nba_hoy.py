@@ -26,6 +26,7 @@ import estilos
 import nba
 import nba_cuotas
 import nba_extra
+import nba_modelo_jug as mj
 import nba_profundo as npf
 import nba_sim_jugadores as sj
 from common import ZONA, normalizar
@@ -1027,7 +1028,7 @@ _VENTANA = 20            # últimos partidos de cada equipo (y de cada jugador)
 _DECAY_EQUIPO = 0.95     # cada partido anterior pesa un 5 % menos (antes 10 %: una mala racha corta movía demasiado)
 _VERSION_MODELO = 3      # se guarda con cada pronóstico: el sesgo y el error se miden solo con la misma versión
 _VENTAJA_LOCAL = 1.2     # puntos que se suman al local y se restan a la visita (≈ 2.4 de diferencia)
-_SD_MARGEN = 12.0        # desviación típica del margen de un partido NBA (para pasar de margen a probabilidad)
+_SD_MARGEN = 14.0        # cuánto se aleja el margen real de la línea (medido en 1.179 partidos; con 12 se prometía de más)
 _SD_TOTAL = 18.0         # desviación típica del total de puntos de un partido (para la probabilidad de Más/Menos)
 _PROB_BAJA = {"out": 1.0, "doubtful": 0.85, "questionable": 0.5, "day-to-day": 0.3}   # probabilidad de no jugar
 
@@ -1062,7 +1063,7 @@ def _jugadores_ventana(serie, team_id, cajas=None):
             a["pj"] += 1
             # PTS/REB/AST/3PM de ese partido; ev = número de partido (para saber cuándo faltó un compañero), mg = diferencia final
             a["juegos"].append({**{s: _valor(x, s) for s in _CLAVES}, "ev": idx, "mg": mg, "loc": g.get("sede") == "home",
-                                  "evt": str(g.get("evento"))})
+                                  "evt": str(g.get("evento")), "MIN": x.get("MIN")})
     return {k: {"nombre": a["nombre"], "ppg": a["pts"] / a["pj"], "mpg": a["min"] / a["pj"], "pres": a["pj"] / validas,
                 "juegos": a["juegos"], "n": validas}
             for k, a in acum.items() if validas and a["pj"]}
@@ -1368,15 +1369,10 @@ _LINEA_MIN = {"PTS": 9.5, "REB": 3.5, "AST": 2.5, "3PM": 1.5}   # líneas más b
 _ABSORBE = 0.75          # de lo que produce un ausente, los compañeros absorben este %
 _ESTRELLA_PPG = 15.0     # desde aquí un jugador cuenta como «estrella» del equipo
 _PICKS_EQUIPO = 5        # picks que se muestran por equipo
-_CONF_MIN = 0.75         # confianza mínima para mostrar un pick (picks de jugadores)
-_CONF_MAX = 0.92         # ningún pick de jugador puede prometer más: con ~15 partidos de historial y el azar del baloncesto, 98 % no es creíble
-_PRIOR_ACIERTO, _PRIOR_PESO = 0.65, 8   # antes de ver al jugador se asume 65 % (con el peso de 8 partidos): evita 15/15 = 100 %
-_SD_MIN_REL = {"PTS": 0.28, "REB": 0.32, "AST": 0.36, "3PM": 0.50}   # desviación mínima (como fracción del promedio) por estadística
-_TOPE_BAJAS = 0.35       # las bajas del equipo no pueden mover a un jugador más de este % de su promedio
-_PESO_BAJA_EST, _PESO_BAJA_REAL = 0.60, 0.85   # cuánto de ese efecto se cree si es estimado / si se comprobó en partidos sin el ausente
+_CONF_MIN = 0.75         # la línea «segura» de un pick: la más alta que supera con esta probabilidad
+_CONF_MAX = 0.92         # ningún pick de jugador puede prometer más: el azar del baloncesto no da para un 98 %
 _MIN_PARTIDOS = 8        # historial mínimo del jugador para poder hacerle un pick
 _MPG_PICK = 18.0         # minutos mínimos por partido para hacerle un pick
-_CV_MIN_MAX = 0.30       # si sus minutos varían más que esto (desv./promedio), su rol es inestable y no se le hace pick
 _MARGEN_PALIZA = 15      # un partido decidido por tantos puntos o más es «paliza»: los titulares juegan menos
 _AVISO_PALIZA = 0.30     # desde esta probabilidad de paliza se muestra el aviso en la tarjeta
 
@@ -1547,39 +1543,22 @@ def _analisis_asist(k, d, rec, prob_no, activos, jug):
         return f"{ape(kr)} {sh:.0%}" + (f" ({e})" if e else "")
     txt = "Asiste sobre todo a " + ", ".join(parte(*t) for t in top)
     if nivel == "ok":
-        txt += " · todos juegan: asistencias fiables"
+        txt += " · todos juegan"
     else:
-        txt += (" · " + ("POCO FIABLE" if nivel == "poco" else "con reservas") + f": ~{perdido:.0%} de sus asistencias "
-                f"van a alguien que podría no jugar; " + (real_txt or f"se estima {factor - 1:+.0%} de ast (estimado)"))
+        txt += f" · ~{perdido:.0%} de sus asistencias van a alguien que podría no jugar" + (f"; {real_txt}" if real_txt else "")
     return {"factor": factor, "nivel": nivel, "txt": txt, "perdido": perdido,
             "ausentes": [(ape(kr), sh, p) for kr, sh, p in top if p >= 0.3]}
 
 
-def _picks_equipo(jug, bajas, fr=None, p_pal=0.0, es_local=True, f_ritmo=1.0, f_fat=1.0, rec=None):
-    """(picks, notas) de un equipo.
+def _picks_equipo(jug, bajas, vj, p_pal=0.0, rec=None):
+    """(candidatos, notas) de un equipo: un candidato por jugador y estadística; `_cerrar_picks` les pone línea y probabilidad.
 
-    Para cada jugador y estadística busca la línea «Más de X.5» que superó en ~80 % de sus últimos partidos, con estos ajustes:
-      · rival: los valores se multiplican por `fr` (lo que el rival concede de esa estadística).
-      · ritmo: se multiplican por `f_ritmo` (el partido será más rápido o más lento de lo que el equipo suele jugar).
-      · cansancio: se multiplican por `f_fat` (back-to-back, 3 partidos en 4 noches, viaje largo).
-      · sede: si el jugador rinde distinto en casa y de visita (4+ partidos de cada lado) se corrige, con cautela.
-      · ausencias: lo que producía un ausente se reparte entre los que juegan. Si hay 3+ partidos de la ventana sin el
-        ausente, se usa lo que el compañero hizo de verdad en ellos; si no, se supone que absorben el _ABSORBE %.
-      · paliza: se mezcla el historial normal con el de los partidos decididos por _MARGEN_PALIZA+ según la probabilidad
-        de paliza (los titulares juegan menos en ellos).
-      · receptores (solo asistencias): si los compañeros a quienes más asiste no juegan, sus asistencias bajan y el pick
-        se marca como poco fiable (ver `_analisis_asist`).
-      · tendencia: los últimos 5 partidos pesan 20 % (si hay 8+); además se marca si el jugador va en alza o a la baja.
-    Confianza = % de partidos en que la habría superado × probabilidad de que el jugador juegue.
-    Cada pick lleva `etq`: las razones (en texto corto) que movieron su línea o su confianza.
-    """
-    fr = fr or {}
+    `vj` = nba_modelo_jug.variables: lo que se espera de cada jugador sale de ahí (minutos recientes, compañeros que faltan o
+    vuelven, tiros, rival y cara a cara). Las notas dicen a quién le quedan los puntos de cada estrella ausente."""
     prob_no = _prob_no_juega(bajas)
     activos = {k: d for k, d in jug.items() if prob_no.get(k, 0) < 0.85 and d["mpg"] >= 12 and d["pres"] >= 0.5}
 
     # producción que se pierde por ausencias, repartida entre los que sí juegan según sus minutos
-    extra = {k: {s: 0.0 for s in _CLAVES} for k in activos}
-    con_dato_real = {k: False for k in activos}
     quien = {k: {s: {} for s in _CLAVES} for k in activos}     # quién se lleva qué de cada ausente: {k: {stat: {ausente: valor}}}
     top_pts = set(sorted(jug, key=lambda x: -jug[x]["ppg"])[:3])      # los 3 máximos anotadores del equipo
     notas_est = []
@@ -1603,119 +1582,29 @@ def _picks_equipo(jug, bajas, fr=None, p_pal=0.0, es_local=True, f_ritmo=1.0, f_
                     real = max(-0.25 * m, min(0.6 * m, _media_stat(d, s, sin) - con))   # dato real, acotado
                     w = min(1.0, (n_sin - 1) / 5)                                      # más partidos sin él, más peso
                     valor = w * real + (1 - w) * valor
-                    con_dato_real[k] = con_dato_real[k] or w >= 0.5
-                extra[k][s] += p * valor
                 quien[k][s][ks] = quien[k][s].get(ks, 0.0) + p * valor
-    for k, d in activos.items():     # tope: las ausencias no pueden cambiar a nadie más de lo razonable
-        for s in _CLAVES:
-            m = _media_stat(d, s) or 0.0
-            extra[k][s] = max(-0.25 * m, min(_TOPE_BAJAS * m, extra[k][s]))
-            extra[k][s] *= _PESO_BAJA_REAL if con_dato_real[k] else _PESO_BAJA_EST     # lo estimado se cree menos
 
     cand = []
     for k, d in activos.items():
-        p_juega = 1 - prob_no.get(k, 0)
-        titular = d["mpg"] >= 26
+        v = vj.get(k)
+        if not v or d["mpg"] < _MPG_PICK:
+            continue
+        mins_j = [g["MIN"] for g in d["juegos"] if g.get("MIN")]
+        cv_min = statistics.pstdev(mins_j) / max(statistics.mean(mins_j), 1.0) if len(mins_j) >= _MIN_PARTIDOS else None
         for s in _CLAVES:
             reg = [g for g in d["juegos"] if g.get(s) is not None]
-            if len(reg) < _MIN_PARTIDOS or d["mpg"] < _MPG_PICK:
+            if len(reg) < _MIN_PARTIDOS:
                 continue
-            mins_j = [g["MIN"] for g in reg if g.get("MIN")]
-            cv_min = None
-            if len(mins_j) >= _MIN_PARTIDOS:
-                cv_min = statistics.pstdev(mins_j) / max(statistics.mean(mins_j), 1.0)
-                if cv_min > _CV_MIN_MAX:
-                    continue        # sus minutos cambian demasiado de un partido a otro: no se puede apostar a su cifra
-            f_riv = fr.get(s, 1.0)
-            f = f_riv * f_ritmo * f_fat
-            asist = _analisis_asist(k, d, rec, prob_no, activos, jug) if s == "AST" else None
-            if asist:
-                f *= asist["factor"]
-            media_t = sum(g[s] for g in reg) / len(reg)
-            # sede: diferencia entre su promedio del lado de hoy y el general, suavizada y acotada a ±20 %
-            ladj = 0.0
-            lado = [g[s] for g in reg if g.get("loc") == es_local]
-            if len(lado) >= 4 and len(reg) - len(lado) >= 4:
-                ladj = max(-0.2 * media_t, min(0.2 * media_t, (sum(lado) / len(lado) - media_t) * len(lado) / (len(lado) + 6)))
-            adj = [(g[s] * f + extra[k][s] + ladj, g.get("mg")) for g in reg]    # cronológico: el último es el más reciente
-            vals = sorted(v for v, _ in adj)
-            linea = math.floor(vals[int(0.2 * len(vals))]) - 0.5
-            if linea < _LINEA_MIN[s]:
-                continue
-            hit = sum(v > linea for v in vals) / len(vals)
-            tend = None
-            if len(adj) >= 8:      # forma reciente: los últimos 5 partidos pesan 20 %
-                hit = 0.8 * hit + 0.2 * sum(v > linea for v, _ in adj[-5:]) / 5
-                tend = (sum(g[s] for g in reg[-5:]) / 5, media_t)
-            # partidos de paliza: si hay pocos, se mezcla con lo esperado (un titular rinde menos en una paliza)
-            pal = [v for v, mg in adj if mg is not None and mg >= _MARGEN_PALIZA]
-            fb = hit * (0.88 if titular else 1.0)
-            hit_pal = (sum(v > linea for v in pal) + 3 * fb) / (len(pal) + 3)
-            conf_emp = (1 - p_pal) * hit + p_pal * hit_pal
-            # 1) lo observado, encogido: pocos partidos o una línea escogida justo donde le salió bien no valen como 98 %
-            n_v = len(vals)
-            conf_emp = (conf_emp * n_v + _PRIOR_ACIERTO * _PRIOR_PESO) / (n_v + _PRIOR_PESO)
-            # 2) lo que dice el modelo: promedio ajustado (rival, ritmo, bajas, sede) y su dispersión real
-            prom = sum(vals) / n_v
-            sd = max(statistics.pstdev(vals), _SD_MIN_REL[s] * prom, math.sqrt(max(prom, 0.5)))
-            niv_ast = asist["nivel"] if asist else "ok"
-            sd *= {"poco": 1.30, "reservas": 1.12}.get(niv_ast, 1.0)      # si faltan sus receptores, su cifra es más incierta
-            p_mod = 1 - _phi((linea - prom) / sd)
-            prom_pal = prom * (0.85 if titular else 1.0)      # en una paliza los titulares juegan menos
-            p_mod_pal = 1 - _phi((linea - prom_pal) / sd)
-            conf_mod = (1 - p_pal) * p_mod + p_pal * p_mod_pal
-            # vale el más prudente de los dos, por la probabilidad de que juegue, y con techo
-            conf = min(conf_emp, conf_mod) * p_juega
-            conf *= {"poco": 0.92, "reservas": 0.97}.get(niv_ast, 1.0)     # asistencias poco fiables: se paga con probabilidad
-            conf = min(conf, _CONF_MAX)
-            if conf < _CONF_MIN or (niv_ast == "poco" and conf < 0.80):    # con receptores en duda solo sobreviven los muy holgados
-                continue
-            etq = []     # razones, de la más a la menos importante (en lenguaje simple: qué pasa y cuánto cambia la estadística)
-            nom = _NOM_STAT[s]
-            if abs(extra[k][s]) >= 0.8:
-                x = extra[k][s]
-                causas = [(ks_, v) for ks_, v in sorted(quien[k][s].items(), key=lambda kv: -abs(kv[1])) if abs(v) >= 0.3][:3]
-                quienes = " y ".join(f'{jug[ks_]["nombre"].split()[-1]} ({"baja" if prob_no[ks_] >= 0.85 else "duda"}, '
-                                     f'{"+" if v > 0 else "−"}{abs(v):.1f})' for ks_, v in causas)
-                etq.append((f'sin {quienes}, ' if quienes else 'por las bajas de su equipo, ')
-                           + f'se espera {"+" if x > 0 else "−"}{abs(x):.1f} {nom}'
-                           + (" (comprobado: así le fue sin ellos)" if con_dato_real[k] else " (estimado)"))
-            if abs(f_riv - 1) >= 0.03:
-                etq.append(f'contra este rival se suele conseguir un {abs(f_riv - 1):.0%} {"más" if f_riv > 1 else "menos"} de {nom}')
-            if abs(f_ritmo - 1) >= 0.02:
-                etq.append(f'partido {"rápido" if f_ritmo > 1 else "lento"}: {"más" if f_ritmo > 1 else "menos"} jugadas, '
-                           f'un {abs(f_ritmo - 1):.0%} {"más" if f_ritmo > 1 else "menos"} de {nom}')
-            if tend:
-                dif, rel = tend[0] - tend[1], (tend[0] - tend[1]) / max(tend[1], 1.0)
-                if abs(rel) >= 0.15 and abs(dif) >= (1.5 if s == "PTS" else 0.6):
-                    etq.append(f'{"▲ viene en alza" if dif > 0 else "▼ viene a la baja"}: {tend[0]:.1f} {nom} en sus últimos 5 partidos '
-                               f'(su promedio es {tend[1]:.1f})')
-            if abs(ladj) >= max(0.4, 0.06 * prom):
-                etq.append(f'rinde {"mejor" if ladj > 0 else "peor"} {"en casa" if es_local else "de visita"}: '
-                           f'{"+" if ladj > 0 else "−"}{abs(ladj):.1f} {nom}')
-            cand.append({"nombre": d["nombre"], "k": k, "stat": s, "linea": linea, "conf": conf, "prom": prom,
-                         "sube": extra[k][s], "riesgo": prob_no.get(k, 0) > 0, "fr": f_riv, "real": con_dato_real[k],
-                         "etq": etq, "tend": tend, "ladj": ladj, "asist": asist, "p_mod": conf_mod, "p_emp": conf_emp,
-                         "ana": {"n": n_v, "raw_hits": sum(g[s] > linea for g in reg), "ult5": [g[s] for g in reg[-5:]],
-                                 "vals": [g[s] for g in reg],      # todos sus partidos de la ventana, del más antiguo al más reciente
+            vals = [g[s] for g in reg]
+            faltan = [jug[ks]["nombre"].split()[-1] for ks, x in sorted(quien[k][s].items(), key=lambda kv: -abs(kv[1]))
+                      if abs(x) >= 0.2][:2]
+            cand.append({"nombre": d["nombre"], "k": k, "stat": s, "riesgo": prob_no.get(k, 0) > 0, "faltan": faltan,
+                         "asist": _analisis_asist(k, d, rec, prob_no, activos, jug) if s == "AST" else None,
+                         "m": {"med": {s: v["med"][s]}, "x": {s: v["x"][s]}, "pf": v["pf"]},       # para nba_modelo_jug
+                         "ana": {"n": len(vals), "vals": vals,      # todos sus partidos de la ventana, del más antiguo al más reciente
                                  "evts": [g.get("evt") for g in reg],   # id del partido de cada valor (para saber el rival)
-
-                                 "min10": min(g[s] for g in reg[-10:]), "med": statistics.median(vals), "mu": prom, "sd": sd,
-                                 "mpg": d["mpg"], "cv_min": cv_min, "titular": titular, "p_juega": p_juega, "p_pal": p_pal,
-                                 "f_riv": f_riv, "f_ritmo": f_ritmo, "f_fat": f_fat, "ladj": ladj, "local": es_local,
-                                 "extra": extra[k][s], "real": con_dato_real[k],
-                                 "ast": ({"nivel": asist["nivel"], "factor": asist["factor"], "perdido": asist["perdido"],
-                                          "ausentes": asist["ausentes"]} if asist else None)}})
-    # más seguros primero; a igual confianza, el que tiene más margen sobre la línea
-    cand.sort(key=lambda c: (-round(c["conf"], 2), -(c["prom"] - c["linea"]) / max(c["prom"], 1.0)))
-    picks, por_jugador = [], {}
-    for c in cand:
-        if por_jugador.get(c["nombre"], 0) >= 2:
-            continue
-        por_jugador[c["nombre"]] = por_jugador.get(c["nombre"], 0) + 1
-        picks.append(c)
-        if len(picks) == _PICKS_EQUIPO:
-            break
+                                 "mpg": d["mpg"], "cv_min": cv_min, "titular": d["mpg"] >= 26,
+                                 "p_juega": 1 - prob_no.get(k, 0), "p_pal": p_pal}})
 
     # nota de cada estrella / máximo anotador ausente y de quién se queda con sus puntos (por nombre)
     notas = []
@@ -1734,7 +1623,56 @@ def _picks_equipo(jug, bajas, fr=None, p_pal=0.0, es_local=True, f_ritmo=1.0, f_
         else:
             notas.append(f"⚠ <b>{_e(nombre)}</b> ({ppg:.1f} pts de promedio) es duda: sus picks bajan de confianza"
                          + (f". Si no juega, suben {', '.join(partes)}" if partes else ""))
-    return picks, notas
+    return cand, notas
+
+
+def _signo(d):
+    """+1.2 / −0.8, con un signo menos de verdad."""
+    return f"{d:+.1f}".replace("-", "−")
+
+
+def _razones_pick(c, pts_casas):
+    """[(texto, cuánto cambia su cifra)]: por qué hoy se espera más o menos que su promedio, de lo que más pesa a lo que menos."""
+    s, nom = c["stat"], _NOM_STAT[c["stat"]]
+    txt = {"bajas": ("faltan compañeros" + (f' ({", ".join(c["faltan"])})' if c["faltan"] else ""), "vuelven compañeros a la rotación"),
+           "minutos": ("juega más minutos últimamente", "juega menos minutos últimamente"),
+           "forma": ("su juego reciente apunta a más", "su juego reciente apunta a menos"),
+           "rival": (f"el rival concede muchos {nom}" if s != "AST" else "el rival concede muchas asistencias",
+                     f"el rival concede pocos {nom}" if s != "AST" else "el rival concede pocas asistencias"),
+           "equipo": ("se esperan más puntos de su equipo", "se esperan menos puntos de su equipo"),
+           "h2h": ("le va bien contra este rival", "le va mal contra este rival")}
+    res = [(txt[g][0 if d > 0 else 1], d) for g, d in mj.efectos(c["m"], s, pts_casas).items()
+           if abs(d) >= max(0.1, 0.02 * c["prom"])]
+    return sorted(res, key=lambda x: -abs(x[1]))
+
+
+def _cerrar_picks(cands, pts_casas=None):
+    """Los mejores picks de un equipo, ya con lo que se espera de cada jugador hoy, su línea, su probabilidad y las razones.
+
+    `pts_casas` = puntos que las casas esperan de su equipo (total y hándicap); None sin línea. La línea es la más baja que
+    ofrece la casa (real si se conoce; si no, estimada), o la «segura» (_CONF_MIN) si la casa llega tan abajo."""
+    casa, out = _lineas_casa(), []
+    for c in cands or []:
+        s, lc = c["stat"], casa.get(normalizar(c["nombre"]))
+        if lc is not None and s not in lc:
+            continue                        # la casa no ofrece esa estadística para este jugador
+        mu = mj.esperado(c["m"], s, pts_casas)
+        linea = lc[s] if lc else math.floor(_FRAC_LINEA_EST * mu + 0.5) - 0.5
+        linea = max(linea, mj.linea_segura(mu, s, _CONF_MIN, _LINEA_MIN[s]))
+        conf = min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)
+        if conf < _MJ_MIN:
+            continue
+        c = dict(c, prom=mu, linea=linea, conf=conf, ana=dict(c["ana"], mu=mu, sd=mj.desviacion(mu, s)),
+                 **({"linea_real": True, "cuota_casa": lc.get("$" + s)} if lc else {"linea_est": True}))
+        c["razones"] = _razones_pick(c, pts_casas)
+        c["etq"] = [f"{t}: {_signo(d)} {_NOM_STAT[s]}" for t, d in c["razones"][:3]]
+        out.append(c)
+    picks, por_jugador = [], {}
+    for c in sorted(out, key=lambda c: -c["conf"]):
+        if por_jugador.get(c["nombre"], 0) < 2 and len(picks) < _PICKS_EQUIPO:
+            por_jugador[c["nombre"]] = por_jugador.get(c["nombre"], 0) + 1
+            picks.append(c)
+    return picks
 
 
 def _impacto_bajas(bajas, jug):
@@ -1851,7 +1789,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     pts_v = base_v - perd_v + def_l + aj_v + aj_tot / 2
     margen = pts_l - pts_v
 
-    # picks de jugadores: ajustados por rival, ritmo, cansancio, sede, ausencias y riesgo de paliza
+    # picks de jugadores (nba_modelo_jug) y factores de rival, ritmo y cansancio para la simulación
     perf_l, perf_v = _perfil_equipo(sl, caj_l, local_id), _perfil_equipo(sv, caj_v, visita_id)
     fr_l = _factores_rival(perf_v, (perf_l, perf_v))     # los jugadores locales enfrentan la defensa de la visita
     fr_v = _factores_rival(perf_l, (perf_l, perf_v))
@@ -1859,12 +1797,14 @@ def _pronostico(local_id, visita_id, dia_iso=None):
     rit = _ritmo_esperado(sl, sv)
     ff_l, ff_v = max(0.94, 1 + aj_l / 100), max(0.94, 1 + aj_v / 100)
     rec_l, rec_v = _receptores(sl, local_id, caj_l), _receptores(sv, visita_id, caj_v)
-    picks_l, notas_l = _picks_equipo(jug_l, bajas_l, fr_l, p_pal, True, rit["f_l"] if rit else 1.0, ff_l, rec_l)
-    picks_v, notas_v = _picks_equipo(jug_v, bajas_v, fr_v, p_pal, False, rit["f_v"] if rit else 1.0, ff_v, rec_v)
-    corr_l, corr_v = _correlados(picks_l, ab_l), _correlados(picks_v, ab_v)
-
     h2h_hist = _enfrentamientos(local_id, visita_id, dia, actual)
     h2h_jug = _h2h_jugadores(fe, h2h_hist, local_id, visita_id)
+    mp_l, mp_v = mj.perfil(sl, caj_l, local_id), mj.perfil(sv, caj_v, visita_id)
+    # sin parte de lesiones no se sabe quién vuelve: se toma por disponible solo a quien jugó hace poco
+    vj_l = mj.variables(caj_l, local_id, _prob_no_juega(bajas_l), _fotos_plantel(local_id) if bajas_l is not None else {}, mp_l, mp_v, h2h_jug["l"])
+    vj_v = mj.variables(caj_v, visita_id, _prob_no_juega(bajas_v), _fotos_plantel(visita_id) if bajas_v is not None else {}, mp_v, mp_l, h2h_jug["v"])
+    cand_l, notas_l = _picks_equipo(jug_l, bajas_l, vj_l, p_pal, rec_l)
+    cand_v, notas_v = _picks_equipo(jug_v, bajas_v, vj_v, p_pal, rec_v)
 
     mh_l = _hist_margenes(fe, local_id, temps, sl, caj_l)
     mh_v = _hist_margenes(fe, visita_id, temps, sv, caj_v)
@@ -1878,8 +1818,7 @@ def _pronostico(local_id, visita_id, dia_iso=None):
             "sj_l": sj.plantel(sl, local_id, caj_l), "sj_v": sj.plantel(sv, visita_id, caj_v),   # simulación de jugadores
             "fr_l": fr_l, "fr_v": fr_v, "ff_l": ff_l, "ff_v": ff_v,
             "raw_bajas_l": bajas_l or [], "raw_bajas_v": bajas_v or [],
-            "picks_l": picks_l, "picks_v": picks_v, "notas_l": notas_l, "notas_v": notas_v,
-            "corr_l": corr_l, "corr_v": corr_v,
+            "cand_l": cand_l, "cand_v": cand_v, "notas_l": notas_l, "notas_v": notas_v,      # los picks salen de aquí en _con_mercado
             "ab_l": ab_l, "ab_v": ab_v, "fat_l": fat_l, "fat_v": fat_v, "ritmo": rit,
             "cuartos": _cuartos_proy(sl, sv, pts_l, pts_v),
             "duelo": _duelo(sl, sv), "perfil_l": _perfil(sl, jug_l), "perfil_v": _perfil(sv, jug_v),
@@ -2108,8 +2047,10 @@ def _html_paliza(rl, rv, pr) -> str:
 # --- Anclar el pronóstico al mercado y no olvidar a los underdogs ---------------------------------------------------
 # El mercado ya sabe de alineaciones, lesiones y descanso, y suele acertar más que un modelo de 15 partidos. Por eso el margen
 # final mezcla ambos, y del desvío del modelo en el total solo se conserva una parte (_ENCOGE_TOTAL).
-_PESO_MERCADO = 0.65         # cuánto pesa el hándicap del mercado en el margen final (el resto es el modelo)
-_ENCOGE_TOTAL = 0.35         # del desvío «modelo − línea» del total, se conserva este %
+_PESO_MERCADO = 0.85         # cuánto pesa el hándicap del mercado en el margen final (con 0.65 acertaba menos)
+_ENCOGE_TOTAL = 0.10         # del desvío «modelo − línea» del total, se conserva este % (medido: casi no aporta)
+_TOT_HAND, _TOT_B2B = 0.13, 0.85   # puntos que se suman al total por punto de hándicap sobre 6.5 y por equipo sin descanso: la
+                                   # línea se queda corta en esos partidos (mitad de lo medido en dos temporadas, por prudencia)
 _P_SORPRESA_ALERTA = 0.38    # desde esta probabilidad de que gane el underdog, se muestra la alerta
 _SESGO_MIN_PARTIDOS = 10     # con tantos partidos resueltos en el historial se aprende el sesgo real del modelo
 
@@ -2141,7 +2082,8 @@ def _con_mercado(pr, j, sesgo=0.0):
     """Igual que antes, pero guardado 10 min por partido: antes las simulaciones se rehacían en cada recarga de la página."""
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
-                 str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4), "v2-evt")
+                 str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
+                 zlib.crc32(json.dumps(_lineas_casa(), sort_keys=True).encode()), "v3-jug")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -2177,7 +2119,8 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     except (TypeError, ValueError):
         lt = 0.0
     if lt > 0:
-        t = lt + _ENCOGE_TOTAL * (mod_t - sesgo - lt)
+        b2b = sum(bool((pr.get(k) or {}).get("b2b")) for k in ("fat_l", "fat_v"))
+        t = lt + _ENCOGE_TOTAL * (mod_t - sesgo - lt) + _TOT_HAND * (abs(6.5 if mkt is None else mkt) - 6.5) + _TOT_B2B * (b2b - 0.35)
     fav_local = (mkt > 0) if mkt else (m >= 0)          # sin línea (o línea parejo) el favorito es el que da el modelo
     fm = m if fav_local else -m                         # margen proyectado del favorito
     p.update(margen_modelo=mod_m, total_modelo=mod_t, margen=m, total=t, pts_l=(t + m) / 2, pts_v=(t - m) / 2,
@@ -2189,6 +2132,9 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     p["cuartos"] = _cuartos_enteros(pr.get("cuartos"), p["pts_l"], p["pts_v"])     # cuartos que suman el marcador final mostrado
     p["p_pal_l"], p["p_pal_v"] = _prob_paliza_lado(m)      # quién ganaría la paliza: local o visita
     p["esc"] = _escenario_total(t, m, pr.get("res_tot"), lt if lt > 0 else None, j.get("id"))
+    casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
+    p["picks_l"], p["picks_v"] = _cerrar_picks(pr.get("cand_l"), casas[0]), _cerrar_picks(pr.get("cand_v"), casas[1])
+    p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
     p["sim_pal"] = None
     if p["p_pal"] >= _AVISO_PALIZA:
         try:
@@ -2199,34 +2145,19 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
         p["sim_jug"] = sj.simular(p, rl, rv, str(j.get("id") or ""), j.get("id"))
     except Exception:  # noqa: BLE001 — otro extra: si falla, el resto de la tarjeta sigue igual
         p["sim_jug"] = None
-    _conciliar_picks_con_simulacion(p, rl, rv)
+    _anotar_simulacion(p, rl, rv)
     return p
 
 
-def _conciliar_picks_con_simulacion(p, rl, rv):
-    """Un pick solo se muestra si el historial Y la simulación del partido coinciden.
+def _anotar_simulacion(p, rl, rv):
+    """Anota en cada pick lo que le da la simulación de este partido (p_sim).
 
-    La simulación ya conoce el quinteto, los minutos y las bajas de ESTE partido. Si dice 42 % y el historial dice 98 %,
-    no hay 98 %: se queda la menor de las dos probabilidades y, si baja de _CONF_MIN, el pick se descarta."""
-    sim = p.get("sim_jug")
-    if not sim:
-        return
+    Es información: medido en 8.400 picks, bajar el % al de la simulación no acertaba más y dejaba fuera picks buenos."""
     for key, ab in (("picks_l", rl), ("picks_v", rv)):
-        eq = (sim.get("equipos") or {}).get(ab)
-        if not eq or not p.get(key):
-            continue
-        psim = {(f["k"], c["stat"], c["linea"]): c["p"] for f in eq["filas"] for c in f["picks"]}
-        nuevos = []
-        for c in p[key]:
-            ps = psim.get((c["k"], c["stat"], c["linea"]))
-            if ps is not None:
-                c["conf_hist"], c["p_sim"] = c["conf"], ps
-                c["conf"] = min(c["conf"], ps)
-            if c["conf"] >= _CONF_MIN:
-                nuevos.append(c)
-        p[key] = nuevos
-        for f in eq["filas"]:      # que la tabla de la simulación muestre la misma confianza que el pick
-            f["picks"] = [{**c, "conf": min(c["conf"], c["p"])} for c in f["picks"] if min(c["conf"], c["p"]) >= _CONF_MIN]
+        eq = ((p.get("sim_jug") or {}).get("equipos") or {}).get(ab) or {}
+        psim = {(f["k"], c["stat"]): c["p"] for f in eq.get("filas", []) for c in f["picks"]}
+        for c in p.get(key) or []:
+            c["p_sim"] = psim.get((c["k"], c["stat"]))
 
 
 def _lectura_handicap(pr, j):
@@ -2260,7 +2191,7 @@ def _elegir_total(pr, linea):
 _MARGEN_VALOR = 0.06     # una cuota solo tiene valor si supera la justa en este % (cubre el error del modelo)
 
 
-_CUOTA_MIN, _CUOTA_MAX = 1.50, 1.90     # rango de cuota de los picks del partido
+_CUOTA_MIN, _CUOTA_MAX = 1.35, 1.90     # rango de cuota de los picks del partido
 _COMISION = 1.047                        # margen habitual de la casa (dos lados a 1.91)
 
 
@@ -2317,7 +2248,7 @@ def _hist_margenes(fe, team_id, temps, serie, cajas, n=_HIST_N):
             if esp is not None:
                 es_local = c.get("home_id") == tid if c.get("home_id") else g.get("sede") == "home"
                 e = esp if es_local else -esp
-                fav = True if e < 0 else False if e > 0 else None
+                fav = True if e > 0 else False if e < 0 else None
             gx = info.get(g.get("evento")) or {}
             try:
                 f_ = fe._fecha_et(g.get("fecha") or gx.get("fecha"))
@@ -2418,7 +2349,10 @@ def _sd_handicap(pr):
 
 
 def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
-    """Mezcla la probabilidad del modelo con el historial real de la línea `h` para el equipo `ab`.
+    """Historial real de la línea `h` para el equipo `ab`, y la probabilidad que saldría de mezclarlo con la del modelo.
+
+    Esa mezcla no es el % del pick: medido en 917 partidos acertaba menos que el modelo solo. Sirve de información y para
+    descartar al favorito cuando historial y modelo no coinciden.
 
     - cuántas veces `ab` cubrió esa línea y cuántas veces su rival dejó cubrirla (últimos _HIST_N, recientes pesan más),
       cada tasa encogida hacia el modelo con _HIST_PRIOR partidos para que 15 partidos no manden solos;
@@ -2462,9 +2396,9 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
         filas.append((f"{dog_ab} ganó de no favorito", f"{c} de {d}", _detalle_hist(h_dog, lambda g: g["fav"] is False and g["m"] > 0)))
     disc = bool(partes) and abs(p - p_mod) > _HIST_TOPE        # historial y modelo dicen cosas muy distintas
     p = max(0.05, min(0.95, max(p_mod - _HIST_TOPE, min(p_mod + _HIST_TOPE, p))))   # el historial no mueve más de ±10 %
-    if p >= 0.66 and not disc:
+    if p_mod >= 0.66 and not disc:
         etq = ("Alta", "alta")
-    elif p >= 0.60:
+    elif p_mod >= 0.60:
         etq = ("Media", "media")
     else:
         etq = ("Baja", "baja")
@@ -2472,7 +2406,7 @@ def _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy):
 
 
 # --- Pick de hándicap del FAVORITO: solo se ofrece si pasa una revisión a fondo ------------------------------------
-_FAV_P_MIN = 0.62          # probabilidad mínima (ya mezclada con historial y cara a cara) para ofrecer al favorito
+_FAV_P_MIN = 0.60          # probabilidad mínima para ofrecer al favorito
 _FAV_DISC_MAX = 0.08       # modelo e historial no pueden diferir más que esto en el favorito
 _FAV_BAJA_PTS = 3.0        # una baja dudosa del favorito que reste esto o más (juega o no juega) lo descarta
 _FAV_FORMA_MIN = -4.0      # si rinde 4+ pts de margen por debajo de su promedio en los últimos 5, se descarta
@@ -2482,8 +2416,7 @@ def _cands_handicap(pr, j, lec):
     """Un candidato por lado (local y visita): la línea con más ventaja cuya cuota estimada no baje de _CUOTA_MIN.
 
     La cuota se calcula desde la línea principal de las casas. La probabilidad parte de nuestro margen (bajas, descanso,
-    viaje, ritmo, ventaja de local) corregido por la racha de ambos equipos, y se mezcla con el historial real de esa
-    línea y las sorpresas de los últimos 20 partidos."""
+    viaje, ritmo, ventaja de local), mezclado con la línea de las casas y corregido por la racha de ambos equipos."""
     rl = j["local"]["abrev"] or j["local"]["nombre"][:3].upper()
     rv = j["visita"]["abrev"] or j["visita"]["nombre"][:3].upper()
     sd = _sd_handicap(pr)
@@ -2499,10 +2432,10 @@ def _cands_handicap(pr, j, lec):
             if cuota >= _CUOTA_MIN:
                 if cuota <= _CUOTA_MAX:
                     p_mod = _phi((margen_f + h) / sd)
-                    prob, filas, etq = _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy)
+                    p_hist, filas, etq = _prob_historial(pr, lec, rl, rv, ab, h, p_mod, fx, fy)
                     h = math.floor(h) + 0.5                              # el hándicap siempre termina en .5
-                    out.append({"ab": ab, "v": h, "p": prob, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / prob),
-                                "lado": "local" if ab == rl else "visita", "p_modelo": p_mod, "filas": filas, "etq": etq,
+                    out.append({"ab": ab, "v": h, "p": p_mod, "cuota": cuota, "min": max(_CUOTA_MIN, 1 / p_mod),
+                                "lado": "local" if ab == rl else "visita", "p_hist": p_hist, "filas": filas, "etq": etq,
                                 "ajuste_forma": margen_f - margen, "fav": ab == lec["fav"]})
                 break
             h -= 1
@@ -2522,7 +2455,7 @@ def _revision_favorito(pr, j, c):
     return [
         (f"Probabilidad de al menos {_FAV_P_MIN:.0%}", c["p"] >= _FAV_P_MIN),
         ("El modelo puro (sin mercado) también lo cubre", mm_lado + c["v"] > 0),
-        ("Modelo e historial coinciden", abs(c["p"] - c["p_modelo"]) <= _FAV_DISC_MAX),
+        ("Modelo e historial coinciden", abs(c["p_hist"] - c["p"]) <= _FAV_DISC_MAX),
         ("Sin baja dudosa de peso en el favorito", not graves),
         ("Racha reciente estable", dif_forma is None or dif_forma >= _FAV_FORMA_MIN),
         ("Sorpresa del rival poco probable", (pr.get("p_sorpresa") or 0) < _P_SORPRESA_ALERTA),
@@ -2674,20 +2607,10 @@ def _txt_cuota(cuota, p, que=""):
 
 
 def _grado_pick(c):
-    a = c.get("ana") or {}
-    z = (a.get("mu", 0) - c["linea"]) / max(a.get("sd", 1), 0.1)
-    ps = c.get("p_sim")
-    niv = (a.get("ast") or {}).get("nivel", "ok")
-    estimado = abs(a.get("extra", 0)) >= 0.8 and not a.get("real")
-    if niv == "poco" or c.get("riesgo") and c["conf"] < 0.8:
-        return "Arriesgado"
-    # «Fuerte» solo si no hay ningún aviso pendiente: duda de jugar, receptores dudosos o bajas solo estimadas
-    if (c["conf"] >= 0.80 and z >= 0.9 and not c.get("riesgo") and niv == "ok" and not estimado
-            and a.get("n", 0) >= 12 and (ps is None or ps >= 0.75)):
+    """Fuerte / Medio / Arriesgado según la probabilidad; con duda de jugar o pocos partidos nunca es «Fuerte»."""
+    if c["conf"] >= 0.70 and not c.get("riesgo") and (c.get("ana") or {}).get("n", 0) >= 12:
         return "Fuerte"
-    if c["conf"] >= 0.72 and z >= 0.6:
-        return "Medio"
-    return "Arriesgado"
+    return "Medio" if c["conf"] >= 0.65 else "Arriesgado"
 
 
 def _html_analisis(c) -> str:
@@ -2696,31 +2619,17 @@ def _html_analisis(c) -> str:
     if not a:
         return ""
     nom, lin = _NOM_STAT[c["stat"]], c["linea"]
-    z = (a["mu"] - lin) / max(a["sd"], 0.1)
-    pro = []
-    pro.append(f'Sin ajustes, superó {lin:.1f} {nom} en <b>{a["raw_hits"]} de sus últimos {a["n"]}</b> partidos; '
-               f'últimos 5: {", ".join(f"{v:.0f}" for v in a["ult5"])} (su peor de los últimos 10: {a["min10"]:.0f}).')
-    pro.append(f'Proyección ajustada <b>{a["mu"]:.1f}</b> {nom} contra la línea {lin:.1f}: colchón de {a["mu"] - lin:+.1f} '
-               f'({z:.1f} desviaciones); mediana {a["med"]:.1f}.')
+    vals, n = a["vals"], a["n"]
+    pro = [f'Sin ajustes, superó {lin:.1f} {nom} en <b>{sum(v > lin for v in vals)} de sus últimos {n}</b> partidos; '
+           f'últimos 5: {", ".join(f"{v:.0f}" for v in vals[-5:])} (su peor de los últimos 10: {min(vals[-10:]):.0f}).',
+           f'Hoy se esperan <b>{a["mu"]:.1f}</b> {nom} contra la línea {lin:.1f} (su promedio es {sum(vals) / n:.1f}).']
     rol = "titular" if a["titular"] else "de rotación"
     est = ""
     if a.get("cv_min") is not None:
         est = ", minutos muy estables" if a["cv_min"] <= 0.15 else ", minutos bastante estables" if a["cv_min"] <= 0.25 else ", minutos algo variables"
     pro.append(f'Rol: {rol}, {a["mpg"]:.0f} min por partido{est}; probabilidad de jugar {a["p_juega"]:.0%}.')
-    fr = a["f_riv"]
-    pro.append(f'Rival: concede un {abs(fr - 1):.0%} {"más" if fr > 1 else "menos"} de {nom} que el promedio (ya incluido en la proyección).'
-               if abs(fr - 1) >= 0.03 else f'Rival: concede {nom} en la media, no ayuda ni frena.')
-    ctx = []
-    if abs(a["f_ritmo"] - 1) >= 0.02:
-        ctx.append(f'ritmo {"rápido" if a["f_ritmo"] > 1 else "lento"} ({a["f_ritmo"] - 1:+.0%})')
-    if a["f_fat"] < 0.99:
-        ctx.append(f'equipo cansado por descanso/viaje ({a["f_fat"] - 1:+.0%})')
-    if abs(a["ladj"]) >= 0.4:
-        ctx.append(f'rinde {"mejor" if a["ladj"] > 0 else "peor"} {"en casa" if a["local"] else "de visita"} ({a["ladj"]:+.1f})')
-    if abs(a["extra"]) >= 0.8:
-        ctx.append(f'bajas del equipo ({a["extra"]:+.1f}, {"comprobado en partidos sin ellos" if a["real"] else "estimado"})')
-    if ctx:
-        pro.append("Contexto: " + "; ".join(ctx) + ".")
+    if c.get("razones"):
+        pro.append("Qué cambia hoy: " + "; ".join(_e(f"{t} ({_signo(d)})") for t, d in c["razones"]) + ".")
     if c.get("p_sim") is not None:
         pro.append(f'La simulación de este partido (quinteto, minutos y bajas) da <b>{c["p_sim"]:.0%}</b> de superar la línea.')
     con = []
@@ -2728,27 +2637,12 @@ def _html_analisis(c) -> str:
         con.append("tiene duda de jugar: si no juega, el pick se pierde.")
     if a["p_pal"] >= 0.2:
         con.append(f'riesgo de paliza ({a["p_pal"]:.0%}): los titulares podrían descansar el 4.º cuarto.')
-    if abs(a["extra"]) >= 0.8 and not a["real"]:
-        con.append("el efecto de las bajas es una estimación, sin partidos comparables que lo confirmen.")
-    if a["n"] < 12:
-        con.append(f'muestra corta: solo {a["n"]} partidos.')
-    if z < 0.6:
-        con.append("margen justo sobre la línea: un partido normal basta para perderla.")
-    if a.get("cv_min") is not None and a["cv_min"] > 0.2:
+    if n < 12:
+        con.append(f'muestra corta: solo {n} partidos.')
+    if a["mu"] - lin < 0.5 * a["sd"]:
+        con.append("margen justo sobre la línea: un partido algo flojo basta para perderla.")
+    if a.get("cv_min") is not None and a["cv_min"] > 0.25:
         con.append("sus minutos varían entre partidos.")
-    aa = a.get("ast")
-    if aa and aa["nivel"] != "ok":
-        base = a["mu"] / max(aa["factor"], 0.5)                 # su promedio de asistencias antes del ajuste
-        peor = base * (1 - aa["perdido"])                       # si todos los receptores en duda faltan y nadie los reemplaza
-        p_peor = 1 - _phi((lin - peor) / max(a["sd"], 0.1))
-        quienes = ", ".join(f'{n} ({"baja" if p >= 0.85 else "duda"}, recibe el {sh:.0%})' for n, sh, p in aa["ausentes"])
-        con.append(f'<b>Asistencias y receptores:</b> {quienes} reciben parte de sus pases. Con ellos fuera, no todos esos '
-                   f'pases se pierden (otro compañero encesta), pero bajan: la proyección ya descuenta {aa["factor"] - 1:+.0%} '
-                   f'(de {base:.1f} a {a["mu"]:.1f}). Si faltaran todos y nadie los reemplazara bajaría a ~{peor:.1f} y la '
-                   f'probabilidad caería a ~{p_peor:.0%}. Por eso la probabilidad de arriba ya está recortada y el pick '
-                   f'{"no puede ser «Fuerte»" if aa["nivel"] == "poco" else "queda como máximo en «Medio»"}.')
-        con.append("Confirma la alineación antes del partido: si los receptores en duda juegan, la probabilidad sube; "
-                   "si se confirma su baja, baja.")
     con.append("una lesión o falta temprana durante el partido no se puede prever.")
     justa, minima = _cuota_pick(c["conf"])
     g = _grado_pick(c)
@@ -2806,36 +2700,11 @@ def _html_escenario(rl, rv, pr) -> str:
             f'(80 % de los casos)</summary><div class="esc-b">{cuerpo}</div></details>')
 
 
-def _picks_a_casa(picks):
-    """Los picks más seguros llevados a la línea de la casa: línea real (con su cuota) si la hay; si no, una estimada (marcada
-    con «~»). La probabilidad se recalcula para esa línea y solo quedan los que siguen con al menos _MJ_MIN."""
-    casa, out = _lineas_casa(), []
-    for c in picks or []:
-        st_, lc = c["stat"].upper(), casa.get(normalizar(c["nombre"]))
-        if lc is not None:
-            if st_ not in lc:
-                continue            # la casa no ofrece esa estadística para este jugador
-            c2 = _con_linea_casa(c, lc[st_])
-            if c2 is None:
-                continue
-            c2 = dict(c2, linea_real=True, cuota_casa=lc.get("$" + st_))
-        else:
-            est = _linea_estimada(c)
-            c2 = _con_linea_casa(c, est) if est is not None else c
-            if c2 is None:
-                continue
-            c2 = dict(c2, linea_est=True)
-        if c2["conf"] >= _MJ_MIN:
-            out.append(c2)
-    return sorted(out, key=lambda x: -x["conf"])
-
-
 def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
     """Dos columnas (local y visita) con los picks más seguros de puntos, rebotes, asistencias y triples."""
     ids, logos = ids or {}, logos or {}
 
     def col(ab, picks, notas, corr):
-        picks = _picks_a_casa(picks)
         if picks:
             items = []
             for c in picks:
@@ -2846,7 +2715,7 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
                 enlace = ' <span class="pk-cor" title="Depende de lo mismo que otro pick">🔗</span>' if c.get("corr") else ""
                 a = c.get("asist")
                 sub = (f'<span class="pk-as {a["nivel"]}">🅰 {_e(a["txt"])}'
-                       + (' · la probabilidad ya lo descuenta' if a["nivel"] != "ok" else "") + '</span>') if a else ""
+                       + '</span>') if a else ""
                 real = bool(c.get("cuota_casa"))
                 cu = c["cuota_casa"] if real else _cuota_estimada(c["conf"])
                 nota = "Línea y cuota reales de la casa" if real else "Línea y cuota estimadas (sin línea real de la casa)"
@@ -3904,44 +3773,8 @@ def _lineas_casa():
     return out
 
 
-def _linea_estimada(c):
-    """Línea «de casa» supuesta para un pick sin línea real: ~85 % del promedio esperado (el de la escalera de las casas)."""
-    mu = (c.get("ana") or {}).get("mu")
-    if mu is None:
-        return None
-    return max(c["linea"], math.floor(_FRAC_LINEA_EST * mu + 0.5) - 0.5)
-
-
-def _con_linea_casa(c, linea):
-    """El pick llevado a la línea de la casa, con la probabilidad recalculada para esa línea (nunca mayor que la anterior).
-
-    Usa el promedio ajustado y la dispersión del propio pick (rival, ritmo, bajas), la mezcla con las palizas y la
-    probabilidad de que juegue. None si faltan esos datos; si la línea de la casa no es más exigente, no cambia nada."""
-    if linea <= c["linea"] + 1e-9:
-        return c
-    a = c.get("ana") or {}
-    mu, sd = a.get("mu"), a.get("sd")
-    if mu is None or not sd:
-        return None
-    p_pal = a.get("p_pal") or 0.0
-    mu_pal = mu * (0.85 if a.get("titular") else 1.0)
-    mezcla = (1 - p_pal) * (1 - _phi((linea - mu) / sd)) + p_pal * (1 - _phi((linea - mu_pal) / sd))
-    factor = {"poco": 0.92, "reservas": 0.97}.get((a.get("ast") or {}).get("nivel"), 1.0)
-    return dict(c, linea=linea, linea_modelo=c["linea"], conf=min(c["conf"], mezcla * (a.get("p_juega") or 1.0) * factor))
-
-
-# --- Contexto del pick: factores que se suman al % de cada jugador en el ranking ------------------------------------
-# El % que sale de _picks_equipo ya trae historial (20 partidos), rival, ritmo, cansancio, sede, bajas y paliza. Aquí se
-# le suman los factores que faltaban, en escala logit (así un ajuste pesa menos cuanto más cerca del techo está el %):
-#   · regreso de lesión (minutos recortados), · forma reciente del equipo propio y de la defensa rival,
-#   · bajas del rival, · cara a cara oficial del equipo (total de puntos) y del propio jugador contra este rival.
-_CTX_MIN, _CTX_MAX = -0.60, 0.25     # tope del ajuste total (logit): lo malo pesa más que lo bueno
+# --- Cara a cara y forma de cada jugador ----------------------------------------------------------------------------
 _H2H_JUG_MAX = 8                     # partidos de cara a cara de cuyo box score se leen los jugadores
-
-
-def _logit(p):
-    p = min(max(p, 0.01), 0.99)
-    return math.log(p / (1 - p))
 
 
 def _h2h_jugadores(fe, h2h, local_id, visita_id):
@@ -3983,123 +3816,14 @@ def _forma_linea(c):
     return {"n": len(vals), "hits": sum(v > ln for v in vals), "racha": racha, "n5": len(u5), "h5": sum(v > ln for v in u5)}
 
 
-def _ajuste_contexto(c, pr, lado):
-    """(ajuste en logit, [(texto, ajuste)]) para un pick. `lado` = 'l' si el jugador es local, 'v' si es visita."""
-    razones, s = [], c["stat"]
-    otro = "v" if lado == "l" else "l"
-    ataque = s in ("PTS", "3PM", "AST")          # estadísticas que dependen de cómo anota el equipo
-    prof = pr.get("prof") or {}
-
-    def add(txt, d):
-        if abs(d) >= 0.01:
-            razones.append((txt, d))
-
-    # 1) regreso de lesión: sus promedios vienen de partidos con minutos completos
-    for r in (prof.get(lado) or {}).get("regresos") or []:
-        if normalizar(r.get("nombre", "")) != c["k"]:
-            continue
-        pct = (r["min_desde"] / r["min_antes"]) if r.get("min_antes") else None
-        if r.get("limitado"):
-            add(f'↩ regresó de lesión con minutos limitados ({pct:.0%} de su carga)' if pct is not None
-                else "↩ regresó de lesión con minutos limitados", -0.40)
-        elif pct is not None and pct < 0.90:
-            add(f'↩ regresó hace {r["desde"]} partidos: {pct:.0%} de su carga de minutos', -min(0.30, (0.90 - pct) * 1.2))
-        elif r.get("desde", 9) <= 2:
-            add(f'↩ regresó hace {r["desde"]} partido{"s" if r["desde"] != 1 else ""}: aún sin ritmo completo', -0.05)
-
-    # 2) forma reciente: ataque del equipo propio (últ. 5 vs ventana) y defensa del rival
-    if ataque:
-        fp, fr = (prof.get(lado) or {}).get("forma"), (prof.get(otro) or {}).get("forma")
-        if fp and fp.get("u5") and fp.get("total") and None not in (fp["u5"].get("ortg"), fp["total"].get("ortg")):
-            d = max(-0.08, min(0.08, (fp["u5"]["ortg"] - fp["total"]["ortg"]) * 0.01))
-            add(f'su equipo {"anota más" if d > 0 else "anota menos"} que en la ventana (últ. 5)', d)
-        if fr and fr.get("u5") and fr.get("total") and None not in (fr["u5"].get("drtg"), fr["total"].get("drtg")):
-            d = max(-0.08, min(0.08, (fr["u5"]["drtg"] - fr["total"]["drtg"]) * 0.01))
-            add(f'el rival {"defiende peor" if d > 0 else "defiende mejor"} en sus últimos 5', d)
-
-    # 3) bajas del rival (menos defensa)
-    if ataque:
-        perd_riv = pr.get("perd_v" if lado == "l" else "perd_l") or 0.0
-        add("el rival tiene bajas importantes", min(0.06, 0.015 * perd_riv))
-
-    # 4) cara a cara oficial del equipo: ¿los partidos entre ellos salen más o menos anotadores de lo proyectado?
-    h2h = pr.get("h2h_hist") or []
-    if len(h2h) >= 3 and pr.get("total"):
-        tot = sum(x["pl"] + x["pv"] for x in h2h) / len(h2h)
-        peso = {"PTS": 1.0, "3PM": 1.0, "AST": 0.7, "REB": 0.3}[s] * min(1.0, len(h2h) / 6)
-        d = max(-0.10, min(0.10, (tot / pr["total"] - 1) * 2.5)) * peso
-        add(f'sus duelos oficiales promedian {tot:.0f} pts (hoy se proyectan {pr["total"]:.0f})', d)
-
-    # 5) cara a cara del propio jugador contra este rival (muestra pequeña: se encoge hacia el % base)
-    juegos = [g[s] for g in ((pr.get("h2h_jug") or {}).get(lado) or {}).get(c["k"], []) if g.get(s) is not None]
-    if len(juegos) >= 2:
-        hits = sum(v > c["linea"] for v in juegos)
-        r = (hits + 2 * c["conf"]) / (len(juegos) + 2)
-        d = max(-0.30, min(0.15, 0.5 * (_logit(r) - _logit(c["conf"]))))
-        add(f'vs este rival superó {math.ceil(c["linea"]):.0f}+ en {hits} de {len(juegos)} duelos oficiales', d)
-
-    # 6) forma propia: pequeña, porque el historial ya pesa los últimos 5 partidos
-    if c.get("tend"):
-        rel = (c["tend"][0] - c["tend"][1]) / max(c["tend"][1], 1.0)
-        if rel <= -0.15:
-            add("▼ viene a la baja en sus últimos 5", -0.08)
-        elif rel >= 0.15:
-            add("▲ viene en alza en sus últimos 5", 0.04)
-
-    # 7) racha: partidos seguidos superando esta misma línea (pesa poco: una racha predice menos que el promedio)
-    rc = _forma_linea(c)
-    if rc and rc["n"] >= 6:
-        if rc["racha"] >= 3:
-            add(f'🔥 {rc["racha"]} partidos seguidos con {math.ceil(c["linea"]):.0f}+', min(0.10, 0.03 * (rc["racha"] - 2)))
-        elif rc["n5"] >= 5 and rc["h5"] <= 2:
-            add(f'solo superó {math.ceil(c["linea"]):.0f}+ en {rc["h5"]} de sus últimos 5', -0.08)
-
-    total = max(_CTX_MIN, min(_CTX_MAX, sum(d for _, d in razones)))
-    return total, sorted(razones, key=lambda x: -abs(x[1]))
-
-
-def _con_contexto(c, pr, lado):
-    """El pick con su % ajustado por contexto; guarda el % de antes (conf_base) y las razones (ctx)."""
-    if not pr:
-        return c
-    try:
-        d, razones = _ajuste_contexto(c, pr, lado)
-    except Exception:  # noqa: BLE001
-        log.exception("ajuste de contexto falló")
-        return c
-    if not razones:
-        return c
-    conf = min(1 / (1 + math.exp(-(_logit(c["conf"]) + d))), _CONF_MAX)
-    return dict(c, conf=conf, conf_base=c["conf"], ctx=razones, ctx_delta=d)
-
-
-def _mejor_por_jugador(picks, pr=None, lado=None):
+def _mejor_por_jugador(picks):
     """La estadística con mayor probabilidad de cada jugador (una por jugador), de más a menos segura.
 
-    Si el jugador tiene líneas de la casa anotadas, solo cuentan esas estadísticas y a esas líneas.
-    Con `pr` y `lado` ('l'/'v') el % incluye además el contexto del partido (ver _ajuste_contexto)."""
-    casa, cands = _lineas_casa(), []
-    for c in picks or []:
-        lc = casa.get(normalizar(c["nombre"]))
-        if lc is not None:
-            if c["stat"].upper() not in lc:
-                continue        # la casa no ofrece esa estadística para este jugador
-            c = _con_linea_casa(c, lc[c["stat"].upper()])
-            if c is None:
-                continue
-            c = dict(c, linea_real=True)
-        else:                   # sin línea real: se estima una más realista que la del modelo (y se marca con «~»)
-            if _MJ_SOLO_REALES:
-                continue
-            est = _linea_estimada(c)
-            c = _con_linea_casa(c, est) if est is not None else c
-            if c is None:
-                continue
-            c = dict(c, linea_est=True)
-        cands.append(_con_contexto(c, pr, lado))
+    Con _MJ_SOLO_REALES solo cuentan los que tienen línea real de la casa."""
     mejor = {}
-    for c in sorted(cands, key=lambda c: -c["conf"]):
-        mejor.setdefault(c["nombre"], c)
+    for c in sorted(picks or [], key=lambda c: -c["conf"]):
+        if c.get("linea_real") or not _MJ_SOLO_REALES:
+            mejor.setdefault(c["nombre"], c)
     return list(mejor.values())
 
 
@@ -4115,20 +3839,6 @@ def _cara_mj(nombre, url) -> str:
 
 _MJ_MAX = 4        # cuántos jugadores muestra el ranking
 _MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
-
-
-def _ctx_corto(t, d=0.0):
-    """Versión breve y sobria de un factor de contexto para la tarjeta (el texto completo queda en el tooltip)."""
-    tl = t.lower()
-    for clave, txt in (("defiende mejor", "Rival más sólido en defensa"), ("defiende peor", "Rival vulnerable en defensa"),
-                       ("anota más", "Su equipo llega en racha ofensiva"), ("anota menos", "Su equipo llega con ataque apagado"),
-                       ("bajas importantes", "Rival con bajas importantes"), ("regres", "Reciente regreso de lesión"),
-                       ("a la baja", "Tendencia a la baja"), ("en alza", "Tendencia al alza")):
-        if clave in tl:
-            return txt
-    if "duelos oficiales" in tl:
-        return "Duelos previos de alta anotación" if d > 0 else "Duelos previos de baja anotación"
-    return t.lstrip("▲▼↩🔥 ").strip().capitalize()
 
 
 def _mapa_eventos(fe, completos) -> dict:
@@ -4232,7 +3942,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         esc = (f'<span class="mj-ls"><img src="{_e(logo)}" alt=""></span>'
                if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else f'<i class="mj-ab">{_e(ab)}</i>')
         fotos = _fotos_plantel(tid) if tid else {}
-        for c in _mejor_por_jugador(picks, pr, lado):
+        for c in _mejor_por_jugador(picks):
             todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
             lado_de[id(c)] = lado
     # a igual %, primero el de la racha más larga
@@ -4241,10 +3951,9 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     def detalle(c, lado):
         """(líneas cortas que se ven, texto completo para el tooltip): forma y racha con esta línea, cara a cara del
         jugador contra este rival y el factor de contexto que más movió el %."""
-        ctx = c.get("ctx")
+        rz, nom = c.get("razones") or [], _ETQ_STAT.get(c["stat"].upper(), c["stat"])
         nota = "Línea estimada (sin línea real cargada). " if c.get("linea_est") else "Línea real de la casa. " if c.get("linea_real") else ""
-        sg = lambda d: f"{'+' if d > 0 else '−'}{abs(d) * 100:.0f}"
-        completo = nota + (f'Base {c["conf_base"]:.0%} → {c["conf"]:.0%}. ' + " · ".join(f"{t} ({sg(d)})" for t, d in ctx) if ctx else "")
+        completo = nota + f'Hoy se esperan {c["prom"]:.1f} {nom}. ' + " · ".join(f"{t} ({_signo(d)})" for t, d in rz)
         lineas = []
         # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
@@ -4255,15 +3964,12 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
             elif rc["n5"] >= 5:
                 tx += f' · {rc["h5"]} de los últimos 5'
             lineas.append(tx)
-        # línea 2: el dato de contexto más relevante (cara a cara con el rival; si no hay, el factor que más pesó)
+        # línea 2: el dato de contexto más relevante (cara a cara con el rival; si no hay, lo que más cambia hoy su cifra)
         hj = [g[c["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(c.get("k"), []) if g.get(c["stat"]) is not None]
         if len(hj) >= 2:
             lineas.append(f'{sum(v > c["linea"] for v in hj)} de {len(hj)} ante este rival')
         else:
-            for t, d in ctx or []:
-                if not t.startswith(("vs este rival", "🔥", "solo superó")):
-                    lineas.append(_ctx_corto(t, d))
-                    break
+            lineas += [t[0].upper() + t[1:] for t, _ in rz[:1]]
         css = 'display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px'
         return "".join(f'<span class="mj-x" style="{css}">{_e(t)}</span>' for t in lineas), completo
 
@@ -4559,14 +4265,14 @@ def _registro_partido(j, pr, dia) -> dict:
     # aparte para poder comprobarlos después contra el box score
     mejores = []
     try:
-        for lado, eq, ab, lista in (("l", L, rl, pr.get("picks_l")), ("v", V, rv, pr.get("picks_v"))):
-            for c in _mejor_por_jugador(lista, pr, lado):
+        for eq, ab, lista in ((L, rl, pr.get("picks_l")), (V, rv, pr.get("picks_v"))):
+            for c in _mejor_por_jugador(lista):
                 if c["conf"] >= _MJ_MIN:
                     mejores.append({"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"],
                                     "linea": c["linea"], "conf": round(c["conf"], 3),
-                                    "conf_base": round(c.get("conf_base", c["conf"]), 3), "linea_modelo": c.get("linea_modelo"),
+                                    "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
                                     "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
-                                    "etq": [t for t, _ in (c.get("ctx") or [])][:4], "res": None, "real": None})
+                                    "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
         mejores.sort(key=lambda m: -m["conf"])
     except Exception:  # noqa: BLE001
         log.exception("no se pudieron preparar los mejores picks para el historial")
@@ -5506,7 +5212,7 @@ def _panel_cuotas(juegos, pron):
     if not filas:
         return
     with st.expander("💰 Evaluador de cuotas · escribe la cuota que te ofrece la casa"):
-        st.caption("La probabilidad es una estimación prudente (la menor entre historial, modelo y simulación), no una garantía. "
+        st.caption("La probabilidad es una estimación, no una garantía. "
                    "Una cuota solo conviene si es mayor que la mínima con valor; si es menor, el pick puede salir y aun así no compensa a largo plazo.")
         df = pd.DataFrame(filas)
         ed = st.data_editor(df, hide_index=True, use_container_width=True, key="nba_cuotas_ed",
