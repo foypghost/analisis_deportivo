@@ -854,7 +854,7 @@ def panel_historial():
                 corta = _tarjeta_corta(e, L, V)
                 if corta:
                     st.markdown(corta, unsafe_allow_html=True)
-                st.caption("La tarjeta completa (picks de tarjetas, córners, total y jugadores) se guarda al abrir «🔎 Análisis» del "
+                st.caption("La tarjeta completa (picks de tarjetas, córners, total y jugadores) se guarda al apretar «Ver análisis» del "
                            "partido antes de que empiece.")
             if st.toggle("Ver detalle en tablas", key=f"fut_hist_tab_{e['liga_espn']}_{e['id']}"):
                 if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
