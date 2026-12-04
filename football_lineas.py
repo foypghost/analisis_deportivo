@@ -974,7 +974,7 @@ def _fotos_equipo(pares):
 def _grupo_pos(pos):
     """Posición de ESPN (G, CD-L, LB, CM, AM, RF...) -> portero / defensa / medio / delantero. None si es suplente o no se sabe."""
     p = (pos or "").upper().strip()
-    if not p or p in ("SUB", "S"):
+    if not p or p in ("SUB", "S", "-"):
         return None
     if p == "G" or p.startswith("GK"):
         return "Portero"

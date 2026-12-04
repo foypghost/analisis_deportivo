@@ -21,19 +21,22 @@ _STATS = {"Tiros": ("tiros", "Tiros"), "A puerta": ("tp", "Tiros a puerta"), "Go
           "Offside": ("fuera_juego", "Fueras de juego")}
 _PORTERIA, _ATAQUE = ("Paradas", "Goles rec."), ("Tiros", "A puerta", "Goles", "Asist.", "G+A")
 _JUEGO = ("Faltas", "Recibidas", "Tarjetas", "Offside")
+_PUESTOS = {"Portero": "Porteros", "Defensa": "Defensas", "Mediocampista": "Mediocampistas", "Delantero": "Delanteros", "": "Sin posición"}
 _SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el próximo rival si juega hoy o mañana."
 
 _CSS = """<style>
 /* los retratos son cuadrados y con la cara más grande que las fotos de la NBA: aquí se ve entera y se desvanecen solo los hombros */
-.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:-18px;right:6px;height:192px;opacity:1;--m:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent),linear-gradient(180deg,#000 74%,transparent 95%);-webkit-mask-image:var(--m) !important;mask-image:var(--m) !important}
+.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:4px;right:6px;height:176px;opacity:1;--m:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent),linear-gradient(180deg,#000 74%,transparent 95%);-webkit-mask-image:var(--m) !important;mask-image:var(--m) !important}
 .fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:196px}
-@media(max-width:640px){.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:-6px;right:-10px;height:112px}.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
-.st-key-ff_plantel{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 4px}
-.st-key-ff_plantel > *{width:auto !important}.st-key-ff_plantel [data-testid="stMarkdownContainer"]{margin-bottom:0 !important}
+@media(min-width:641px){.fl:has([src*="player-portraits"],[src^="data:image/webp"]) .fl-fila{margin-top:100px !important}}
+@media(max-width:640px){.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:8px;right:-10px;height:104px}.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
+[class*="st-key-ff_plg"]{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 14px}
+[class*="st-key-ff_plg"] > *{width:auto !important}[class*="st-key-ff_plg"] [data-testid="stMarkdownContainer"]{margin-bottom:0 !important}
+[class*="st-key-ff_plg"] > :first-child{grid-column:1/-1}
+.pl-g{padding-bottom:8px;border-bottom:1px solid #d5e2db;font:700 1rem/1.3 'Inter',system-ui,sans-serif;color:#12684a}
 [class*="st-key-ff_pl_c"]{position:relative;gap:0 !important}
 .pl{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;font:600 .82rem/1.25 'Inter',system-ui,sans-serif;color:#14241c}
 .pl .ro{width:72px;height:72px}
-.pl small{display:block;margin-top:2px;font-size:.76rem;font-weight:400;color:#5c6c63}
 [class*="st-key-ff_pl_c"]:hover .ro,[class*="st-key-ff_pl_c"]:has(button:focus-visible) .ro{box-shadow:0 0 0 3px #12684a}
 [class*="st-key-ff_pl_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
 [class*="st-key-ff_pl_b"] :is(.stButton,button){width:100% !important;height:100% !important;min-height:0 !important}
@@ -117,16 +120,20 @@ def _elegir(j):
 
 
 def _plantel(mundo, jug):
-    """Las caras de sus compañeros: al tocar una se abre su ficha."""
+    """Las caras de sus compañeros, por posición: al tocar una se abre su ficha."""
     otros = [j for j in mundo if j["team_id"] == jug["team_id"] and j["liga"] == jug["liga"] and j["jid"] != jug["jid"]]
     if not otros or not st.toggle(f"Ver a sus compañeros de {jug['equipo']}", key="ff_plantel_ver"):
         return
-    with st.container(key="ff_plantel"):
-        for n, j in enumerate(otros):
-            with st.container(key=f"ff_pl_c{n}"):
-                st.markdown(f'<div class="pl">{rostros.circulo(j["foto"])}<div>{_e(j["nombre"])}<small>{fl.posicion(j["pos"])}</small></div></div>',
-                            unsafe_allow_html=True)
-                st.button(f"Ver a {j['nombre']}", key=f"ff_pl_b{n}", on_click=_elegir, args=(j,), use_container_width=True)
+    for puesto, titulo in _PUESTOS.items():
+        grupo = [j for j in otros if fl.posicion(j["pos"]) == puesto]
+        if not grupo:
+            continue
+        with st.container(key=f"ff_plg{titulo[:3]}"):
+            st.markdown(f'<div class="pl-g">{titulo}</div>', unsafe_allow_html=True)
+            for j in grupo:
+                with st.container(key=f"ff_pl_c{j['jid']}"):
+                    st.markdown(f'<div class="pl">{rostros.circulo(j["foto"])}<div>{_e(j["nombre"])}</div></div>', unsafe_allow_html=True)
+                    st.button(f"Ver a {j['nombre']}", key=f"ff_pl_b{j['jid']}", on_click=_elegir, args=(j,), use_container_width=True)
 
 
 def ficha(mundo, jug):
