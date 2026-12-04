@@ -29,6 +29,8 @@ def get_json(url: str, params: dict | None = None, timeout: int = 20, retries: i
             return r.json()
         except Exception as e:  # noqa: BLE001
             ultimo = e
+            if 400 <= getattr(getattr(e, "response", None), "status_code", 0) < 500:
+                break   # «no existe» o «no permitido»: repetir no lo arregla y solo hace esperar
             time.sleep(0.6 * (i + 1))
     raise ultimo
 

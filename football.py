@@ -802,6 +802,11 @@ def _calentar_una(liga_n, a_fondo):
 def _calentar_arranque():
     time.sleep(3)   # deja que termine de cargar la primera pantalla
     primera = True
+    try:   # primero lo que se ve en «Próximos»: los partidos de hoy y sus ligas
+        import football_proximos
+        football_proximos.precalentar()
+    except Exception:  # noqa: BLE001
+        pass
     try:   # catálogo de TODOS los equipos y selecciones (lo usan los buscadores de Líneas)
         import football_lineas as fl
         fl._catalogo(universos(next(iter(LIGAS)), None), next(iter(LIGAS)))

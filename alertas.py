@@ -880,10 +880,13 @@ def _vigilar():
                              equipos=[equipo_datos("BOS", "Boston Celtics"), equipo_datos("LAL", "Los Angeles Lakers", fav=True)],
                              chips=[{"k": "Handicap", "t": "LAL -3.5"}, {"k": "Total", "t": "221.5"}],
                              lineas=["Con el mouse encima no se cierra."]))
-    # La primera pasada de la sesión no revisa: así no frena el arranque de la página. Revisa desde el minuto siguiente.
-    primera = not st.session_state.get("al_listo")
-    st.session_state["al_listo"] = True
-    if hay_alertas(cfg) and (favoritos.hay_favoritos() or reglas.hay_activas()) and not primera:
+    # Revisa solo con su temporizador, no al abrir una página ni con cada clic: la página entera esperaba esas consultas. Como cada clic
+    # reinicia el temporizador, si pasan 90 s sin revisar sí se hace.
+    ahora = time.time()
+    con_la_pagina = st.session_state.pop("al_pagina", False)
+    toca = not con_la_pagina or ahora - st.session_state.setdefault("al_rev", ahora) > 90
+    if toca and hay_alertas(cfg) and (favoritos.hay_favoritos() or reglas.hay_activas()):
+        st.session_state["al_rev"] = ahora
         try:
             nuevos += revisar(cfg)
         except Exception:  # noqa: BLE001 - una falla de red no debe romper el menú
@@ -964,4 +967,5 @@ def panel():
         movimiento.marco(_BOTON_NOTIF, 44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
         st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")
+        st.session_state["al_pagina"] = True
         _vigilar()

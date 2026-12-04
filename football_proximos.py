@@ -19,8 +19,9 @@ import io
 import math
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
+from functools import partial
 from html import escape as _e
 import logging
 
@@ -99,52 +100,92 @@ def _equipo_espn(c):
 _PREVIA: dict = {}
 
 
-def _bajar_calendario(liga_espn, dias):
-    """Partidos de ESPN de los días dados (tupla de 'YYYYMMDD'), una consulta por día (ESPN rechaza los rangos con 400).
+# Todos los partidos del día vienen en UNA consulta («soccer/all»), y cada uno dice de qué competición es con este número. Antes se
+# preguntaba competición por competición: casi 400 consultas cada vez, y la página se quedaba esperando.
+_LIGA_ID = {i: c for c, i in (x.split(":") for x in (
+    "eng.1:700 esp.1:740 ger.1:720 ita.1:730 fra.1:710 ned.1:725 por.1:715 sco.1:735 eng.2:3914 esp.2:3921 ger.2:3927 ita.2:3931 "
+    "fra.2:3926 bel.1:3901 tur.1:3946 gre.1:3955 arg.1:745 bra.1:630 usa.1:770 mex.1:760 eng.3:3915 eng.4:3916 sco.2:3940 "
+    "aut.1:3907 den.1:3913 sui.1:3944 nor.1:3960 swe.1:3945 rou.1:10747 rus.1:3939 jpn.1:750 chn.1:8376 irl.1:3930 fin.1:5315 "
+    "arg.2:3903 uru.2:3948 chi.1:640 chi.2:3909 col.1:650 per.1:670 uru.1:680 par.1:3934 ecu.1:660 bol.1:620 ven.1:3949 bra.2:4007 "
+    "mex.2:3932 crc.1:4005 usa.usl.1:4002 usa.usl.l1:19915 hon.1:3929 gua.1:3928 slv.1:3943 isr.1:10750 ned.2:3933 eng.5:3917 "
+    "cze.1:5347 cyp.1:5346 ksa.1:21231 aus.1:3906 ind.1:8316 ind.2:18505 rsa.1:3937 uefa.champions:775 uefa.europa:776 "
+    "uefa.europa.conf:20296 uefa.champions_qual:19874 uefa.europa_qual:19887 uefa.europa.conf_qual:20221 uefa.super_cup:5462 "
+    "conmebol.libertadores:783 conmebol.sudamericana:5454 conmebol.recopa:8333 concacaf.champions:5699 concacaf.leagues.cup:19425 "
+    "campeones.cup:18771 concacaf.central.american.cup:22947 afc.champions:3902 afc.champions_qual:24452 afc.cup:2466 "
+    "caf.champions:2391 caf.confed:18000 fifa.cwc:5501 fifa.intercontinental_cup:22902 esp.copa_del_rey:3951 esp.super_cup:8102 "
+    "ita.coppa_italia:3956 ita.super_cup:8103 ger.dfb_pokal:3954 ger.super_cup:8101 eng.fa:3918 eng.league_cup:3920 "
+    "eng.charity:5329 fra.coupe_de_france:3952 fra.super_cup:8357 ned.cup:3957 ned.supercup:10749 por.taca.portugal:20922 "
+    "sco.tennents:3959 sco.cis:5330 sco.challenge:5331 eng.trophy:18481 bra.copa_do_brazil:8306 bra.supercopa_do_brazil:19721 "
+    "bra.camp.paulista:8207 bra.camp.carioca:2265 bra.camp.gaucho:2272 bra.camp.mineiro:10872 arg.copa:8107 arg.supercopa:8346 "
+    "arg.trofeo_de_la_campeones:19705 chi.copa_chi:8312 chi.super_cup:8364 col.copa:8313 col.superliga:19112 bol.copa:23284 "
+    "par.1.supercopa:20526 mex.campeon:17893 ksa.kings.cup:22057 usa.open:5337"
+).split())}
+# Estas no están en ESPN (responde error siempre): no se piden. Una competición nueva sin número en la tabla se pide aparte.
+_SIN_CALENDARIO = {"pol.1", "ger.3", "cro.1", "srb.1", "ukr.1", "kor.1", "qat.1", "uae.1", "egy.1", "mar.1"}
 
-    Si falla un día se ignora; solo LANZA error si fallan todos, así no se guarda un resultado vacío en caché."""
-    eventos, vistos, ultimo_error, ok = [], set(), None, 0
 
-    def pedir(d):
-        try:
-            return get_json(ESPN_MARCADOR.format(liga=liga_espn), params={"dates": d}), None
-        except Exception as e:  # noqa: BLE001
-            return None, e
-    with ThreadPoolExecutor(max(1, len(dias))) as ex:   # un día por hilo: tarda lo de uno solo, no la suma de todos
-        respuestas = list(ex.map(pedir, dias))
-    for js, err in respuestas:
-        if err is not None:
-            ultimo_error = err
-            continue
-        ok += 1
-        eventos += [ev for ev in js.get("events") or [] if ev.get("id") not in vistos and not vistos.add(ev.get("id"))]
-    if not ok:
-        raise ultimo_error
-    out = []
-    for ev in eventos:
-        comp = (ev.get("competitions") or [{}])[0]
-        tipo = (comp.get("status") or ev.get("status") or {}).get("type") or {}
-        comps = comp.get("competitors") or []
-        loc = next((c for c in comps if c.get("homeAway") == "home"), None)
-        vis = next((c for c in comps if c.get("homeAway") == "away"), None)
-        if not loc or not vis:
-            continue
-        odds = (comp.get("odds") or [{}])[0] or {}
-        st_ = comp.get("status") or ev.get("status") or {}
-        p = {"id": str(ev.get("id")), "fecha": ev.get("date"), "estado": tipo.get("state"), "local": _equipo_espn(loc),
-             "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or ""),
-             "cuotas": fa.cuotas_espn(odds),
-             # marcador en vivo: goles, minuto («67'», «HT»…) y texto corto del estado
-             "gl": _num(loc.get("score")), "gv": _num(vis.get("score")),
-             "reloj": str(st_.get("displayClock") or ""), "detalle": str(tipo.get("shortDetail") or tipo.get("detail") or "")}
-        if p["estado"] == "pre":
-            _PREVIA[p["id"]] = {k: p[k] for k in ("linea_total", "linea_txt", "cuotas")}
-        out.append(p)
+def _leer_evento(ev):
+    """Un partido del marcador de ESPN con la forma que usa la app; None si le falta un equipo."""
+    comp = (ev.get("competitions") or [{}])[0]
+    tipo = (comp.get("status") or ev.get("status") or {}).get("type") or {}
+    comps = comp.get("competitors") or []
+    loc = next((c for c in comps if c.get("homeAway") == "home"), None)
+    vis = next((c for c in comps if c.get("homeAway") == "away"), None)
+    if not loc or not vis:
+        return None
+    odds = (comp.get("odds") or [{}])[0] or {}
+    st_ = comp.get("status") or ev.get("status") or {}
+    p = {"id": str(ev.get("id")), "fecha": ev.get("date"), "estado": tipo.get("state"), "local": _equipo_espn(loc),
+         "visita": _equipo_espn(vis), "linea_total": _num(odds.get("overUnder")), "linea_txt": str(odds.get("details") or ""),
+         "cuotas": fa.cuotas_espn(odds),
+         # marcador en vivo: goles, minuto («67'», «HT»…) y texto corto del estado
+         "gl": _num(loc.get("score")), "gv": _num(vis.get("score")),
+         "reloj": str(st_.get("displayClock") or ""), "detalle": str(tipo.get("shortDetail") or tipo.get("detail") or "")}
+    if p["estado"] == "pre":
+        _PREVIA[p["id"]] = {k: p[k] for k in ("linea_total", "linea_txt", "cuotas")}
+    return p
+
+
+def _bajar_dia(dia, liga="all"):
+    """{código ESPN: [partidos]} de un día ('YYYYMMDD'), con todas las competiciones de la app en una sola consulta."""
+    js = get_json(ESPN_MARCADOR.format(liga=liga), params={"dates": dia, "limit": 1000})
+    out = {}
+    for ev in js.get("events") or []:
+        num = re.search(r"~l:(\d+)", str(ev.get("uid")))
+        cod = liga if liga != "all" else _LIGA_ID.get(num.group(1)) if num else None
+        p = _leer_evento(ev) if cod else None
+        if p:
+            out.setdefault(cod, []).append(p)
     return out
 
 
-_calendario = st.cache_data(ttl=600, show_spinner=False)(_bajar_calendario)
-_calendario_vivo = st.cache_data(ttl=30, show_spinner=False)(_bajar_calendario)   # marcadores en vivo: cada 30 s
+_dia_espn = st.cache_data(ttl=600, show_spinner=False)(_bajar_dia)
+_dia_vivo = st.cache_data(ttl=30, show_spinner=False)(_bajar_dia)   # marcadores en vivo: cada 30 s
+
+
+def _calendarios(dias, liga="all", bajar=_dia_espn):
+    """{código ESPN: [partidos]} de varios días. Si falla un día se ignora; solo LANZA error si fallan todos."""
+    def pedir(d):
+        try:
+            return bajar(d, liga), None
+        except Exception as e:  # noqa: BLE001
+            return None, e
+    with _hilos(max(1, len(dias))) as ex:   # un día por hilo: tarda lo de uno solo, no la suma de todos
+        res = list(ex.map(pedir, dias))
+    if all(r is None for r, _ in res):
+        raise res[0][1] if res else ValueError("sin días")
+    out, vistos = {}, set()
+    for r, _ in res:
+        for cod, ps in (r or {}).items():
+            out.setdefault(cod, []).extend(p for p in ps if p["id"] not in vistos and not vistos.add(p["id"]))
+    return out
+
+
+def _calendario(liga_espn, dias):
+    """Partidos de una competición en los días dados (tupla de 'YYYYMMDD')."""
+    if liga_espn in _SIN_CALENDARIO:
+        return []
+    return _calendarios(dias, "all" if liga_espn in _LIGA_ID.values() else liga_espn).get(liga_espn, [])
 
 
 def _asignar(partidos, nombres, liga_espn):
@@ -724,26 +765,17 @@ COPA_LIGAS = {
 }
 
 _CSS_CARTELERA = """
-/* ---- encabezado de la pantalla ---- */
-.cr-head{display:flex;align-items:center;gap:12px;margin:0 0 6px}
-.cr-head-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;font-size:1.25rem;flex:none;
-  background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe;box-shadow:0 8px 18px -12px rgba(79,70,229,.6)}
-.cr-head h2{margin:0;padding:0;font-size:1.45rem;line-height:1.15;font-weight:800;letter-spacing:-.015em;color:#0f172a}
-.cr-head p{margin:2px 0 0;font-size:.82rem;color:#64748b;font-weight:500}
-.cr-fecha{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:6px 0 12px;font-size:.84rem;color:#475569;font-weight:600}
-.cr-fecha b{color:#0f172a;font-weight:800}
-.cr-fecha i{width:4px;height:4px;border-radius:50%;background:#cbd5e1;display:inline-block}
 /* ---- resumen «de un vistazo» y tablas de líneas ---- */
 .cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:2px 0 20px}
 .cr-dato{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;min-height:112px;
   background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 15px 12px 18px;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5);transition:transform .18s,box-shadow .18s,border-color .18s}
-.cr-dato::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#6366f1)}
-.cr-dato:hover{transform:translateY(-1px);border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
+.cr-dato::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#1c8a63)}
+.cr-dato:hover{transform:translateY(-1px);border-color:#b9dac9;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(18,104,74,.45)}
 .cr-dato small{display:flex;align-items:center;gap:7px;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
 .cr-dato small em,.cr-th em{font-style:normal;font-size:.95rem;letter-spacing:0}
 .cr-num{font-size:2.1rem;line-height:1;font-weight:800;letter-spacing:-.03em;color:#0f172a}
-.cr-dato .sub{display:block;font-size:.76rem;color:var(--c,#6366f1);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-dato .sub{display:block;font-size:.76rem;color:var(--c,#1c8a63);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cr-par{display:flex;align-items:center;gap:6px;min-width:0}
 .cr-par b{font-size:.84rem;font-weight:800;color:#0f172a;white-space:nowrap}
 .cr-par b.dim{color:#64748b;font-weight:700}
@@ -761,18 +793,18 @@ _CSS_CARTELERA = """
 .cr-sec-t{font-size:1.05rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
 .cr-sec-s{font-size:.8rem;color:#64748b;font-weight:500}
 .cr-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin:0 0 22px}
-.cr-t{background:#fff;border:1px solid #e2e8f4;border-top:3px solid var(--c,#6366f1);border-radius:16px;padding:12px 14px 4px;min-width:0;
+.cr-t{background:#fff;border:1px solid #e2e8f4;border-top:3px solid var(--c,#1c8a63);border-radius:16px;padding:12px 14px 4px;min-width:0;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5)}
 .cr-th{display:flex;align-items:center;gap:8px;padding-bottom:8px;font-size:.84rem;font-weight:800;color:#0f172a}
 .cr-chip{font-size:.64rem;font-weight:800;letter-spacing:.01em;padding:2px 8px;border-radius:99px;background:#f8fafc;border:1px solid #e2e8f0;color:var(--c,#475569);white-space:nowrap}
 .cr-th span{margin-left:auto;font-size:.6rem;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;font-weight:800}
 .cr-r{display:grid;grid-template-columns:20px minmax(0,1fr) auto 38px;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eef2f8}
 .cr-n{display:grid;place-items:center;width:20px;height:20px;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:.68rem;font-weight:800}
-.cr-r.top .cr-n{background:var(--c,#6366f1);color:#fff}
+.cr-r.top .cr-n{background:var(--c,#1c8a63);color:#fff}
 .cr-v{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .cr-v b{min-width:36px;text-align:right;font-size:.9rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-b{flex:none;display:flex;width:42px;height:6px;border-radius:99px;background:#e8edf6;overflow:hidden}
-.cr-b i{display:block;height:100%;background:var(--c,#6366f1)}
+.cr-b i{display:block;height:100%;background:var(--c,#1c8a63)}
 .cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums}
 @media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}}
 /* ---- barra de probabilidades ---- */
@@ -781,13 +813,13 @@ _CSS_CARTELERA = """
 /* ---- fila de un partido (prefijo pxr- para no chocar con las clases pf-* del análisis) ---- */
 [class*="st-key-fut_px_fila_"]{gap:.45rem !important;background:#fff;border:1px solid #e2e8f4;border-radius:18px;padding:14px 18px 16px;margin-bottom:2px;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 30px -24px rgba(15,23,42,.5);transition:border-color .18s,box-shadow .18s}
-[class*="st-key-fut_px_fila_"]:hover{border-color:#c7d2fe;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 34px -22px rgba(79,70,229,.45)}
-[class*="st-key-fut_px_fila_"]:has(.pxr.on){border-color:#818cf8;box-shadow:0 0 0 3px rgba(99,102,241,.12),0 18px 34px -22px rgba(79,70,229,.45)}
+[class*="st-key-fut_px_fila_"]:hover{border-color:#b9dac9;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 34px -22px rgba(18,104,74,.45)}
+[class*="st-key-fut_px_fila_"]:has(.pxr.on){border-color:#5aa985;box-shadow:0 0 0 3px rgba(28,138,99,.12),0 18px 34px -22px rgba(18,104,74,.45)}
 [data-testid="stMarkdownContainer"] .pxr,[data-testid="stMarkdownContainer"] .pxr-foot{margin-bottom:0 !important}
 .pxr{display:flex;flex-wrap:wrap;align-items:center;gap:10px 26px}
 .pxr-id{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:14px}
-.pxr-hora{flex:none;min-width:58px;text-align:center;padding:8px 6px;border-radius:12px;background:#eef2ff;border:1px solid #e0e7ff;
-  color:#4338ca;font-weight:800;font-size:.95rem;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.pxr-hora{flex:none;min-width:58px;text-align:center;padding:8px 6px;border-radius:12px;background:#eaf5ef;border:1px solid #d9ece2;
+  color:#0e563d;font-weight:800;font-size:.95rem;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .pxr-eqs{min-width:0;display:flex;flex-direction:column;gap:6px}
 /* en vivo */
 .pxr-hora.vivo{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fef2f2;border-color:#fecaca;color:#dc2626}
@@ -799,10 +831,7 @@ _CSS_CARTELERA = """
 .pxr-gol{margin-left:auto;min-width:26px;padding:1px 8px;border-radius:8px;background:#f1f5f9;color:#0f172a;font-size:1rem;font-weight:800;
   text-align:center;font-variant-numeric:tabular-nums}
 .pxr-eq.gana .pxr-gol{background:#0f172a;color:#fff}
-.cr-vivo{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:2px 0 12px;font-size:.8rem;color:#64748b}
-.cr-vivo b{display:inline-flex;align-items:center;gap:7px;color:#dc2626;font-weight:800}
-.cr-vivo b i{width:8px;height:8px;border-radius:50%;background:#ef4444;animation:pxr-vivo 1.6s infinite}
-@media (prefers-reduced-motion:reduce){.pxr-hora.vivo i,.cr-vivo b i{animation:none}}
+@media (prefers-reduced-motion:reduce){.pxr-hora.vivo i{animation:none}}
 .pxr-eq{display:flex;align-items:center;gap:9px;min-width:0}
 .pxr-eq img,.pxr-ph{width:26px;height:26px;flex:none;object-fit:contain}
 .pxr-ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.55rem;font-weight:800}
@@ -815,12 +844,12 @@ _CSS_CARTELERA = """
 .pxr-st>div{padding:2px 16px 2px 14px;border-left:1px solid #e8edf6}.pxr-st>div:first-child{border-left:0;padding-left:0}
 .pxr-st small{display:block;font-size:.62rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#94a3b8;white-space:nowrap}
 .pxr-st b{display:block;margin-top:2px;font-size:1.05rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
-.pxr-st b.hi{color:#4f46e5}
+.pxr-st b.hi{color:#12684a}
 .pxr-sin{flex:1 1 220px;font-size:.8rem;color:#94a3b8;font-weight:600}
 .pxr-foot{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:10px;border-top:1px dashed #e8edf6}
 .pxr-liga{font-size:.74rem;font-weight:700;color:#64748b;margin-right:4px}
 .pxr-foot span.t{font-size:.68rem;font-weight:700;padding:2px 9px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
-.pxr-foot .t.hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.pxr-foot .t.fav{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
+.pxr-foot .t.hot{background:#fff1f2;border-color:#fecdd3;color:#be123c}.pxr-foot .t.fav{background:#eaf5ef;border-color:#b9dac9;color:#0e563d}
 .pxr-foot .t.eq{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
 /* Streamlit resta 1rem al contenedor del texto: sin esto el pie se montaba sobre los datos */
 [data-testid="stMarkdown"]:has(.pxr),[data-testid="stMarkdownContainer"]:has(> .pxr){margin-bottom:0 !important}
@@ -846,54 +875,68 @@ _CSS_CARTELERA = """
 .cr-cu{display:inline-flex;align-items:baseline;gap:6px;padding:5px 11px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
 .cr-cu small{font-size:.66rem;font-weight:800;color:#64748b}
 .cr-cu b{font-size:.92rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
-.cr-cu.fav{background:#eef2ff;border-color:#c7d2fe}.cr-cu.fav b{color:#4338ca}
+.cr-cu.fav{background:#eaf5ef;border-color:#b9dac9}.cr-cu.fav b{color:#0e563d}
 /* sin contorno de color del tema al hacer clic en los botones de la fila */
 [class*="st-key-fut_px_ab_"] button:focus:not(:active),[class*="st-key-fut_px_ab_"] button:active{color:#1e293b !important;border-color:#d5dcea !important;background:#fff !important}
 [class*="st-key-fut_px_ab_"] button:focus:not(:focus-visible),[class*="st-key-fut_px_lin_"] button:focus:not(:focus-visible){box-shadow:none !important;outline:none !important}
-[class*="st-key-fut_px_ab_"] button:focus-visible,[class*="st-key-fut_px_lin_"] button:focus-visible{outline:none !important;border-color:#6366f1 !important;
-  box-shadow:0 0 0 3px rgba(99,102,241,.3) !important}
+[class*="st-key-fut_px_ab_"] button:focus-visible,[class*="st-key-fut_px_lin_"] button:focus-visible{outline:none !important;border-color:#1c8a63 !important;
+  box-shadow:0 0 0 3px rgba(28,138,99,.3) !important}
 [class*="st-key-fut_px_lin_"] button:focus:not(:active){color:#fff !important}
 /* ---- botones de la fila ---- */
 [class*="st-key-fut_px_ab_"] button,[class*="st-key-fut_px_lin_"] button{min-height:42px;border-radius:12px;font-weight:700;font-size:.88rem;
   white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s,transform .15s}
 [class*="st-key-fut_px_ab_"] button p,[class*="st-key-fut_px_lin_"] button p{color:inherit !important;font-weight:700;font-size:.88rem !important;line-height:1.2 !important;margin:0 !important}
 [class*="st-key-fut_px_ab_"] button{background:#fff;border:1px solid #d5dcea;color:#1e293b}
-[class*="st-key-fut_px_ab_"] button:hover:not(:disabled){border-color:#6366f1;color:#4338ca;background:#f5f6ff}
-[class*="st-key-fut_px_lin_"] button:not(:disabled){background:linear-gradient(135deg,#4f46e5,#6366f1);border:1px solid #4f46e5;color:#fff;
-  box-shadow:0 10px 20px -12px rgba(79,70,229,.75)}
+[class*="st-key-fut_px_ab_"] button:hover:not(:disabled){border-color:#1c8a63;color:#0e563d;background:#f3faf6}
+[class*="st-key-fut_px_lin_"] button:not(:disabled){background:#12684a !important;border:1px solid #12684a !important;color:#fff;
+  box-shadow:0 10px 20px -12px rgba(18,104,74,.75)}
 [class*="st-key-fut_px_lin_"] button:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
 [class*="st-key-fut_px_ab_"] button:disabled,[class*="st-key-fut_px_lin_"] button:disabled{opacity:.5;cursor:not-allowed}
+@media(min-width:641px){[class*="st-key-fut_px_fila_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"],
+  [class*="st-key-fut_px_fila_"] > [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important}
+  [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has(.pxr){flex:1 1 0 !important;width:auto !important;min-width:0 !important}
+  [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has([class*="st-key-fut_px_ab_"],[class*="st-key-fut_px_lin_"]){flex:0 0 122px !important;width:122px !important;min-width:122px !important}
+  [class*="st-key-fut_px_fila_"] [data-testid="stColumn"] button{padding-left:8px !important;padding-right:8px !important}}
 /* ---- filtros ---- */
 [class*="st-key-fut_px_ligas"] label p,[class*="st-key-fut_px_eq1"] label p,[class*="st-key-fut_px_orden"] label p{font-size:.78rem;font-weight:700;color:#475569}
 [class*="st-key-fut_px_ligas"] [data-baseweb="select"]>div,[class*="st-key-fut_px_eq1"] [data-baseweb="select"]>div,
 [class*="st-key-fut_px_orden"] [data-baseweb="select"]>div{min-height:44px;border-radius:12px;background:#fff;border-color:#d5dcea;transition:border-color .15s,box-shadow .15s}
 [class*="st-key-fut_px_ligas"] [data-baseweb="select"]>div:focus-within,[class*="st-key-fut_px_eq1"] [data-baseweb="select"]>div:focus-within,
-[class*="st-key-fut_px_orden"] [data-baseweb="select"]>div:focus-within{border-color:#6366f1 !important;box-shadow:0 0 0 3px rgba(99,102,241,.18) !important}
-@media(max-width:640px){.pxr{gap:10px 14px}.pxr-p{max-width:none}.pxr-st>div:first-child{border-left:0;padding-left:0}.cr-head h2{font-size:1.2rem}}
+[class*="st-key-fut_px_orden"] [data-baseweb="select"]>div:focus-within{border-color:#1c8a63 !important;box-shadow:0 0 0 3px rgba(28,138,99,.18) !important}
+@media(max-width:640px){.pxr{gap:10px 14px}.pxr-p{max-width:none}.pxr-st>div:first-child{border-left:0;padding-left:0}}
 """
 
 
-@st.cache_data(ttl=900, show_spinner=False)
-def _mapa_ids(cargadas=()):
-    """{(liga, nombre de equipo): id} de la lista de «Líneas», para que «Analizar» cargue exactamente a esos equipos.
-    `cargadas` solo distingue la caché: al llegar una liga nueva, la lista se vuelve a armar con sus equipos."""
+_MAPAS: dict = {}   # último resultado de _hacer_mapas, para todas las sesiones
+
+
+def _hacer_mapas(cargadas):
+    """Los equipos de «Líneas», para que «En Líneas» cargue exactamente a esos dos: {(liga, nombre): id} y, para copas y torneos
+    internacionales, {id de ESPN: id}."""
     import football as fb   # aquí dentro: football importa este módulo
     primera = next(iter(fb.LIGAS))
     todos, _ = fl._catalogo(fb.universos(primera, None), primera)
-    return {(e["_u"], e["nombre"]): e["id"] for e in todos}
-
-
-@st.cache_data(ttl=900, show_spinner=False)
-def _mapa_espn(cargadas=()):
-    """{id de ESPN: id en la lista de «Líneas»}: sirve para llevar a Líneas los equipos de una copa o torneo internacional."""
-    import football as fb   # aquí dentro: football importa este módulo
-    primera = next(iter(fb.LIGAS))
-    todos, _ = fl._catalogo(fb.universos(primera, None), primera)
-    out = {}
+    espn = {}
     for e in todos:
         if e.get("espn_id") and not e.get("_nacional"):
-            out.setdefault(str(e["espn_id"]), e["id"])
-    return out
+            espn.setdefault(str(e["espn_id"]), e["id"])
+    _MAPAS.update(ids={(e["_u"], e["nombre"]): e["id"] for e in todos}, espn=espn, hora=time.time(),
+                  ligas=_MAPAS.get("ligas", set()) | set(cargadas))
+    return True
+
+
+def _mapas(cargadas):
+    """(ids por nombre, ids por ESPN, ¿se están rehaciendo?). Se rehacen por detrás cuando llega una liga nueva o cada 15 min."""
+    faltan = []
+    if not set(cargadas) <= _MAPAS.get("ligas", set()) or time.time() - _MAPAS.get("hora", 0) > 900:
+        faltan = _lo_que_este({"mapas": partial(_hacer_mapas, cargadas)}, .3)[1]
+    return _MAPAS.get("ids", {}), _MAPAS.get("espn", {}), bool(faltan)
+
+
+def _actuales(t):
+    """Nombres de los equipos de la temporada en curso, en orden."""
+    equipos = set(t.loc[t.Temporada == t.loc[t.Date.idxmax(), "Temporada"], "Equipo"])
+    return tuple(sorted(equipos if len(equipos) >= 4 else t.Equipo.unique()))
 
 
 def _tabla_copa(ligas, espn):
@@ -1358,66 +1401,50 @@ def _alternar_abierto(pid):
     ab.symmetric_difference_update({pid})
 
 
-def _partidos_de_todas(dia):
-    """[(nombre de liga, código ESPN, partido)] de todos los partidos por jugar de ese día, en todas las ligas y copas."""
-    ligas = {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
-    dias = tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1))
+def _competiciones():
+    """{nombre: código ESPN} de todas las ligas y copas de la cartelera."""
+    return {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
 
-    def uno(item):
-        nombre, espn = item
-        try:
-            crudo = _calendario(espn, dias)
-        except Exception:  # noqa: BLE001
-            return []
-        return [(nombre, espn, p) for p in crudo if p["estado"] == "pre" and p["fecha"]
-                and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
-    with _hilos(8) as ex:   # ~100 competiciones: sin ráfagas grandes (ESPN bloquea la IP unos minutos si se le pide demasiado)
-        return [x for lista in ex.map(uno, ligas.items()) for x in lista]
+
+def _cartelera(dias, bajar=_dia_espn):
+    """[(nombre de liga, código ESPN, partido)] de esos días, en todas las ligas y copas."""
+    ligas, todo = _competiciones(), _calendarios(dias, bajar=bajar)
+    for espn in ligas.values():
+        if espn not in todo and espn not in _SIN_CALENDARIO and espn not in _LIGA_ID.values():   # competición nueva, sin número todavía
+            try:
+                todo.update(_calendarios(dias, espn, bajar))
+            except Exception:  # noqa: BLE001
+                pass
+    return [(n, espn, p) for n, espn in ligas.items() for p in todo.get(espn, [])]
+
+
+def _partidos_de_todas(dia):
+    """Los partidos por jugar de ese día. ESPN reparte los días con la hora de Nueva York, que va detrás de la nuestra: los de la
+    madrugada salen en el día anterior."""
+    return [(n, espn, p) for n, espn, p in _cartelera(tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0)))
+            if p["estado"] == "pre" and p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
 
 
 def _partidos_en_vivo(dia):
-    """[(liga, código ESPN, partido)] de los partidos que se están jugando AHORA. Para no pedirle todo a ESPN cada 30 s, primero se
-    mira el calendario guardado (10 min) y solo se refrescan las competiciones con algún partido ya empezado o a punto de empezar."""
-    ligas = {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
-    dias = tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0, 1))
-    ahora = pd.Timestamp.now(tz="UTC")
-
-    def candidata(item):
-        _, espn = item
-        try:
-            crudo = _calendario(espn, dias)
-        except Exception:  # noqa: BLE001
-            return False
-        for p in crudo:
-            if p["estado"] == "in":
-                return True
-            if p["estado"] == "pre" and p["fecha"]:
-                ini = pd.to_datetime(p["fecha"], utc=True)
-                if ini - pd.Timedelta(minutes=10) <= ahora <= ini + pd.Timedelta(hours=3):
-                    return True
-        return False
-
-    def uno(item):
-        nombre, espn = item
-        try:
-            crudo = _calendario_vivo(espn, dias)
-        except Exception:  # noqa: BLE001
-            return []
-        out = []
-        for p in crudo:
-            if p["estado"] != "in":
-                continue
-            p = dict(p)
-            previa = _PREVIA.get(p["id"])
-            if previa:   # mismas cuotas y líneas de antes del partido: el análisis no cambia al empezar
-                p.update(previa)
-            p["previa_ok"] = bool(previa)
-            out.append((nombre, espn, p))
-        return out
-    with _hilos(8) as ex:
-        marcadas = [it for it, ok in zip(ligas.items(), ex.map(candidata, ligas.items())) if ok]
-    with _hilos(6) as ex:
-        return [x for lista in ex.map(uno, marcadas) for x in lista]
+    """Los partidos que se están jugando AHORA. Primero se mira el calendario guardado (10 min) y solo se refrescan los días con algún
+    partido ya empezado o a punto de empezar."""
+    ahora, dias = pd.Timestamp.now(tz="UTC"), []
+    for d in (f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0)):
+        for _, _, p in _cartelera((d,)):
+            ini = pd.to_datetime(p["fecha"], utc=True) if p["estado"] == "pre" and p["fecha"] else None
+            if p["estado"] == "in" or (ini is not None and ini - pd.Timedelta(minutes=10) <= ahora <= ini + pd.Timedelta(hours=3)):
+                dias.append(d)
+                break
+    out = []
+    for n, espn, p in _cartelera(tuple(dias), _dia_vivo) if dias else []:
+        if p["estado"] != "in":
+            continue
+        previa = _PREVIA.get(p["id"])
+        if previa:   # mismas cuotas y líneas de antes del partido: el análisis no cambia al empezar
+            p.update(previa)
+        p["previa_ok"] = bool(previa)
+        out.append((n, espn, p))
+    return out
 
 
 def _cuotas_html(p):
@@ -1464,17 +1491,73 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
         log.exception("cartelera: no se pudo registrar en el historial")
 
 
-def _esperar_historial(pend):
-    """Mientras faltan ligas por descargar, mira cada 5 s si ya se intentaron todas y entonces vuelve a dibujar la pantalla."""
+# Lo que tarda (historial de las ligas, lista de equipos de «Líneas») se pide por detrás: la página sale enseguida con los partidos y
+# las simulaciones se suman solas cuando llegan.
+_FONDO = ThreadPoolExecutor(8, thread_name_prefix="proximos")
+_TAREAS: dict = {}   # clave -> tarea en marcha (la comparten todas las sesiones)
+_FALLOS: dict = {}   # clave -> momento en que no se pudo cargar: no se insiste en 2 minutos
+
+
+def _lo_que_este(tareas, espera):
+    """({clave: resultado}, [claves que siguen cargando]) tras esperar como mucho `espera` segundos. `tareas` = {clave: función}; cada
+    función debe recordar su resultado: si termina después, la próxima vez responde al instante."""
+    def lanzar(clave, fn):
+        def fin(f):
+            if f.exception() or f.result() is None:
+                _FALLOS[clave] = time.time()
+            _TAREAS.pop(clave, None)
+        f = _TAREAS.get(clave)
+        if f is None:
+            f = _TAREAS[clave] = _FONDO.submit(fn)
+            f.add_done_callback(fin)
+        return f
+    marcha = {c: lanzar(c, fn) for c, fn in tareas.items() if time.time() - _FALLOS.get(c, 0) > 120}
+    wait(marcha.values(), timeout=espera if _HAY_FRAGMENTOS else None)   # sin fragmentos la página no se completa sola: se espera
+    listo = {c: None if f.exception() else f.result() for c, f in marcha.items() if f.done()}
+    return listo, [c for c in marcha if c not in listo]
+
+
+def _ligas_de(crudos):
+    """Las ligas cuyo historial hace falta para simular esos partidos (en las copas nacionales, las de ese país)."""
+    claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA or n in football_espn.TORNEOS_ESPN}
+    return sorted(claves | {x for _, espn, _ in crudos for x in COPA_LIGAS.get(espn, [])})
+
+
+def _preparar(clave):
+    """Historial de una liga, con los escudos e ids de sus equipos ya guardados."""
+    import football as fb   # aquí dentro: football importa este módulo
+    lg = fb._liga_defecto(clave)
+    if lg is not None:
+        try:
+            fl._equipos_liga(_actuales(lg.t), fl.ESPN_LIGA.get(clave))
+        except Exception:  # noqa: BLE001
+            pass
+    return lg
+
+
+def precalentar():
+    """Al arrancar el servidor: deja listos los partidos de hoy y el historial de sus ligas, para que la primera visita no espere."""
+    import football as fb   # aquí dentro: football importa este módulo
+    claves = _ligas_de(_partidos_de_todas(_hoy()))
+    _lo_que_este({c: partial(_preparar, c) for c in claves if c not in football_espn.TODAS}, None)
+    for c in claves:   # las de ESPN pasan al frente de su propia cola
+        if c in football_espn.TODAS:
+            fb._liga_defecto(c)
+
+
+def _esperar_datos(grupos):
+    """Cada 2 s mira si terminó de llegar alguno de los `grupos` (funciones que dicen si aún falta) y entonces vuelve a dibujar la pantalla."""
     if not _HAY_FRAGMENTOS:
         return
-    import football as fb   # aquí dentro: football importa este módulo
 
-    @_fragmento(run_every=5)
+    @_fragmento(run_every=2)
     def mirar():
-        if not fb.espn_sin_probar(pend):
+        if not all(falta() for falta in grupos):
             st.rerun()
     mirar()
+
+
+_ESPERA = "Cargando los datos de esta liga: se activa solo en unos segundos."
 
 
 @_fragmento
@@ -1490,12 +1573,13 @@ def _fila_partido(f, picks, dia):
         c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["sim"], abierto, f["cargando"]), unsafe_allow_html=True)
         c_ab.button("▲ Cerrar" if abierto else "🔎 Análisis", key=f"fut_px_ab_{p['id']}",
                     on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
-                    help=None if f["t"] is not None else "Esta competición solo tiene calendario: no hay historial para analizarla.")
+                    help=None if f["t"] is not None else _ESPERA if f["cargando"]
+                    else "Esta competición solo tiene calendario: no hay historial para analizarla.")
         analizable = bool(p["local"]["id"] and p["visita"]["id"])
         c_lin.button("🎯 En Líneas", key=f"fut_px_lin_{p['id']}", type="primary", disabled=not analizable,
                      on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
                      help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
-                     else "Estos equipos no están en la lista de Líneas.")
+                     else _ESPERA if f["cargando"] or f["sin_mapas"] else "Estos equipos no están en la lista de Líneas.")
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
             _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
 
@@ -1509,7 +1593,7 @@ _CSS_PLEGABLE = """
 .pl-h{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:#fff;border:1px solid #e2e8f4;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -24px rgba(30,41,90,.5);transition:border-color .18s,box-shadow .18s,background .18s}
 .pl-ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;font-size:1.1rem;
-  background:linear-gradient(135deg,#eef2ff,#e0e7ff);border:1px solid #c7d2fe}
+  background:linear-gradient(135deg,#eaf5ef,#d9ece2);border:1px solid #b9dac9}
 .pl-tx{min-width:0;flex:1}
 .pl-tx b{display:block;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
 .pl-tx small{display:block;margin-top:2px;font-size:.78rem;font-weight:500;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1517,21 +1601,21 @@ _CSS_PLEGABLE = """
 .pl-chips span{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;
   white-space:nowrap}
 .pl-flecha{display:flex;align-items:center;gap:6px;flex:none;padding:7px 14px;border-radius:10px;font-size:.78rem;font-weight:800;
-  color:#4f46e5;background:#eef2ff;transition:background .18s,color .18s}
+  color:#12684a;background:#eaf5ef;transition:background .18s,color .18s}
 .pl-flecha i{display:inline-block;font-style:normal;transition:transform .25s}
-.pl-h.on{border-color:#c7d2fe;border-bottom-left-radius:6px;border-bottom-right-radius:6px}
-.pl-h.on .pl-flecha{background:#4f46e5;color:#fff}
+.pl-h.on{border-color:#b9dac9;border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.pl-h.on .pl-flecha{background:#12684a;color:#fff}
 .pl-h.on .pl-flecha i{transform:rotate(180deg)}
-[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h{border-color:#a5b4fc;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(79,70,229,.45)}
-[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h:not(.on) .pl-flecha{background:#e0e7ff}
+[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h{border-color:#8cc5a8;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(18,104,74,.45)}
+[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h:not(.on) .pl-flecha{background:#d9ece2}
 /* el botón real ocupa toda la franja, invisible: toda la franja es clicable y accesible con el teclado */
 [class*="st-key-fut_pl_btn_"]{position:absolute !important;inset:0;margin:0 !important;z-index:2}
 [class*="st-key-fut_pl_btn_"] .stButton,[class*="st-key-fut_pl_btn_"] [data-testid="stButton"],
 [class*="st-key-fut_pl_btn_"] button{width:100% !important;height:100% !important;min-height:0 !important}
 [class*="st-key-fut_pl_btn_"] button{opacity:0;cursor:pointer;border:0 !important}
-[class*="st-key-fut_pl_btn_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #6366f1 !important;
+[class*="st-key-fut_pl_btn_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #1c8a63 !important;
   outline-offset:2px;border-radius:16px !important;color:transparent !important}
-[class*="st-key-fut_pl_cuerpo_"]{margin:-6px 0 14px;padding:16px 16px 6px;border:1px solid #c7d2fe;border-top:0;border-radius:0 0 16px 16px;
+[class*="st-key-fut_pl_cuerpo_"]{margin:-6px 0 14px;padding:16px 16px 6px;border:1px solid #b9dac9;border-top:0;border-radius:0 0 16px 16px;
   background:rgba(248,250,255,.85)}
 [class*="st-key-fut_pl_cuerpo_"] .cr-tabs{margin-bottom:10px}
 @media(max-width:640px){.pl-chips{display:none}.pl-h{padding:12px 14px;gap:10px}}
@@ -1823,100 +1907,90 @@ def _historial_lineas():
 
 
 # ---------------------------------------------------------------------------
-# Panel «Competiciones de hoy»: qué ligas y copas se juegan, agrupadas, y un clic para ver solo esas
+# Menú de la cartelera: una sola pieza verde (la cancha de noche) con el título, los días y las competiciones de ese día.
 # ---------------------------------------------------------------------------
 _PREFIJOS_INTER = ("uefa.", "conmebol.", "concacaf.", "afc.", "caf.", "fifa.", "campeones.")
-_GRUPOS_COMP = (("ligas", "🏟️", "Ligas"), ("copas", "🏆", "Copas nacionales"), ("inter", "🌍", "Internacionales"))
+_GRUPOS_COMP = (("ligas", "Ligas"), ("copas", "Copas nacionales"), ("inter", "Internacionales"))
 
-_CSS_COMP = """
-.st-key-fut_px_comp_card{margin:4px 0 16px;padding:18px 22px 16px;border-radius:18px;background:#fff;border:1px solid #e6eaf2;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 20px 40px -32px rgba(30,41,90,.55);gap:.35rem !important;position:relative;overflow:hidden}
-.st-key-fut_px_comp_card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;
-  background:linear-gradient(90deg,#6366f1,#8b5cf6 55%,#38bdf8)}
-.cp-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;padding-bottom:14px;
-  margin-bottom:10px;border-bottom:1px solid #f1f4f9}
-.cp-top h3{margin:0;padding:0;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
-.cp-top p{margin:3px 0 0;font-size:.76rem;color:#94a3b8;font-weight:500}
-.cp-kpis{display:flex;align-items:center;gap:0}
-.cp-kpi{display:flex;flex-direction:column;align-items:flex-end;padding:0 18px;border-left:1px solid #eef2f7}
-.cp-kpi:first-child{border-left:0}
-.cp-kpi:last-child{padding-right:0}
-.cp-kpi small{font-size:.58rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8}
-.cp-kpi b{font-size:1.25rem;line-height:1.2;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
-.cp-g{display:flex;align-items:center;gap:8px;height:34px;font-size:.64rem;font-weight:800;letter-spacing:.1em;
-  text-transform:uppercase;color:#64748b;white-space:nowrap}
-.cp-g i{font-style:normal;font-size:.85rem;filter:grayscale(.15)}
-.cp-g span{min-width:20px;padding:0 6px;border-radius:99px;background:#f1f5f9;color:#64748b;letter-spacing:0;font-size:.66rem;
-  line-height:18px;text-align:center}
-.st-key-fut_px_comp_card [data-testid="stHorizontalBlock"]{gap:.6rem !important;align-items:flex-start}
-.cp-viendo{font-size:.78rem;color:#64748b}
-.cp-viendo b{color:#4f46e5;font-weight:700}
-/* chips */
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{gap:6px !important}
-/* Streamlit reciente deja las píldoras en una sola fila con barra de desplazamiento: aquí bajan a la línea siguiente */
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] > div{flex-wrap:wrap !important;overflow:visible !important;gap:6px !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{border-radius:999px !important;border:1px solid #e6eaf2 !important;
-  background:#fafbfd !important;color:#1e293b !important;font-weight:600 !important;font-size:.8rem !important;padding:0 12px !important;
-  min-height:32px !important;height:32px;box-shadow:none !important;outline:none !important;transition:background .15s,border-color .15s,box-shadow .15s}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:hover{background:#fff !important;border-color:#c7d2fe !important;
-  box-shadow:0 6px 14px -10px rgba(79,70,229,.6) !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:focus,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button:focus-visible{outline:none !important;box-shadow:0 0 0 3px rgba(99,102,241,.18) !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{color:inherit !important;font-size:inherit !important;margin:0 !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stMarkdownColoredText"],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p span{color:#94a3b8 !important;font-weight:700;margin-left:2px}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-testid$="Active"],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-checked="true"],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-selected="true"]{
-  background:linear-gradient(135deg,#6366f1,#7c3aed) !important;color:#fff !important;border-color:transparent !important;
-  box-shadow:0 6px 16px -8px rgba(99,102,241,.75) !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] p span,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[data-testid$="Active"] p span,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-checked="true"] p span,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] p span,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] span span,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] [data-testid="stMarkdownColoredText"]{color:#ddd6fe !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] p,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[kind$="Active"] p{color:#fff !important;opacity:1 !important}
-.st-key-fut_px_comp_card [data-testid="stHorizontalBlock"] + [data-testid="stHorizontalBlock"],
-.st-key-fut_px_comp_card [data-testid="stLayoutWrapper"] + [data-testid="stLayoutWrapper"]{margin-top:4px}
-/* bandera: rectángulo con esquinas suaves y un filete para que las blancas (Inglaterra, Japón…) no se pierdan */
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button img{height:.82rem !important;width:auto !important;max-height:none !important;
-  margin:0 7px 0 0 !important;border-radius:2px;box-shadow:0 0 0 1px rgba(15,23,42,.12);vertical-align:-1px}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stIconMaterial"]{margin-right:5px;color:#6366f1;font-size:1rem}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button[aria-pressed="true"] [data-testid="stIconMaterial"]{color:#fff}
-/* ---- rejilla: columnas iguales, todo alineado (bandera y nombre a la izquierda, número a la derecha) ---- */
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"],
-[class*="st-key-fut_px_comp_"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]){width:100% !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;
-  grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:8px !important}
-[class*="st-key-fut_px_comp_inter_"] [data-testid="stButtonGroup"] > div{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}   /* nombres más largos */
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{width:100% !important;min-width:0 !important;justify-content:flex-start !important;
-  border-radius:10px !important;height:36px !important;min-height:36px !important;padding:0 12px !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button > div,
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut],
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stMarkdownContainer"]{width:100% !important;min-width:0}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut]{display:flex !important;align-items:center}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{display:block !important;position:relative;width:100%;padding-right:24px !important;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p > span{position:absolute;right:0;font-variant-numeric:tabular-nums}
-/* rótulo del grupo alineado con la primera fila de la rejilla */
-.cp-g{height:36px}
-@media(min-width:641px){.st-key-fut_px_comp_card [data-testid="stColumn"]:has(.cp-g){flex:0 0 166px !important;width:166px !important}
-  .st-key-fut_px_comp_card [data-testid="stColumn"]:has(.cp-g) + [data-testid="stColumn"]{flex:1 1 0 !important;min-width:0}}
-/* «Ver todas»: enlace discreto */
-.st-key-fut_px_comp_limpiar button{border:0 !important;background:transparent !important;box-shadow:none !important;min-height:28px !important;
-  padding:0 4px !important;color:#6366f1 !important;font-weight:700 !important;font-size:.78rem !important;justify-content:flex-end}
-.st-key-fut_px_comp_limpiar button:hover{color:#4338ca !important;text-decoration:underline}
-.st-key-fut_px_comp_limpiar button p,.st-key-fut_px_comp_limpiar button *{color:inherit !important;font-size:.78rem !important}
-.st-key-fut_px_comp_limpiar{display:flex !important;justify-content:flex-end;width:100% !important}
-.st-key-fut_px_comp_limpiar .stButton,.st-key-fut_px_comp_limpiar [data-testid="stButton"]{display:flex !important;justify-content:flex-end}
-.st-key-fut_px_comp_limpiar button{width:auto !important}
-.cp-pie{display:flex;align-items:center;min-height:30px}
-.st-key-fut_px_comp_pie{margin-top:8px;padding-top:8px;border-top:1px solid #f1f4f9}
-@media(max-width:640px){.cp-kpi{padding:0 10px}.cp-kpi b{font-size:1.05rem}}
+_CSS_MENU = """
+.st-key-fut_px_menu{--m-fondo:#0d3a2b;--m-texto:#f1f7f3;--m-suave:#a3c4b4;--m-linea:rgba(241,247,243,.13);--m-paso:rgba(241,247,243,.09);
+  position:relative;overflow:hidden;gap:0 !important;margin:2px 0 18px;padding:22px 24px 20px;border-radius:20px;color:var(--m-texto);
+  background:var(--m-fondo) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 520 420' fill='none' stroke='%23fff' stroke-opacity='.055' stroke-width='2'%3E%3Cpath d='M260 0v420'/%3E%3Ccircle cx='260' cy='120' r='96'/%3E%3Ccircle cx='260' cy='120' r='3' fill='%23fff' fill-opacity='.055'/%3E%3C/svg%3E") no-repeat right -120px top 0/520px 420px;
+  box-shadow:0 26px 44px -34px rgba(6,38,27,.85)}
+.st-key-fut_px_menu [data-testid="stHorizontalBlock"]{gap:6px !important}
+.fpm-t h2{margin:0;padding:0;font-size:1.55rem;line-height:1.15;font-weight:800;letter-spacing:-.005em !important;color:#fff}
+.fpm-t p{margin:6px 0 0 !important;font-size:.88rem;line-height:1.4;color:var(--m-suave)}
+.fpm-t p b{font-weight:600;color:var(--m-texto)}
+/* botones del menú: discretos, solo contorno */
+.st-key-fut_px_menu .stButton{display:flex;justify-content:flex-end}
+.st-key-fut_px_menu .stButton button{width:auto !important;min-height:38px;padding:0 14px !important;border-radius:10px !important;background:transparent !important;
+  border:1px solid var(--m-linea) !important;color:var(--m-texto) !important;box-shadow:none !important;transform:none !important}
+.st-key-fut_px_menu .stButton button *{color:inherit !important;font-size:.82rem !important;font-weight:600 !important}
+.st-key-fut_px_menu .stButton button:hover{background:var(--m-paso) !important;border-color:rgba(241,247,243,.3) !important}
+/* sin competiciones debajo (En vivo sin partidos, Historial) las pestañas cierran el menú */
+.st-key-fut_px_menu:not(:has(.fpm-g,[data-testid="stSpinner"],[data-testid="stAlert"])) .st-key-fut_px_dias{margin-bottom:-20px;border-bottom-color:transparent}
+/* días: pestañas apoyadas en la línea que separa el título de las competiciones */
+.st-key-fut_px_menu .st-key-fut_px_dias{margin:16px 0 18px;border-bottom:1px solid var(--m-linea)}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{display:flex !important;flex-wrap:nowrap !important;gap:28px !important;
+  padding:0 !important;background:none !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] label{position:relative;margin:0 !important;padding:8px 0 13px !important;
+  border:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;transform:none !important;animation:none !important;cursor:pointer}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label p{display:flex;align-items:center;gap:7px;margin:0;font-size:.95rem !important;font-weight:600 !important;
+  color:var(--m-suave) !important;white-space:nowrap}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:hover p,
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked) p{color:#fff !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked)::after{content:"" !important;display:block !important;position:absolute;left:0;right:0;
+  top:auto;bottom:-1px;width:auto;height:3px;border-radius:3px 3px 0 0;background:#fff}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:focus-visible){outline:2px solid #fff !important;outline-offset:3px;border-radius:6px !important}
+.st-key-fut_px_menu .st-key-fut_prox_dia label div:has(+ [data-testid="stMarkdownContainer"]),
+.st-key-fut_px_menu .st-key-fut_prox_dia label[data-baseweb="radio"] > div:not(:has([data-testid="stMarkdownContainer"])){display:none !important}
+.st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] > :nth-child(2) p::before{content:"";width:8px;height:8px;border-radius:50%;background:#ff5d55}
+/* competiciones: lista en columnas, sin cajas. La elegida se enciende entera */
+.st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-g),.st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-t){margin-bottom:0 !important}
+.fpm-g{display:flex;align-items:baseline;gap:10px;margin:0 !important;padding:0 8px 8px;font-size:.8rem;font-weight:700;color:#fff}
+.fpm-g span{font-weight:500;color:var(--m-suave)}
+.st-key-fut_px_menu [class*="st-key-fut_px_comp_"],.st-key-fut_px_menu [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{width:100% !important}
+.st-key-fut_px_menu [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{gap:0 !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;max-width:none !important;overflow:visible !important;
+  grid-template-columns:repeat(var(--k,4),minmax(0,1fr));gap:2px 6px !important}
+.st-key-fut_px_menu [class*="st-key-fut_px_cols"]{gap:0 !important}
+.st-key-fut_px_menu [class*="st-key-fut_px_cols1"]{--k:1}.st-key-fut_px_menu [class*="st-key-fut_px_cols2"]{--k:2}.st-key-fut_px_menu [class*="st-key-fut_px_cols3"]{--k:3}
+.st-key-fut_px_menu :is([class*="_copas"],[class*="_inter"])[class*="st-key-fut_px_cols"]{margin-top:16px}
+@media(max-width:1100px){.st-key-fut_px_menu [class*="st-key-fut_px_cols4"]{--k:3}}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button{width:100% !important;min-width:0 !important;height:34px !important;min-height:34px !important;padding:0 8px !important;
+  justify-content:flex-start !important;border:0 !important;border-radius:8px !important;background:transparent !important;box-shadow:none !important;outline:none !important;
+  color:var(--m-texto) !important;transform:none !important;transition:background .12s}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button:hover{background:var(--m-paso) !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button:focus-visible{box-shadow:0 0 0 2px #fff !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button > div,.st-key-fut_px_menu [data-testid="stButtonGroup"] button span[data-has-shortcut],
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button [data-testid="stMarkdownContainer"]{width:100% !important;min-width:0}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button span[data-has-shortcut]{display:flex !important;align-items:center;gap:0 !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button p{display:block !important;position:relative;width:100%;margin:0 !important;padding-right:18px !important;
+  font-size:.83rem !important;font-weight:500 !important;color:inherit !important;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button p > span:last-child{position:absolute;right:0;font-weight:600;color:var(--m-suave) !important;font-variant-numeric:tabular-nums}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button img{width:19px !important;height:13px !important;max-height:none !important;object-fit:cover;margin:0 8px 0 0 !important;
+  border-radius:2px;vertical-align:-1px}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button span:has(> [data-testid="stIconMaterial"]){flex:none;width:auto !important;height:auto !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button [data-testid="stIconMaterial"]{width:19px;height:19px;margin:0 8px 0 0;font-size:19px !important;line-height:1;color:var(--m-suave)}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button:is([kind$="Active"],[data-testid$="Active"],[aria-checked="true"],[aria-pressed="true"],[data-selected="true"]){
+  background:#fff !important;color:#0b3325 !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button:is([kind$="Active"],[data-testid$="Active"],[aria-checked="true"],[aria-pressed="true"],[data-selected="true"]) p{font-weight:700 !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button:is([kind$="Active"],[data-testid$="Active"],[aria-checked="true"],[aria-pressed="true"],[data-selected="true"]) :is(p > span,[data-testid="stIconMaterial"]){
+  color:#2f6a50 !important}
+.st-key-fut_px_menu [data-testid="stButtonGroup"] button[aria-pressed="true"] img{box-shadow:0 0 0 1px rgba(11,51,37,.18)}
+.st-key-fut_px_menu [data-testid="stSpinner"] *{color:var(--m-suave) !important}
+/* copas y torneos: nombres largos, pueden ocupar dos líneas */
+.st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button{height:auto !important;padding:6px 8px !important}
+.st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p{white-space:normal;line-height:1.3 !important;font-size:.79rem !important}
+.st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p:has(> img){text-indent:-27px;padding-left:27px !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:#12684a !important}
+@media(max-width:640px){.st-key-fut_px_menu{padding:18px 14px 14px;border-radius:16px}.st-key-fut_px_menu [data-testid="stHorizontalBlock"]{gap:12px !important}
+  .fpm-t h2{font-size:1.3rem}.st-key-fut_px_menu .stButton{justify-content:flex-start}
+  .st-key-fut_px_menu .st-key-fut_px_dias{border-bottom:0}.st-key-fut_px_menu .st-key-fut_prox_dia,.st-key-fut_px_menu .st-key-fut_prox_dia .stRadio{width:100% !important}
+  [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{gap:20px !important;width:100% !important;max-width:none !important;border-bottom:1px solid var(--m-linea) !important}
+  .st-key-fut_px_menu [data-testid="stButtonGroup"] > div{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px !important}
+  .st-key-fut_px_menu [data-testid="stButtonGroup"] button{height:40px !important;padding:0 8px !important}
+  .st-key-fut_px_menu [data-testid="stButtonGroup"] button img{margin-right:7px !important}.fpm-g{padding:0 8px 6px}}
 """
 
 
@@ -1944,10 +2018,8 @@ def _bandera_md(espn):
 
 
 def _nombre_corto(nombre):
-    """Nombre sin el país (lo dice la bandera): «Primera Nacional (Argentina, 2ª)» -> «Primera Nacional · 2ª»."""
-    def quitar(m):
-        partes = [x.strip() for x in m.group(1).split(",")]
-        return f" · {partes[-1]}" if len(partes) > 1 else ""
+    """Nombre sin el país ni la categoría (los dice la bandera): «Championship (Inglaterra, 2ª)» -> «Championship»."""
+    quitar = lambda m: " previa" if m.group(1) == "previa" else ""  # noqa: E731 - sin «previa» se confunde con el torneo
     return re.sub(r"\s*\(([^)]*)\)", quitar, str(nombre)).strip() or str(nombre)
 
 
@@ -1958,76 +2030,88 @@ def _grupo_comp(nombre, espn):
 
 
 def _limpiar_comp(dia_txt):
-    for g, _, _ in _GRUPOS_COMP:
+    for g, _ in _GRUPOS_COMP:
         st.session_state[f"fut_px_comp_{g}_{dia_txt}"] = []
 
 
+def _titulo_menu(texto):
+    return f'<div class="fpm-t"><h2>Próximos partidos</h2><p>{texto}</p></div>'
+
+
+def _pl(n, uno, varios):
+    return f"{n} {uno if n == 1 else varios}"
+
+
 def _panel_competiciones(crudos, dia, vivo=False):
-    """Tarjeta al inicio de la cartelera: cuántos partidos y competiciones hay ese día, y las competiciones agrupadas en chips
-    (nombre · partidos · primera hora). Devuelve el conjunto de competiciones elegidas (vacío = todas)."""
+    """Las competiciones del día dentro del menú, agrupadas. Devuelve el conjunto de las elegidas (vacío = todas)."""
     info = {}
     for n, espn, p in crudos:
         h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
         d = info.setdefault(n, {"espn": espn, "n": 0, "h": h})
         d["n"] += 1
         d["h"] = min(d["h"], h)
-    por_grupo = {g: [] for g, _, _ in _GRUPOS_COMP}
+    por_grupo = {g: [] for g, _ in _GRUPOS_COMP}
     for n, d in info.items():
         por_grupo[_grupo_comp(n, d["espn"])].append(n)
     for g in por_grupo:   # primero las que empiezan antes; a igual hora, las que tienen más partidos
         por_grupo[g].sort(key=lambda n: (info[n]["h"], -info[n]["n"], n))
-    primera = min(d["h"] for d in info.values())
-    kpi = lambda rot, val: f'<div class="cp-kpi"><small>{rot}</small><b>{val}</b></div>'  # noqa: E731
-    st.markdown(f"<style>{_CSS_COMP}</style>", unsafe_allow_html=True)
     dia_txt = f"{dia:%Y%m%d}" + ("v" if vivo else "")   # «En vivo» guarda su propia selección
-    con_md = hasattr(st, "pills")   # las píldoras aceptan Markdown: el número va en gris, más discreto que el nombre
-    with st.container(key="fut_px_comp_card"):
-        st.markdown(
-            f'<div class="cp-top"><div><h3>{"En vivo ahora" if vivo else "Competiciones de hoy"}</h3>'
-            '<p>Elige una o varias para ver solo esos partidos</p></div>'
-            '<div class="cp-kpis">' + kpi("En juego" if vivo else "Partidos", len(crudos)) + kpi("Competiciones", len(info))
-            + (kpi("Goles", int(sum((p.get("gl") or 0) + (p.get("gv") or 0) for _, _, p in crudos))) if vivo
-               else kpi("Primer partido", primera.strftime("%H:%M"))) + "</div></div>", unsafe_allow_html=True)
-        elegidas = set()
-        for g, icono, titulo in _GRUPOS_COMP:
-            nombres = por_grupo[g]
-            if not nombres:
-                continue
-            key = f"fut_px_comp_{g}_{dia_txt}"
-            previo = [x for x in (st.session_state.get(key) or []) if x in nombres]   # un partido que ya empezó puede quitar opciones
-            st.session_state[key] = previo
-            c_rot, c_chips = st.columns([1.35, 8.65])
-            c_rot.markdown(f'<div class="cp-g"><i>{icono}</i>{titulo}<span>{len(nombres)}</span></div>', unsafe_allow_html=True)
-            if con_md:
-                v = c_chips.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
-                                  format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]")
-            else:   # Streamlit antiguo
-                v = c_chips.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
-                                        format_func=lambda n: f"{n} · {info[n]['n']}")
-            elegidas |= set(v or [])
-        if elegidas:
-            n_sel = sum(info[n]["n"] for n in elegidas)
-            c_t, c_b = st.container(key="fut_px_comp_pie").columns([6, 1.4], vertical_alignment="center")
-            c_t.markdown(f'<div class="cp-pie"><span class="cp-viendo">Mostrando <b>{n_sel} partido{"s" if n_sel != 1 else ""}</b> · '
-                         f'{len(elegidas)} competición{"es" if len(elegidas) != 1 else ""}</span></div>', unsafe_allow_html=True)
-            c_b.button("Ver todas →", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,), use_container_width=True)
+    con_md = hasattr(st, "pills")   # las píldoras aceptan Markdown: la bandera y el número van dentro
+    # las ligas ocupan las 4 columnas del menú; copas y torneos se reparten la fila de abajo para quedar parejos de alto
+    nc, ni = len(por_grupo["copas"]), len(por_grupo["inter"])
+    k = min((1, 2, 3), key=lambda k: max(math.ceil(nc / k), math.ceil(ni / (4 - k)))) if nc and ni else 4
+    cols = {"ligas": 4, "copas": k, "inter": 4 - k or 4}
+    arriba, abajo = st.container(), st.columns([k, 4 - k]) if k < 4 else [st.container()] * 2
+    sitio = {"ligas": arriba, "copas": abajo[0], "inter": abajo[1]}
+    elegidas, pista = set(), '<span>Elige una o varias para ver solo esos partidos</span>'
+    for g, titulo in _GRUPOS_COMP:
+        nombres = por_grupo[g]
+        if not nombres:
+            continue
+        key = f"fut_px_comp_{g}_{dia_txt}"
+        st.session_state[key] = [x for x in (st.session_state.get(key) or []) if x in nombres]   # un partido que ya empezó puede quitar opciones
+        lado = sitio[g].container(key=f"fut_px_cols{cols[g]}_{g}")
+        lado.markdown(f'<div class="fpm-g">{titulo}{pista}</div>', unsafe_allow_html=True)
+        pista = ""
+        if con_md:
+            v = lado.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
+                           format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]")
+        else:   # Streamlit antiguo
+            v = lado.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
+                                 format_func=lambda n: f"{n} · {info[n]['n']}")
+        elegidas |= set(v or [])
     return elegidas
+
+
+def _refrescar():
+    """«Actualizar datos»: vuelve a pedir los partidos del día y el historial de las ligas."""
+    import football as fb   # aquí dentro: football importa este módulo
+    for f in (_dia_espn, _dia_vivo, _FALLOS):
+        f.clear()
+    fb._actualizar()
 
 
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
-    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}</style>", unsafe_allow_html=True)
-    # título y «Actualizar datos» en la misma fila (antes el botón ocupaba una fila propia y dejaba un hueco arriba)
-    c_tit, c_act = st.columns([5, 1.35], vertical_alignment="center")
-    c_tit.markdown('<div class="cr-head"><div class="cr-head-ic">📅</div><div><h2>Próximos partidos</h2>'
-                   '<p>Todas las ligas y copas · simulación de cada partido</p></div></div>', unsafe_allow_html=True)
-    c_act.button("🔄 Actualizar datos", on_click=fb._actualizar, use_container_width=True, key="f_actualizar",
-                 help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
+    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_MENU}</style>", unsafe_allow_html=True)
     if st.session_state.get("fut_prox_dia") not in ("Hoy", "🔴 En vivo", "Mañana", "📊 Historial"):
         st.session_state.pop("fut_prox_dia", None)
-    cuando = st.radio("Día", ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed")
+    en_vivo = st.session_state.get("fut_prox_dia") == "🔴 En vivo"
+    menu = st.container(key="fut_px_menu")
+    with menu:
+        c_tit, c_act = st.columns([5, 1.5])
+        titulo = c_tit.empty()   # se completa al final, cuando ya se sabe cuántos partidos hay
+        if en_vivo:   # un clic = volver a dibujar: los marcadores se guardan 30 s
+            c_act.button(":material/refresh: Actualizar", key="fut_px_vivo_ref")
+        else:
+            c_act.button(":material/refresh: Actualizar datos", on_click=_refrescar, key="f_actualizar",
+                         help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
+        c_dias, c_todas = st.container(key="fut_px_dias").columns([5, 1.5])
+        cuando = c_dias.radio("Día", ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed",
+                              format_func=lambda x: x.split(" ", 1)[-1])
     if cuando == "📊 Historial":
+        titulo.markdown(_titulo_menu("Los pronósticos y las líneas que se fueron guardando cada día."), unsafe_allow_html=True)
         vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
                          label_visibility="collapsed")
         faltan = [f for f in ("carpeta_exportacion", "fijar_carpeta_exportacion", "exportar", "pronosticos_csv",
@@ -2056,46 +2140,52 @@ def proximos_todas():
             st.caption(f"No se pudo leer el historial: {type(e).__name__}: {e}")
         return
     dia = _hoy() + (timedelta(days=1) if cuando == "Mañana" else timedelta(0))
-    en_vivo = cuando == "🔴 En vivo"
-    if en_vivo:
-        c_v, c_r = st.columns([5, 1.35], vertical_alignment="center")
-        c_v.markdown(f'<div class="cr-vivo"><b><i></i>En vivo</b><span>Marcadores de ESPN (con 30 s de retraso como máximo) · '
-                     f'actualizado {pd.Timestamp.now(tz=ZONA):%H:%M:%S}</span><span>El análisis es el de antes del partido.</span></div>',
-                     unsafe_allow_html=True)
-        c_r.button("↻ Actualizar marcadores", key="fut_px_vivo_ref", use_container_width=True)   # un clic = volver a dibujar
-        with st.spinner("Buscando los partidos que se están jugando…"):
-            crudos = _partidos_en_vivo(dia)
+    fecha = _fecha_larga(dia)
+    with menu:
+        with st.spinner("Buscando los partidos que se están jugando…" if en_vivo else "Buscando los partidos de todas las ligas…"):
+            try:
+                crudos = _partidos_en_vivo(dia) if en_vivo else _partidos_de_todas(dia)
+            except Exception:  # noqa: BLE001
+                log.exception("cartelera: ESPN no respondió")
+                titulo.markdown(_titulo_menu(f"<b>{fecha}</b>"), unsafe_allow_html=True)
+                st.warning("ESPN no respondió. Espera un momento y pulsa «Actualizar datos».")
+                return
         if not crudos:
-            st.info("No hay partidos en vivo en este momento. Mira «Hoy» para los próximos.")
+            titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
+                                         "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
             return
+        sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
+    n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
+    if sel:
+        c_todas.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(f"{dia:%Y%m%d}" + ("v" if en_vivo else ""),))
+        txt = f"Viendo {sum(n in sel for n, _, _ in crudos)} de {_pl(len(crudos), 'partido', 'partidos')}."
+    elif en_vivo:
+        txt = f"{_pl(len(crudos), 'partido', 'partidos')} en juego en {n_comp}."
     else:
-        st.markdown(f'<div class="cr-fecha"><b>{_fecha_larga(dia)}</b><i></i><span>Horarios en hora local</span></div>', unsafe_allow_html=True)
-        with st.spinner("Buscando los partidos de todas las ligas…"):
-            crudos = _partidos_de_todas(dia)
-        if not crudos:
-            st.info("No hay partidos por jugar ese día en las ligas disponibles.")
-            return
-    sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
+        primero = min(pd.to_datetime(p["fecha"], utc=True) for _, _, p in crudos).tz_convert(ZONA)
+        txt = f"{_pl(len(crudos), 'partido', 'partidos')} en {n_comp}, desde las {primero:%H:%M} hora local."
+    if en_vivo:
+        txt += f" Marcadores de las {pd.Timestamp.now(tz=ZONA):%H:%M:%S}; el análisis es el de antes del partido."
+    titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}"), unsafe_allow_html=True)
     if sel:   # solo se cargan y simulan las competiciones elegidas: además de ordenar, la pantalla va más rápido
         crudos = [x for x in crudos if x[0] in sel]
 
     # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
-    claves = {n for n, _, _ in crudos if n in fl.ESPN_LIGA or n in football_espn.TORNEOS_ESPN}
-    claves |= {x for _, espn, _ in crudos for x in COPA_LIGAS.get(espn, [])}   # copas nacionales: las ligas de ese país
-    claves = sorted(claves)
+    claves = _ligas_de(crudos)
     nuevas = fb.espn_sin_probar(claves)   # antes de leer las ligas: la descarga sigue en segundo plano y puede acabar entre medias
-    with _hilos(6) as ex:
-        ligas = dict(zip(claves, ex.map(fb._liga_defecto, claves)))
-    pend = [c for c in nuevas if ligas[c] is None]
+    ligas = {c: fb._liga_defecto(c) if c in football_espn.TODAS else None for c in claves}   # las de ESPN no hacen esperar
+    listas, bajando = _lo_que_este({c: partial(_preparar, c) for c in claves if c not in football_espn.TODAS}, .6)
+    ligas.update(listas)
+    lentas = [c for c in nuevas if ligas[c] is None]
+    pend = bajando + lentas
     cargadas = tuple(c for c in claves if ligas[c] is not None)
-    ids = _mapa_ids(cargadas)
-    try:
-        ids_espn = _mapa_espn(cargadas)
-    except Exception:  # noqa: BLE001
-        ids_espn = {}
+    ids, ids_espn, sin_mapas = ({}, {}, False) if bajando else _mapas(cargadas)
     por_liga, filas = {}, []
     for n, espn, p in crudos:
         por_liga.setdefault((n, espn), []).append(p)
+    with _hilos(8) as ex:   # escudos de las ligas de ESPN, todos a la vez (quedan guardados)
+        list(ex.map(lambda x: fl._equipos_liga(*x), [(_actuales(ligas[n].t), espn) for n, espn in por_liga
+                                                     if n in football_espn.TODAS and ligas.get(n) is not None]))
     for (n, espn), ps in por_liga.items():
         lg = ligas.get(n)
         copa = _tabla_copa(ligas, espn) if lg is None and espn in COPA_LIGAS else None
@@ -2124,10 +2214,7 @@ def proximos_todas():
             clave_t = (_VERSION_MODELO, n, len(t), str(t.Date.max()), float(t.GF.sum()))
         elif lg is not None:
             t = lg.t
-            ultima = t.loc[t.Date.idxmax(), "Temporada"]
-            actuales = set(t.loc[t.Temporada == ultima, "Equipo"])
-            nombres = tuple(sorted(actuales if len(actuales) >= 4 else t.Equipo.unique()))
-            ps = _asignar(ps, nombres, espn)
+            ps = _asignar(ps, _actuales(t), espn)
             for p in ps:
                 for lado in ("local", "visita"):
                     p[lado]["id"] = (ids.get((n, p[lado]["fd"])) if p[lado].get("fd") else None) or ids_espn.get(str(p[lado].get("espn_id")))
@@ -2147,16 +2234,26 @@ def proximos_todas():
                              previas.get("cuotas"), previas.get("linea_total")) \
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
             filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
-                          "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])),
+                          "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])), "sin_mapas": bool(bajando or sin_mapas),
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
-    # --- las líneas del día quedan guardadas para siempre (Historial → «📋 Líneas guardadas»); en vivo no se guarda nada
-    if not en_vivo:
-        try:
-            _guardar_lineas_dia(dia, filas)
-        except Exception:  # noqa: BLE001
-            log.exception("cartelera: no se pudieron guardar las líneas del día")
-        _exportar_auto(dia)   # copia legible (HTML + CSV) en la carpeta elegida
+    def al_final():
+        """Con la página ya dibujada: guardar las líneas del día (Historial → «📋 Líneas guardadas»; en vivo no) y esperar lo que falta."""
+        if not en_vivo and not bajando:
+            try:
+                _guardar_lineas_dia(dia, filas)
+            except Exception:  # noqa: BLE001
+                log.exception("cartelera: no se pudieron guardar las líneas del día")
+            _exportar_auto(dia)   # copia legible (HTML + CSV) en la carpeta elegida
+        grupos = []
+        if bajando:
+            grupos.append(lambda: any(c in _TAREAS for c in bajando))
+        if sin_mapas:
+            grupos.append(lambda: "mapas" in _TAREAS)
+        if lentas:   # llegan de una en una: se suman de a varias, sin redibujar por cada una
+            grupos.append(lambda: len(fb.espn_sin_probar(lentas)) > len(lentas) // 3)
+        if grupos:
+            _esperar_datos(grupos)
 
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
@@ -2185,15 +2282,16 @@ def proximos_todas():
     vis.sort(key=claves_orden[orden])
     if not vis:
         st.info("Ningún partido coincide con esos filtros.")
+        al_final()
         return
 
     # --- vista «Contenido»: una fila por partido; el análisis completo se abre dentro de la misma tarjeta
     for f in vis:
         _fila_partido(f, picks, dia)
     if pend:
-        st.caption("⏳ Descargando el historial de " + ", ".join(pend) + " desde ESPN. Su simulación aparece sola en unos segundos.")
-        _esperar_historial(pend)
+        st.caption("⏳ Cargando el historial de " + ", ".join(pend) + ". Su simulación aparece sola en unos segundos.")
     st.caption("Probabilidades de un modelo de goles con los partidos recientes de cada liga, ajustadas con las cuotas cuando ESPN las "
                "publica: no son una garantía. "
                "Las copas nacionales se simulan con el historial de las ligas de ese país. Las copas internacionales (Champions, "
                "Libertadores…), solo con los partidos de ese mismo torneo.")
+    al_final()
