@@ -967,11 +967,12 @@ def _sim_cache(_t, nom_l, nom_v, clave, cuotas=None, linea_total=None):
 
 def _etiquetas(sim, ab_l, ab_v):
     """[(clase, texto)] con lo más llamativo del partido."""
-    t = []
+    t, n = [], round(sim["total"])
+    goles = f"Se esperan {n} goles" if n != 1 else "Se espera 1 gol"      # «Muchos goles» parecía contradecir un pick «Menos de 4.5»
     if sim["total"] >= 3.0:
-        t.append(("hot", "🔥 Muchos goles"))
+        t.append(("hot", f"🔥 {goles}"))
     elif sim["total"] <= 2.1:
-        t.append(("", "🧊 Pocos goles"))
+        t.append(("", f"🧊 {goles}"))
     if abs(sim["p_l"] - sim["p_v"]) < 0.12:
         t.append(("eq", "⚖️ Parejo"))
     elif max(sim["p_l"], sim["p_v"]) >= 0.60:
