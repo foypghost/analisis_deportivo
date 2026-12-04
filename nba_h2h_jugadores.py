@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 import graficos
+import movimiento
 
 import nba
 from common import _session
@@ -263,7 +263,7 @@ def rostros_en_buscadores(por_id, extra=None):
         # el iframe no debe ocupar espacio en la página
         "try{var f=window.frameElement;f.style.display='none';var c=f.closest('[data-testid=\"stElementContainer\"]');"
         "if(c)c.style.display='none';}catch(e){}})();</script>")
-    components.html(codigo, height=0)
+    movimiento.script(codigo)
 
 
 def _jugadores():

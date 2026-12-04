@@ -69,6 +69,17 @@ def test_jugadores():
     assert fm.factor_rival("tiros", [20] * 12) > 1 > fm.factor_rival("tiros", [8] * 12)
 
 
+def test_la_copia_diaria_de_lineas_se_puede_escribir():
+    import football_proximos as fp
+    eq = {"nombre": "Colo Colo", "abbr": "CC", "logo": "", "id": "1"}
+    fila = {"liga": "Primera", "espn": "chi.1", "hora": pd.Timestamp("2026-12-04 20:00", tz="UTC"), "x": None, "t": None,
+            "p": {"id": "9", "local": eq, "visita": {**eq, "nombre": "Cobresal", "id": "2"}}, "sim": None,
+            "m": {k: {"mas": 0.6, "menos": 0.4} for k in (*fp._CONTEO_DIA, "g1", "g2")}}
+    csv = fp._lineas_csv([fila])
+    assert "% Más de 9.5 córners" in csv and "60" in csv and "Cobresal" in csv
+    assert "Más mercados" in fp._lineas_pagina("2026-12-04", [fila])
+
+
 if __name__ == "__main__":
     for nombre, f in list(globals().items()):
         if nombre.startswith("test_"):

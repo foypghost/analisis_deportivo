@@ -21,7 +21,6 @@ Optimización
   · Las tablas quedan fuera de TODOS los efectos (ni inclinación, ni ondas, ni sonidos, ni entrada animada).
 """
 import streamlit as st
-import streamlit.components.v1 as components
 
 _CSS = """
 <style>
@@ -223,8 +222,8 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-confeti { position: fixed; inset: 0; z-index: 1000003; pointer-events: none; }
 @media (max-width: 640px) { .pl-dock { right: 10px; bottom: 12px; } #pl-toasts { left: 10px; bottom: 64px; } }
 
-/* El iframe del script no ocupa espacio */
-[data-testid="stElementContainer"]:has(iframe[height="0"]), [data-testid="element-container"]:has(iframe[height="0"]) {
+/* Los marcos que solo ejecutan código (ver script()) no ocupan espacio */
+[data-testid="stElementContainer"]:has(iframe[srcdoc^="<!--pl-oculto-->"]), [data-testid="element-container"]:has(iframe[srcdoc^="<!--pl-oculto-->"]) {
   position: absolute !important; width: 0 !important; height: 0 !important; margin: 0 !important; overflow: hidden !important; }
 
 
@@ -596,7 +595,21 @@ _JS = r"""
 """
 
 
+def marco(html: str, alto: int):
+    """HTML con JavaScript dentro de la página. `st.iframe` (Streamlit 1.56+) reemplaza a `components.v1.html`, que Streamlit va a retirar."""
+    if hasattr(st, "iframe"):
+        st.iframe(html, height=alto)
+    else:
+        import streamlit.components.v1 as components
+        components.html(html, height=alto)
+
+
+def script(codigo: str):
+    """Ejecuta un <script> en la página sin ocupar espacio: _CSS esconde el marco por su primera línea (st.iframe no admite altura 0)."""
+    marco("<!--pl-oculto-->" + codigo, 1)
+
+
 def aplicar(seccion=None, indice: int = 0):
     """Inyecta el CSS (en cada ejecución) y el script (una sola vez; el propio script evita duplicarse)."""
     st.markdown(_CSS.replace("__IDX__", str(int(indice))), unsafe_allow_html=True)
-    components.html(_JS, height=0)
+    script(_JS)

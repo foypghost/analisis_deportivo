@@ -26,13 +26,13 @@ import logging
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 import football_analisis as fa
 import football_espn
 import football_lineas as fl
 import football_modelo as fm
 import football_registro as freg
+import movimiento
 import respaldo_github as rgh
 from common import ZONA, get_bytes, get_json
 
@@ -869,9 +869,6 @@ _CSS_CARTELERA = """
 [class*="st-key-fut_px_orden"] [data-baseweb="select"]>div{min-height:44px;border-radius:12px;background:#fff;border-color:#d5dcea;transition:border-color .15s,box-shadow .15s}
 [class*="st-key-fut_px_ligas"] [data-baseweb="select"]>div:focus-within,[class*="st-key-fut_px_eq1"] [data-baseweb="select"]>div:focus-within,
 [class*="st-key-fut_px_orden"] [data-baseweb="select"]>div:focus-within{border-color:#6366f1 !important;box-shadow:0 0 0 3px rgba(99,102,241,.18) !important}
-/* el iframe del buscador mide 0: que no deje un hueco entre los filtros */
-[data-testid="stElementContainer"]:has(iframe[height="0"]),.element-container:has(iframe[height="0"]){position:absolute;width:0;height:0;overflow:hidden;
-  opacity:0;pointer-events:none}
 @media(max-width:640px){.pxr{gap:10px 14px}.pxr-p{max-width:none}.pxr-st>div:first-child{border-left:0;padding-left:0}.cr-head h2{font-size:1.2rem}}
 """
 
@@ -1665,7 +1662,7 @@ def _lineas_csv(filas):
                 "Visita": f["p"]["visita"].get("nombre"), "% Local": pc(s_.get("p_l")), "% Empate": pc(s_.get("p_x")),
                 "% Visita": pc(s_.get("p_v")), "Goles esperados": None if s_.get("total") is None else round(s_["total"], 2),
                 "% Más de 2.5": pc(s_.get("o25")), "% Ambos anotan": pc(s_.get("btts"))}
-        for k, (_c, ref) in _CONTEO_DIA.items():
+        for k, ref in _CONTEO_DIA.items():
             if k in m:
                 fila[f"% Más de {ref:g} {_NOMBRE_MERCADO.get(k, k)}"] = pc(m[k].get("mas"))
         for k, txt in (("g1", "% Gol en el 1.er tiempo"), ("g2", "% Gol en el 2.º tiempo")):
@@ -2171,7 +2168,7 @@ def proximos_todas():
     equipos = sorted({e["nombre"] for f in filas if not sel or f["liga"] in sel for e in (f["p"]["local"], f["p"]["visita"])},
                      key=fl.normalizar)
     q = c2.selectbox("Equipo", equipos, index=None, key="fut_px_eq1", placeholder="Buscar equipo…")   # un solo equipo
-    components.html(_JS_BUSCADOR, height=0)
+    movimiento.script(_JS_BUSCADOR)
     orden = c3.selectbox("Ordenar por", ["Hora", "Más goles esperados", "Más parejos", "Favorito más claro"], key="fut_px_orden")
     picks = st.toggle("🧍 Incluir datos de jugadores en el análisis completo", value=True, key="fut_prox_jug",
                       help="Al abrir un partido, descarga las alineaciones recientes (ESPN) para picks, bajas y emparejamientos. "

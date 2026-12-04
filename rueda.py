@@ -8,8 +8,9 @@ Uso (en app.py, justo después de marca.navegacion):  rueda.activar(SECCIONES, S
 import json
 from urllib.parse import urlencode
 
-import streamlit as st  # noqa: F401
-import streamlit.components.v1 as components
+import streamlit as st
+
+import movimiento
 
 _JS = r"""
 <script>
@@ -82,4 +83,4 @@ def activar(secciones, submenus=None):
     """Mismos `secciones` y `submenus` que recibe marca.navegacion."""
     codigo = _JS.replace("__RUTAS__", json.dumps(_rutas(secciones, submenus or {})))
     with st.sidebar:
-        components.html(codigo, height=0)
+        movimiento.script(codigo)

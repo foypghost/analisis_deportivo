@@ -25,11 +25,11 @@ import time
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 import avisos
 import favoritos
 import favoritos_datos as fd
+import movimiento
 import nba
 import reglas
 
@@ -789,14 +789,14 @@ def _enviar(avisos):
     if not avisos:
         return
     carga = json.dumps(avisos, ensure_ascii=True).replace("</", "<\\/")
-    components.html(
+    movimiento.script(
         "<script>(function(){var A=" + carga + ",n=0;(function t(){var p=window.parent&&window.parent.__pl;"
-        "if(p&&p.alertas){p.alertas(A);return}if(n++<25)setTimeout(t,400)})()})()</script>", height=0)
+        "if(p&&p.alertas){p.alertas(A);return}if(n++<25)setTimeout(t,400)})()})()</script>")
 
 
 _BOTON_NOTIF = """
 <style>:root{--ac:#8B8FFF}
-body{margin:0;font-family:Inter,system-ui,sans-serif}
+body{margin:0;overflow:hidden;font-family:Inter,system-ui,sans-serif}
 button{width:100%;padding:.5rem .6rem;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#E8EAFF;font-weight:600;font-size:.8rem;
   cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .2s,border-color .2s,color .2s}
 button:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:var(--ac);color:#fff}
@@ -929,7 +929,7 @@ def panel():
         st.toggle("Medio tiempo", cfg["x_medio"], key="al_x_medio", on_change=_guardar_config)
         st.toggle("Mis reglas", cfg["x_reglas"], key="al_x_reglas", on_change=_guardar_config,
                   help="Las condiciones que creas en NBA → Jugadores → 🔔 Reglas (p. ej. «Curry supera 4.5 triples en 4 de sus últimos 5»).")
-        components.html(_BOTON_NOTIF, height=44)
+        movimiento.marco(_BOTON_NOTIF, 44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
         st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")
         _vigilar()
