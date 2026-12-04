@@ -28,6 +28,7 @@ _CUOTA_MIN, _CUOTA_MAX = 1.20, 2.20   # rango de cuota estimada de los picks del
 _COMISION = 1.05                      # margen habitual de la casa
 _COMISION_J = 1.11                    # en las líneas de jugadores se queda con más (medido con las cuotas de DraftKings)
 _P_MIN_PICK = 0.75                    # con menos probabilidad no se ofrece pick
+_HOLGURA_CUOTA, _HOLGURA_P = 0.04, 0.04   # la línea que ya se mostró se mantiene aunque pague esto menos u otra tenga este % más
 _HIST_N = 20
 _HIST_DECAY, _HIST_SEDE = 0.94, 1.4
 _PESO_MERCADO = 0.85                  # mezcla modelo / casas (solo si ESPN publica las cuotas): las casas son lo más preciso
@@ -191,6 +192,30 @@ def _llega(p, minimo=_P_MIN_PICK):
     return round(p * 100) >= round(minimo * 100)
 
 
+# {id del partido: {mercado: [lado, línea]}}: lo que ya se mostró. Sin esto, una cuota que se mueve dos céntimos cambiaba «Más de 7.5 córners»
+# por «Menos de 12.5». Solo se usa en la tarjeta (pr["vistas"]); la comprobación con partidos pasados no tiene memoria.
+VISTAS: dict = {}
+
+
+def _paga(pr, mercado, lado, v, cuota):
+    """¿Llega a la cuota mínima, tal como se ve (con dos decimales)? A la línea ya mostrada se le perdona un poco."""
+    vista = (pr.get("vistas") or {}).get(mercado) == [lado, v]
+    return round(cuota, 2) >= round(_CUOTA_MIN - _HOLGURA_CUOTA * vista, 2)
+
+
+def _elegir(pr, mercado, cands, lado):
+    """La línea más probable, salvo que la ya mostrada siga valiendo: solo cambia si el pronóstico cambia de verdad. None sin candidatas."""
+    mejor = max(cands, key=lambda c: c["p"], default=None)
+    vistas = pr.get("vistas")
+    if vistas is None or not mejor:
+        return mejor
+    fija = next((c for c in cands if [c[lado], c["v"]] == vistas.get(mercado)), None)
+    if fija and fija["p"] + _HOLGURA_P >= mejor["p"] and (_llega(fija["p"]) or not _llega(mejor["p"])):
+        mejor = fija
+    vistas[mercado] = [mejor[lado], mejor["v"]]
+    return mejor
+
+
 def _etiqueta(p):
     return ("Alta", "alta") if _llega(p) else ("Baja", "baja")
 
@@ -213,7 +238,7 @@ def _cand_handicap(pr, ab, rival, local):
     El % sale del modelo y las cuotas; el historial solo se muestra (mezclarlo bajaba el acierto: 71 % frente a 74 %)."""
     for h in (2.5, 1.5, 0.5, -0.5, -1.5, -2.5):
         cuota = _cuota_est(pr, lambda m: _p_cubre(m, h, local))
-        if cuota < _CUOTA_MIN:
+        if not _paga(pr, "handicap", local, h, cuota):
             continue
         if cuota > _CUOTA_MAX:
             return None
@@ -267,7 +292,7 @@ def _revision_favorito(pr, c):
 def picks_partido(pr, rl, rv):
     """(pick hándicap, candidato del favorito, pruebas que no pasó). El del favorito solo se ofrece si pasa todas."""
     cands = [c for c in (_cand_handicap(pr, rl, rv, True), _cand_handicap(pr, rv, rl, False)) if c]
-    mejor = max(cands, key=lambda c: c["p"], default=None)
+    mejor = _elegir(pr, "handicap", cands, "local")
     if mejor and not _llega(mejor["p"]):
         mejor = None
     fav_local = pr["p_l"] >= pr["p_v"]
@@ -290,7 +315,7 @@ def pick_total(pr, linea_casas):
         for x in ((0.5, 1.5, 2.5, 3.5, 4.5) if mas else (4.5, 3.5, 2.5, 1.5, 0.5)):    # de la línea más fácil a la más difícil
             pf = (lambda m, x=x: _p_mas(m, x)) if mas else (lambda m, x=x: 1 - _p_mas(m, x))
             cuota = _cuota_est(pr, pf)
-            if cuota < _CUOTA_MIN:
+            if not _paga(pr, "total", mas, x, cuota):
                 continue
             if cuota > _CUOTA_MAX:
                 break
@@ -301,11 +326,10 @@ def pick_total(pr, linea_casas):
             p = pf(pr["m"])
             cands.append({"mas": mas, "v": x, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p)})
             break                         # en cada lado basta la línea más fácil dentro del rango
-    validos = [c for c in cands if _llega(c["p"])]
-    if validos:
-        return "pick", max(validos, key=lambda c: c["p"])
-    if cands:
-        c = max(cands, key=lambda c: c["p"])
+    c = _elegir(pr, "total", cands, "mas")
+    if c and _llega(c["p"]):
+        return "pick", c
+    if c:
         return "parejo", (f'{"Más" if c["mas"] else "Menos"} de {c["v"]:g} goles se queda en {c["p"]:.0%} '
                           f'(se pide al menos {_P_MIN_PICK:.0%}).')
     return None, None
@@ -991,8 +1015,8 @@ def linea_conteo(pr, clave):
     for x in c["lineas"]:
         p = fm.prob_mas(clave, esperado, x)
         ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
-    en_rango = [o for o in ops if _CUOTA_MIN <= o["cuota"] <= _CUOTA_MAX]
-    a = max(en_rango, key=lambda o: o["p"]) if en_rango else min(ops, key=lambda o: abs(o["p"] - 0.62))
+    en_rango = [o for o in ops if _paga(pr, clave, o["mas"], o["v"], o["cuota"]) and o["cuota"] <= _CUOTA_MAX]
+    a = _elegir(pr, clave, en_rango, "mas") if en_rango else min(ops, key=lambda o: abs(o["p"] - 0.62))
     a["es_pick"] = bool(en_rango) and _llega(a["p"])
 
     def cumple(r):
@@ -1545,6 +1569,7 @@ def pronostico_html(p, pr):
     """Todo lo que se ve al abrir la tarjeta de un partido. Con pr["en_camino"], solo lo que no depende de los jugadores."""
     rl, rv = pr["rl"], pr["rv"]
     pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
+    pr["vistas"] = VISTAS.setdefault(p["id"], {})
     gana = favorito_1x2(pr)
     pr["marcador_sim"] = gl, gv = marcador_simulado(pr, p.get("linea_total"))
     if gana is None:

@@ -445,7 +445,12 @@ def _instantanea(liga_espn, liga_nombre, p, pr, dia):
             "linea_total": p.get("linea_total"), "linea_txt": p.get("linea_txt"), "cuotas": p.get("cuotas"),
             "con_picks": con_picks,
             "picks_l": _picks(g("picks_l")) if con_picks else [], "picks_v": _picks(g("picks_v")) if con_picks else [],
-            "sim": sim or None, "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
+            "sim": sim or None, "lineas": pr.get("vistas"), "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
+
+
+def lineas_vistas(liga_espn, pid):
+    """Las líneas que ya se mostraron de un partido (football_analisis.VISTAS), para mantenerlas aunque la app se reinicie."""
+    return dict((cargar().get(f"{liga_espn}:{pid}") or {}).get("lineas") or {})
 
 
 def sin_registrar(liga_espn, partidos):

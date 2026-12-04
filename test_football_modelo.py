@@ -46,7 +46,23 @@ def test_los_picks_cumplen_el_minimo():
         picks += [a] if tipo == "pick" else []
         assert picks
         for a in picks:
-            assert fa._llega(a["p"]) and a["cuota"] >= fa._CUOTA_MIN
+            assert fa._llega(a["p"]) and round(a["cuota"], 2) >= fa._CUOTA_MIN
+
+
+def test_la_linea_mostrada_no_salta_por_centimos():
+    """Al Nassr - Al Qadsiah: con 10.35 córners esperados salía «Más de 7.5» y con 10.45, «Menos de 12.5»."""
+    real, vistas = fm.conteo_esperado, {}
+
+    def linea(esperado, **k):
+        fm.conteo_esperado = lambda *a, **kw: esperado
+        try:
+            a = fa.linea_conteo(_pr(**k), "corners")
+        finally:
+            fm.conteo_esperado = real
+        return a["mas"], a["v"]
+    assert linea(10.35) == (True, 7.5) and linea(10.45) == (False, 12.5)            # sin memoria, salta
+    assert [linea(x, vistas=vistas) for x in (10.35, 10.45, 10.60, 10.30)] == [(True, 7.5)] * 4
+    assert linea(12.5, vistas=vistas) != (True, 7.5)                                # el pronóstico cambió de verdad
 
 
 def test_el_historial_no_cambia_el_porcentaje():

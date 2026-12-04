@@ -1470,6 +1470,11 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora, liga_ana = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M"), espn_ana or espn
+    if p["id"] not in fa.VISTAS:
+        try:
+            fa.VISTAS[p["id"]] = freg.lineas_vistas(espn, p["id"])
+        except Exception:  # noqa: BLE001
+            log.exception("cartelera: no se pudieron leer las líneas ya mostradas de %s", p["id"])
     with st.spinner("Analizando el partido…"):
         # el contenedor «fut_prox_fila_» conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia
         hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
