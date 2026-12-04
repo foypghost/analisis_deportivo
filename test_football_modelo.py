@@ -42,15 +42,22 @@ def test_los_picks_cumplen_el_minimo():
         pr = _pr(ll, lv)
         picks = [fa.linea_conteo(pr, k) for k in fa._CONTEOS]
         picks = [a for a in picks if a["es_pick"]] + [a for a in (fa.picks_partido(pr, "AAA", "BBB")[0],) if a]
-        tipo, a = fa.pick_total(pr, 2.5)
-        picks += [a] if tipo == "pick" else []
+        a, motivo = fa.pick_total(pr)
+        picks += [] if motivo else [a]
         assert picks
         for a in picks:
             assert fa._llega(a["p"]) and round(a["cuota"], 2) >= fa._CUOTA_MIN
 
 
+def test_sin_pick_se_muestra_la_linea_mas_probable():
+    """Toulouse - PSG: ponía «Menos de 3.5» con 52 %, la línea de las casas."""
+    for total in (2.2, 2.6, 3.0, 3.4, 3.8, 4.5):
+        a, motivo = fa.pick_total(_pr(total / 2 + .3, total / 2 - .3))
+        assert a["p"] > 0.70 and bool(motivo) != fa._llega(a["p"])
+
+
 def test_la_linea_mostrada_no_salta_por_centimos():
-    """Al Nassr - Al Qadsiah: con 10.35 córners esperados salía «Más de 7.5» y con 10.45, «Menos de 12.5»."""
+    """Al Nassr - Al Qadsiah: con una décima más de córners esperados pasaba de «Más de…» a «Menos de…»."""
     real, vistas = fm.conteo_esperado, {}
 
     def linea(esperado, **k):
@@ -60,13 +67,13 @@ def test_la_linea_mostrada_no_salta_por_centimos():
         finally:
             fm.conteo_esperado = real
         return a["mas"], a["v"]
-    assert linea(10.35) == (True, 7.5) and linea(10.45) == (False, 12.5)            # sin memoria, salta
-    assert [linea(x, vistas=vistas) for x in (10.35, 10.45, 10.60, 10.30)] == [(True, 7.5)] * 4
-    assert linea(12.5, vistas=vistas) != (True, 7.5)                                # el pronóstico cambió de verdad
+    assert linea(10.0) == (True, 6.5) and linea(10.05) == (False, 13.5)             # sin memoria, salta
+    assert [linea(x, vistas=vistas) for x in (10.0, 10.05, 10.15, 9.95)] == [(True, 6.5)] * 4
+    assert linea(12.5, vistas=vistas) != (True, 6.5)                                # el pronóstico cambió de verdad
 
 
 def test_el_historial_no_cambia_el_porcentaje():
-    a, b = _pr(), _pr(h_l=_filas(gf=5), h_v=_filas(gf=5))
+    a, b = _pr(1.3, 1.2), _pr(1.3, 1.2, h_l=_filas(gf=5), h_v=_filas(gf=5))
     assert fa.picks_partido(a, "AAA", "BBB")[0]["p"] == fa.picks_partido(b, "AAA", "BBB")[0]["p"]
 
 
@@ -83,6 +90,46 @@ def test_jugadores():
     assert fm.prob_jugador("tiros", racha, "Delantero", 1.5, fijo=0.5) < fm.prob_jugador("tiros", racha, "Delantero", 1.5)
     assert fm.prob_jugador("paradas", racha, "Delantero", 1.5) is None and fm.prob_jugador("tiros", racha, "Portero", 0.5) is None
     assert fm.factor_rival("tiros", [20] * 12) > 1 > fm.factor_rival("tiros", [8] * 12)
+
+
+def test_con_la_alineacion_oficial_solo_cuentan_los_titulares():
+    import football_proximos as fp
+    df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": j != "c" or i < 9, "grupo": "Delantero",
+                        "tiros": 2, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
+
+    def quienes(**k):
+        return {c["k"] for c in fp._picks_equipo(df, [{"jid": "b", "Jugador": "b", "Estado": "Out"}], {}, **k)[0]}
+    assert quienes() == {"a"}                              # b es baja y c no fue titular en el último partido
+    assert quienes(once={"b", "c"}) == {"b", "c"}          # la alineación manda
+
+
+def test_alineacion_oficial_de_espn():
+    import football_proximos as fp
+    def js(n):
+        return {"rosters": [{"team": {"id": t}, "roster": [{"starter": i < n, "athlete": {"id": i}} for i in range(20)]} for t in (1, 2)]}
+    original, ahora, pedidos = fp.get_json, pd.Timestamp.now(tz="UTC"), []
+    p = {"id": "9", "estado": "pre", "fecha": str(ahora + pd.Timedelta(minutes=40))}
+    try:
+        fp.get_json = lambda *a, **k: pedidos.append(1) or js(11)
+        assert {k: len(v) for k, v in fp._titulares(p).items()} == {"1": 11, "2": 11}
+        assert fp._titulares({**p, "fecha": str(ahora + pd.Timedelta(hours=5))}) == {} and len(pedidos) == 1     # aún no sale: no se pide
+        fp.get_json = lambda *a, **k: js(0)
+        assert fp._titulares(p) == {}
+    finally:
+        fp.get_json = original
+
+
+def test_las_estadisticas_a_cero_de_espn_son_sin_dato():
+    """5.ª inglesa, 2.ª de Argentina y 2.ª de India: «0 córners», «0 faltas» y los goles contados como remates."""
+    import football_espn as fe
+    def partido(**st):
+        def lado(casa, goles):
+            return {"homeAway": casa, "score": str(goles), "team": {"id": casa, "displayName": casa},
+                    "statistics": [{"name": k, "displayValue": str(v)} for k, v in st.items()]}
+        return fe._partidos_de({"events": [{"id": 1, "date": "2026-12-01T20:00Z", "competitions": [
+            {"status": {"type": {"completed": True}}, "competitors": [lado("home", 2), lado("away", 1)]}]}]}, "europea")[0]
+    malo, bueno = partido(totalShots=2, shotsOnTarget=2, wonCorners=0, foulsCommitted=0), partido(totalShots=12, wonCorners=5, foulsCommitted=9)
+    assert pd.isna(malo["HS"]) and pd.isna(malo["HC"]) and malo["FTHG"] == 2 and bueno["HS"] == 12 and bueno["HC"] == 5
 
 
 def test_la_copia_diaria_de_lineas_se_puede_escribir():

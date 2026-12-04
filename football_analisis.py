@@ -21,14 +21,14 @@ import nba_hoy as nh
 from common import ZONA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
-# Umbrales elegidos con 7.465 partidos pasados de 16 ligas (25/26 y 26/27): con cuota estimada desde 1.20 y al menos 75 % de
-# probabilidad, los picks acertaron 79 % (tarjetas), 77 % (córners), 78 % (total) y 78 % (hándicap). Antes, con 1.30, 70 % y el historial
-# mezclado en el %, acertaban 76, 73, 71 y 71 %. Con una cuota mínima más alta no se puede: una línea que paga 1.30 se cumple, como mucho, el 73 %.
-_CUOTA_MIN, _CUOTA_MAX = 1.20, 2.20   # rango de cuota estimada de los picks del partido
+# Medido en 17.300 partidos de 38 ligas (desde julio de 2025): con cuota desde 1.12 y al menos 80 % de probabilidad, los picks aciertan el
+# 83 % y pagan 1.15 de media. Con 1.20 y 75 % acertaban el 78 % y pagaban 1.23: una línea que paga 1.20 no se cumple más del 79 %.
+_CUOTA_MIN, _CUOTA_MAX = 1.12, 2.20   # rango de cuota estimada de los picks del partido
 _COMISION = 1.05                      # margen habitual de la casa
 _COMISION_J = 1.11                    # en las líneas de jugadores se queda con más (medido con las cuotas de DraftKings)
-_P_MIN_PICK = 0.75                    # con menos probabilidad no se ofrece pick
-_HOLGURA_CUOTA, _HOLGURA_P = 0.04, 0.04   # la línea que ya se mostró se mantiene aunque pague esto menos u otra tenga este % más
+_P_MIN_PICK = 0.80                    # con menos probabilidad no se ofrece pick
+_SIN_PICK = f"ninguna línea llega al {_P_MIN_PICK:.0%} con cuota estimada de {_CUOTA_MIN:.2f} o más."
+_HOLGURA_CUOTA, _HOLGURA_P = 0.03, 0.04   # la línea que ya se mostró se mantiene aunque pague esto menos u otra tenga este % más
 _HIST_N = 20
 _HIST_DECAY, _HIST_SEDE = 0.94, 1.4
 _PESO_MERCADO = 0.85                  # mezcla modelo / casas (solo si ESPN publica las cuotas): las casas son lo más preciso
@@ -40,10 +40,6 @@ _VENTANA_J = 12                        # igual que _N_PARTIDOS_J en football_pro
 _ROTACION_N = 6                       # partidos que se miran para saber quién viene siendo titular
 _MIN_SIN = 3                          # partidos mínimos sin un jugador para sacar conclusiones
 _H2H_MIN = 3                          # cruces mínimos para que el cara a cara cambie un porcentaje
-_BT_PARTIDOS = 250                    # partidos pasados con los que se comprueba el acierto
-_BT_MIN = 50                          # picks mínimos para que esa comprobación diga algo
-_BT_TOLERANCIA = 0.04                 # cuánto puede quedar el acierto real por debajo de lo prometido
-_BT_MALO = 0.10                       # si queda más de esto por debajo (o bajo el 52 %), ese mercado deja de dar pick
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +65,7 @@ def _suma_filas(filas):
     return sum(chain.from_iterable(filas))
 
 
-# Estas tres se llaman cientos de miles de veces al comprobar el acierto: en vez de mirar casilla por casilla, toman el trozo de cada fila.
+# Estas tres se llaman muchas veces: en vez de mirar casilla por casilla, toman el trozo de cada fila.
 def _p_cubre(m, h, local):
     """Hándicap con línea terminada en .5 (no hay «push»)."""
     if local:
@@ -193,7 +189,7 @@ def _llega(p, minimo=_P_MIN_PICK):
 
 
 # {id del partido: {mercado: [lado, línea]}}: lo que ya se mostró. Sin esto, una cuota que se mueve dos céntimos cambiaba «Más de 7.5 córners»
-# por «Menos de 12.5». Solo se usa en la tarjeta (pr["vistas"]); la comprobación con partidos pasados no tiene memoria.
+# por «Menos de 12.5». Se usa en la tarjeta (pr["vistas"]).
 VISTAS: dict = {}
 
 
@@ -217,7 +213,7 @@ def _elegir(pr, mercado, cands, lado):
 
 
 def _etiqueta(p):
-    return ("Alta", "alta") if _llega(p) else ("Baja", "baja")
+    return ("Alta", "alta") if _llega(p, 0.75) else ("Baja", "baja")
 
 
 def _dif(r):
@@ -302,17 +298,11 @@ def picks_partido(pr, rl, rv):
     return mejor, fav, [x[4] for x in _revision_favorito(pr, fav) if not x[1]]
 
 
-def pick_total(pr, linea_casas):
-    """('pick', dict) · ('desvio', texto) · ('parejo', texto) · (None, None)."""
-    tm = pr["total_mercado"]
-    if tm is not None and abs(pr["total_modelo"] - tm) > _MAX_DESVIO_TOTAL:
-        return "desvio", (f'El modelo espera bastante {"más" if pr["total_modelo"] > tm else "menos"} goles que las casas. '
-                          'Con tanta diferencia suele fallar el modelo: no se recomienda.')
-    ref = float(linea_casas) if linea_casas else 2.5
-    lado = _p_mas(pr["m"], ref) >= 0.5
+def pick_total(pr):
+    """(la línea de goles más probable que paga lo mínimo, por qué no es pick: «» si lo es)."""
     cands = []
-    for mas in (lado, not lado):          # los dos lados: en un partido parejo, «Menos de 3.5» puede ser lo más seguro
-        for x in ((0.5, 1.5, 2.5, 3.5, 4.5) if mas else (4.5, 3.5, 2.5, 1.5, 0.5)):    # de la línea más fácil a la más difícil
+    for mas in (True, False):             # los dos lados: en un partido parejo, «Menos de 3.5» puede ser lo más seguro
+        for x in ((0.5, 1.5, 2.5, 3.5, 4.5, 5.5) if mas else (5.5, 4.5, 3.5, 2.5, 1.5, 0.5)):    # de la línea más fácil a la más difícil
             pf = (lambda m, x=x: _p_mas(m, x)) if mas else (lambda m, x=x: 1 - _p_mas(m, x))
             cuota = _cuota_est(pr, pf)
             if not _paga(pr, "total", mas, x, cuota):
@@ -326,13 +316,11 @@ def pick_total(pr, linea_casas):
             p = pf(pr["m"])
             cands.append({"mas": mas, "v": x, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p)})
             break                         # en cada lado basta la línea más fácil dentro del rango
-    c = _elegir(pr, "total", cands, "mas")
-    if c and _llega(c["p"]):
-        return "pick", c
-    if c:
-        return "parejo", (f'{"Más" if c["mas"] else "Menos"} de {c["v"]:g} goles se queda en {c["p"]:.0%} '
-                          f'(se pide al menos {_P_MIN_PICK:.0%}).')
-    return None, None
+    c, tm = _elegir(pr, "total", cands, "mas"), pr["total_mercado"]
+    if tm is not None and abs(pr["total_modelo"] - tm) > _MAX_DESVIO_TOTAL:
+        return c, (f'el modelo espera bastante {"más" if pr["total_modelo"] > tm else "menos"} goles que las casas. '
+                   'Con tanta diferencia suele fallar el modelo.')
+    return c, "" if c and _llega(c["p"]) else _SIN_PICK
 
 
 def favorito_1x2(pr):
@@ -342,15 +330,15 @@ def favorito_1x2(pr):
     return "l" if pr["p_l"] >= pr["p_v"] else "v"
 
 
-def marcador_simulado(pr, linea_casas):
+def marcador_simulado(pr):
     """(goles local, goles visita) en números enteros: el marcador exacto más probable que respeta el resultado anunciado
     en el pronóstico y, si hay pick de total, también su lado (así la tarjeta no se contradice)."""
     gana = favorito_1x2(pr)
     m = pr["m"]
     celdas = [(i, j) for i in range(len(m)) for j in range(len(m))
               if (i > j if gana == "l" else i < j if gana == "v" else i == j)]
-    tipo, a = pick_total(pr, linea_casas)
-    if tipo == "pick":
+    a, motivo = pick_total(pr)
+    if not motivo:
         celdas = [(i, j) for i, j in celdas if (i + j > a["v"]) == a["mas"]] or celdas
     return max(celdas, key=lambda c: m[c[0]][c[1]])
 
@@ -970,7 +958,7 @@ def _mejores_jugadores(p, pr):
 _CONTEOS = {   # tarjetas y córners del partido: columnas, líneas posibles y cómo se nombran
     "tarjetas": {"cols": ("Amarillas", "AmarillasRival"), "lineas": (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), "rot": "tarjetas",
                  "uno": "amarilla", "varios": "amarillas", "esperadas": "Amarillas esperadas", "icono": "🟨"},
-    "corners": {"cols": ("Corners", "CornersRival"), "lineas": (6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5), "rot": "córners",
+    "corners": {"cols": ("Corners", "CornersRival"), "lineas": (5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5), "rot": "córners",
                 "uno": "córner", "varios": "córners", "esperadas": "Córners esperados", "icono": "🚩"},
 }
 _PRIOR_CONTEO = 4          # fueras de juego y minutos de gol (football_proximos): partidos «imaginarios» para no exagerar,
@@ -1052,101 +1040,6 @@ def linea_conteo(pr, clave):
     return a
 
 
-def _cuotas_guardadas(r):
-    """Cuotas que tenía el partido antes de jugarse (columnas Cuota* de football.partidos_por_equipo), con la forma de las de
-    ESPN, para anclar el pronóstico igual que en vivo. {} si el archivo no trae cuotas."""
-    ml = {"local": _val(r, "CuotaL"), "empate": _val(r, "CuotaE"), "visita": _val(r, "CuotaV")}
-    over, under = _val(r, "CuotaMas25"), _val(r, "CuotaMenos25")
-    if not all(ml.values()) and not (over and under):
-        return {}
-    return {"cuotas": {"ml": ml, "over": over, "under": under}, "linea_total": 2.5 if over and under else None}
-
-
-def comprobar(t, pronostico_base, completar, n_partidos=_BT_PARTIDOS):
-    """Prueba «hacia atrás»: para cada uno de los últimos partidos de la liga arma el pick SOLO con lo que se sabía antes de
-    jugarlo y revisa si acertó. Devuelve {mercado: (aciertos, picks, probabilidad media prometida)}.
-
-    El total y el hándicap se prueban dos veces: con las cuotas que tenía el partido (como en vivo cuando ESPN las publica) y sin
-    ellas («…_sin_cuotas», como en vivo cuando no las publica). No incluye lesiones (no hay registro de las de cada partido)."""
-    base = t.dropna(subset=["GF", "GC"]).sort_values("Date", kind="stable")
-    por_equipo = {}
-    for r in base.to_dict("records"):
-        por_equipo.setdefault(r["Equipo"], []).append(r)
-    res = {k: [0, 0, 0.0] for k in ("tarjetas", "corners", "total", "handicap", "total_sin_cuotas", "handicap_sin_cuotas")}
-
-    def anotar(k, acierto, prob):
-        res[k][0] += bool(acierto)
-        res[k][1] += 1
-        res[k][2] += prob
-
-    equipos = base.groupby("Temporada").Equipo.nunique()
-    antes_de, previa, liga_ct, medias = {}, None, None, None
-    for juego in base[base.Condicion == "Local"].tail(n_partidos).to_dict("records"):
-        fecha, nl, nv = juego["Date"], juego["Equipo"], juego["Rival"]
-        todo_l = [r for r in por_equipo.get(nl, []) if r["Date"] < fecha]
-        todo_v = [r for r in por_equipo.get(nv, []) if r["Date"] < fecha]
-        pr = {"h_l": todo_l[-_HIST_N:], "h_v": todo_v[-_HIST_N:], "h2h": [r for r in todo_l if r["Rival"] == nv][::-1][:10],
-              "rl": "L", "rv": "V", "derbi": fm.es_derbi(nl, nv), "arbitro": juego.get("Arbitro")}
-        if fecha != previa:                                  # la tabla «antes del partido» sirve para todos los del mismo día
-            antes_de, previa = base[base.Date < fecha], fecha
-            liga_ct = fm.promedios_conteo(antes_de)
-            medias = fm.promedios_liga(antes_de) if len(antes_de) else None
-        temp = juego["Temporada"]
-        pr.update(liga_ct=liga_ct, avance=fm.avance_temporada(sum(r["Temporada"] == temp for r in todo_l), equipos[temp]))
-        modelo = pronostico_base(antes_de, nl, nv, medias, (todo_l, todo_v)) if medias else None
-        if modelo:
-            dif, goles = juego["GF"] - juego["GC"], juego["GF"] + juego["GC"]
-            previas = _cuotas_guardadas(juego)
-            for sufijo, partido in (("", previas), ("_sin_cuotas", {})):
-                x = {**pr, **completar(modelo)}
-                anclar(x, partido)
-                if not sufijo:
-                    pr.update(margen=x["margen"], total=x["total"])     # guion probable: mueve los córners y las tarjetas
-                mejor = picks_partido(x, "L", "V")[0]
-                if mejor:
-                    anotar("handicap" + sufijo, (dif if mejor["local"] else -dif) + mejor["v"] > 0, mejor["p"])
-                tipo, a = pick_total(x, partido.get("linea_total"))
-                if tipo == "pick":
-                    anotar("total" + sufijo, (goles > a["v"]) == a["mas"], a["p"])
-        for clave, c in _CONTEOS.items():
-            real = _total_de(juego, c["cols"])
-            a = linea_conteo(pr, clave) if real is not None else None
-            if a and a["es_pick"]:
-                anotar(clave, (real > a["v"]) == a["mas"], a["p"])
-    return {k: (ok, n, suma / n if n else 0.0) for k, (ok, n, suma) in res.items()}
-
-
-def clave_prueba(pr, mercado):
-    """Qué prueba hacia atrás corresponde: el total y el hándicap se miden sin cuotas si ESPN no las publicó para este partido."""
-    if mercado in ("total", "handicap") and pr.get("total_mercado") is None and pr.get("margen_mercado") is None:
-        if (mercado + "_sin_cuotas") in (pr.get("comprobado") or {}):
-            return mercado + "_sin_cuotas"
-    return mercado
-
-
-def sello(pr, mercado):
-    """Estado del acierto comprobado de un mercado: 'bien' · 'flojo' · 'malo' · 'sin' (no hay base para opinar)."""
-    dato = (pr.get("comprobado") or {}).get(clave_prueba(pr, mercado))
-    if not dato or dato[1] < _BT_MIN:
-        return "sin"
-    ok, n, prometido = dato
-    real = ok / n
-    return "malo" if real < max(0.52, prometido - _BT_MALO) else "flojo" if real < prometido - _BT_TOLERANCIA else "bien"
-
-
-def _segun_prueba(pr, mercado, a, es_pick):
-    """(etiqueta, ¿es pick?) según el acierto comprobado: si no ha funcionado deja de ser pick; si rinde menos, confianza baja."""
-    estado = sello(pr, mercado)
-    if estado == "malo":
-        return None, False
-    etq = a.get("etq") if es_pick else None
-    if etq and estado == "flojo":
-        etq = ("Baja", "baja")
-    elif etq and estado == "sin" and etq[1] == "alta":
-        etq = ("Media", "media")
-    return etq, es_pick
-
-
 def _recuadro_conteo(p, pr, clave):
     c = _CONTEOS[clave]
     if "esperados" in pr:       # partido guardado: solo se conoce el total que se esperaba
@@ -1160,14 +1053,11 @@ def _recuadro_conteo(p, pr, clave):
                      f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
-    etq, es_pick = _segun_prueba(pr, clave, a, a["es_pick"])
-    cuerpo = nh._sub_pick(a, [(c["esperadas"], f'{a["esperado"]:.1f}')], etq, a["filas"], expl=expl, ids=_ids(pr, p), logos=_logos(p))
+    es_pick = a["es_pick"]
+    cuerpo = nh._sub_pick(a, [(c["esperadas"], f'{a["esperado"]:.1f}')], a["etq"] if es_pick else None, a["filas"], expl=expl, ids=_ids(pr, p),
+                          logos=_logos(p))
     if not es_pick:
-        if not a["es_pick"]:
-            motivo = f"ninguna línea llega al {_P_MIN_PICK:.0%} con cuota estimada de {_CUOTA_MIN:.2f} o más."
-        else:
-            motivo = "en esta liga este mercado no cumplió lo que prometía en los partidos pasados."
-        cuerpo += f'<span class="fx-por">Sin pick: {_e(motivo)}</span>'
+        cuerpo += f'<span class="fx-por">Sin pick: {_SIN_PICK}</span>'
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
     return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo)
 
@@ -1180,31 +1070,20 @@ def _recuadros(p, pr):
         return nh._sub_pick(a, filas, a.get("etq"), a.get("filas"), expl=expl, ids=ids, logos=logos)
     # fila fija: tarjetas · córners · total de goles · jugadores. Los picks de resultado se agregan solo cuando existen.
     tiles = [_recuadro_conteo(p, pr, "tarjetas"), _recuadro_conteo(p, pr, "corners")]
-    lt = p.get("linea_total")
-    tipo, a = pick_total(pr, lt)
-    motivo = ""
-    if tipo != "pick":      # sin pick: igual se muestra UNA línea (la de las casas o 2.5), sin etiqueta de confianza
-        motivo = a or f"ninguna línea tiene cuota estimada entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}."
-        x = math.floor(float(lt or 2.5)) + 0.5
-        mas = _p_mas(pr["m"], x) >= 0.5
-        pf = lambda m: _p_mas(m, x) if mas else 1 - _p_mas(m, x)   # noqa: E731
-        hist = [y for ab, h in ((rl, pr["h_l"]), (rv, pr["h_v"])) for y in _fila_hist(f"En partidos de {ab}", h, _cumple_total(x, mas))]
-        a = {"v": x, "mas": mas, "p": pf(pr["m"]), "cuota": _cuota_est(pr, pf), "filas": hist, "etq": None}
-    filas = [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")]
-    n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
-    expl = f'Se cumple si hay {n} gol{"es" if n != 1 else ""} o {"más" if a["mas"] else "menos"}'
-    etq, es_pick = _segun_prueba(pr, "total", a, tipo == "pick")
-    cuerpo = sub({**a, "etq": etq}, filas, expl) + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
-    tiles.append(_tile("med" if es_pick else "", "Pick total" if es_pick else "Total · sin pick",
-                       f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo))
+    a, motivo = pick_total(pr)
+    if a:      # sin pick también se muestra la línea más probable, sin etiqueta de confianza
+        lt, n = p.get("linea_total"), math.floor(a["v"]) + a["mas"]
+        cuerpo = sub({**a, "etq": None if motivo else a["etq"]},
+                     [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")],
+                     f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"}')
+        tiles.append(_tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+                           cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else "")))
     if "esperados" not in pr:
-        tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
+        tiles.append(_tile("med", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
+                           _mejores_jugadores(p, pr)))
     mejor, fav, fallos = picks_partido(pr, rl, rv)
     if mejor:
-        etq, es_pick = _segun_prueba(pr, "handicap", mejor, True)
-        tiles.append(_tile("med" if es_pick else "", "Pick hándicap" if es_pick else "Hándicap · sin pick",
-                           f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}',
-                           sub({**mejor, "etq": etq}, [], _explica(mejor["ab"], mejor["v"]))))
+        tiles.append(_tile("med", "Pick hándicap", f'{_esc(p, pr, mejor["ab"])} {mejor["v"]:+g}', sub(mejor, [], _explica(mejor["ab"], mejor["v"]))))
     if fav and not fallos:
         tiles.append(_tile("med", "Pick favorito", f'{_esc(p, pr, fav["ab"])} {fav["v"]:+g}', sub(fav, [], _explica(fav["ab"], fav["v"]))))
     elif not fav:
@@ -1220,7 +1099,7 @@ def recuadros_guardados(p, pr, esperados):
     historial de los equipos ni los jugadores, que solo se piden al abrir el análisis."""
     pr["rl"], pr["rv"] = _siglas(p)
     anclar(pr, p).update(h_l=[], h_v=[], h2h=[], esperados=esperados)
-    pr["marcador_sim"] = marcador_simulado(pr, p.get("linea_total"))
+    pr["marcador_sim"] = marcador_simulado(pr)
     return _recuadros(p, pr)
 
 
@@ -1595,7 +1474,7 @@ def pronostico_html(p, pr):
     pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
     pr["vistas"] = VISTAS.setdefault(p["id"], {})
     gana = favorito_1x2(pr)
-    pr["marcador_sim"] = gl, gv = marcador_simulado(pr, p.get("linea_total"))
+    pr["marcador_sim"] = gl, gv = marcador_simulado(pr)
     if gana is None:
         centro = f"Empate · {px:.0%}"
     else:

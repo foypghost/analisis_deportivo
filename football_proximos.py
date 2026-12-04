@@ -56,7 +56,7 @@ log = logging.getLogger(__name__)
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
 _MIN_TITULAR = 5         # mínimo de partidos de titular en la ventana
 _FRAC_TITULAR = 0.5      # y haber sido titular en al menos esta fracción de los partidos del equipo
-_CONF_MIN = 0.75         # confianza mínima para mostrar un pick
+_CONF_MIN = 0.77         # confianza mínima para mostrar un pick
 _CONF_MAX = 0.85         # con más que esto la casa paga menos de 1.08 (medido con las cuotas de DraftKings): no vale la pena
 _PICKS_EQUIPO = 5
 
@@ -152,8 +152,9 @@ def _final(comp, estado, loc, vis):
         fin["p90"] = [int(gl), int(gv)]
     datos = [{x.get("name"): _num(x.get("displayValue")) for x in c.get("statistics") or []} for c in (loc, vis)]
     conteos = {k: [d.get(n) for d in datos] for k, n in _CONTEO_ESPN.items()}
-    if not prorroga and all(conteos["tiros"]):      # sin un solo remate es que ESPN no trae las estadísticas
-        fin.update({k: int(sum(v)) for k, v in conteos.items() if None not in v})
+    # ESPN publica a cero lo que no tiene: sin córners ni faltas no hay estadísticas (sus «remates» son los goles)
+    if not prorroga and all(conteos["tiros"]) and any(conteos["corners"] + conteos["faltas"]):
+        fin.update({k: int(sum(v)) for k, v in conteos.items() if None not in v and (k != "tp" or any(v))})
         if detalle and jugadas:
             fin["tarjetas"] = sum(bool(x.get("yellowCard")) for x in jugadas)
         if detalle and "tp" in fin:
@@ -268,9 +269,9 @@ def _matriz(ll, lv):
     return [[x / s for x in fila] for fila in m]
 
 
-def _pronostico_base(t, nom_l, nom_v, liga=None, hs=None):
+def _pronostico_base(t, nom_l, nom_v):
     """Goles esperados del partido (football_modelo); None si falta información de alguno de los dos equipos."""
-    g = fm.goles_esperados(t, nom_l, nom_v, liga, hs)
+    g = fm.goles_esperados(t, nom_l, nom_v)
     if not g:
         return None
     return {"lam_l": g[0], "lam_v": g[1], "con_tiros": g[2]}
@@ -380,9 +381,22 @@ def _factores_rival(df_r):
     return {s: fm.factor_rival(s, suyo.groupby("evento", sort=False)[s].sum()) for s in fm.STATS_JUGADOR}
 
 
-def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False):
+def _titulares(p):
+    """{id del equipo: sus 11 titulares} si ESPN ya publicó la alineación (cerca de una hora antes del partido). {} si aún no."""
+    if p.get("estado") == "post" or pd.to_datetime(p["fecha"], utc=True) - pd.Timestamp.now(tz="UTC") > pd.Timedelta(minutes=80):
+        return {}
+    js = get_json(fl.ESPN_RESUMEN.format(liga="all"), params={"event": p["id"]})
+    once = {str((x.get("team") or {}).get("id")): {str((j.get("athlete") or {}).get("id")) for j in x.get("roster") or [] if j.get("starter")}
+            for x in js.get("rosters") or []}
+    return once if len(once) == 2 and all(len(v) == 11 for v in once.values()) else {}
+
+
+def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False, once=None):
     """(picks, notas). Para cada jugador habitual de titular y cada estadística, la línea «Más de X.5» más alta con al menos _CONF_MIN de
-    probabilidad según football_modelo (su media, su puesto, el rival, los goles esperados y la sede)."""
+    probabilidad según football_modelo (su media, su puesto, el rival, los goles esperados y la sede).
+
+    Con la alineación oficial (`once`) solo cuentan sus titulares: aciertan el 83 %, y los que empiezan en el banco, el 56 %. Sin ella se pide
+    que saliera de titular en el último partido: así los que luego no juegan bajan del 12 al 7 %."""
     d = df[df.propio]
     eventos = sorted(d.evento.unique(), key=lambda e: d[d.evento == e].fecha.max())
     ne = len(eventos[-_N_PARTIDOS_J:])
@@ -394,9 +408,11 @@ def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False):
     for jid, g in d.groupby("jid"):
         tit = g[g.titular].sort_values("fecha")
         rec = int(tit.evento.isin(eventos[-_N_PARTIDOS_J:]).sum())
-        if rec < _MIN_TITULAR or rec / ne < _FRAC_TITULAR or prob_no.get(jid, 0) >= 0.5:
+        if rec < _MIN_TITULAR or rec / ne < _FRAC_TITULAR:
             continue
-        fijo = int(tit.evento.isin(eventos[-6:]).sum()) / 6
+        if jid not in once if once else (prob_no.get(jid, 0) >= 0.5 or eventos[-1] not in set(tit.evento)):
+            continue
+        fijo = 1.0 if once else int(tit.evento.isin(eventos[-6:]).sum()) / 6
         grupos = tit.grupo.dropna()
         grupo = grupos.mode().iat[0] if len(grupos) else None
         for clave, texto, lineas in _STATS_PICK:
@@ -411,7 +427,7 @@ def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False):
                 continue
             u = v[-_N_PARTIDOS_J:]
             cand.append({"nombre": tit.jugador.iloc[-1], "k": jid, "stat": clave, "texto": texto, "linea": L, "conf": p,
-                         "riesgo": jid in prob_no, "fr": fr.get(clave, 1.0), "hit": f"{sum(x > L for x in u)}/{len(u)}"})
+                         "riesgo": jid in prob_no and not once, "fr": fr.get(clave, 1.0), "hit": f"{sum(x > L for x in u)}/{len(u)}"})
     cand.sort(key=lambda c: (-round(c["conf"], 2), -c["linea"]))
     picks, por_jugador = [], {}
     for c in cand:
@@ -516,6 +532,7 @@ def _calcular(t, p, liga_espn, con_picks):
     with _hilos(10) as ex:     # todo lo que hace falta de ESPN, a la vez
         plant = {x: ex.submit(pedir, _plantilla, liga_espn, p[x]["espn_id"]) for x in lados}
         jug = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"]) for x in lados if con_picks}
+        once = ex.submit(pedir, _titulares, p) if con_picks else None
         arbitro = ex.submit(_arbitro, p["local"]["fd"], p["visita"]["fd"]) if liga_espn.startswith(("eng.", "sco.")) else None
         for fn in fa.descargas(t, p, liga_espn):
             ex.submit(pedir, fn)
@@ -530,8 +547,10 @@ def _calcular(t, p, liga_espn, con_picks):
     pr["con_picks"] = False
     if dfs["local"] is not None and dfs["visita"] is not None:
         x = fa.anclar(dict(pr), p)               # goles esperados de cada equipo, ya con las cuotas
-        pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], _factores_rival(dfs["visita"]), x["ll"], x["lv"], True)
-        pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], _factores_rival(dfs["local"]), x["lv"], x["ll"])
+        pr["once"] = once.result() or {}
+        for k, yo, rival, g, gr in (("l", "local", "visita", x["ll"], x["lv"]), ("v", "visita", "local", x["lv"], x["ll"])):
+            pr["picks_" + k], pr["notas_" + k] = _picks_equipo(dfs[yo], bajas[yo], _factores_rival(dfs[rival]), g, gr, k == "l",
+                                                               pr["once"].get(str(p[yo]["espn_id"])))
         pr["con_picks"] = True
     if arbitro:
         pr["arbitro"] = arbitro.result()
@@ -565,18 +584,12 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 7     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 8     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
     return (_VERSION_MODELO, p["id"], p["fecha"], p["local"]["fd"], p["visita"]["fd"], p.get("linea_total"), str(p.get("cuotas")),
             len(t), str(t.Date.max()), float(t.GF.sum()))
-
-
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
-def _comprobar_cache(_t, clave):
-    """El acierto comprobado solo cambia cuando llegan partidos nuevos a la liga."""
-    return fa.comprobar(_t, _pronostico_base, _completar)
 
 
 def _guardar_hoy(liga, liga_espn):
@@ -594,10 +607,6 @@ def _guardar_hoy(liga, liga_espn):
     nombres = tuple(sorted(actuales if len(actuales) >= 4 else t.Equipo.unique()))
     partidos = sorted(_asignar(faltan, nombres, liga_espn), key=lambda x: x["fecha"])
     picks = st.session_state.get("fut_prox_jug", True)
-    try:
-        comprobado = _comprobar_cache(t, (_VERSION_MODELO, st.session_state.get("f_liga"), len(t), str(t.Date.max()), float(t.GF.sum())))
-    except Exception:  # noqa: BLE001
-        comprobado = {}
 
     def uno(p):
         try:
@@ -605,10 +614,7 @@ def _guardar_hoy(liga, liga_espn):
                 pr = _calcular_cache(t, p, liga_espn, picks, _clave(t, p))
             except _Incompleto as parcial:
                 pr = parcial.pr
-            if not pr:
-                return p["id"], None, None
-            pr = {**pr, "comprobado": comprobado}
-            return p["id"], pr, fa.pronostico_html(p, pr)
+            return p["id"], pr, (fa.pronostico_html(p, pr) if pr else None)
         except Exception:  # noqa: BLE001
             log.exception("historial: no se pudo analizar el partido %s", p["id"])
             return p["id"], None, None
@@ -676,22 +682,12 @@ def _cuerpo(liga):
     partidos = sorted(_asignar(partidos, nombres, liga_espn), key=lambda x: x["fecha"])
     st.markdown(f"<style>{_css_fondos(partidos)}</style>", unsafe_allow_html=True)
 
-    try:
-        with st.spinner("Revisando partidos pasados…"):
-            comprobado = _comprobar_cache(t, (_VERSION_MODELO, st.session_state.get("f_liga"), len(t), str(t.Date.max()),
-                                              float(t.GF.sum())))
-    except Exception:  # noqa: BLE001
-        log.exception("no se pudo comprobar el acierto")
-        comprobado = {}
-
     def uno(p):
         try:
             try:
                 pr = _calcular_cache(t, p, liga_espn, picks, _clave(t, p))
             except _Incompleto as parcial:
                 pr = parcial.pr
-            if pr:
-                pr = {**pr, "comprobado": comprobado}
             return p["id"], pr, (fa.pronostico_html(p, pr) if pr else None)
         except Exception:  # noqa: BLE001
             log.exception("no se pudo analizar el partido %s", p["id"])
@@ -1592,21 +1588,19 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
             hueco.markdown(_analisis_html(p, html), unsafe_allow_html=True)
             return html
         try:
-            with _hilos(2) as ex:   # el acierto de la liga se comprueba mientras llegan los datos de ESPN
-                acierto = ex.submit(_comprobar_cache, t, (_VERSION_MODELO, liga_n, len(t), str(t.Date.max()), float(t.GF.sum())))
+            with _hilos(1) as ex:
                 todo = ex.submit(_calcular_cache, t, p, liga_ana, picks, _clave(t, p))
                 if picks and not wait([todo], timeout=0.3).done:   # los jugadores tardan unos segundos: mientras, lo demás
                     previo = _calcular(t, p, liga_ana, False)
                     # con bajas se espera: descuentan goles según lo que aporta cada jugador y los porcentajes cambiarían a la vista
                     if previo and not (previo["bajas_l"] or previo["bajas_v"]):
-                        previo.update(comprobado=acierto.result(), en_camino=True)
+                        previo["en_camino"] = True
                         if not todo.done():
                             mostrar(previo)
                 try:
                     pr = todo.result()
                 except _Incompleto as parcial:
                     pr = parcial.pr
-            pr = {**pr, "comprobado": acierto.result()} if pr else None
             cuerpo = mostrar(pr) if pr else None
         except Exception:  # noqa: BLE001
             log.exception("cartelera: no se pudo analizar %s", p["id"])

@@ -34,10 +34,10 @@ def test_un_partido_guardado_se_ve_igual_que_en_la_cartelera():
     assert tarjeta(g) in fp._lineas_pagina("2026-12-05", [g])
 
 
-def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats=True):
+def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats=True, **otras):
     """Partido terminado como lo manda ESPN. `goles` = [(minuto, es del local)]."""
     def lado(local):
-        datos = {"wonCorners": 5, "totalShots": 12, "shotsOnTarget": 4, "foulsCommitted": 11} if stats else {}
+        datos = {"wonCorners": 5, "totalShots": 12, "shotsOnTarget": 4, "foulsCommitted": 11, **otras} if stats else {}
         return {"team": {"id": str(int(local))}, "score": str(sum(x == local for _, x in goles)),
                 "statistics": [{"name": k, "displayValue": str(v)} for k, v in datos.items()]}
     detalles = [{"scoringPlay": True, "clock": {"displayValue": m}, "team": {"id": str(int(x))}} for m, x in goles]
@@ -49,6 +49,8 @@ def test_resultado_de_un_partido_terminado():
     assert _terminado([("11'", True), ("45'+2'", False), ("90'+4'", True)]) == {
         "gl": 2, "gv": 1, "min": [11, 45, 90], "p90": [2, 1], "corners": 10, "tiros": 24, "tp": 8, "faltas": 22, "tarjetas": 1, "atajadas": 5}
     assert _terminado([("11'", True)], stats=False) == {"gl": 1, "gv": 0, "min": [11], "p90": [1, 0]}
+    assert _terminado([("11'", True)], wonCorners=0, foulsCommitted=0) == _terminado([("11'", True)], stats=False)       # ESPN pone a cero lo que no tiene
+    assert "tp" not in _terminado([("11'", True)], shotsOnTarget=0) and "atajadas" not in _terminado([("11'", True)], shotsOnTarget=0)
     assert _terminado([], nombre="STATUS_POSTPONED", completo=False) == {"nota": "Aplazado"}
 
 

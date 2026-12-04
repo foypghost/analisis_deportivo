@@ -233,12 +233,15 @@ def _leer_stats(js):
                 d[k] = _num(s.get("value", s.get("displayValue")))
         out[str((t.get("team") or {}).get("id"))] = d
     equipos = [d for k, d in out.items() if k != "goles"]
-    if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Tiros", "Corners", "Faltas")]):
+    if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Corners", "Faltas")]):
         # ESPN publica a cero las estadísticas que no tiene: es «sin dato». Las tarjetas solo valen si hay alguna
         tarjetas = np.nansum([d.get(k, np.nan) for d in equipos for k in ("Amarillas", "Rojas")])
         for d in equipos:
             for k in [k for k in d if not tarjetas or k not in ("Amarillas", "Rojas")]:
                 del d[k]
+    elif not np.nansum([d.get("TP", np.nan) for d in equipos]):      # partidos con córners y faltas, pero sin los tiros a puerta
+        for d in equipos:
+            d.pop("TP", None)
     return out
 
 

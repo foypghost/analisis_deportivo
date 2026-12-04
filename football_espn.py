@@ -153,8 +153,9 @@ def _partidos_de(js, tipo):
             st_ = {s.get("name"): s for s in (c.get("statistics") or [])}
             for nombre, col in _STATS.items():
                 fila[f"{p}{col}"] = _num(st_[nombre].get("displayValue", st_[nombre].get("value"))) if nombre in st_ else np.nan
-        # Cuando ESPN no tiene las estadísticas de un partido las publica a cero: 0 tiros, 0 córners y 0 faltas es «sin dato»
-        sin_stats = not np.nansum([fila[p + c] for p in "HA" for c in ("S", "C", "F")])
+        # Cuando ESPN no tiene las estadísticas de un partido las publica a cero: 0 córners y 0 faltas es «sin dato». En algunas ligas
+        # (2.ª de Argentina, 5.ª inglesa, 2.ª de India) los «tiros» son entonces los goles: tampoco sirven
+        sin_stats = not np.nansum([fila[p + c] for p in "HA" for c in ("C", "F")])
         if sin_stats:
             fila.update({p + c: np.nan for p in "HA" for c in _STATS.values()})
         goles, g1, am, ro = _detalles(comp, id_l, id_v)
