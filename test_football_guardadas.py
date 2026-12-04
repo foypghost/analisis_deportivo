@@ -67,3 +67,36 @@ def test_marca_las_lineas_del_analisis_guardado():
     assert marca("Pick hándicap", "<img src='x'>CEL +0.5") == "✗" and marca("Pick hándicap", "<img src='x'>BAR -0.5") == "✓"
     assert marca("Pick ambos anotan", "Ambos anotan: Sí") == "✓"
     assert marca("🟨 Pick tarjetas", "▲ Más 3.5") == marca("Mejores picks de jugadores", "Por % de acierto") == ""      # sin dato no se marca
+
+
+def test_la_tabla_de_la_simulacion_queda_guardada_y_marcada():
+    f, guardado, originales = _fila(), {}, (fp.freg.leer_lineas, fp.freg.guardar_lineas)
+    fp.freg.leer_lineas = lambda dia: {}
+    fp.freg.guardar_lineas = lambda dia, partidos: guardado.update(json.loads(json.dumps(partidos))) or True
+    try:
+        fp._guardar_lineas_dia(date(2026, 12, 6), [f])
+    finally:
+        fp.freg.leer_lineas, fp.freg.guardar_lineas = originales
+    d = guardado["7"]
+    tabla = fp._tabla_guardada(d)
+    assert len(d["tabla"]) < 1500 and tabla == fp._hacer_tabla(d) and "córners" in tabla and "total" in tabla.lower() and "tarjetas" not in tabla
+    marcada = fp._marcar_lineas(tabla, {**f["p"], "fin": {"gl": 3, "gv": 0, "p90": [3, 0], "corners": 9}})
+    assert "Hubo 9 córners" in marcada and "Hubo 3 goles" in marcada
+
+
+def test_marca_lo_que_hizo_cada_jugador_sumando_a_su_cambio():
+    def pick(k, stat, linea):
+        return {"nombre": f"Jugador {k}", "k": k, "stat": stat, "texto": stat, "linea": linea, "real": None, "ok": None}
+    e = {"id": "7", "liga_espn": "esp.1", "local": {"espn_id": "1"}, "visita": {"espn_id": "2"}, "jug_ok": True, "picks_v": [],
+         "picks_l": [pick("10", "tiros", 3.5), pick("11", "faltas_rec", 0.5), pick("12", "tiros", 0.5)]}
+    jugo = [{"id": "10", "cambio": "20", "stats": {"totalShots": 3.0}}, {"id": "11", "cambio": "20", "stats": {}},
+            {"id": "20", "cambio": None, "stats": {"totalShots": 1.0, "foulsSuffered": 4.0}}]
+    originales = fp.freg.get_json, fp.freg.fl._parse_resumen
+    fp.freg.get_json, fp.freg.fl._parse_resumen = lambda *a, **k: {}, lambda js: {"1": jugo}
+    try:
+        assert fp.freg._resolver_jugadores(e)
+    finally:
+        fp.freg.get_json, fp.freg.fl._parse_resumen = originales
+    html = "".join(f'<span class="mj-n">{x["nombre"]}</span><span class="mj-s"><i class="mj-ab">BAR</i>{fp.fa._minimo(x)}</span>' for x in e["picks_l"])
+    marcas = fp._marcar_lineas(html, {}, e)
+    assert "✓ Tuvo 4 con su cambio" in marcas and "✗ Tuvo 0<" in marcas and ">No jugó<" in marcas

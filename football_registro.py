@@ -54,6 +54,7 @@ _DURACION_H = 2.0                             # horas desde el inicio hasta mira
 _ANULAR_DIAS = 5                              # si pasan tantos días y ESPN no lo trae, se descarta
 _MAX_SIM_BYTES = 200_000                      # tope de la simulación guardada por partido
 _VERSION = 1
+_SUMA_CAMBIO = ("tiros", "tp", "goles", "asist", "faltas", "amarillas")     # cuenta también lo que hizo quien entró por él, como en «Líneas»
 
 
 # ---------------------------------------------------------------------------
@@ -590,9 +591,9 @@ def _resolver_jugadores(e):
                 pk["real"], pk["ok"] = None, None
                 continue
             nombres = fl._STATS_J.get(pk["stat"], ((), ""))[0]
-            s = j["stats"]
-            v = next((s[n] for n in nombres if n in s), 0.0)
-            pk["real"], pk["ok"] = v, bool(v > float(pk["linea"]))
+            suplente = jug.get(str(j.get("cambio"))) if pk["stat"] in _SUMA_CAMBIO else None
+            v, v_sup = (next((x["stats"][n] for n in nombres if n in x["stats"]), 0.0) if x else 0.0 for x in (j, suplente))
+            pk["real"], pk["ok"], pk["cambio"] = v + v_sup, bool(v + v_sup > float(pk["linea"])), v_sup > 0
     return True
 
 
@@ -830,6 +831,8 @@ def panel_historial():
 
     st.markdown("##### Partidos")
     tope = st.slider("Partidos a mostrar", 5, 100, 20, 5, key="fut_hist_n") if len(entradas) > 10 else len(entradas)
+    import football_proximos as fp   # aquí dentro: football_proximos importa este módulo
+    marcar = fp.marcador_de(entradas[:tope])
     for e in entradas[:tope]:
         L, V, f = e["local"].get("nombre"), e["visita"].get("nombre"), e.get("final")
         if f:
@@ -849,7 +852,7 @@ def panel_historial():
                 # la MISMA tarjeta de simulación de «Próximos», tal como se vio antes del partido (mismos estilos)
                 with st.container(key=f"fut_prox_fila_h_{re.sub(r'[^0-9A-Za-z_]', '_', str(e['liga_espn']))}_{e['id']}"):
                     st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{v.get("cab", "")}</summary>'
-                                f'<div class="gm-b">{v["html"]}</div></details></div>', unsafe_allow_html=True)
+                                f'<div class="gm-b">{marcar(e, v["html"])}</div></details></div>', unsafe_allow_html=True)
             else:
                 corta = _tarjeta_corta(e, L, V)
                 if corta:

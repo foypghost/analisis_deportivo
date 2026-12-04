@@ -686,13 +686,16 @@ def descargas(t, p, liga_espn):
             + [lambda e=e: _hist_estadisticas(filas_equipo(t, e["fd"]), e, liga_espn) for e in (L, V)])
 
 
+def _siglas(p):
+    rl, rv = p["local"]["abbr"], p["visita"]["abbr"]
+    return rl, rv + " (V)" if rl == rv else rv
+
+
 def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     """Completa el pronóstico `pr` (de football_proximos) con picks, contexto y análisis de jugadores. pr["caras"] = {jugador: foto}
     de las dos plantillas, o None si alguna no llegó."""
     L, V = p["local"], p["visita"]
-    rl, rv = L["abbr"], V["abbr"]
-    if rl == rv:
-        rv += " (V)"
+    rl, rv = _siglas(p)
     anclar(pr, p)
     pr.update(rl=rl, rv=rv, det_l=pr.get("bajas_l"), det_v=pr.get("bajas_v"), derbi=fm.es_derbi(L.get("fd"), V.get("fd")),
               h_l=filas_equipo(t, L["fd"]), h_v=filas_equipo(t, V["fd"]), h2h=cara_a_cara(t, L["fd"], V["fd"]))
@@ -997,6 +1000,18 @@ def _hist_estadisticas(h, eq, liga_espn, cols=("Amarillas", "AmarillasRival", "C
     return (filas, "espn") if n_espn > con_dato else (h, "liga")
 
 
+def _linea_esperada(pr, clave, esperado):
+    """La mejor línea de amarillas o córners cuando se esperan `esperado` en el partido."""
+    ops = []
+    for x in _CONTEOS[clave]["lineas"]:
+        p = fm.prob_mas(clave, esperado, x)
+        ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
+    en_rango = [o for o in ops if _paga(pr, clave, o["mas"], o["v"], o["cuota"]) and o["cuota"] <= _CUOTA_MAX]
+    a = _elegir(pr, clave, en_rango, "mas") if en_rango else min(ops, key=lambda o: abs(o["p"] - 0.62))
+    a.update(es_pick=bool(en_rango) and _llega(a["p"]), etq=_etiqueta(a["p"]), esperado=esperado, filas=[])
+    return a
+
+
 def linea_conteo(pr, clave):
     """La mejor línea (una sola) de amarillas o córners del partido. None si faltan datos.
 
@@ -1011,13 +1026,7 @@ def linea_conteo(pr, clave):
         liga = fm.medias_de(hists[0] + hists[1])
     arb = (liga.get("arbitros") or {}).get(pr.get("arbitro"))
     esperado = fm.conteo_esperado(clave, *hists, liga, pr.get("margen"), pr.get("total"), pr.get("derbi"), pr.get("avance"), arb)
-    ops = []
-    for x in c["lineas"]:
-        p = fm.prob_mas(clave, esperado, x)
-        ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
-    en_rango = [o for o in ops if _paga(pr, clave, o["mas"], o["v"], o["cuota"]) and o["cuota"] <= _CUOTA_MAX]
-    a = _elegir(pr, clave, en_rango, "mas") if en_rango else min(ops, key=lambda o: abs(o["p"] - 0.62))
-    a["es_pick"] = bool(en_rango) and _llega(a["p"])
+    a = _linea_esperada(pr, clave, esperado)
 
     def cumple(r):
         return (_total_de(r, c["cols"]) > a["v"]) == a["mas"]
@@ -1039,7 +1048,7 @@ def linea_conteo(pr, clave):
         filas.append(("Contexto", " · ".join(ctx)))
     if pr.get("fuente_st") == "espn":
         filas.append(("Fuente", "ESPN · todas las competiciones"))
-    a.update(filas=filas, etq=_etiqueta(a["p"]), esperado=esperado)
+    a["filas"] = filas
     return a
 
 
@@ -1140,7 +1149,12 @@ def _segun_prueba(pr, mercado, a, es_pick):
 
 def _recuadro_conteo(p, pr, clave):
     c = _CONTEOS[clave]
-    a = linea_conteo(pr, clave)
+    if "esperados" in pr:       # partido guardado: solo se conoce el total que se esperaba
+        if clave not in pr["esperados"]:
+            return ""
+        a = _linea_esperada(pr, clave, pr["esperados"][clave])
+    else:
+        a = linea_conteo(pr, clave)
     if not a:
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
                      f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
@@ -1183,7 +1197,8 @@ def _recuadros(p, pr):
     cuerpo = sub({**a, "etq": etq}, filas, expl) + (f'<span class="fx-por">Sin pick: {_e(motivo)}</span>' if motivo else "")
     tiles.append(_tile("med" if es_pick else "", "Pick total" if es_pick else "Total · sin pick",
                        f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo))
-    tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
+    if "esperados" not in pr:
+        tiles.append(_tile("med", "Mejores picks de jugadores", "Por % de acierto", _mejores_jugadores(p, pr)))
     mejor, fav, fallos = picks_partido(pr, rl, rv)
     if mejor:
         etq, es_pick = _segun_prueba(pr, "handicap", mejor, True)
@@ -1198,6 +1213,15 @@ def _recuadros(p, pr):
             tiles.append(_tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
                                sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca")))
     return "".join(tiles)
+
+
+def recuadros_guardados(p, pr, esperados):
+    """Los mismos recuadros con lo que se guarda de todos los partidos: los goles del modelo y `esperados` = {mercado: total}. Sin el
+    historial de los equipos ni los jugadores, que solo se piden al abrir el análisis."""
+    pr["rl"], pr["rv"] = _siglas(p)
+    anclar(pr, p).update(h_l=[], h_v=[], h2h=[], esperados=esperados)
+    pr["marcador_sim"] = marcador_simulado(pr, p.get("linea_total"))
+    return _recuadros(p, pr)
 
 
 def _tabla(cab, filas):

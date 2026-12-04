@@ -15,10 +15,12 @@ Pronóstico (modelo de Poisson, el estándar para goles de fútbol; detalle y pr
   · Bajas: leídas de la plantilla de ESPN. Con «Datos de jugadores» activo se descuenta lo que el ausente aportaba.
   · Si ESPN publica cuotas, el pronóstico se apoya sobre todo en ellas (85 %), que son lo más preciso que hay.
 """
+import base64
 import io
 import math
 import re
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from functools import partial
@@ -886,6 +888,11 @@ _CSS_CARTELERA = """
 .pxr-st div small{white-space:nowrap}.pxr-nota{grid-column:1/-1;cursor:help}
 .pxr-fin{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding-top:12px;border-top:1px solid var(--l);font-size:.84rem;font-weight:600}
 .pr-fin{display:block;margin:2px 0 6px;font-size:.84rem;font-weight:700}
+.pr-t em .pr-fin{margin:3px 0 0;font-size:.72rem;line-height:1.3;word-spacing:0;color:#5c6c63}.pr-t em .pr-fin.si{color:#12684a}.pr-t em .pr-fin.no{color:#b42318}
+.pr-t:has(>.pr-fin.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}.pr-t:has(>.pr-fin.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
+.pxr-tab{padding-top:16px;border-top:1px solid #e1e8e4;content-visibility:auto;contain-intrinsic-size:auto 300px}
+@media(max-width:640px){.pxr-tab .pr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pxr-tab .pr-t{padding:9px 9px 10px}.pxr-tab .pr-t:has(.mj-g){grid-column:1/-1;order:1}
+  .pxr-tab .pr-t em :is(.pr-hh,.pr-hfs.sin){display:none}}
 @container (min-width:480px){.pxr-eqs{grid-template:"l c v" 1fr "l g v" 1fr/minmax(0,1fr) auto minmax(0,1fr);gap:3px 14px}.pxr-c{align-self:end}
   .pxr-liga{align-self:start;max-width:124px;text-align:center}}
 @container (min-width:700px){.pxr{grid-template-columns:minmax(0,1fr) 302px;gap:0 24px;align-items:center}.pxr-fin{margin-top:14px}
@@ -1043,6 +1050,7 @@ def _sim_cache(_t, nom_l, nom_v, clave, cuotas=None, linea_total=None):
     n = len(m)
     top = sorted(((m[i][j], i, j) for i in range(n) for j in range(n)), reverse=True)[:3]
     return {"p_l": pr["p_l"], "p_x": pr["p_x"], "p_v": pr["p_v"], "ll": pr["ll"], "lv": pr["lv"], "total": pr["total"],
+            "lam_l": pr["lam_l"], "lam_v": pr["lam_v"],     # sin las cuotas: con esto se rehace la simulación en «Líneas guardadas»
             "btts": pr["btts"], "o25": sum(m[i][j] for i in range(n) for j in range(n) if i + j >= 3), "top": top}
 
 
@@ -1516,11 +1524,23 @@ def _analisis_html(p, html):
 
 
 _RE_RECUADRO = re.compile(r'<div class="pr-t [^"]*"><small>(.*?)</small><b>(.*?)</b>', re.S)
+_RE_TABLA = re.compile(r'<div class="pr-tiles">(.*?)</div><div class="cx cxp">', re.S)
+_RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-def _marcar_lineas(html, p):
-    """El análisis guardado, con lo que pasó en cada línea que ofreció: tarjetas, córners, total, hándicap y ambos anotan."""
-    fin = p.get("fin") or {}
+def _marcar_lineas(html, p, e=None):
+    """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, hándicap, ambos anotan y, si el partido está en el
+    registro (`e`), cada jugador."""
+    fin, e = p.get("fin") or {}, e or {}
+    if e.get("jug_ok"):
+        hizo = {(_e(x["nombre"]), _e(fa._minimo(x))): x for x in e["picks_l"] + e["picks_v"]}
+
+        def jugador(m):
+            x = hizo.get((m[1], m[2]))
+            if not x:
+                return m[0]
+            return m[0] + _marca(x["ok"], "No jugó" if x["ok"] is None else f"Tuvo {x['real']:g}{' con su cambio' if x.get('cambio') else ''}", "pr-fin")
+        html = _RE_JUGADOR.sub(jugador, html)
     if not fin.get("p90"):
         return html
     a, b = fin["p90"]
@@ -1540,6 +1560,18 @@ def _marcar_lineas(html, p):
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
         return m[0] if n is None else m[0] + _marca((n > x) == ("Más" in linea), f"Hubo {_pl(n, uno, varios)}", "pr-fin")
     return _RE_RECUADRO.sub(marcar, html)
+
+
+def marcador_de(entradas):
+    """Función (entrada, html) que marca el análisis de cada partido del registro. Los córners y las tarjetas salen de los resultados de ese
+    día; si no están, se marca lo que depende del marcador."""
+    dias = {d: _con_resultados(d) for d in {e.get("dia") for e in entradas if e.get("final")} if d}
+
+    def marcar(e, html):
+        f = e.get("final")
+        fin = (dias.get(e.get("dia"), {}).get(e["id"]) or {}).get("fin") or (f and {"p90": [f["gl"], f["gv"]]})
+        return _marcar_lineas(html, {"local": e["local"], "fin": fin}, e)
+    return marcar
 
 
 def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
@@ -1685,26 +1717,30 @@ def _fila_partido(f, picks, dia):
 
 
 @_fragmento
-def _fila_guardada(f, con_analisis):
-    """Un partido de «Líneas guardadas», con la misma tarjeta de la cartelera. «Ver análisis» abre el que se vio ese día."""
+def _fila_guardada(f, con_analisis, e=None):
+    """Un partido de «Líneas guardadas»: la tarjeta de la cartelera y, debajo, la tabla de su simulación con lo que se acertó y lo que se
+    falló. «Ver análisis» abre el resto en los que se abrieron ese día (`e`: su entrada en el registro)."""
     p = f["p"]
     abierto = con_analisis and f"h{p['id']}" in st.session_state.setdefault("fut_px_abiertos", set())
     tarjeta = _fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["espn"], f["sim"], abierto)
     with st.container(key=f"fut_px_fila_{p['id']}"):
-        if not con_analisis:
+        if con_analisis:
+            c_info, c_bot = st.columns([8, 1.3], vertical_alignment="center", gap="small")
+            c_info.markdown(tarjeta, unsafe_allow_html=True)
+            c_bot.container(key=f"fut_px_bot_{p['id']}").button(
+                "Cerrar análisis" if abierto else "Ver análisis", key=f"fut_px_ab_h{p['id']}", on_click=_alternar_abierto,
+                args=(f"h{p['id']}",), use_container_width=True)
+            html = (freg._leer_vista(f"{f['espn']}:{p['id']}") or {}).get("html", "")
+            if not abierto:
+                html = (_RE_TABLA.search(html) or ("", ""))[1]
+        else:
             st.markdown(tarjeta, unsafe_allow_html=True)
-            return
-        c_info, c_bot = st.columns([8, 1.3], vertical_alignment="center", gap="small")
-        c_info.markdown(tarjeta, unsafe_allow_html=True)
-        c_bot.container(key=f"fut_px_bot_{p['id']}").button(
-            "Cerrar análisis" if abierto else "Ver análisis", key=f"fut_px_ab_h{p['id']}", on_click=_alternar_abierto,
-            args=(f"h{p['id']}",), use_container_width=True)
-        if abierto:
-            clave = f"{f['espn']}:{p['id']}"
-            cuotas = (freg.cargar().get(clave) or {}).get("cuotas")
-            with st.container(key=f"fut_prox_fila_{p['id']}"):
-                html = _marcar_lineas((freg._leer_vista(clave) or {}).get("html", ""), p)
-                st.markdown(_analisis_html({**p, "cuotas": cuotas}, html), unsafe_allow_html=True)
+            html = _tabla_guardada(f["snap"])
+        if html:
+            html = _marcar_lineas(html, p, e)
+            with st.container(key=f"fut_prox_fila_{p['id']}"):      # con esta clave toma los estilos del análisis
+                st.markdown(_analisis_html({**p, "cuotas": (e or {}).get("cuotas")}, html) if abierto
+                            else f'<div class="pxr-tab"><div class="pr-tiles">{html}</div></div>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1817,12 +1853,27 @@ def _seccion_mercados(filas, dia=None, guardadas=False):
 # Líneas guardadas para siempre (football_registro): los datos de cada partido con los que se arman su tarjeta, «Líneas del día» y
 # «Más mercados», para volver a verlos tal cual cualquier día después.
 # ---------------------------------------------------------------------------
-_SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv")
+_SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv", "lam_l", "lam_v")
 _FIRMA_LINEAS: dict = {}   # dia -> firma de lo último guardado (si no cambió nada, no se vuelve a escribir el archivo)
 
 
 def _equipo_snap(e):
     return {"abbr": e.get("abbr"), "nombre": e.get("nombre"), "logo": _logo_ok(e.get("logo")) or "", "estimado": bool(e.get("estimado"))}
+
+
+def _hacer_tabla(d):
+    """Los recuadros de la simulación (tarjetas, córners, total…) de un partido, con los números que se guardan de él. "" si no se simuló."""
+    s, m = d.get("sim"), d.get("m") or {}
+    if not s:
+        return ""
+    p = {"local": {**d["local"], "espn_id": "l"}, "visita": {**d["visita"], "espn_id": "v"}, "cuotas": d.get("cuotas"), "linea_total": d.get("linea")}
+    return fa.recuadros_guardados(p, _completar({"lam_l": s.get("lam_l", s["ll"]), "lam_v": s.get("lam_v", s["lv"])}),
+                                  {k: m[k]["esperado"] for k in ("tarjetas", "corners") if "esperado" in m.get(k, {})})
+
+
+def _tabla_guardada(d):
+    """La tabla tal como quedó antes del partido; en los días guardados antes de que existiera se hace ahora, con los números de entonces."""
+    return zlib.decompress(base64.b85decode(d["tabla"])).decode() if d.get("tabla") else _hacer_tabla(d)
 
 
 def _guardar_lineas_dia(dia, filas):
@@ -1841,13 +1892,16 @@ def _guardar_lineas_dia(dia, filas):
         snaps[p["id"]] = {"liga": f["liga"], "espn": f["espn"], "hora": f["hora"].isoformat(),
                           "local": _equipo_snap(p["local"]), "visita": _equipo_snap(p["visita"]),
                           "sim": {k: f["sim"][k] for k in _SIM_GUARDAR if k in f["sim"]} if f["sim"] else None,
-                          "m": m or None, "x": f.get("x"), "guardado": pd.Timestamp.now(tz=ZONA).isoformat()}
+                          "m": m or None, "x": f.get("x"), "cuotas": p.get("cuotas"), "linea": p.get("linea_total"), "guardado": pd.Timestamp.now(tz=ZONA).isoformat()}
     if not snaps:
         return
     # en % enteros, como se ven: las cuotas se mueven todo el día y un cambio mínimo no merece otro guardado (ni otra subida a GitHub)
     firma = hash(str(sorted((k, str({c: round(x, 2) for c, x in (v["sim"] or {}).items()}), bool(v["m"]), bool(v["x"])) for k, v in snaps.items())))
     if _FIRMA_LINEAS.get(dia_txt) == firma:
         return
+    for pid, d in snaps.items():
+        tabla = _hacer_tabla({**d, "m": d["m"] or (ya.get(pid) or {}).get("m")})
+        d["tabla"] = base64.b85encode(zlib.compress(tabla.encode(), 9)).decode() if tabla else None      # comprimida: 1 KB por partido
     if freg.guardar_lineas(dia_txt, snaps):
         _FIRMA_LINEAS[dia_txt] = firma
 
@@ -1880,7 +1934,7 @@ def _con_resultados(dia_txt):
 def _desde_snap(pid, d):
     """Fila con la forma que esperan la tarjeta del partido y las tablas Top, a partir de lo guardado."""
     return {"liga": d.get("liga", ""), "espn": d.get("espn", ""), "hora": pd.Timestamp(d["hora"]).tz_convert(ZONA),
-            "p": {"id": pid, "local": d["local"], "visita": d["visita"], "fin": d.get("fin")}, "sim": d.get("sim"), "m": d.get("m"), "x": d.get("x"), "t": None}
+            "p": {"id": pid, "local": d["local"], "visita": d["visita"], "fin": d.get("fin")}, "sim": d.get("sim"), "m": d.get("m"), "x": d.get("x"), "t": None, "snap": d}
 
 
 # ---- copia legible automática (HTML + CSV) en la carpeta de exportación ----
@@ -2036,6 +2090,7 @@ def _historial_lineas():
     dia_txt = c_d.selectbox("Día", dias, format_func=fecha, key="fut_hist_lin_dia")
     with st.spinner("Buscando los resultados…"):
         filas = [_desde_snap(pid, d) for pid, d in _con_resultados(dia_txt).items() if d.get("hora") and d.get("local")]
+        reg = freg.resolver_y_guardar(freg.cargar())      # lo que hizo cada jugador, en los partidos que se abrieron
     if not filas:
         st.info("Ese día no tiene partidos guardados.")
         return
@@ -2058,8 +2113,9 @@ def _historial_lineas():
         st.markdown('<style>@media(min-width:641px){[class*="st-key-fut_px_fila_"]:not(:has(button)) [data-testid="stMarkdown"]{padding-right:150px}}</style>',
                     unsafe_allow_html=True)
     for f in vis:
-        _fila_guardada(f, f["p"]["id"] in con_analisis)
-    st.caption("Cada partido queda como se vio por última vez antes de empezar. «Ver análisis» sale en los que abriste ese día.")
+        _fila_guardada(f, f["p"]["id"] in con_analisis, reg.get(f"{f['espn']}:{f['p']['id']}"))
+    st.caption("Cada partido queda como se vio por última vez antes de empezar. Los picks de jugadores y «Ver análisis» salen en los que "
+               "abriste antes de que empezaran.")
 
 
 # ---------------------------------------------------------------------------
