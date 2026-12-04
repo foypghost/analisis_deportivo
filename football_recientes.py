@@ -7,9 +7,11 @@ todas las competiciones) y, para cada partido terminado, sus estadísticas (tiro
 Devuelve un DataFrame con las MISMAS columnas que football.partidos_por_equipo, así que el resto de la app no cambia.
 Si ESPN falla, football_lineas usa los datos de liga como antes.
 """
+import json
 import re
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -21,6 +23,7 @@ ESPN_RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summ
 
 # ESPN bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 6 en vuelo entre todas las pantallas
 _turno = threading.BoundedSemaphore(6)
+_turno_res = threading.BoundedSemaphore(10)   # resúmenes de partidos
 
 _lock = threading.Lock()
 _cache: dict = {}
@@ -28,7 +31,9 @@ _cache: dict = {}
 
 def limpiar_cache():
     with _lock:
+        viejos = {k: v for k, v in _cache.items() if k[0] == "re" and v[0] - time.time() > 86400}   # un partido ya jugado no cambia
         _cache.clear()
+        _cache.update(viejos)
         _calentando.clear()
 
 
@@ -58,23 +63,39 @@ def _renovar(clave, ttl, fn):
     threading.Thread(target=tarea, daemon=True).start()
 
 
+_pidiendo: dict = {}   # clave -> señal de que otro hilo ya la está calculando
+
+
 def _cacheado(clave, ttl, fn):
     """fn() devuelve el valor, o None si falló. Los aciertos se guardan `ttl` segundos; los fallos solo 2 minutos
     (así no se reintenta en cada clic, pero tampoco se esconde un fallo pasajero mucho rato). Los fallos dan None.
-    Si un acierto ya venció hace poco (VIEJO_MAX), se devuelve igual AL INSTANTE y se renueva por detrás: nadie espera."""
+    Si un acierto ya venció hace poco (VIEJO_MAX), se devuelve igual AL INSTANTE y se renueva por detrás: nadie espera.
+    Si dos hilos piden lo mismo a la vez, se calcula una sola vez."""
     ahora = time.time()
     with _lock:
         hit = _cache.get(clave)
-    if hit:
-        if ahora < hit[0]:
-            return hit[1]
-        if hit[1] is not None and ahora < hit[2]:
+        vale = bool(hit) and (ahora < hit[0] or (hit[1] is not None and ahora < hit[2]))
+        otro = None if vale else _pidiendo.get(clave)
+        if not vale and otro is None:
+            listo = _pidiendo[clave] = threading.Event()
+    if vale:
+        if ahora >= hit[0]:
             _renovar(clave, ttl, fn)
-            return hit[1]
-    valor = fn()
-    with _lock:
-        _cache[clave] = (ahora + (ttl if valor is not None else 120), valor, ahora + (VIEJO_MAX if valor is not None else 0))
-    return valor
+        return hit[1]
+    if otro is not None:
+        otro.wait(90)
+        with _lock:
+            hit = _cache.get(clave)
+        return hit[1] if hit else None
+    try:
+        valor = fn()
+        with _lock:
+            _cache[clave] = (ahora + (ttl if valor is not None else 120), valor, ahora + (VIEJO_MAX if valor is not None else 0))
+        return valor
+    finally:
+        with _lock:
+            _pidiendo.pop(clave, None)
+        listo.set()
 
 
 def _num(v):
@@ -170,6 +191,17 @@ def jugados(espn_id, antes):
     return _agendas(espn_id, (antes.year, antes.year - 1), antes) if espn_id else None
 
 
+def de_liga(espn_id, slug, n):
+    """Últimos `n` partidos del equipo en esa liga (esta temporada y la anterior), sacados de la agenda general: es la misma que se usa
+    para el descanso, la forma y el cara a cara, así que no cuesta otra petición. [] si falta alguna de las dos temporadas."""
+    ahora = pd.Timestamp.now(tz="UTC")
+    anios = [ahora.year - k for k in range(3 if ahora.month <= 7 else 2)]     # hasta julio, la temporada europea es la del año pasado
+    eventos = _agendas(espn_id, anios, ahora) or []
+    if any(_agenda(espn_id, a) is None for a in anios):
+        return []
+    return [e for e in eventos if e["slug"] == slug][-n:]
+
+
 def cruces_oficiales(id_a, id_b, antes):
     """Enfrentamientos OFICIALES entre dos equipos (liga, copas y torneos internacionales; sin amistosos) antes de `antes`, del más
     reciente al más antiguo. None si ESPN no responde."""
@@ -190,32 +222,44 @@ _STATS = {"totalShots": "Tiros", "shotsOnTarget": "TP", "wonCorners": "Corners",
           "yellowCards": "Amarillas", "redCards": "Rojas", "offsides": "FJ"}
 
 
-def _stats_partido(slug, evento_id):
-    """{id de equipo ESPN: {Tiros, TP, Corners, Faltas, Amarillas, Rojas}, "goles": minuto de cada gol}. Un partido terminado no
-    cambia: caché de 7 días."""
+def _leer_stats(js):
+    """{id de equipo ESPN: {Tiros, TP, Corners, Faltas, Amarillas, Rojas}, "goles": minuto de cada gol}."""
+    out = {"goles": _minutos_de(((js.get("header") or {}).get("competitions") or [{}])[0])}
+    for t in (js.get("boxscore") or {}).get("teams", []):
+        d = {}
+        for s in t.get("statistics") or []:
+            k = _STATS.get(s.get("name"))
+            if k:
+                d[k] = _num(s.get("value", s.get("displayValue")))
+        out[str((t.get("team") or {}).get("id"))] = d
+    equipos = [d for k, d in out.items() if k != "goles"]
+    if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Tiros", "Corners", "Faltas")]):
+        # ESPN publica a cero las estadísticas que no tiene: es «sin dato». Las tarjetas solo valen si hay alguna
+        tarjetas = np.nansum([d.get(k, np.nan) for d in equipos for k in ("Amarillas", "Rojas")])
+        for d in equipos:
+            for k in [k for k in d if not tarjetas or k not in ("Amarillas", "Rojas")]:
+                del d[k]
+    return out
+
+
+def resumen(e):
+    """(estadísticas, jugadores) de un partido terminado de la agenda; None si ESPN no responde. Las dos cosas vienen en la misma respuesta,
+    así que se baja una sola vez aunque la pidan varias partes del análisis. Ya no cambia: se recuerda 7 días (1 hora si es de hoy)."""
     def pedir():
+        import football_lineas as fl   # aquí dentro: football_lineas importa este módulo
         try:
-            with _turno:
-                js = get_json(ESPN_RESUMEN.format(slug=slug), params={"event": evento_id})
+            with _turno_res:
+                js = get_json(ESPN_RESUMEN.format(slug=e["slug"]), params={"event": e["id"]})
         except Exception:  # noqa: BLE001
             return None
-        out = {"goles": _minutos_de(((js.get("header") or {}).get("competitions") or [{}])[0])}
-        for t in (js.get("boxscore") or {}).get("teams", []):
-            d = {}
-            for s in t.get("statistics") or []:
-                k = _STATS.get(s.get("name"))
-                if k:
-                    d[k] = _num(s.get("value", s.get("displayValue")))
-            out[str((t.get("team") or {}).get("id"))] = d
-        equipos = [d for k, d in out.items() if k != "goles"]
-        if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Tiros", "Corners", "Faltas")]):
-            # ESPN publica a cero las estadísticas que no tiene: es «sin dato». Las tarjetas solo valen si hay alguna
-            tarjetas = np.nansum([d.get(k, np.nan) for d in equipos for k in ("Amarillas", "Rojas")])
-            for d in equipos:
-                for k in [k for k in d if not tarjetas or k not in ("Amarillas", "Rojas")]:
-                    del d[k]
-        return out
-    return _cacheado(("st", slug, evento_id), 7 * 86400, pedir) or {}
+        return zlib.compress(json.dumps([_leer_stats(js), fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
+    hoy = pd.Timestamp.now(tz="UTC") - e["fecha"] < pd.Timedelta(days=1)
+    z = _cacheado(("re", e["slug"], e["id"]), 3600 if hoy else 7 * 86400, pedir)
+    return json.loads(zlib.decompress(z)) if z else None
+
+
+def _stats_partido(e):
+    return (resumen(e) or [{}])[0]
 
 
 # ---------------------------------------------------------------- tabla del equipo
@@ -229,7 +273,7 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     if not eventos:
         return pd.DataFrame()
     with ThreadPoolExecutor(16) as ex:
-        stats = list(ex.map(lambda e: _stats_partido(e["slug"], e["id"]), eventos))
+        stats = list(ex.map(_stats_partido, eventos))
     eid, filas = str(espn_id), []
     for e, st_ in zip(eventos, stats):
         es_local = e["local"]["id"] == eid
@@ -304,5 +348,5 @@ def minutos_goles(espn_id, liga_espn, n=10):
         return []
     eventos = (jugados(espn_id, pd.Timestamp.now(tz="UTC")) or [])[-n:]
     with ThreadPoolExecutor(8) as ex:
-        goles = list(ex.map(lambda e: _stats_partido(e["slug"], e["id"]).get("goles") or [], eventos))
+        goles = list(ex.map(lambda e: _stats_partido(e).get("goles") or [], eventos))
     return [g for g, e in zip(goles, eventos) if len(g) == e["gl"] + e["gv"]]

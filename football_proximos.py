@@ -230,9 +230,9 @@ def _matriz(ll, lv):
     return [[x / s for x in fila] for fila in m]
 
 
-def _pronostico_base(t, nom_l, nom_v):
+def _pronostico_base(t, nom_l, nom_v, liga=None, hs=None):
     """Goles esperados del partido (football_modelo); None si falta información de alguno de los dos equipos."""
-    g = fm.goles_esperados(t, nom_l, nom_v)
+    g = fm.goles_esperados(t, nom_l, nom_v, liga, hs)
     if not g:
         return None
     return {"lam_l": g[0], "lam_v": g[1], "con_tiros": g[2]}
@@ -260,18 +260,24 @@ def _clave_estado(estado):
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def _bajas_espn(liga_espn, team_id):
-    """Jugadores con lesión o sanción en la plantilla de ESPN: [{jid, Jugador, Estado, Lesión}]. Lanza error si ESPN no responde."""
+def _plantilla(liga_espn, team_id):
+    """(bajas, fotos) de la plantilla del equipo en ESPN: [{jid, Jugador, Estado, Lesión}] de los jugadores con lesión o sanción y
+    {jugador: foto} («» si no tiene). Lanza error si ESPN no responde."""
     js = get_json(ESPN_PLANTILLA.format(liga=liga_espn, id=team_id))
-    out = []
+    out, fotos = [], {}
     for a in fl._atletas(js):
+        fotos[str(a.get("id"))] = (a.get("headshot") or {}).get("href") or ""
         for inj in a.get("injuries") or []:
             estado = inj.get("status") or (inj.get("type") or {}).get("description") or ""
             det = inj.get("details") or {}
             out.append({"jid": str(a.get("id")), "Jugador": a.get("displayName") or a.get("fullName") or "?", "Estado": str(estado),
                         "Lesión": str(inj.get("shortComment") or det.get("type") or "")})
             break
-    return out
+    return out, fotos
+
+
+def _bajas_espn(liga_espn, team_id):
+    return _plantilla(liga_espn, team_id)[0]
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
@@ -461,24 +467,23 @@ def _calcular(t, p, liga_espn, con_picks):
     base = _pronostico_base(t, p["local"]["fd"], p["visita"]["fd"])
     if not base:
         return None
-    bajas, dfs = {}, {}
+    lados = ("local", "visita")
 
-    def cargar(lado):
+    def pedir(fn, *a):   # None si no llegó
         try:
-            b = _bajas_espn(liga_espn, p[lado]["espn_id"])
+            return fn(*a)
         except Exception:  # noqa: BLE001
-            b = None
-        d = None
-        if con_picks:
-            try:
-                d = fl._cargar_jugadores(liga_espn, p[lado]["espn_id"])[0]
-            except Exception:  # noqa: BLE001
-                d = None
-        return b, d
+            return None
 
-    with _hilos(2) as ex:     # los dos equipos a la vez
-        for lado, (b, d) in zip(("local", "visita"), ex.map(cargar, ("local", "visita"))):
-            bajas[lado], dfs[lado] = b, d
+    with _hilos(10) as ex:     # todo lo que hace falta de ESPN, a la vez
+        plant = {x: ex.submit(pedir, _plantilla, liga_espn, p[x]["espn_id"]) for x in lados}
+        jug = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"]) for x in lados if con_picks}
+        arbitro = ex.submit(_arbitro, p["local"]["fd"], p["visita"]["fd"]) if liga_espn.startswith(("eng.", "sco.")) else None
+        for fn in fa.descargas(t, p, liga_espn):
+            ex.submit(pedir, fn)
+    plant = {x: f.result() for x, f in plant.items()}
+    bajas = {x: plant[x] and plant[x][0] for x in lados}
+    dfs = {x: jug[x].result()[0] if x in jug and jug[x].result() else None for x in lados}
     loss_l, det_l = _impacto_bajas(bajas["local"], dfs["local"])
     loss_v, det_v = _impacto_bajas(bajas["visita"], dfs["visita"])
     pr = _completar(base, loss_l, loss_v)
@@ -490,8 +495,9 @@ def _calcular(t, p, liga_espn, con_picks):
         pr["picks_l"], pr["notas_l"] = _picks_equipo(dfs["local"], bajas["local"], _factores_rival(dfs["visita"]), x["ll"], x["lv"], True)
         pr["picks_v"], pr["notas_v"] = _picks_equipo(dfs["visita"], bajas["visita"], _factores_rival(dfs["local"]), x["lv"], x["ll"])
         pr["con_picks"] = True
-    if liga_espn.startswith(("eng.", "sco.")):
-        pr["arbitro"] = _arbitro(p["local"]["fd"], p["visita"]["fd"])
+    if arbitro:
+        pr["arbitro"] = arbitro.result()
+    pr["caras"] = {**plant["local"][1], **plant["visita"][1]} if all(plant.values()) else None
     res = fa.preparar(t, p, pr, liga_espn, dfs, bajas, _prob_no_juega)
     if isinstance(res, dict):   # para el historial (football_registro): probabilidades del modelo y picks de jugadores
         res["reg"] = {k: pr.get(k) for k in ("p_l", "p_x", "p_v", "ll", "lv", "total", "margen", "marcador", "btts", "con_picks",
@@ -1463,26 +1469,39 @@ def _cuotas_html(p):
 def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
-    hora = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M")
+    hora, liga_ana = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M"), espn_ana or espn
     with st.spinner("Analizando el partido…"):
+        # el contenedor «fut_prox_fila_» conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia
+        hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
+
+        def mostrar(pr):
+            html = fa.pronostico_html(p, pr)
+            hueco.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{html}</div></details></div>',
+                           unsafe_allow_html=True)
+            return html
         try:
-            try:
-                pr = _calcular_cache(t, p, espn_ana or espn, picks, _clave(t, p))
-            except _Incompleto as parcial:
-                pr = parcial.pr
-            comprobado = _comprobar_cache(t, (_VERSION_MODELO, liga_n, len(t), str(t.Date.max()), float(t.GF.sum())))
-            pr = {**pr, "comprobado": comprobado} if pr else None
-            cuerpo = fa.pronostico_html(p, pr) if pr else None
+            with _hilos(2) as ex:   # el acierto de la liga se comprueba mientras llegan los datos de ESPN
+                acierto = ex.submit(_comprobar_cache, t, (_VERSION_MODELO, liga_n, len(t), str(t.Date.max()), float(t.GF.sum())))
+                todo = ex.submit(_calcular_cache, t, p, liga_ana, picks, _clave(t, p))
+                if picks and not wait([todo], timeout=0.3).done:   # los jugadores tardan unos segundos: mientras, lo demás
+                    previo = _calcular(t, p, liga_ana, False)
+                    # con bajas se espera: descuentan goles según lo que aporta cada jugador y los porcentajes cambiarían a la vista
+                    if previo and not (previo["bajas_l"] or previo["bajas_v"]):
+                        previo.update(comprobado=acierto.result(), en_camino=True)
+                        if not todo.done():
+                            mostrar(previo)
+                try:
+                    pr = todo.result()
+                except _Incompleto as parcial:
+                    pr = parcial.pr
+            pr = {**pr, "comprobado": acierto.result()} if pr else None
+            cuerpo = mostrar(pr) if pr else None
         except Exception:  # noqa: BLE001
             log.exception("cartelera: no se pudo analizar %s", p["id"])
             cuerpo = None
     if not cuerpo:
-        st.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
+        hueco.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
         return
-    # el contenedor «fut_prox_fila_» conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia
-    with st.container(key=f"fut_prox_fila_{p['id']}"):
-        st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{cuerpo}</div></details></div>',
-                    unsafe_allow_html=True)
     if p.get("estado") == "in":   # en vivo: se muestra el análisis de antes del partido, pero no se registra como pronóstico nuevo
         return
     try:   # queda en el historial, como en la pantalla de una sola liga

@@ -142,18 +142,17 @@ def _con_dato(filas, col):
     return sum(_num(r.get(col)) is not None for r in filas)
 
 
-def goles_esperados(t, nom_l, nom_v, liga=None):
-    """(goles esperados local, visita, ¿usó tiros?) con los últimos 20 partidos de cada uno. None si falta historial."""
+def goles_esperados(t, nom_l, nom_v, liga=None, hs=None):
+    """(goles esperados local, visita, ¿usó tiros?) con los últimos 20 partidos de cada uno. None si falta historial.
+    `liga` y `hs` (partidos de cada equipo, del más antiguo al más reciente): si ya se tienen calculados."""
     liga = liga or promedios_liga(t)
     if not liga or not nom_l or not nom_v:
         return None
-    hs = []
-    for nombre in (nom_l, nom_v):
-        d = t[t.Equipo == nombre].dropna(subset=["GF", "GC"]).sort_values("Date").tail(N_HIST)
-        if len(d) < _MIN_PARTIDOS:
-            return None
-        hs.append(d.to_dict("records"))
-    h_l, h_v = hs
+    if hs is None:
+        hs = [t[t.Equipo == n].dropna(subset=["GF", "GC"]).sort_values("Date").tail(N_HIST).to_dict("records") for n in (nom_l, nom_v)]
+    h_l, h_v = hs = [h[-N_HIST:] for h in hs]
+    if min(map(len, hs)) < _MIN_PARTIDOS:
+        return None
     g = liga["Goles"] / 2
     tiros = bool(liga.get("Tiros") and liga.get("TP")) and all(_con_dato(h, c) >= _MIN_PARTIDOS for h in hs for c in ("Tiros", "TP"))
     lam = []

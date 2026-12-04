@@ -1141,8 +1141,16 @@ def _puntos(x):
 
 
 def _agenda_equipo(liga, team_id):
-    """Últimos partidos terminados del equipo en esa liga (la temporada actual y, si faltan, la anterior). Sin caché: lo usa _cargar_jugadores."""
+    """Últimos partidos terminados del equipo en esa liga (la temporada actual y la anterior)."""
     eventos, vistos, temporada = [], set(), None
+    for e in fr.de_liga(team_id, liga, MAX_PJ):
+        casa = e["local"]["id"] == str(team_id)
+        otro, gf, gc = (e["visita"], e["gl"], e["gv"]) if casa else (e["local"], e["gv"], e["gl"])
+        eventos.append({"id": e["id"], "fecha": e["fecha"], "local": casa, "opp_id": otro["id"], "opp": otro["nombre"],
+                        "opp_abbr": otro["abbr"], "gf": float(gf), "gc": float(gc)})
+    if eventos:
+        return eventos
+    # respaldo: la agenda propia de la liga
     for intento in range(2):
         params = {} if intento == 0 else {"season": (temporada or 0) - 1}
         if intento and not temporada:
@@ -1183,12 +1191,10 @@ def _cargar_jugadores(liga, team_id):
         raise RuntimeError("ESPN no devolvió partidos terminados de este equipo en la liga")
 
     def uno(e):
-        try:
-            return e, _parse_resumen(get_json(ESPN_RESUMEN.format(liga=liga), params={"event": e["id"]}))
-        except Exception as ex:  # noqa: BLE001
-            return e, str(ex)[:80]
+        r = fr.resumen({**e, "slug": liga})
+        return e, r[1] if r else "ESPN no respondió"
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         res = list(pool.map(uno, eventos))
     filas, ok, fallos, nombres = [], 0, [], set()
     for e, ros in res:

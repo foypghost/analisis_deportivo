@@ -9,6 +9,7 @@ Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dat
 """
 import math
 from html import escape as _e
+from itertools import chain
 
 import pandas as pd
 
@@ -63,17 +64,25 @@ def _suma(m, cond):
     return sum(p for i, f in enumerate(m) for j, p in enumerate(f) if cond(i, j))
 
 
+def _suma_filas(filas):
+    return sum(chain.from_iterable(filas))
+
+
+# Estas tres se llaman cientos de miles de veces al comprobar el acierto: en vez de mirar casilla por casilla, toman el trozo de cada fila.
 def _p_cubre(m, h, local):
     """Hándicap con línea terminada en .5 (no hay «push»)."""
-    return _suma(m, lambda i, j: ((i - j) if local else (j - i)) + h > 0)
+    if local:
+        return _suma_filas(f[:max(math.ceil(i + h), 0)] for i, f in enumerate(m))
+    return _suma_filas(f[max(math.floor(i - h) + 1, 0):] for i, f in enumerate(m))
 
 
 def _p_mas(m, x):
-    return _suma(m, lambda i, j: i + j > x)
+    k = math.floor(x) + 1
+    return _suma_filas(f[max(k - i, 0):] for i, f in enumerate(m))
 
 
 def _uno_x_dos(m):
-    pl, pv = _suma(m, lambda i, j: i > j), _suma(m, lambda i, j: i < j)
+    pl, pv = _suma_filas(f[:i] for i, f in enumerate(m)), _suma_filas(f[i + 1:] for i, f in enumerate(m))
     return pl, 1 - pl - pv, pv
 
 
@@ -644,8 +653,18 @@ def _avance(t, equipo, fecha):
     return fm.avance_temporada(int((temp.Equipo == equipo).sum()), temp.Equipo.nunique())
 
 
+def descargas(t, p, liga_espn):
+    """Lo que `preparar` va a necesitar de ESPN además de los jugadores. Quien llama lo pide todo a la vez: queda en la memoria de
+    football_recientes y `preparar` ya no espera nada."""
+    L, V, inicio = p["local"], p["visita"], pd.to_datetime(p["fecha"], utc=True)
+    return ([lambda e=e: fr.jugados(e.get("espn_id"), inicio) for e in (L, V)]
+            + [lambda: fr.cruces_oficiales(L.get("espn_id"), V.get("espn_id"), inicio)]
+            + [lambda e=e: _hist_estadisticas(filas_equipo(t, e["fd"]), e, liga_espn) for e in (L, V)])
+
+
 def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
-    """Completa el pronóstico `pr` (de football_proximos) con picks, contexto y análisis de jugadores."""
+    """Completa el pronóstico `pr` (de football_proximos) con picks, contexto y análisis de jugadores. pr["caras"] = {jugador: foto}
+    de las dos plantillas, o None si alguna no llegó."""
     L, V = p["local"], p["visita"]
     rl, rv = L["abbr"], V["abbr"]
     if rl == rv:
@@ -685,7 +704,10 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
         (pl_l, df_l), (pl_v, df_v) = planteles["l"], planteles["v"]
         pr["emparejamientos"], pr["concede"] = _emparejamientos(pl_l, pl_v, df_l, df_v)
         mostrados |= {x[k]["jid"] for x in pr["emparejamientos"] for k in ("l", "v")}
-    if mostrados:
+    caras = pr.pop("caras", None)
+    if caras is not None:
+        pr["fotos"] = {j: caras[j] for j in mostrados if caras.get(j)}
+    elif mostrados:
         try:    # solo las fotos que existen (el resto se dibuja con iniciales)
             pr["fotos"] = fl._fotos_equipo(tuple(sorted((j, fl.FOTO_ESPN.format(id=j)) for j in mostrados)))
         except Exception:  # noqa: BLE001
@@ -908,7 +930,9 @@ def _mejores_jugadores(p, pr):
                   f'<span class="mj-n">{_e(c["nombre"])}</span><span class="mj-s">{esc}{_e(_minimo(c))}</span>{extra}</span>'
                   f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
     if not filas:
-        if not pr.get("con_picks"):
+        if pr.get("en_camino"):
+            motivo = "Cargando los jugadores…"
+        elif not pr.get("con_picks"):
             motivo = "Activa «Datos de jugadores» (o ESPN no entregó alineaciones de estos equipos)"
         else:
             motivo = "Ningún jugador tiene un pick con suficiente confianza"
@@ -1023,7 +1047,7 @@ def comprobar(t, pronostico_base, completar, n_partidos=_BT_PARTIDOS):
         res[k][2] += prob
 
     equipos = base.groupby("Temporada").Equipo.nunique()
-    antes_de, previa, liga_ct = {}, None, None
+    antes_de, previa, liga_ct, medias = {}, None, None, None
     for juego in base[base.Condicion == "Local"].tail(n_partidos).to_dict("records"):
         fecha, nl, nv = juego["Date"], juego["Equipo"], juego["Rival"]
         todo_l = [r for r in por_equipo.get(nl, []) if r["Date"] < fecha]
@@ -1033,9 +1057,10 @@ def comprobar(t, pronostico_base, completar, n_partidos=_BT_PARTIDOS):
         if fecha != previa:                                  # la tabla «antes del partido» sirve para todos los del mismo día
             antes_de, previa = base[base.Date < fecha], fecha
             liga_ct = fm.promedios_conteo(antes_de)
+            medias = fm.promedios_liga(antes_de) if len(antes_de) else None
         temp = juego["Temporada"]
         pr.update(liga_ct=liga_ct, avance=fm.avance_temporada(sum(r["Temporada"] == temp for r in todo_l), equipos[temp]))
-        modelo = pronostico_base(antes_de, nl, nv) if len(antes_de) else None
+        modelo = pronostico_base(antes_de, nl, nv, medias, (todo_l, todo_v)) if medias else None
         if modelo:
             dif, goles = juego["GF"] - juego["GC"], juego["GF"] + juego["GC"]
             previas = _cuotas_guardadas(juego)
@@ -1517,7 +1542,7 @@ def _html_simulacion(p, pr):
 
 
 def pronostico_html(p, pr):
-    """Todo lo que se ve al abrir la tarjeta de un partido."""
+    """Todo lo que se ve al abrir la tarjeta de un partido. Con pr["en_camino"], solo lo que no depende de los jugadores."""
     rl, rv = pr["rl"], pr["rv"]
     pl, px, pv = pr["p_l"], pr["p_x"], pr["p_v"]
     gana = favorito_1x2(pr)
@@ -1528,8 +1553,9 @@ def pronostico_html(p, pr):
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
-    secciones = _contexto(p, pr) + _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr)
-    secciones += _html_picks(p, pr) + _html_simulacion(p, pr)
+    secciones = _contexto(p, pr)
+    if not pr.get("en_camino"):
+        secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_picks(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'
             f'<div class="pr-eq{" gana" if gana == "l" else ""}"><span class="pr-sg"><b>{_e(rl)}</b></span><span class="pr-pts">{gl}</span></div>'
             f'<div class="pr-mid">Pronóstico · marcador simulado<strong>{_e(centro)}</strong>{fuerza}</div>'
