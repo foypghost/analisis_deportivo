@@ -9,6 +9,7 @@ import math
 import statistics
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -31,6 +32,7 @@ import nba_guia as ng
 import nba_modelo_jug as mj
 import nba_profundo as npf
 import nba_sim_jugadores as sj
+import respaldo_github as rgh
 from common import ZONA, normalizar
 
 log = logging.getLogger(__name__)
@@ -4544,11 +4546,15 @@ def _linea_prox(j, pr=None) -> str:
 
 
 # --- Registro de picks: se guardan al verlos y se corrigen solos cuando el partido termina --------------------------
-# Sirve para medir cuánto acierta de verdad cada nivel de confianza. Se guarda en .cache_picks/picks.json (junto a este
-# archivo); borrar esa carpeta reinicia el historial. Solo se guarda la última versión que se vio ANTES del partido.
+# Sirve para medir cuánto acierta de verdad cada nivel de confianza. Se guarda en .cache_picks/ (junto a este archivo): picks.json
+# con todos los partidos y vistas/ con la tarjeta de cada uno. Nada se borra con el tiempo, y como Streamlit Cloud vacía el disco al
+# reiniciar, todo se copia en GitHub igual que el de fútbol (respaldo_github). Solo se guarda la última versión vista ANTES del partido.
 _DIR_REGISTRO = Path(os.environ.get("NBA_PICKS_DIR") or Path(__file__).parent / ".cache_picks")   # NBA_PICKS_DIR: carpeta que sí persista
 _RUTA_REGISTRO = _DIR_REGISTRO / "picks.json"
 _RUTA_REGISTRO_BAK = _DIR_REGISTRO / "picks.bak.json"     # última copia buena, antes de cada guardado
+_DIR_VISTAS = _DIR_REGISTRO / "vistas"                    # la tarjeta de cada partido tal como se vio
+_NUBE = rgh.Respaldo("historial_nba", aparte=("vistas/",), cada=900)
+_CANDADO_REGISTRO = threading.Lock()
 _RE_HANDICAP = re.compile(r"^(\S+)\s+([+-]?\d+(?:\.\d+)?)$")
 _CLAVE_RES_TS = "nba_pk_res_ts"
 _ESPERA_RESOLVER_S = 90     # cada cuánto se buscan resultados nuevos (como máximo)
@@ -4561,10 +4567,59 @@ def _leer_json_dict(ruta):
     return d
 
 
+def _fusionar_nube(rel, datos) -> bool:
+    """Junta el historial que había en GitHub con el que ya hay en el disco."""
+    if rel == "picks.json":
+        _guardar_registro(_fusionar_registro(_leer_json_dict(_RUTA_REGISTRO), json.loads(datos))[0])
+    return rel == "picks.json"
+
+
+def _traer_historial():
+    """Al arrancar trae de GitHub el historial guardado. Solo hace algo la primera vez."""
+    if not _NUBE.activo() or _NUBE.estado()["restaurado"]:
+        return
+    try:
+        n = _NUBE.restaurar(_DIR_REGISTRO, _fusionar_nube)
+        if not n and _NUBE.estado()["restaurado_ok"] and _RUTA_REGISTRO.exists():      # en GitHub aún no había nada: se sube lo del disco
+            _guardar_registro(_leer_json_dict(_RUTA_REGISTRO))
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo traer el historial de GitHub")
+
+
+def _guardar_vista(gid, vista) -> bool:
+    """Guarda la tarjeta de un partido en su archivo (solo si cambió)."""
+    ruta, txt = _DIR_VISTAS / f"{gid}.json", json.dumps(vista, ensure_ascii=False, default=_json_def)
+    try:
+        if not ruta.exists() or ruta.read_text(encoding="utf-8") != txt:
+            _DIR_VISTAS.mkdir(parents=True, exist_ok=True)
+            tmp = ruta.with_suffix(".tmp")
+            tmp.write_text(txt, encoding="utf-8")
+            os.replace(tmp, ruta)
+            _NUBE.encolar(ruta, rel=f"vistas/{gid}.json")
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo guardar la tarjeta de %s", gid)
+        return False
+
+
+def _leer_vista(gid, r) -> dict:
+    """La tarjeta guardada de un partido: {"cab", "pron", "css"}; {} si no tiene."""
+    v = r.get("vista")
+    if not v or isinstance(v, dict):           # los guardados antes la llevaban dentro
+        return v or {}
+    ruta = _DIR_VISTAS / f"{gid}.json"
+    try:
+        return json.loads(ruta.read_text(encoding="utf-8")) if _NUBE.traer(ruta, f"vistas/{gid}.json") else {}
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo leer la tarjeta de %s", gid)
+        return {}
+
+
 def _cargar_registro() -> dict:
     """El historial guardado. Si el archivo no existe, {} (o la última copia buena). Si existe pero no se puede leer,
     se aparta una copia del dañado y se usa la última copia buena: nunca se devuelve {} en silencio, porque el
     siguiente guardado pisaría todo el historial."""
+    _traer_historial()
     if not _RUTA_REGISTRO.exists():
         try:
             return _leer_json_dict(_RUTA_REGISTRO_BAK) if _RUTA_REGISTRO_BAK.exists() else {}
@@ -4593,17 +4648,21 @@ def _cargar_registro() -> dict:
 
 def _guardar_registro(reg: dict) -> bool:
     try:
-        _RUTA_REGISTRO.parent.mkdir(parents=True, exist_ok=True)
-        try:        # antes de pisar el archivo, se conserva la versión anterior si estaba sana
-            previo = _RUTA_REGISTRO.read_bytes()
-            json.loads(previo)
-            _RUTA_REGISTRO_BAK.write_bytes(previo)
-        except Exception:  # noqa: BLE001
-            pass
-        tmp = _RUTA_REGISTRO.with_suffix(".tmp")
-        tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def),
-                        encoding="utf-8")
-        os.replace(tmp, _RUTA_REGISTRO)
+        with _CANDADO_REGISTRO:
+            _DIR_REGISTRO.mkdir(parents=True, exist_ok=True)
+            for gid, r in reg.items():
+                if isinstance(r.get("vista"), dict) and _guardar_vista(gid, r["vista"]):
+                    r["vista"] = True
+            try:        # antes de pisar el archivo, se conserva la versión anterior si estaba sana
+                previo = _RUTA_REGISTRO.read_bytes()
+                reg = _fusionar_registro(reg, json.loads(previo))[0]       # lo que está en el disco y falta aquí no se pierde
+                _RUTA_REGISTRO_BAK.write_bytes(previo)
+            except Exception:  # noqa: BLE001
+                pass
+            tmp = _RUTA_REGISTRO.with_suffix(".tmp")
+            tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def), encoding="utf-8")
+            os.replace(tmp, _RUTA_REGISTRO)
+        _NUBE.encolar(_RUTA_REGISTRO, rel="picks.json")
         return True
     except Exception as e:  # noqa: BLE001
         log.exception("no se pudo guardar el historial de picks")
@@ -4659,8 +4718,7 @@ def _registro_partido(j, pr, dia) -> dict:
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
-            "picks": picks, "mejores": mejores, "combi": _combinada(j, pr), "cerrado": False, "v_modelo": _VERSION_MODELO,
-            "sim": pr.get("sim_jug")}      # simulación de jugadores de antes del partido, para verla en el historial
+            "picks": picks, "mejores": mejores, "combi": _combinada(j, pr), "cerrado": False, "v_modelo": _VERSION_MODELO}
 
 
 def _registrar(juegos, pron, dia, vistas=None):
@@ -4682,10 +4740,7 @@ def _registrar(juegos, pron, dia, vistas=None):
             errores.append(f"{j['local'].get('abrev')}-{j['visita'].get('abrev')}: {type(e).__name__}: {e}")
             continue
         v = (vistas or {}).get(j["id"])
-        if v:
-            nuevo["vista"] = v
-        elif reg.get(gid, {}).get("vista"):
-            nuevo["vista"] = reg[gid]["vista"]       # si ahora no hay tarjeta, se conserva la que ya estaba guardada
+        nuevo["vista"] = bool(v and _guardar_vista(gid, v)) or reg.get(gid, {}).get("vista")      # sin tarjeta ahora, queda la que ya estaba
         if reg.get(gid) != nuevo:
             reg[gid], cambio = nuevo, True
     guardado = _guardar_registro(reg) if cambio else True
@@ -5186,7 +5241,7 @@ def _html_resultado_guardado(r, logos, abr_id) -> str:
     """Franja bajo la tarjeta guardada: marcador final y qué se dio (ganador, hándicap, total) cuando el partido ya terminó."""
     fin = r.get("final")
     if not fin:
-        return '<div class="hx-r" style="margin:6px 4px 14px">⏳ Partido sin resultado todavía</div>'
+        return '<div class="hx-r" style="margin:4px 0 0;text-align:center">⏳ Partido sin resultado todavía</div>'
     ab_l, ab_v = r["ab_l"], r["ab_v"]
     id_l = r.get("id_l") or abr_id.get(_ALIAS_AB.get(ab_l, ab_l).upper()) or abr_id.get(ab_l.upper())
     id_v = r.get("id_v") or abr_id.get(_ALIAS_AB.get(ab_v, ab_v).upper()) or abr_id.get(ab_v.upper())
@@ -5203,28 +5258,46 @@ def _html_resultado_guardado(r, logos, abr_id) -> str:
     return f'<div class="hx-g" style="margin-top:6px">{marc}<div class="hx-v">{chips}</div>{pie}</div>'
 
 
-def _pronosticos_guardados(reg_total, con_sim):
-    """Todas las tarjetas de pronóstico guardadas, tal como se vieron antes del partido (las más nuevas primero)."""
-    # solo partidos ya terminados (con marcador final): los de hoy y mañana se ven en sus pestañas
-    con_vista = sorted(((g, r) for g, r in reg_total.items() if r.get("vista") and r.get("final")),
-                       key=lambda kv: kv[1]["fecha"], reverse=True)
-    if not con_vista:
+def _con_tarjeta(reg) -> list:
+    """[(id, partido)] de los que tienen su tarjeta guardada, terminados o no, del más nuevo al más antiguo."""
+    return sorted(((g, r) for g, r in reg.items() if r.get("vista")), key=lambda kv: (kv[1]["fecha"], kv[0]), reverse=True)
+
+
+def _abrir_tarjetas(juegos) -> list:
+    """[(id, partido, tarjeta)]. Las que están solo en GitHub se bajan a la vez, para no esperar una por una."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return [(g, r, v) for (g, r), v in zip(juegos, pool.map(lambda x: _leer_vista(*x), juegos))]
+
+
+def _elegir_visibles(juegos, clave) -> list:
+    """Los 20 más nuevos, con un interruptor para ver el resto si hay más."""
+    return juegos if len(juegos) <= 20 or st.toggle(f"Ver los {len(juegos)} partidos", key=clave) else juegos[:20]
+
+
+def _mostrar_guardado(g, r, v, cuerpo, pie="", abierto=False):
+    """Un partido guardado, con la misma fila que en «Hoy»: al tocarla se abre la tarjeta tal como se vio."""
+    try:
+        d = date(int(r["fecha"][:4]), int(r["fecha"][4:6]), int(r["fecha"][6:8]))
+        st.caption(f"{_DIAS[d.weekday()]} {d.day} {_MESES[d.month - 1]} {d.year}")
+    except ValueError:
+        st.caption(r["fecha"])
+    st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
+    with st.container(key=f"nba_prox_fila_{g}"):
+        st.markdown(f'<details class="gm"{" open" if abierto else ""}><summary>{v.get("cab", "")}</summary>'
+                    f'<div class="gm-b">{cuerpo}</div></details>{pie}', unsafe_allow_html=True)
+
+
+def _pronosticos_guardados(reg):
+    """Todos los partidos guardados con su tarjeta, tal como se vio antes de empezar, y el resultado si ya terminaron."""
+    juegos = _con_tarjeta(reg)
+    if not juegos:
         return
     logos, abr_id = _mapa_escudos()
-    st.markdown('<div class="hp-tit">📌 Partidos resueltos</div>', unsafe_allow_html=True)
-    st.caption(f"{len(con_vista)} partidos terminados, con el pronóstico tal como lo creó la app antes del partido y el resultado debajo.")
-    todos = st.toggle("Ver todas", key="nba_hist_ver_todas", value=len(con_vista) <= 10)
-    for g, r in (con_vista if todos else con_vista[:10]):
-        v = r["vista"]
-        try:
-            d = date(int(r["fecha"][:4]), int(r["fecha"][4:6]), int(r["fecha"][6:8]))
-            st.caption(f"{_DIAS[d.weekday()]} {d.day} {_MESES[d.month - 1]} {d.year}")
-        except ValueError:
-            st.caption(r["fecha"])
-        st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
-        with st.container(key=f"nba_prox_fila_{g}"):
-            st.markdown(v.get("cab", ""), unsafe_allow_html=True)
-            st.markdown(v.get("pron", ""), unsafe_allow_html=True)
+    faltan = sum(1 for _, r in juegos if not r.get("final"))
+    st.markdown('<div class="hp-tit">📌 Partidos guardados</div>', unsafe_allow_html=True)
+    st.caption(f"{len(juegos)} en total · {faltan} sin terminar. Toca un partido para ver su tarjeta tal como estaba antes de empezar.")
+    for g, r, v in _abrir_tarjetas(_elegir_visibles(juegos, "nba_hist_ver_todas")):
+        _mostrar_guardado(g, r, v, v.get("pron", ""), _html_resultado_guardado(r, logos, abr_id))
 
 
 def _fusionar_registro(actual: dict, otro: dict) -> tuple[dict, int]:
@@ -5241,12 +5314,24 @@ def _fusionar_registro(actual: dict, otro: dict) -> tuple[dict, int]:
     return reg, n
 
 
+def _txt_nube() -> str:
+    """Dónde queda guardado el historial, en una frase; '' en el computador propio sin copia en GitHub."""
+    e = _NUBE.estado()
+    if e["activo"]:
+        hora = f' Último envío: {pd.Timestamp(e["ultimo_ok"], unit="s", tz="UTC").tz_convert(ZONA):%H:%M}.' if e["ultimo_ok"] else ""
+        return ("☁️ Los partidos se guardan solos y no se borran: hay una copia en GitHub." + hora
+                + (f' ⚠ Último problema: {e["ultimo_error"]}. Se reintenta solo.' if e["ultimo_error"] else ""))
+    if str(_RUTA_REGISTRO).startswith("/mount/"):
+        return ("⚠ El historial se borrará cuando la app se reinicie: falta activar la copia en GitHub. "
+                "Los pasos están en Fútbol, en su historial.")
+    return ""
+
+
 def _copia_seguridad_historial():
-    """Descargar el historial como archivo y volver a subirlo. En Streamlit Cloud el disco se borra al reiniciar la app:
-    con esto no se pierde nada (y se puede traer el picks.json de otro computador)."""
+    """Descargar el historial como archivo y volver a subirlo (por ejemplo, para traer el picks.json de otro computador)."""
     with st.expander("💾 Copia de seguridad del historial (descargar / subir)"):
-        st.caption("En la web de Streamlit el historial puede borrarse cuando la app se reinicia. Descarga una copia de vez en cuando; "
-                   "si se pierde, súbela aquí y vuelve todo. También sirve para traer el picks.json de tu computador.")
+        st.caption("Descarga una copia para tenerla tú, o sube una para añadir sus partidos. También sirve para traer el picks.json de tu "
+                   "computador.")
         subido = st.file_uploader("Subir historial (picks.json)", type="json", key="nba_hist_subir")
         if subido is not None:
             marca = f"{subido.name}-{subido.size}"
@@ -5267,6 +5352,8 @@ def _copia_seguridad_historial():
                 st.caption("Ese archivo ya se cargó.")
         actual = _cargar_registro()
         if actual:
+            if not _NUBE.activo():              # sin copia en GitHub, el archivo lleva también las tarjetas
+                actual = {g: dict(r, vista=_leer_vista(g, r) or None) for g, r in actual.items()}
             st.download_button(f"⬇ Descargar historial ({len(actual)} partidos)",
                                json.dumps(actual, ensure_ascii=False, default=_json_def).encode("utf-8"),
                                file_name="picks.json", mime="application/json", key="nba_hist_bajar")
@@ -5317,6 +5404,8 @@ def _panel_historial():
     _resolver_registro(forzar=bool(st.session_state.pop("nba_hist_forzar", False)))
     reg_total = _cargar_registro()
     _diagnostico_historial(reg_total)
+    if _txt_nube():
+        st.caption(_txt_nube())
     res_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") in ("ok", "no"))
     pen_t = sum(1 for r in reg_total.values() for p in r.get("picks", []) if p.get("res") is None)
     pend_j = sum(1 for r in reg_total.values() if not r.get("cerrado"))
@@ -5336,7 +5425,7 @@ def _panel_historial():
                    + (" Con menos de 50 partidos todavía no se puede sacar una conclusión." if n_e < 50 else ""))
     _est = st.session_state.get("nba_pk_estados") or {}
     if pend_j:
-        with st.expander(f"Ver los {pend_j} partidos sin cerrar y por qué", expanded=True):
+        with st.expander(f"Partidos sin cerrar ({pend_j}) y por qué", expanded=True):
             st.caption(f"Hoy (hora del Este): {st.session_state.get('nba_pk_hoy_et', '—')}")
             for _g, _r in sorted(reg_total.items(), key=lambda kv: kv[1]["fecha"]):
                 if not _r.get("cerrado"):
@@ -5348,9 +5437,7 @@ def _panel_historial():
     if True:
         st.markdown(f"<style>{sj.CSS}</style>", unsafe_allow_html=True)
         vista = "Todos"
-        con_sim = st.toggle("🎲 Simulación de jugadores", value=True, key="nba_hist_sim",
-                            help="Muestra, en cada partido ya jugado, la simulación de jugadores y rotaciones que se hizo antes del partido.")
-        _pronosticos_guardados(reg_total, con_sim)
+        _pronosticos_guardados(reg_total)
         reg = _filtrar_registro(reg_total, vista)
         if not reg:
             st.info({"Hoy": "No hay partidos guardados de hoy.", "Mañana": "No hay partidos guardados de mañana.",
@@ -5384,7 +5471,7 @@ def _panel_historial():
             if len(dm) < 50:
                 st.caption("Con menos de 50 picks resueltos el porcentaje varía mucho: tómalo como una primera señal.")
         if not n and not filas_m and not any(juegos.values()):
-            st.caption("Todavía no hay partidos terminados. Los pronósticos guardados pasan aquí con su resultado cuando termina el partido.")
+            st.caption("Todavía no ha terminado ningún partido guardado. Cuando terminen, aquí verás cuánto aciertan los pronósticos.")
             return
         if n:
             df = pd.DataFrame(filas)
@@ -5817,38 +5904,31 @@ def _panel_lineas_guardadas():
     rodeada de verde si se dio y de rojo si falló."""
     _resolver_registro(forzar=bool(st.session_state.pop("nba_lg_forzar", False)))
     reg = _cargar_registro()
-    juegos = sorted(((g, r) for g, r in reg.items() if r.get("vista") and r.get("final")), key=lambda kv: kv[1]["fecha"], reverse=True)
+    juegos = _con_tarjeta(reg)
+    hechos = [(g, r) for g, r in juegos if r.get("final")]
     c_cap, c_rent, c_btn = st.columns([4, 2, 2], vertical_alignment="center")
-    c_cap.caption("Aquí entran los partidos ya jugados. Verde = se dio · Rojo = falló.")
+    c_cap.caption("Aquí quedan los partidos que has visto. Al terminar: verde = se dio · rojo = falló.")
     abrir = c_rent.button("💰 Rentabilidad", key="nba_lg_rent", use_container_width=True)
     c_btn.button("🔄 Buscar resultados", key="nba_lg_btn", use_container_width=True,
                  on_click=lambda: st.session_state.__setitem__("nba_lg_forzar", True))
     if not juegos:
-        st.info("Todavía no hay partidos jugados con líneas guardadas.")
+        st.info("Todavía no hay partidos guardados. Se guardan solos al abrir «Hoy» o «Mañana».")
         return
     logos, abr_id = _mapa_escudos()
-    bets, marcado = [], {}
-    for g, r in juegos:         # todas las líneas de todos los partidos jugados, para el menú de rentabilidad
-        v = r["vista"]
-        marcado[g] = _marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id, bets_out=bets)
     if abrir:
+        bets = []
+        for _, r, v in _abrir_tarjetas(hechos):         # todas las líneas de todos los partidos jugados
+            _marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id, bets_out=bets)
         if hasattr(st, "dialog"):
-            st.dialog("💰 ¿Es rentable seguir las líneas?")(_cuerpo_rentabilidad)(bets, len(juegos))
+            st.dialog("💰 ¿Es rentable seguir las líneas?")(_cuerpo_rentabilidad)(bets, len(hechos))
         else:
             with st.expander("💰 Rentabilidad", expanded=True):
-                _cuerpo_rentabilidad(bets, len(juegos))
-    todas = st.toggle("Ver todas", key="nba_lg_todas", value=len(juegos) <= 10)
-    for g, r in (juegos if todas else juegos[:10]):
-        v = r["vista"]
-        try:
-            d = date(int(r["fecha"][:4]), int(r["fecha"][4:6]), int(r["fecha"][6:8]))
-            st.caption(f"{_DIAS[d.weekday()]} {d.day} {_MESES[d.month - 1]} {d.year}")
-        except ValueError:
-            st.caption(r["fecha"])
-        st.markdown(f"<style>{v.get('css', '')}</style>", unsafe_allow_html=True)
-        with st.container(key=f"nba_prox_fila_{g}"):
-            st.markdown(v.get("cab", ""), unsafe_allow_html=True)
-            st.markdown(marcado[g], unsafe_allow_html=True)
+                _cuerpo_rentabilidad(bets, len(hechos))
+    for g, r, v in _abrir_tarjetas(_elegir_visibles(juegos, "nba_lg_todas")):
+        if r.get("final"):
+            _mostrar_guardado(g, r, v, _marcar_resultados(v.get("pron", ""), r, v.get("cab", ""), logos, abr_id), abierto=True)
+        else:
+            _mostrar_guardado(g, r, v, v.get("pron", ""), _html_resultado_guardado(r, logos, abr_id))
 
 
 def _proximos_cuerpo():
@@ -5936,8 +6016,8 @@ def _proximos_cuerpo():
                 reg_ok = _cargar_registro()
                 n_g = sum(1 for j in juegos if str(j["id"]) in reg_ok)
                 aviso = f"💾 {n_g} de {len(juegos)} partidos guardados en el historial para revisar después"
-                if str(_RUTA_REGISTRO).startswith("/mount/"):
-                    aviso += " · ⚠ en Streamlit Cloud el disco se borra al reiniciar: descarga una copia en 📊 Historial → 💾 Copia de seguridad"
+                if _txt_nube().startswith("⚠"):
+                    aviso += f" · {_txt_nube()}"
                 if st.session_state.get("nba_pk_err_guardar"):
                     aviso += f" · ⚠ {st.session_state['nba_pk_err_guardar']}"
                 st.caption(aviso)

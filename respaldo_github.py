@@ -2,6 +2,7 @@
 
 Cada archivo que guarda el historial (picks.json, lineas/AAAA-MM-DD.json, vistas/…, exportados/…) se sube también a una rama
 aparte del repositorio (por defecto «historial»). Al arrancar, si la carpeta local está vacía, se descarga todo desde ahí.
+Fútbol y NBA usan la misma rama, cada uno con su carpeta: un Respaldo por carpeta (el de fútbol son las funciones del módulo).
 Se usa una rama distinta a la de la app a propósito: Streamlit Cloud reinicia la app con cada commit en SU rama, no en las demás.
 
 Configuración (Streamlit Cloud → tu app → ⋮ → Settings → Secrets):
@@ -10,7 +11,7 @@ Configuración (Streamlit Cloud → tu app → ⋮ → Settings → Secrets):
     token = "github_pat_..."            # token con permiso «Contents: Read and write» sobre el repositorio
     repo = "tu_usuario/analisis_deportivo"
     rama = "historial"                  # opcional
-    carpeta = "historial_futbol"        # opcional: carpeta dentro de la rama
+    carpeta = "historial_futbol"        # opcional: carpeta de fútbol dentro de la rama
 
 Sin esa configuración no hace nada (la app funciona igual, pero el historial vive solo en el disco).
 Los envíos van en un hilo aparte: guardar nunca hace esperar a la pantalla.
@@ -26,13 +27,7 @@ import requests
 log = logging.getLogger(__name__)
 _API = "https://api.github.com"
 
-_lock = threading.Lock()
-_pendientes: dict = {}        # ruta relativa -> bytes (si se guarda dos veces antes de enviarse, va solo la última versión)
-_sha: dict = {}               # ruta relativa -> sha del archivo en GitHub (hace falta para actualizarlo)
-# restaurado = ya se intentó (o se está haciendo); restaurado_ok = terminó bien (solo entonces se sube algo)
-_estado = {"ultimo_ok": None, "ultimo_error": None, "enviados": 0, "restaurados": 0, "restaurado": False, "restaurado_ok": False}
-_hay_trabajo = threading.Event()
-_hilo = None
+_SUBIDA = threading.Lock()     # GitHub rechaza dos escrituras a la vez en la misma rama
 
 
 def _cfg():
@@ -45,17 +40,6 @@ def _cfg():
                 "rama": str(c.get("rama") or "historial").strip(), "carpeta": str(c.get("carpeta") or "historial_futbol").strip("/")}
     except Exception:  # noqa: BLE001 - sin secrets (o fuera de Streamlit): respaldo apagado
         return None
-
-
-def activo() -> bool:
-    return _cfg() is not None
-
-
-def estado() -> dict:
-    c = _cfg()
-    with _lock:
-        return {**_estado, "activo": c is not None, "pendientes": len(_pendientes),
-                "repo": c["repo"] if c else None, "rama": c["rama"] if c else None, "carpeta": c["carpeta"] if c else None}
 
 
 def _h(c):
@@ -80,6 +64,19 @@ def _asegurar_rama(c):
         nueva.raise_for_status()
 
 
+def _blob(c, sha) -> bytes:
+    b = requests.get(f"{_API}/repos/{c['repo']}/git/blobs/{sha}", headers=_h(c), timeout=60)
+    b.raise_for_status()
+    return base64.b64decode(b.json()["content"])
+
+
+def _escribir(destino: Path, datos: bytes):
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(destino.name + ".nuevo")
+    tmp.write_bytes(datos)
+    tmp.replace(destino)           # de una vez: nadie llega a leer el archivo a medias
+
+
 def _ruta_remota(c, rel):
     return f"{c['carpeta']}/{rel}".replace("\\", "/")
 
@@ -92,147 +89,199 @@ def _sha_de(c, rel):
     return r.json().get("sha")
 
 
-def _subir(c, rel, datos):
-    url = f"{_API}/repos/{c['repo']}/contents/{_ruta_remota(c, rel)}"
-    for intento in range(3):
-        if rel not in _sha:
-            _sha[rel] = _sha_de(c, rel)
-        cuerpo = {"message": f"historial: {rel}", "branch": c["rama"], "content": base64.b64encode(datos).decode()}
-        if _sha.get(rel):
-            cuerpo["sha"] = _sha[rel]
-        r = requests.put(url, headers=_h(c), json=cuerpo, timeout=60)
-        if r.status_code in (200, 201):
-            _sha[rel] = r.json()["content"]["sha"]
-            return
-        if r.status_code in (409, 422):   # el sha cambió (otro guardado): se vuelve a leer y se reintenta
-            _sha.pop(rel, None)
-            time.sleep(1 + intento)
-            continue
-        r.raise_for_status()
-    raise RuntimeError(f"GitHub rechazó {rel} tras 3 intentos")
+class Respaldo:
+    """La copia en GitHub de una carpeta del historial.
 
+    carpeta  carpeta dentro de la rama (None = la de los secrets)
+    aparte   comienzos de ruta que no se descargan al arrancar, solo al pedirlos con `traer` (las tarjetas, que son muchas)
+    cada     segundos entre dos subidas del mismo archivo de `aparte`: las cuotas se mueven todo el día"""
 
-def _trabajar():
-    rama_ok = False
-    while True:
-        _hay_trabajo.wait(30)
-        _hay_trabajo.clear()
+    def __init__(self, carpeta=None, aparte=(), cada=0):
+        self.carpeta, self.aparte, self.cada = carpeta, tuple(aparte), cada
+        self._lock = threading.Lock()
+        self._pendientes: dict = {}        # ruta relativa -> archivo (se lee al enviarlo: siempre va la última versión)
+        self._subido: dict = {}            # ruta relativa -> cuándo se subió por última vez
+        self._sha: dict = {}               # ruta relativa -> sha del archivo en GitHub (hace falta para actualizarlo)
+        # restaurado = ya se intentó (o se está haciendo); restaurado_ok = terminó bien (solo entonces se sube algo)
+        self._estado = {"ultimo_ok": None, "ultimo_error": None, "enviados": 0, "restaurados": 0, "restaurado": False, "restaurado_ok": False}
+        self._fallo = 0.0                  # cuándo falló la última descarga inicial
+        self._hay_trabajo = threading.Event()
+        self._hilo = None
+
+    def _cfg(self):
         c = _cfg()
-        if not c:
-            continue
-        with _lock:
-            listo, en_curso, base, fus = (_estado["restaurado_ok"], _estado["restaurado"], _estado.get("base"),
-                                          _estado.get("fusionar"))
-        if not listo:   # nunca se sube nada antes de traer lo que ya hay en GitHub (no se pisa el historial)
-            if base and not en_curso:
-                restaurar(Path(base), fus)
-            with _lock:
-                listo = _estado["restaurado_ok"]
-            if not listo:
-                time.sleep(60)
-                _hay_trabajo.set()
+        return {**c, "carpeta": self.carpeta} if c and self.carpeta else c
+
+    def activo(self) -> bool:
+        return self._cfg() is not None
+
+    def estado(self) -> dict:
+        c = self._cfg()
+        with self._lock:
+            return {**self._estado, "activo": c is not None, "pendientes": len(self._pendientes),
+                    "repo": c["repo"] if c else None, "rama": c["rama"] if c else None, "carpeta": c["carpeta"] if c else None}
+
+    def _subir(self, c, rel, datos):
+        url = f"{_API}/repos/{c['repo']}/contents/{_ruta_remota(c, rel)}"
+        for intento in range(3):
+            if rel not in self._sha:
+                self._sha[rel] = _sha_de(c, rel)
+            cuerpo = {"message": f"historial: {rel}", "branch": c["rama"], "content": base64.b64encode(datos).decode()}
+            if self._sha.get(rel):
+                cuerpo["sha"] = self._sha[rel]
+            with _SUBIDA:
+                r = requests.put(url, headers=_h(c), json=cuerpo, timeout=60)
+            if r.status_code in (200, 201):
+                self._sha[rel] = r.json()["content"]["sha"]
+                return
+            if r.status_code in (409, 422):   # el sha cambió (otro guardado): se vuelve a leer y se reintenta
+                self._sha.pop(rel, None)
+                time.sleep(1 + intento)
                 continue
-        with _lock:
-            lote = dict(_pendientes)
-            _pendientes.clear()
-        if not lote:
-            continue
-        try:
-            if not rama_ok:
-                _asegurar_rama(c)
-                rama_ok = True
-        except Exception as e:  # noqa: BLE001
-            log.exception("respaldo GitHub: no se pudo preparar la rama")
-            with _lock:
-                _estado["ultimo_error"] = f"{time.strftime('%H:%M')} · rama: {type(e).__name__}: {e}"
-                for k, v in lote.items():
-                    _pendientes.setdefault(k, v)
-            time.sleep(60)
-            _hay_trabajo.set()
-            continue
-        for rel, datos in lote.items():
+            r.raise_for_status()
+        raise RuntimeError(f"GitHub rechazó {rel} tras 3 intentos")
+
+    def _lote(self) -> dict:
+        """Lo que toca enviar ahora; lo que se subió hace muy poco espera a la próxima vuelta."""
+        ahora = time.time()
+        with self._lock:
+            lote = {k: v for k, v in self._pendientes.items()
+                    if not k.startswith(self.aparte) or ahora - self._subido.get(k, 0) >= self.cada}
+            for k in lote:
+                del self._pendientes[k]
+        return lote
+
+    def _trabajar(self):
+        rama_ok = False
+        while True:
+            self._hay_trabajo.wait(30)
+            self._hay_trabajo.clear()
+            c = self._cfg()
+            if not c:
+                continue
+            with self._lock:
+                listo, en_curso, base, fus = (self._estado["restaurado_ok"], self._estado["restaurado"], self._estado.get("base"),
+                                              self._estado.get("fusionar"))
+            if not listo:   # nunca se sube nada antes de traer lo que ya hay en GitHub (no se pisa el historial)
+                if base and not en_curso:
+                    self.restaurar(Path(base), fus)
+                with self._lock:
+                    listo = self._estado["restaurado_ok"]
+                if not listo:
+                    time.sleep(60)
+                    self._hay_trabajo.set()
+                    continue
+            lote = self._lote()
+            if not lote:
+                continue
             try:
-                _subir(c, rel, datos)
-                with _lock:
-                    _estado["ultimo_ok"] = time.time()
-                    _estado["enviados"] += 1
+                if not rama_ok:
+                    _asegurar_rama(c)
+                    rama_ok = True
             except Exception as e:  # noqa: BLE001
-                log.exception("respaldo GitHub: no se pudo subir %s", rel)
-                with _lock:
-                    _estado["ultimo_error"] = f"{time.strftime('%H:%M')} · {rel}: {type(e).__name__}: {e}"
-                    _pendientes.setdefault(rel, datos)   # se reintenta en la próxima vuelta
-            time.sleep(0.3)                              # GitHub pide no hacer ráfagas de escrituras
-
-
-def encolar(ruta: Path, base: Path = None, rel: str = None):
-    """Pide subir `ruta` a GitHub, con la ruta relativa `rel` (o la de `ruta` dentro de `base`). No espera: lo hace el hilo de fondo."""
-    global _hilo
-    if not activo():
-        return
-    try:
-        rel = rel or str(Path(ruta).resolve().relative_to(Path(base).resolve())).replace("\\", "/")
-        datos = Path(ruta).read_bytes()
-    except Exception:  # noqa: BLE001
-        log.exception("respaldo GitHub: no se pudo leer %s", ruta)
-        return
-    with _lock:
-        _pendientes[rel] = datos
-        if _hilo is None or not _hilo.is_alive():
-            _hilo = threading.Thread(target=_trabajar, daemon=True, name="respaldo-github")
-            _hilo.start()
-    _hay_trabajo.set()
-
-
-def restaurar(base: Path, fusionar=None) -> int:
-    """Descarga a `base` los archivos del historial que estén en GitHub y falten en el disco (una vez por arranque).
-    Si un archivo ya existe en el disco y `fusionar(rel, bytes_de_github)` lo sabe juntar (devuelve True), se juntan los dos:
-    así un guardado hecho antes de restaurar nunca pisa lo que ya estaba en GitHub. Devuelve cuántos archivos trajo o juntó."""
-    c = _cfg()
-    with _lock:
-        if not c or _estado["restaurado"]:
-            return 0
-        _estado["restaurado"] = True
-        _estado["base"] = str(base)
-        _estado["fusionar"] = fusionar
-    n = 0
-    try:
-        r = requests.get(f"{_API}/repos/{c['repo']}/git/trees/{c['rama']}", headers=_h(c), params={"recursive": "1"}, timeout=30)
-        if r.status_code == 404:   # todavía no hay rama de historial: nada que restaurar
-            with _lock:
-                _estado["restaurado_ok"] = True
-            return 0
-        r.raise_for_status()
-        pref = c["carpeta"] + "/"
-        for item in r.json().get("tree", []):
-            if item.get("type") != "blob" or not item["path"].startswith(pref):
+                log.exception("respaldo GitHub: no se pudo preparar la rama")
+                with self._lock:
+                    self._estado["ultimo_error"] = f"{time.strftime('%H:%M')} · rama: {type(e).__name__}: {e}"
+                    for k, v in lote.items():
+                        self._pendientes.setdefault(k, v)
+                time.sleep(60)
+                self._hay_trabajo.set()
                 continue
-            rel = item["path"][len(pref):]
-            _sha[rel] = item.get("sha")
-            destino = Path(base) / rel
-            if destino.exists() and not (fusionar and rel.endswith(".json") and not rel.startswith(("copias/", "vistas/"))):
-                continue
-            b = requests.get(f"{_API}/repos/{c['repo']}/git/blobs/{item['sha']}", headers=_h(c), timeout=60)
-            b.raise_for_status()
-            datos = base64.b64decode(b.json()["content"])
-            if destino.exists():
+            for rel, ruta in lote.items():
                 try:
-                    if fusionar(rel, datos):
-                        n += 1
-                except Exception:  # noqa: BLE001
-                    log.exception("respaldo GitHub: no se pudo juntar %s", rel)
-                continue
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            destino.write_bytes(datos)
-            n += 1
-    except Exception as e:  # noqa: BLE001
-        log.exception("respaldo GitHub: no se pudo restaurar")
-        with _lock:
-            _estado["ultimo_error"] = f"{time.strftime('%H:%M')} · restaurar: {type(e).__name__}: {e}"
-            _estado["restaurado"] = False   # se reintenta en la próxima lectura
-    else:
-        with _lock:
-            _estado["restaurado_ok"] = True
-            _estado["ultimo_error"] = None
-    with _lock:
-        _estado["restaurados"] += n
-    return n
+                    self._subir(c, rel, Path(ruta).read_bytes())
+                    with self._lock:
+                        self._subido[rel] = self._estado["ultimo_ok"] = time.time()
+                        self._estado["enviados"] += 1
+                except FileNotFoundError:
+                    log.warning("respaldo GitHub: ya no existe %s", ruta)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("respaldo GitHub: no se pudo subir %s", rel)
+                    with self._lock:
+                        self._estado["ultimo_error"] = f"{time.strftime('%H:%M')} · {rel}: {type(e).__name__}: {e}"
+                        self._pendientes.setdefault(rel, ruta)   # se reintenta en la próxima vuelta
+                time.sleep(0.3)                              # GitHub pide no hacer ráfagas de escrituras
+
+    def encolar(self, ruta: Path, base: Path = None, rel: str = None):
+        """Pide subir `ruta` a GitHub, con la ruta relativa `rel` (o la de `ruta` dentro de `base`). No espera: lo hace el hilo de fondo."""
+        if not self.activo():
+            return
+        try:
+            rel = rel or str(Path(ruta).resolve().relative_to(Path(base).resolve())).replace("\\", "/")
+        except Exception:  # noqa: BLE001
+            log.exception("respaldo GitHub: no se pudo preparar %s", ruta)
+            return
+        with self._lock:
+            self._pendientes[rel] = Path(ruta)
+            if self._hilo is None or not self._hilo.is_alive():
+                self._hilo = threading.Thread(target=self._trabajar, daemon=True, name=f"respaldo-github-{self.carpeta or 'futbol'}")
+                self._hilo.start()
+        self._hay_trabajo.set()
+
+    def traer(self, ruta: Path, rel: str) -> bool:
+        """Descarga un archivo de `aparte` si falta en el disco. True si al terminar está en el disco."""
+        c, sha = self._cfg(), self._sha.get(rel)
+        if c and sha and not Path(ruta).exists():
+            try:
+                _escribir(Path(ruta), _blob(c, sha))
+            except Exception:  # noqa: BLE001
+                log.exception("respaldo GitHub: no se pudo traer %s", rel)
+        return Path(ruta).exists()
+
+    def restaurar(self, base: Path, fusionar=None) -> int:
+        """Descarga a `base` los archivos del historial que estén en GitHub y falten en el disco (una vez por arranque).
+        Si un archivo ya existe en el disco y `fusionar(rel, bytes_de_github)` lo sabe juntar (devuelve True), se juntan los dos:
+        así un guardado hecho antes de restaurar nunca pisa lo que ya estaba en GitHub. Devuelve cuántos archivos trajo o juntó."""
+        c = self._cfg()
+        with self._lock:
+            if not c or self._estado["restaurado"] or time.time() - self._fallo < 30:
+                return 0
+            self._estado["restaurado"] = True
+            self._estado["base"] = str(base)
+            self._estado["fusionar"] = fusionar
+        n = 0
+        try:
+            r = requests.get(f"{_API}/repos/{c['repo']}/git/trees/{c['rama']}", headers=_h(c), params={"recursive": "1"}, timeout=30)
+            if r.status_code == 404:   # todavía no hay rama de historial: nada que restaurar
+                with self._lock:
+                    self._estado["restaurado_ok"] = True
+                return 0
+            r.raise_for_status()
+            pref = c["carpeta"] + "/"
+            for item in r.json().get("tree", []):
+                if item.get("type") != "blob" or not item["path"].startswith(pref):
+                    continue
+                rel = item["path"][len(pref):]
+                self._sha[rel] = item.get("sha")
+                if rel.startswith(self.aparte):
+                    continue
+                destino = Path(base) / rel
+                if destino.exists() and not (fusionar and rel.endswith(".json") and not rel.startswith(("copias/", "vistas/"))):
+                    continue
+                datos = _blob(c, item["sha"])
+                if destino.exists():
+                    try:
+                        if fusionar(rel, datos):
+                            n += 1
+                    except Exception:  # noqa: BLE001
+                        log.exception("respaldo GitHub: no se pudo juntar %s", rel)
+                    continue
+                _escribir(destino, datos)
+                n += 1
+        except Exception as e:  # noqa: BLE001
+            log.exception("respaldo GitHub: no se pudo restaurar")
+            with self._lock:
+                self._estado["ultimo_error"] = f"{time.strftime('%H:%M')} · restaurar: {type(e).__name__}: {e}"
+                self._estado["restaurado"] = False   # se reintenta en la próxima lectura, pasados 30 s
+                self._fallo = time.time()
+        else:
+            with self._lock:
+                self._estado["restaurado_ok"] = True
+                self._estado["ultimo_error"] = None
+        with self._lock:
+            self._estado["restaurados"] += n
+        return n
+
+
+_futbol = Respaldo()
+activo, estado, encolar, restaurar = _futbol.activo, _futbol.estado, _futbol.encolar, _futbol.restaurar
