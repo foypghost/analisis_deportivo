@@ -18,11 +18,13 @@ _JS = r"""
 (() => {
   const W = window.parent;
   W.__slRutas = __RUTAS__;
-  if (W.__slRueda) return;   // se instala una sola vez por pestaña
+  const codigo = '(' + instalar.toString() + ')();';
+  if (W.__slRuedaCodigo === codigo) return;   // ya instalado; si la app se actualizó con la página abierta, el nuevo reemplaza al anterior
+  W.__slRuedaCodigo = codigo;
 
   // El código se ejecuta en la página principal para que siga vivo aunque Streamlit borre el iframe.
   function instalar() {
-    window.__slRueda = true;
+    if (window.__slRuedaQuitar) window.__slRuedaQuitar();
 
     const clave = (caja) => ((caja && [...caja.classList].find((c) => c.startsWith('st-key-'))) || '').slice(7);
 
@@ -69,11 +71,11 @@ _JS = r"""
     }
 
     // Evita el «desplazamiento automático» que activa la ruedita.
-    document.addEventListener('mousedown', (e) => {
+    const bajar = (e) => {
       if (e.button === 1 && ruta(e.target)) e.preventDefault();
-    }, true);
+    };
 
-    document.addEventListener('auxclick', (e) => {
+    const abrir = (e) => {
       if (e.button !== 1) return;
       const consulta = ruta(e.target);
       if (!consulta) return;
@@ -83,11 +85,19 @@ _JS = r"""
       url.search = consulta;
       url.hash = '';
       window.open(url.toString(), '_blank');
-    }, true);
+    };
+
+    // En window y no en document: así va antes que la primera versión, que no se puede quitar, y no se abren dos pestañas.
+    window.addEventListener('mousedown', bajar, true);
+    window.addEventListener('auxclick', abrir, true);
+    window.__slRuedaQuitar = () => {
+      window.removeEventListener('mousedown', bajar, true);
+      window.removeEventListener('auxclick', abrir, true);
+    };
   }
 
   const s = W.document.createElement('script');
-  s.textContent = '(' + instalar.toString() + ')();';
+  s.textContent = codigo;
   W.document.head.appendChild(s);
 })();
 </script>
