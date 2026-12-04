@@ -147,10 +147,16 @@ def fecha_corta(iso):
 
 
 # Estadísticas combinadas y sus componentes, de abajo hacia arriba en la barra apilada
-_COMPONENTES = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST")}
+_COMPONENTES = {"REB+AST": ("REB", "AST"), "PTS+REB": ("PTS", "REB"), "PTS+AST": ("PTS", "AST"), "P+R+A": ("PTS", "REB", "AST"),
+                "G+A": ("Goles", "Asist.")}
+_COLOR = {"Goles": "pts", "Asist.": "ast"}      # segmentos de la barra: los demás usan el color de su propia sigla
 _UNIDAD = {"PTS": ("pt", "pts"), "REB": ("reb", "reb"), "AST": ("ast", "ast"), "3PM": ("triple", "triples"),
            "STL": ("robo", "robos"), "BLK": ("tapón", "tapones"),
-           "DD": ("doble-doble", "dobles-dobles")}   # para «Hizo 10 pts» en el tooltip
+           "DD": ("doble-doble", "dobles-dobles"),   # para «Hizo 10 pts» en el tooltip
+           "Tiros": ("tiro", "tiros"), "A puerta": ("tiro a puerta", "tiros a puerta"), "Goles": ("gol", "goles"),
+           "Asist.": ("asistencia", "asistencias"), "G+A": ("gol o asistencia", "goles y asistencias"), "Faltas": ("falta", "faltas"),
+           "Recibidas": ("falta recibida", "faltas recibidas"), "Tarjetas": ("tarjeta", "tarjetas"), "Offside": ("fuera de juego", "fueras de juego"),
+           "Paradas": ("parada", "paradas"), "Goles rec.": ("gol recibido", "goles recibidos")}
 _SEG_MIN = 0.22          # un segmento escribe su número dentro solo si ocupa al menos esta parte de la barra
 
 
@@ -174,7 +180,7 @@ def desglose_combinada(stat, series, n):
 
 _PALIZA = 15             # diferencia final (pts) desde la que un partido cuenta como «paliza»: los titulares juegan menos
 _FRAC_POCOS_MIN = 0.7    # «pocos minutos»: menos del 70 % de los minutos medianos del jugador en la muestra
-_ESTADOS_OUT = {"out"}   # el resto de estados (Day-To-Day, Questionable...) se muestra como dudoso
+_ESTADOS_OUT = {"out", "baja", "suspendido"}   # el resto de estados (Day-To-Day, Questionable...) se muestra como dudoso
 
 # Filtros de contexto: clave -> (rótulo, [(opción, función(partido) -> bool|None)]).  None = dato desconocido (no entra al filtrar)
 _FILTROS = {
@@ -182,7 +188,8 @@ _FILTROS = {
     "descanso": ("Descanso", [("Con descanso", lambda p: None if p.get("descanso") is None else p["descanso"] >= 1),
                               ("Sin descanso", lambda p: None if p.get("descanso") is None else p["descanso"] < 1)]),
     "rol": ("Rol", [("Titular", lambda p: p.get("titular")), ("Banca", lambda p: None if p.get("titular") is None else not p["titular"])]),
-    "resultado": ("Resultado", [("Ganados", lambda p: p.get("gano")), ("Perdidos", lambda p: None if p.get("gano") is None else not p["gano"])]),
+    "resultado": ("Resultado", [("Ganados", lambda p: p.get("gano")), ("Perdidos", lambda p: None if p.get("gano") is None else not p["gano"]),
+                                ("Empatados", lambda p: p.get("empato"))]),   # solo aparece si hay empates (fútbol)
     "paliza": ("Paliza", [("Con paliza", lambda p: es_paliza(p)), ("Sin paliza", lambda p: None if es_paliza(p) is None else not es_paliza(p))]),
 }
 
@@ -276,7 +283,7 @@ def unificar_contexto(partidos, detalles, riv, n):
         mins = p.get("min") if p.get("min") is not None else d.get("minutos")
         gano = p.get("gano") if p.get("gano") is not None else d.get("gano")
         ctxs.append({"local": local, "descanso": desc, "titular": p.get("titular"), "gano": gano,
-                     "margen": p.get("margen"), "min": mins, "paliza": p.get("paliza")})
+                     "margen": p.get("margen"), "min": mins, "paliza": p.get("paliza"), "empato": p.get("empato")})
         if sede is None and local is not None:
             d["sede"] = "Local" if local else "Visita"
         elif sede is not None:
@@ -390,7 +397,7 @@ def _corto_largo(r):
     return (str(r[0]), str(r[1])) if isinstance(r, (tuple, list)) and len(r) == 2 else (str(r), str(r))
 
 
-def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombres=None, ultimos=10, medios=False, buscador=None, escudo=None, logo_equipo=None, ventanas=None, historico=None, simulacion=None, detalles=None, partidos=None, proximo=None):
+def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombres=None, ultimos=10, medios=False, buscador=None, escudo=None, logo_equipo=None, ventanas=None, historico=None, simulacion=None, detalles=None, partidos=None, proximo=None, deporte=None):
     """Dibuja la tarjeta. `series` = {"PTS": [valores], ...}, del partido más antiguo al más reciente.
 
     nombres   {sigla: nombre largo}; por defecto los de la NBA. Si el nombre largo es igual a la sigla, se muestra una vez.
@@ -426,6 +433,9 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     simulacion opcional, función (estadística, línea, mas) -> % simulado del próximo partido (o None). Con ella, el encabezado
               muestra «Historial 47 % · Simulación 52 %» y se ve de un vistazo si el historial y la proyección coinciden.
 
+    deporte   opcional, lo que cambia si no es la NBA (ver _NBA): los dos grupos del selector de estadística, cómo se explica la
+              simulación y el nombre de la celda con todos los partidos de `historico`.
+
     Además de las barras, la tarjeta muestra: el rango probable del porcentaje (Wilson 95 %), la tendencia en todas las
     ventanas a la vez y la escalera de líneas (qué % habría con la línea ±4).
     """
@@ -449,7 +459,7 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     except TypeError:   # Streamlit antiguo sin key en container: queda sin fondo, pero funciona igual
         caja = st.container()
     with caja:
-        _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo, logo_equipo, ventanas, historico, simulacion, detalles, partidos, proximo)
+        _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo, logo_equipo, ventanas, historico, simulacion, detalles, partidos, proximo, {**_NBA, **(deporte or {})})
     st.caption("La frecuencia es histórica (cuántas veces cumplió la línea), no una predicción del partido de hoy.")
 
 
@@ -1037,7 +1047,7 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 """
 
 
-_RIVAL = re.compile(r"^(vs|@)\s+([A-Za-z]{2,5})$")
+_RIVAL = re.compile(r"^(vs|@)\s+(\w{2,5})$")
 
 
 def _html_marcas(sede, descanso):
@@ -1166,6 +1176,9 @@ def _etiqueta_rival(corto, largo, escudo, marcas=""):
 # Estadísticas del selector, en dos grupos (el orden es el de los chips)
 _BASICAS = ("PTS", "REB", "AST", "3PM", "STL", "BLK")
 _COMBINADAS = ("REB+AST", "PTS+REB", "PTS+AST", "P+R+A", "DD")   # DD = doble-doble (sí/no, línea fija 0.5)
+_NBA = {"grupos": (("Básicas", _BASICAS), ("Combinadas", _COMBINADAS)), "temporada": "Temporada",
+        "simulacion": "según 10 000 partidos simulados con su forma reciente, el rival, las bajas y el descanso. "
+                      "El interruptor de abajo activa o desactiva el contexto."}
 
 
 def _elegir_stat(key, grupo):
@@ -1176,7 +1189,7 @@ def _elegir_stat(key, grupo):
         st.session_state[f"{key}_stat_{'c' if grupo == 'b' else 'b'}"] = None
 
 
-def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo=None, logo_equipo=None, ventanas=(), historico=None, simulacion=None, detalles=None, partidos=None, proximo=None):
+def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo=None, logo_equipo=None, ventanas=(), historico=None, simulacion=None, detalles=None, partidos=None, proximo=None, deporte=_NBA):
     """Buscador (si hay), controles y tarjeta, todo dentro del contenedor."""
     if buscador:
         buscador()
@@ -1189,15 +1202,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     cont_f = st.container()   # fila de filtros de contexto, justo debajo de los controles
     # Estadística: dos radios (Básicas / Combinadas) con UNA sola elección. La clave «{key}_stat» guarda la elegida (la lee
     # nba_jugadores antes de dibujar la tarjeta) y un callback vacía el otro grupo al elegir en uno.
-    basicas = [c for c in _BASICAS if c in series]
-    combinadas = [c for c in _COMBINADAS if c in series]
+    (tit_b, grupo_b), (tit_c, grupo_c) = deporte["grupos"]
+    basicas = [c for c in grupo_b if c in series]
+    combinadas = [c for c in grupo_c if c in series]
     basicas += [c for c in series if c not in basicas and c not in combinadas]     # cualquier otra estadística, con las básicas
     sk_stat = f"{key}_stat"
     stat = st.session_state.get(sk_stat)
     if stat not in series:
         stat = (basicas + combinadas)[0]
     st.session_state[sk_stat] = stat
-    for g, lista, col, titulo in (("b", basicas, c_bas, "Básicas"), ("c", combinadas, c_com, "Combinadas")):
+    for g, lista, col, titulo in (("b", basicas, c_bas, tit_b), ("c", combinadas, c_com, tit_c)):
         if not lista:
             continue
         st.session_state[f"{sk_stat}_{g}"] = stat if stat in lista else None
@@ -1225,7 +1239,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     if disp:
         with cont_f:
             for col_f, c in zip(st.columns(len(disp)), disp):
-                filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, _ in _FILTROS[c][1]], key=f"{key}_f_{c}")
+                filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, f in _FILTROS[c][1] if any(f(p) is not None for p in ctx_l)], key=f"{key}_f_{c}")
     mascara = filtrar_partidos(ctx_l, filtros)
     filtrado = not all(mascara)
     if filtrado:
@@ -1347,7 +1361,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 for k, n, c, m in etq if k in anot) + "</div>")
         if seg:
             filas.append('<div class="tt-k">' + "".join(
-                f'<span class="{c.lower()}"><i></i>{c} {x:g}</span>' for c, x in seg) + "</div>")
+                f'<span class="{_COLOR.get(c, c.lower())}"><i></i>{c} {x:g}</span>' for c, x in seg) + "</div>")
         return f'<div class="tt">{"".join(filas)}</div>'
 
     def _aria(i, v, e):
@@ -1368,7 +1382,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if seg and e != "push" and v > 0:
             total = sum(x for _, x in seg)
             segs = "".join(
-                f'<span class="sg {c.lower()}" style="flex:{x:g}">{f"{x:g}" if x / total >= _SEG_MIN else ""}</span>'
+                f'<span class="sg {_COLOR.get(c, c.lower())}" style="flex:{x:g}">{f"{x:g}" if x / total >= _SEG_MIN else ""}</span>'
                 for c, x in seg if x > 0)
             return (f'<div class="{clase_b} stk {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
                     f'<span class="tot"><b>{v:g}</b>{dif}</span><div class="stkw">{segs}</div>{_tooltip(i, v, e, seg)}</div>')
@@ -1376,7 +1390,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 f'<b class="vv">{("Sí" if v else "No") if es_dd else format(v, "g")}</b>{dif}{_tooltip(i, v, e, None)}</div>')
 
     barras = "".join(_barra(i, v, e) for i, (v, e) in enumerate(zip(valores, estados)))
-    leyenda = ('<div class="fl-leg">' + "".join(f'<span class="k {c.lower()}"><i></i>{c}</span>' for c in _COMPONENTES[stat])
+    leyenda = ('<div class="fl-leg">' + "".join(f'<span class="k {_COLOR.get(c, c.lower())}"><i></i>{c}</span>' for c in _COMPONENTES[stat])
                + "</div>") if desglose else ""
     denso = " denso" if n >= 15 else (" medio" if n > 10 else "")
     def _sede(i):
@@ -1443,8 +1457,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             pct_sim = None
     if pct_sim is not None:
         obj_txt = ("haga doble-doble" if mas else "no haga doble-doble") if es_dd else f"cumpla {lado} {linea:g}"
-        tip_sim = (f"Probabilidad de que {obj_txt} en el próximo partido, según 10 000 partidos simulados con su "
-                   f"forma reciente, el rival, las bajas y el descanso. El interruptor de abajo activa o desactiva el contexto.")
+        tip_sim = (f"Probabilidad de que {obj_txt} en el próximo partido, {deporte['simulacion']}")
         duo = (f'<div class="fl-duo"><div class="fl-d"><small class="fl-dl">Historial</small><b>{pct}%</b></div>'
                f'<div class="fl-d sim" title="{_e(tip_sim)}"><small class="fl-dl">Simulación</small><b>{round(pct_sim)}%</b></div></div>')
     else:
@@ -1545,7 +1558,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         actual = " act" if (not es_temp and ventana and partidos == len(valores)) else ""
         celdas_t.append(
             f'<div class="fl-tc {_clase_pct(pp)}{actual}" title="{_e(ltxt)}: {kk} de {nn} partidos{rango}">'
-            f'<small>{etq}</small><b>{pp}%</b><em>{kk} de {nn}</em><i style="width:{pp}%"></i></div>')
+            f'<small>{deporte["temporada"] if es_temp else etq}</small><b>{pp}%</b><em>{kk} de {nn}</em><i style="width:{pp}%"></i></div>')
     tendencia = (f'<div class="fl-an-t">Tendencia por ventana<span>{_e(ltxt)}</span></div>'
                  f'<div class="fl-tend">{"".join(celdas_t)}</div>') if len(celdas_t) > 1 else ""
 
@@ -1614,7 +1627,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         st.caption("Los empates exactos con la línea no cuentan a favor ni en contra.")
 
     # ---- Botón «📸 Historia»: imagen 1080 × 1920 de esta estadística para historias de Instagram (va en la columna c5)
-    if foto_url == SILUETA:   # sin foto del jugador no hay imagen «Historia» (el doble-doble sí la tiene)
+    if foto_url == SILUETA and not rivales:   # «Elige un jugador»: todavía no hay nada que contar en la imagen
         return
     etq_ventana = "partidos filtrados" if filtrado else f"últimos {n} partidos"
     prox_txt = f"{proximo.get('sede') or 'vs'} {proximo['rival']}".strip() if proximo and proximo.get("rival") else ""
@@ -1650,7 +1663,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                     escs.append("")
         desc = [d.get("descanso") for d in det_lista] if len(det_lista) == len(vals) else []
         rng = intervalo_wilson(kk, nv)
-        extra_dd = {}
+        extra_dd = {} if s in historia_ig.NOMBRES_LARGOS else {"stat_txt": nom.get(s, "")}
         if dd_s:
             extra_dd = dict(si_no=True, tag="Sí" if mas else "No", linea_txt="DD", stat_txt="Doble-doble",
                             veredicto=("Hizo doble-doble" if mas else "Sin doble-doble") + f" en {kk} de {nv}",
@@ -1664,7 +1677,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     def _todas():
         out = []
-        for s_ in [c for c in (*_BASICAS, *_COMBINADAS) if c in series] + [c for c in series if c not in (*_BASICAS, *_COMBINADAS)]:
+        for s_ in basicas + combinadas:
             vals = list(series[s_][-ventana:] if ventana else series[s_])
             if s_ == stat:
                 ln = linea

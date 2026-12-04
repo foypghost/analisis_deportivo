@@ -1,6 +1,6 @@
 """Buscador de jugadores de fútbol: se escribe y los resultados aparecen debajo, uno por fila.
 
-Cada fila muestra el escudo, el nombre con su equipo, la posición y la liga con su bandera, en columnas alineadas.
+Cada fila muestra la cara, el nombre con su equipo, la posición y la liga con su bandera, en columnas alineadas.
 Busca por nombre, apellido, equipo o liga, en cualquier orden y sin tildes («odegaard arsenal»).
 
 Uso (en football_lineas._seccion_jugador):  jug = buscador(mundo)
@@ -10,6 +10,7 @@ from html import escape as _e
 import streamlit as st
 
 import football_lineas as fl
+import football_rostros as rostros
 import movimiento
 from football_proximos import _PAIS_ISO, _nombre_corto
 
@@ -23,7 +24,7 @@ _CSS = """<style>
 .bj-t h2{margin:0;padding:0;font-size:1.55rem;line-height:1.15;font-weight:800;letter-spacing:-.005em !important;color:#fff}
 .bj-t p{margin:6px 0 0 !important;font-size:.88rem;line-height:1.4;color:#a3c4b4}
 /* ---- el campo y los resultados son una sola hoja blanca ---- */
-.st-key-ff_bj_hoja{gap:0 !important;overflow:hidden;border-radius:14px;background:#fff}
+.st-key-ff_bj_hoja{container-type:inline-size;gap:0 !important;overflow:hidden;border-radius:14px;background:#fff}
 .st-key-ff_bj_hoja:focus-within{box-shadow:0 0 0 3px rgba(150,214,182,.55)}
 .st-key-ff_jug_q :is([data-testid="stTextInputRootElement"],[data-baseweb="input"],[data-baseweb="base-input"]){height:56px !important;border:0 !important;border-radius:0 !important;
   background:transparent !important;box-shadow:none !important;outline:0 !important}
@@ -38,17 +39,18 @@ _CSS = """<style>
 [class*="st-key-ff_bj_r"]:hover,[class*="st-key-ff_bj_r"]:has(button:focus-visible){background:#eef6f1}
 [class*="st-key-ff_bj_r"]:has(button:focus-visible){box-shadow:inset 3px 0 0 #12684a}
 .bj,.bj-pie{font-family:'Inter',system-ui,sans-serif}
-.bj{display:grid;grid-template-columns:34px minmax(0,1fr) 130px 200px;align-items:center;gap:16px;padding:11px 20px;color:#5c6c63;font-size:.86rem;line-height:1.3}
-.bj > img,.bj-sin{width:34px;height:34px;object-fit:contain}.bj-sin{border-radius:50%;background:#eef3f0}
+.bj{display:grid;grid-template-columns:48px minmax(0,1fr) 130px 200px;align-items:center;gap:16px;padding:9px 20px;color:#5c6c63;font-size:.86rem;line-height:1.3}
+.bj .ro{width:48px;height:48px}
 .bj b{display:block;font-size:1rem;font-weight:600;color:#14241c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bj small{display:block;font-size:.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bj small{display:flex;align-items:center;gap:7px;margin-top:2px;font-size:.84rem}.bj small img{flex:none;width:17px;height:17px;object-fit:contain}
+.bj small span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bj-l{display:flex;align-items:center;gap:9px;min-width:0}.bj-l img{flex:none;width:20px;height:14px;object-fit:cover;border-radius:2px}
 .bj-l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [class*="st-key-ff_bj_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
 [class*="st-key-ff_bj_b"] :is(.stButton,button,[data-testid="stTooltipHoverTarget"]){width:100% !important;height:100% !important;min-height:0 !important}
 [class*="st-key-ff_bj_b"] button{opacity:0 !important;cursor:pointer;transform:none !important}
 .bj-pie{padding:13px 20px 14px;border-top:1px solid #e8eeea;font-size:.84rem;color:#5c6c63}
-@media(max-width:800px){.bj{grid-template-columns:34px minmax(0,1fr) auto;gap:13px}.bj-l{display:none}}
+@container (max-width:660px){.bj{grid-template-columns:48px minmax(0,1fr) auto;gap:13px}.bj-l{display:none}}
 @media(max-width:640px){.st-key-ff_bj{padding:20px 14px 14px;border-radius:16px;gap:14px !important}.bj-t h2{font-size:1.3rem}.bj,.bj-pie{padding-left:14px;padding-right:14px}
   .st-key-ff_jug_q input{padding-left:46px !important;background-position:14px 50% !important}}
 </style>"""
@@ -118,10 +120,10 @@ def buscar(mundo, texto):
 
 
 def _fila(j):
-    escudo = f'<img src="{_e(j["logo"])}" alt="">' if j["logo"] else '<span class="bj-sin"></span>'
+    escudo = f'<img src="{_e(j["logo"])}" alt="">' if j["logo"] else ""
     iso = _PAIS_ISO.get(j["liga"].split(".")[0])
     bandera = f'<img src="https://flagcdn.com/w40/{iso}.png" alt="">' if iso else ""
-    return (f'<div class="bj">{escudo}<div><b>{_e(j["nombre"])}</b><small>{_e(j["equipo"])}</small></div><span>{fl.posicion(j["pos"])}</span>'
+    return (f'<div class="bj">{rostros.circulo(j["foto"])}<div><b>{_e(j["nombre"])}</b><small>{escudo}<span>{_e(j["equipo"])}</span></small></div><span>{fl.posicion(j["pos"])}</span>'
             f'<div class="bj-l">{bandera}<span>{_e(_nombre_corto(j["liga_n"]) if iso else j["liga_n"])}</span></div></div>')
 
 
@@ -143,19 +145,27 @@ def _panel(mundo):
             if not texto.strip():
                 return
             hallados = buscar(mundo, texto)
+            filas = []
             for n, j in enumerate(hallados[:_MAX]):
                 with st.container(key=f"ff_bj_r{n}"):
-                    st.markdown(_fila(j), unsafe_allow_html=True)
+                    filas.append((st.empty(), j))
+                    filas[-1][0].markdown(_fila(j), unsafe_allow_html=True)
                     st.button(f"Ver a {j['nombre']}, {j['equipo']}", key=f"ff_bj_b{n}", on_click=elegir, args=(j,), use_container_width=True)
             if not hallados:
                 st.markdown('<div class="bj-pie">Ningún jugador calza con eso. Prueba solo con el apellido.</div>', unsafe_allow_html=True)
             elif len(hallados) > _MAX:
                 st.markdown(f'<div class="bj-pie">Hay {len(hallados) - _MAX} más. Agrega el apellido o el equipo para acotar.</div>', unsafe_allow_html=True)
+            nuevas = rostros.faltan(j["foto"] for _, j in filas)      # los nombres salen al instante; las caras que falten, apenas llegan
+            if nuevas:
+                rostros.bajar(nuevas)
+                for hueco, j in filas:
+                    if j["foto"] in nuevas:
+                        hueco.markdown(_fila(j), unsafe_allow_html=True)
 
 
 def buscador(mundo):
     """Dibuja el buscador y devuelve el jugador elegido (None si todavía no hay)."""
-    st.markdown(_CSS, unsafe_allow_html=True)
+    st.markdown(rostros.CSS + _CSS, unsafe_allow_html=True)
     movimiento.script(_JS)
     _panel(mundo)
     sel = st.session_state.get("ff_jug_sel")

@@ -28,6 +28,7 @@ import confederaciones
 import ficha_equipos as fe
 import football_espn
 import football_recientes as fr
+import football_rostros
 import football_historia
 import football_tarjeta
 import selecciones
@@ -929,34 +930,6 @@ _STATS_J = {"tiros": (("totalShots", "shotsTotal", "shots"), "Tiros"), "tp": (("
             "amarillas": (("yellowCards",), "Tarjetas amarillas"), "rojas": (("redCards",), "Tarjetas rojas"),
             "paradas": (("saves",), "Paradas"), "fuera_juego": (("offsides",), "Fueras de juego"),
             "goles_rec": (("goalsConceded",), "Goles recibidos")}
-# nombre del mercado -> (clave, tipo, solo porteros / solo jugadores de campo / ambos)
-MERCADOS_J = {
-    "Tiros del jugador": ("tiros", "linea", "campo"), "Tiros a puerta del jugador": ("tp", "linea", "campo"),
-    "Goles del jugador": ("goles", "linea", "campo"), "Asistencias del jugador": ("asist", "linea", "campo"),
-    "Goles + asistencias": ("ga", "linea", "campo"), "Anota gol (+0.5)": ("gol_si", "sino", "campo"),
-    "Anota o asiste": ("ga_si", "sino", "campo"), "Faltas cometidas": ("faltas", "linea", "todos"),
-    "Faltas recibidas": ("faltas_rec", "linea", "todos"), "Tarjetas amarillas": ("amarillas", "linea", "todos"),
-    "Recibe tarjeta (amarilla o roja)": ("tarjeta_si", "sino", "todos"), "Fueras de juego": ("fuera_juego", "linea", "campo"),
-    "Paradas del portero": ("paradas", "linea", "portero"), "Goles recibidos (portero)": ("goles_rec", "linea", "portero")}
-_ETQ_J = {c: e for c, (_n_, e) in _STATS_J.items()} | {"ga": "Goles + asistencias", "gol_si": "Anota gol", "ga_si": "Anota o asiste", "tarjeta_si": "Recibe tarjeta"}
-_JUG_CSS = """<style>
-.fj{background:#fff;color:#1f2a24;border:1px solid #dbe5de;border-radius:16px;padding:14px 14px 12px;height:100%;
-  box-shadow:0 1px 2px rgba(16,40,28,.06),0 8px 24px -12px rgba(16,40,28,.25);animation:faUp .55s cubic-bezier(.2,.7,.2,1) backwards;
-  transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
-.fj:hover{transform:translateY(-3px);border-color:#16a34a;box-shadow:0 18px 34px -14px rgba(16,40,28,.4)}
-.fj-t{font-size:12px;font-weight:700;opacity:.75;margin-bottom:2px}
-.fj-n{font-size:16px;font-weight:800;line-height:1.15}
-.fj-pct{font-size:28px;font-weight:800;line-height:1.1;margin:6px 0 0}
-.fj-sub{font-size:12px;opacity:.75;margin-bottom:8px}
-.fj-bars{position:relative;display:flex;align-items:flex-end;gap:4px;height:100px;border-bottom:1px solid rgba(128,128,128,.5);overflow-x:auto;padding-top:14px}
-.fj-c{flex:1 0 22px;max-width:44px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:10px;height:100%}
-.fj-b{width:70%;border-radius:5px 5px 0 0;transform-origin:bottom;animation:fjBar .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:var(--d,0ms);transition:filter .2s,transform .2s}
-.fj-c:hover .fj-b{filter:brightness(1.12);transform:scaleX(1.12)}
-.fj-v{font-weight:700;margin-bottom:2px}
-.fj-ln{position:absolute;left:0;right:0;border-top:2px dashed rgba(60,60,60,.7);pointer-events:none}
-.fj-o{display:flex;gap:4px;margin-top:3px}
-.fj-o span{flex:1 0 22px;max-width:44px;text-align:center;font-size:9px;opacity:.65;white-space:nowrap}
-</style>"""
 
 
 _CANCHA = quote("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 620'><linearGradient id='g' gradientUnits='userSpaceOnUse' x2='0' y2='330'>"
@@ -968,27 +941,11 @@ _FONDO_CSS = """<style>
   radial-gradient(70% 60% at 78% 0,rgba(22,163,74,.13),rgba(22,163,74,0) 70%),linear-gradient(180deg,#fbfdfc,#f0f5f3) !important}
 @media (max-width:640px){[data-testid="stMain"]{background-size:0 0,auto,auto !important}}      /* en el celular la línea cruzaría el título */
 [data-testid="stHeader"]{background:transparent !important}
-/* ---- tarjeta del jugador con su cara ---- */
-.fj-card{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #cfe3d3;border-radius:20px;padding:16px 20px;
-  box-shadow:0 10px 28px -14px rgba(16,40,28,.45);animation:faUp .5s cubic-bezier(.2,.7,.2,1) backwards;margin:6px 0 14px}
-.fj-av{position:relative;flex:0 0 auto;width:104px;height:104px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#fff,var(--c,#16a34a));
-  border:4px solid var(--c,#16a34a);box-shadow:0 6px 16px -6px rgba(0,0,0,.4)}
-.fj-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
-.fj-info{flex:1 1 240px;min-width:0}
-.fj-nom{font-size:26px;font-weight:800;line-height:1.1;color:#14231a}
-.fj-eq{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px;color:#3c4a42}
-.fj-eq img{width:26px;height:26px;object-fit:contain}
-.fj-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.fj-chip{background:#ecf7ee;border:1px solid #cfe3d3;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;color:#166534}
-.fj-chip b{font-size:15px;margin-right:4px}
-.fj-mini{text-align:center;font-size:11px;line-height:1.2;color:#1f2a24;margin-top:4px;min-height:28px}
-.fj-mini-av{position:relative;width:64px;height:64px;margin:0 auto;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#fff,#bfe3c8);border:3px solid #16a34a}
-.fj-mini-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
 </style>"""
 
 
 def fondo_futbol():
-    """Fondo de las pantallas de Fútbol (ver football.render) y estilos de la tarjeta del jugador."""
+    """Fondo de las pantallas de Fútbol (ver football.render)."""
     st.markdown(_FONDO_CSS.replace("__CANCHA__", _CANCHA), unsafe_allow_html=True)
 
 
@@ -1006,77 +963,12 @@ def _es_imagen(url):
         return False
 
 
-def _foto_wikipedia(nombre):
-    """Foto del jugador en Wikipedia (inglés y español), solo si la página es de un futbolista. '' si no hay."""
-    for idioma in ("en", "es"):
-        for titulo in (nombre, f"{nombre} (footballer)", f"{nombre} (futbolista)"):
-            try:
-                r = requests.get(f"https://{idioma}.wikipedia.org/api/rest_v1/page/summary/{quote(titulo.replace(' ', '_'), safe='')}",
-                                 headers=_UA, timeout=6)
-                if r.status_code != 200:
-                    continue
-                js = r.json()
-                txt = f"{js.get('description') or ''} {js.get('extract') or ''}".lower()
-                if js.get("type") == "disambiguation" or not any(k in txt for k in ("footballer", "soccer", "futbolista", "fútbol", "goalkeeper")):
-                    continue
-                foto = (js.get("thumbnail") or js.get("originalimage") or {}).get("source")
-                if foto:
-                    return foto
-            except Exception:  # noqa: BLE001
-                continue
-    return ""
-
-
-@st.cache_data(ttl=7 * 86400, show_spinner=False)
-def _foto_jugador(nombre, foto_espn):
-    """Primera foto que exista: la de ESPN o, si no está, la de Wikipedia. '' si no hay ninguna."""
-    if foto_espn and _es_imagen(foto_espn):
-        return foto_espn
-    return _foto_wikipedia(nombre)
-
-
 @st.cache_data(ttl=86400, show_spinner=False)
 def _fotos_equipo(pares):
     """{jid: url} de las fotos de ESPN que sí existen para una lista de (jid, url) (se comprueban en paralelo)."""
     with ThreadPoolExecutor(max_workers=10) as pool:
         ok = list(pool.map(lambda p: _es_imagen(p[1]) if p[1] else False, pares))
     return {jid: url for (jid, url), v in zip(pares, ok) if v}
-
-
-def _avatar(nombre, equipo):
-    return _insignia(nombre, PALETA_INSIGNIA[zlib.crc32(equipo.encode()) % len(PALETA_INSIGNIA)])
-
-
-def _tarjeta_jugador(jug, dj):
-    """Cabecera con la cara del jugador, su escudo y un resumen de los partidos cargados."""
-    color = PALETA_INSIGNIA[zlib.crc32(jug["equipo"].encode()) % len(PALETA_INSIGNIA)]
-    pj, tit = dj.evento.nunique(), int(dj.titular.sum()) if len(dj) else 0
-    goles, asist = (int(dj.goles.sum()), int(dj.asist.sum())) if len(dj) else (0, 0)
-    chips = "".join(f'<span class="fj-chip"><b>{v}</b>{_e(t)}</span>' for v, t in ((pj, "partidos"), (tit, "de titular"), (goles, "goles"), (asist, "asistencias")))
-    logo = f'<img src="{_e(jug["logo"])}" alt="">' if jug.get("logo") else ""
-    pos = posicion(jug["pos"])
-    foto = _foto_jugador(jug["nombre"], jug["foto"]) or _avatar(jug["nombre"], jug["equipo"])   # sin foto en ningún sitio: iniciales
-    st.markdown(f'<div class="fj-card"><div class="fj-av" style="--c:{color}"><img src="{_e(foto)}" alt="" referrerpolicy="no-referrer"></div>'
-                f'<div class="fj-info"><div class="fj-nom">{_e(jug["nombre"])}</div>'
-                f'<div class="fj-eq">{logo}<span>{_e(f"{pos} de " if pos else "")}{_e(jug["equipo"])}, {_e(jug["liga_n"])}</span></div>'
-                f'<div class="fj-chips">{chips}<span class="fj-chip">últimos {MAX_PJ} de liga</span></div></div></div>', unsafe_allow_html=True)
-
-
-def _ir_a_jugador(j):
-    st.session_state["ff_jug_sel"] = (j["jid"], j["team_id"])
-
-
-def _compañeros(mundo, jug):
-    """Caras de la plantilla del mismo equipo; con «Ver» se salta a ese jugador."""
-    otros = [j for j in mundo if j["team_id"] == jug["team_id"] and j["liga"] == jug["liga"]][:30]
-    with st.expander(f"👥 Plantilla de {jug['equipo']} ({len(otros)})"):
-        fotos = _fotos_equipo(tuple((j["jid"], j["foto"]) for j in otros))
-        for fila in range(0, len(otros), 6):
-            for col, j in zip(st.columns(6), otros[fila:fila + 6]):
-                foto = fotos.get(j["jid"]) or _avatar(j["nombre"], j["equipo"])
-                col.markdown(f'<div class="fj-mini-av"><img src="{_e(foto)}" alt="" referrerpolicy="no-referrer"></div>'
-                             f'<div class="fj-mini">{_e(j["nombre"])}<br><span style="opacity:.6">{posicion(j["pos"]) or "—"}</span></div>', unsafe_allow_html=True)
-                col.button("Ver", key=f"ff_ver_{j['jid']}", on_click=_ir_a_jugador, args=(j,), use_container_width=True, disabled=j["jid"] == jug["jid"])
 
 
 def _grupo_pos(pos):
@@ -1215,86 +1107,13 @@ def _cargar_jugadores(liga, team_id):
                 for k, (nom, _etq) in _STATS_J.items():
                     v[k] = next((s[n] for n in nom if n in s), 0.0)
                 v["ga"] = v["goles"] + v["asist"]
-                v["gol_si"] = 1.0 if v["goles"] > 0 else -1.0
-                v["ga_si"] = 1.0 if v["ga"] > 0 else -1.0
-                v["tarjeta_si"] = 1.0 if v["amarillas"] + v["rojas"] > 0 else -1.0
                 filas.append({"fecha": e["fecha"], "evento": e["id"], "propio": tid == str(team_id), "opp_id": e["opp_id"], "opp": e["opp"],
-                              "opp_abbr": e["opp_abbr"] or e["opp"][:3].upper(), "local": e["local"], "jid": p["id"], "jugador": p["nombre"],
+                              "opp_abbr": e["opp_abbr"] or e["opp"][:3].upper(), "local": e["local"], "gf": e["gf"], "gc": e["gc"], "jid": p["id"], "jugador": p["nombre"],
                               "pos": p["pos"], "grupo": _grupo_pos(p["pos"]), "titular": p["titular"], **v})
     if not filas:
         raise RuntimeError(f"ESPN no trajo estadísticas por jugador ({len(eventos)} partidos; fallos: {'; '.join(sorted(set(fallos)))[:200] or 'sin datos'})")
     diag = {"partidos": len(eventos), "resumenes_ok": ok, "filas": len(filas), "datos_espn": sorted(nombres)[:40], "fallos": sorted(set(fallos))[:3]}
     return pd.DataFrame(filas), diag
-
-
-def _vals(d, clave):
-    return [float(x) for x in d[clave].tolist()] if len(d) else []
-
-
-def _tasa(ok, v):
-    return (sum(ok(x) for x in v) / len(v)) if v else None
-
-
-def _plantilla(df):
-    """Jugadores del equipo con sus partidos jugados, el más usado primero: [(id, etiqueta)]."""
-    p = df[df.propio]
-    g = p.groupby("jid").agg(nombre=("jugador", "last"), pj=("evento", "nunique"), tit=("titular", "sum"), fecha=("fecha", "max"))
-    pos = p[p.grupo.notna()].groupby("jid")["pos"].agg(lambda s: s.mode().iat[0])
-    g = g.join(pos.rename("pos")).fillna({"pos": ""}).sort_values(["tit", "pj", "fecha"], ascending=False)
-    return [(i, f"{r.nombre} · {r.pos or '—'} · {int(r.pj)} PJ ({int(r.tit)} de titular)") for i, r in g.iterrows()]
-
-
-def _barras_j(valores, opps, linea, ok, tipo):
-    alto = 86
-    vmax = max([abs(v) for v in valores] + [linea or 0, 1.0])
-    celdas, etq = [], []
-    for i, (v, o) in enumerate(zip(valores, opps)):
-        h = max(4, round(abs(v) / vmax * alto)) if tipo == "linea" else 30
-        txt = (f"{v:.0f}" if float(v).is_integer() else f"{v:.1f}") if tipo == "linea" else ("Sí" if v > 0 else "No")
-        celdas.append(f'<div class="fj-c" title="{_e(o)}: {txt}"><span class="fj-v">{txt}</span><div class="fj-b" '
-                      f'style="height:{h}px;background:{"#16a34a" if ok(v) else "#dc2626"};--d:{i * 30}ms"></div></div>')
-        etq.append(f"<span>{_e(o[:3])}</span>")
-    marca = f'<div class="fj-ln" style="bottom:{round(linea / vmax * alto)}px"></div>' if tipo == "linea" and linea else ""
-    return f'<div class="fj-bars">{marca}{"".join(celdas)}</div><div class="fj-o">{"".join(etq)}</div>'
-
-
-def _tarjeta_j(titulo, nombre, valores, opps, linea, lado, tipo, color="#16a34a", nota=""):
-    ok = _pred(tipo, lado, linea)
-    if not valores:
-        return f'<div class="fj"><div class="fj-t">{_e(titulo)}</div><div class="fj-n">{_e(nombre)}</div><div class="fj-sub">{_e(nota or "Sin partidos")}</div></div>'
-    k = sum(ok(x) for x in valores)
-    pct = round(100 * k / len(valores))
-    color = "#15803d" if pct >= 70 else "#b45309" if pct >= 50 else "#b91c1c"
-    return (f'<div class="fj"><div class="fj-t">{_e(titulo)}</div><div class="fj-n">{_e(nombre)}</div>'
-            f'<div class="fj-pct" style="color:{color}">{pct}%</div><div class="fj-sub">{k}/{len(valores)} · {_e(lado)} {linea:g}'.replace(" Sí 0", " Sí").replace(" No 0", " No")
-            + (f" · {_e(nota)}" if nota else "") + f'</div>{_barras_j(valores, opps, linea, ok, tipo)}</div>')
-
-
-def _auto_jugador(d_rec, d_riv, d_perm, tit_txt):
-    """Filas del autoanálisis de un jugador: recientes, contra el rival y lo que el rival permite a su posición."""
-    filas = []
-    for nombre, (clave, tipo, quien) in MERCADOS_J.items():
-        va = _vals(d_rec, clave)
-        if len(va) < 3:
-            continue
-        linea = None if tipo == "sino" else max(0.5, fe._medio(mean(va)))
-        vr = _vals(d_riv, clave)
-        p = _mejor_lado_f(va, vr, tipo, linea)
-        perm = _vals(d_perm, clave)
-        tr = _tasa(p["ok"], vr)
-        tp_ = _tasa(p["ok"], perm) if len(perm) >= 3 else None
-        filas.append({"mercado": nombre, "clave": clave, "p": p, "riv": None if tr is None else (sum(p["ok"](x) for x in vr), len(vr)),
-                      "perm": tp_, "n_perm": len(perm)})
-    return filas
-
-
-def _veredicto_j(f, hay_rival):
-    p = f["p"]
-    if p["pct"] < 0.7:
-        return "➖ Sin ventaja clara"
-    if not hay_rival or f["perm"] is None:
-        return "✅ La cumple"
-    return "✅ La cumple y el rival lo permite" if f["perm"] >= 0.5 else "⚠️ La cumple, pero el rival lo limita"
 
 
 def _a_medio(clave):
@@ -1334,7 +1153,7 @@ def texto_busqueda(s):
 @st.cache_resource(ttl=86400, show_spinner=False)   # compartida y de solo lectura: copiar miles de jugadores en cada clic es lento
 def _jugadores_mundo():
     """Todos los jugadores de las plantillas de todas las ligas de ESPN_LIGA:
-    [{jid, nombre, pos, equipo, liga_n, liga, team_id, busca}]. Se guarda 24 h (son unas cientos de peticiones la primera vez)."""
+    [{jid, nombre, pos, equipo, liga_n, liga, team_id, logo, foto, busca}]. Se guarda 24 h (son unas cientos de peticiones la primera vez)."""
     tareas = []
     for liga_n, codigo in ESPN_LIGA.items():
         try:
@@ -1352,7 +1171,8 @@ def _jugadores_mundo():
         return [{"jid": str(a["id"]), "nombre": a.get("displayName") or a.get("fullName") or "?",
                  "pos": ((a.get("position") or {}).get("abbreviation") or ""), "equipo": eq, "liga_n": liga_n,
                  "liga": codigo, "team_id": str(e["espn_id"]), "logo": e.get("logo") or "",
-                 "foto": (a.get("headshot") or {}).get("href") or FOTO_ESPN.format(id=a["id"])} for a in _atletas(js)]
+                 "nac": a.get("dateOfBirth"),
+                 "foto": (a.get("headshot") or {}).get("href") or ""} for a in _atletas(js)]
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         filas = [j for lista in pool.map(uno, tareas) for j in lista]
@@ -1362,12 +1182,13 @@ def _jugadores_mundo():
     for j in sorted(filas, key=lambda j: _n(j["nombre"])):
         if (j["jid"], j["team_id"]) not in vistos:
             vistos.add((j["jid"], j["team_id"]))
-            out.append({**j, "busca": (texto_busqueda(j["nombre"]), texto_busqueda(f"{j['equipo']} {j['liga_n']}"))})
+            nombre = texto_busqueda(j["nombre"])
+            out.append({**j, "busca": (nombre, texto_busqueda(f"{j['equipo']} {j['liga_n']}")),
+                        "foto": football_rostros.retrato(nombre, j["nac"]) or j["foto"]})
     return out
 
 
 def _seccion_jugador():
-    st.markdown(_AUTO_CSS + _JUG_CSS + "<style>@keyframes fjBar{from{transform:scaleY(0);opacity:.3}to{transform:scaleY(1);opacity:1}}</style>", unsafe_allow_html=True)
     try:
         with st.spinner("Cargando las plantillas de todas las ligas (la primera vez tarda un poco)..."):
             mundo = _jugadores_mundo()
@@ -1375,136 +1196,10 @@ def _seccion_jugador():
         st.error(f"No se pudo cargar la lista de jugadores: {str(ex)[:300]}")
         return
     import football_buscador   # aquí dentro para no crear una importación circular
+    import football_jugador
     jug = football_buscador.buscador(mundo)
-    if jug is None:
-        return
-    liga_espn, pid = jug["liga"], jug["jid"]
-    eq_a = {"id": jug["team_id"], "nombre": jug["equipo"], "espn_id": jug["team_id"]}
-    eq_b = None   # sin rival: ya no se elige equipo ni rival
-    try:
-        with st.spinner(f"Cargando estadísticas de {jug['nombre']} ({eq_a['nombre']})..."):
-            df, diag = _cargar_jugadores(liga_espn, str(eq_a["espn_id"]))
-    except Exception as ex:  # noqa: BLE001
-        st.error(f"No se pudieron cargar las estadísticas de {jug['nombre']}: {str(ex)[:300]}")
-        return
-    _compañeros(mundo, jug)
-    solo_tit = st.toggle("Solo partidos de titular", value=False, key="ff_jug_tit")
-    df["jid"] = df["jid"].astype(str)
-    dj = df[df.propio & (df.jid == pid)].sort_values("fecha")
-    _tarjeta_jugador(jug, dj)
-    if not len(dj):
-        st.warning(f"ESPN no trae partidos de {jug['nombre']} con {eq_a['nombre']} en esta liga (puede ser un fichaje reciente o no haber jugado).")
-        return
-    if solo_tit:
-        dj = dj[dj.titular]
-    nombre_j = dj.jugador.iloc[-1] if len(dj) else jug["nombre"]
-    grupos_j = dj.grupo.dropna()
-    grupo = grupos_j.mode().iat[0] if len(grupos_j) else None
-    es_portero = grupo == "Portero"
-    mercados = {k: v for k, v in MERCADOS_J.items() if v[2] == "todos" or (v[2] == "portero") == es_portero}
-    if not len(dj):
-        st.warning("Ese jugador no tiene partidos con ese filtro.")
-        return
-
-    ventana = st.radio("Partidos a analizar", [5, 10, 15, 20, 25, MAX_PJ], index=1, horizontal=True, key="ff_jug_vent",
-                       format_func=lambda v: "Todos los cargados" if v == MAX_PJ else f"Últimos {v}")
-    merc = st.selectbox("Estadística (mercado)", list(mercados), key="ff_jug_merc")
-    clave, tipo, _q = mercados[merc]
-    rec = dj.tail(ventana)
-    vrec = _vals(rec, clave)
-    # ----- el rival -----
-    dr_hist, dr_perm = dj.iloc[0:0], df.iloc[0:0]
-    if eq_b is not None and eq_b.get("espn_id"):
-        dr_hist = dj[dj.opp_id == str(eq_b["espn_id"])]
-        try:
-            with st.spinner(f"Cargando datos de {eq_b['nombre']}..."):
-                df_b, _d = _cargar_jugadores(liga_espn, str(eq_b["espn_id"]))
-            perm = df_b[(~df_b.propio) & df_b.titular & (df_b.grupo == grupo)] if grupo else df_b.iloc[0:0]
-            ult = sorted(perm.evento.unique(), key=lambda e: perm[perm.evento == e].fecha.max())[-min(ventana, MAX_PJ):]
-            dr_perm = perm[perm.evento.isin(ult)]
-        except Exception as ex:  # noqa: BLE001
-            st.warning(f"No se pudieron cargar los datos del rival: {str(ex)[:200]}")
-
-    if tipo == "sino":
-        linea, lado = 0.0, "Sí"
-        lado = st.radio("Apuesta", ["Sí", "No"], horizontal=True, key="ff_jug_lado_sino")
-        st.caption("Sí = se cumplió en ese partido (verde); No = no se cumplió.")
-    else:
-        medi = median(vrec) if vrec else 0.5
-        sug = min(max(fe._medio(medi), 0.5), 99.5)
-        l1, l2 = st.columns(2)
-        linea = _input_linea(l1, sug, f"ff_jug_l_{clave}_{pid}")
-        lado = l2.radio("Apuesta", ["Más de", "Menos de"], horizontal=True, key="ff_jug_lado")
-    ok = _pred(tipo, lado, linea)
-
-    cols = st.columns(3 if eq_b is not None else 1)
-    cols[0].markdown(_tarjeta_j(f"{merc} · últimos {len(vrec)} partidos", nombre_j, vrec, rec.opp_abbr.tolist(), linea, lado, tipo,
-                                nota=f"{grupo or ''}".strip(" ")), unsafe_allow_html=True)
-    if eq_b is not None:
-        vh = _vals(dr_hist, clave)
-        cols[1].markdown(_tarjeta_j(f"Contra {eq_b['nombre']}", nombre_j, vh, dr_hist.opp_abbr.tolist(), linea, lado, tipo,
-                                    nota="" if vh else f"no se han enfrentado en los {MAX_PJ} partidos cargados"), unsafe_allow_html=True)
-        vp = _vals(dr_perm, clave)
-        ap = [j.split()[-1] if j else "" for j in dr_perm.jugador.tolist()]
-        cols[2].markdown(_tarjeta_j(f"{eq_b['nombre']} permite", f"Rivales de posición «{grupo or '—'}»", vp[-30:], ap[-30:],
-                                    linea, lado, tipo, nota=f"{len(vp)} titulares de esa posición" if vp else "sin datos"), unsafe_allow_html=True)
-        tr, tp_ = _tasa(ok, vh), _tasa(ok, vp)
-        t0 = _tasa(ok, vrec)
-        partes = [f"**{nombre_j}** la cumple {round(100 * t0)}% de las veces" if t0 is not None else ""]
-        if tr is not None:
-            partes.append(f"contra {eq_b['nombre']} la cumplió {round(100 * tr)}% ({sum(ok(x) for x in vh)}/{len(vh)})")
-        if tp_ is not None:
-            partes.append(f"los rivales de {eq_b['nombre']} en su posición la cumplen {round(100 * tp_)}%")
-        st.markdown("👉 " + " · ".join(p for p in partes if p) + ".")
-
-    # ----- Autoanálisis del jugador -----
-    par = (str(eq_a["id"]), pid, eq_b["id"] if eq_b else None)
-    b1, b2, _ = st.columns([2, 1, 3])
-    if b1.button("🤖 Autoanálisis de todas las estadísticas del jugador", key="ff_auto_btn", use_container_width=True,
-                 help="Revisa todas las estadísticas del jugador: si las cumple, cómo le fue contra el rival y si el rival las permite."):
-        st.session_state["ff_jug_auto"] = par
-    if st.session_state.get("ff_jug_auto") == par and b2.button("✖ Ocultar", key="ff_auto_off", use_container_width=True):
-        st.session_state["ff_jug_auto"] = None
-    if st.session_state.get("ff_jug_auto") == par:
-        filas = _auto_jugador(rec, dr_hist, dr_perm, solo_tit)
-        filas = [f for f in filas if f["clave"] in {v[0] for v in mercados.values()}]
-        if not filas:
-            st.info("Hay pocos partidos del jugador (mínimo 3) para el autoanálisis. Sube la cantidad de partidos.")
-        else:
-            hay = eq_b is not None
-            fuertes = [f for f in filas if f["p"]["pct"] >= 0.7]
-            st.markdown(f'<div class="fa-ver"><span style="font-size:26px">📊</span><div><b>{_e(nombre_j)} cumple {len(fuertes)} de {len(filas)} '
-                        f'estadísticas con 70% o más</b><br><span style="font-size:12px;opacity:.75">base: últimos {len(rec)} partidos'
-                        f'{" · rival: " + _e(eq_b["nombre"]) if hay else ""}</span></div></div>', unsafe_allow_html=True)
-            top = sorted(filas, key=lambda f: (-f["p"]["score"], -f["p"]["n"]))[:6]
-            tarjetas, medallas = [], ["🥇", "🥈", "🥉", "④", "⑤", "⑥"]
-            for i, f in enumerate(top):
-                p = f["p"]
-                pct = round(100 * p["pct"])
-                if not hay or f["perm"] is None:
-                    chip = '<span class="fa-riv fa-na">Rival: sin dato</span>'
-                else:
-                    chip = f'<span class="fa-riv {"fa-ok" if f["perm"] >= 0.5 else "fa-mal"}">{_e(eq_b["nombre"])} lo permite: {round(100 * f["perm"])}%</span>'
-                tarjetas.append(f'<div class="fa-card" style="--c:#16a34a;--d:{i * 70}ms"><div class="fa-top"><span style="font-size:18px">{medallas[i]}</span></div>'
-                                f'<div class="fa-mk">{_e(f["mercado"])}</div><div class="fa-pick">{_e(_txt_pick(p))}</div><div class="fa-pct">{pct}%</div>'
-                                f'<div class="fa-sub">{_e(_txt_k(p))}</div><div class="fa-bar"><i style="width:{pct}%"></i></div>{chip}</div>')
-            st.markdown("**Mejores líneas del jugador**")
-            st.markdown('<div class="fa-grid">' + "".join(tarjetas) + "</div>", unsafe_allow_html=True)
-            tabla = [{"Estadística": f["mercado"], "Apuesta": _txt_pick(f["p"]), "Jugador (partidos)": _txt_k(f["p"]), "Jugador %": round(100 * f["p"]["pct"]),
-                      "Contra el rival %": None if f["riv"] is None else round(100 * f["riv"][0] / f["riv"][1]),
-                      "El rival permite %": None if f["perm"] is None else round(100 * f["perm"]), "Veredicto": _veredicto_j(f, hay)} for f in filas]
-            pc = lambda t, h="": st.column_config.ProgressColumn(t, min_value=0, max_value=100, format="%d%%", help=h)   # noqa: E731
-            st.dataframe(pd.DataFrame(tabla), hide_index=True, use_container_width=True, column_config={
-                "Jugador %": pc("Jugador %"),
-                "Contra el rival %": pc("Contra el rival %", "Cuántas veces el jugador cumplió esa misma línea en sus partidos contra el rival elegido."),
-                "El rival permite %": pc("El rival permite %", "Cuántas veces los titulares de su misma posición cumplieron esa línea contra el rival elegido.")})
-            st.caption("La línea de cada estadística es la que deja al promedio del jugador en el límite. «El rival permite» = cuántos titulares de la misma posición "
-                       "(portero, defensa, medio o delantero) la cumplieron contra el rival elegido. Son frecuencias históricas, no una predicción.")
-    with st.expander("🔧 Diagnóstico de datos"):
-        st.write(f"Partidos del equipo: {diag['partidos']} · resúmenes leídos: {diag['resumenes_ok']} · filas jugador-partido: {diag['filas']}")
-        st.write("Datos que trae ESPN por jugador: " + (", ".join(diag["datos_espn"]) or "ninguno"))
-        if diag["fallos"]:
-            st.write("Fallos: " + "; ".join(diag["fallos"]))
+    if jug is not None:
+        football_jugador.ficha(mundo, jug)
 
 
 # ---------------------------------------------------------------------------
