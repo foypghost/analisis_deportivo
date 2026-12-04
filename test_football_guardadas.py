@@ -1,0 +1,69 @@
+"""Fútbol · «Líneas guardadas»: lo guardado se ve igual que en la cartelera."""
+import json
+from datetime import date
+
+import pandas as pd
+
+import football_proximos as fp
+
+
+def _fila():
+    def equipo(nombre, abbr):
+        return {"nombre": nombre, "abbr": abbr, "logo": "https://a.espncdn.com/x.png", "fd": nombre, "id": None}
+    return {"liga": "LaLiga (España)", "espn": "esp.1", "hora": pd.Timestamp("2026-12-05 20:00", tz=fp.ZONA), "t": None,
+            "p": {"id": "7", "estado": "pre", "local": equipo("Barcelona", "BAR"), "visita": {**equipo("Celta", "CEL"), "estimado": True}},
+            "sim": {"p_l": .82, "p_x": .11, "p_v": .07, "ll": 2.9, "lv": .8, "total": 3.7, "o25": .76, "btts": .52, "top": [(.1, 2, 0)]},
+            "m": {"corners": {"mas": .6, "menos": .4, "esperado": 10.2}}, "x": {"fj": {"mas": .55, "menos": .45, "tipico": 4}}}
+
+
+def test_un_partido_guardado_se_ve_igual_que_en_la_cartelera():
+    f, guardado, originales = _fila(), {}, (fp.freg.leer_lineas, fp.freg.guardar_lineas)
+    fp.freg.leer_lineas = lambda dia: {}
+    fp.freg.guardar_lineas = lambda dia, partidos: guardado.update(json.loads(json.dumps(partidos))) or True
+    try:
+        fp._guardar_lineas_dia(date(2026, 12, 5), [f])
+    finally:
+        fp.freg.leer_lineas, fp.freg.guardar_lineas = originales
+    g = fp._desde_snap("7", guardado["7"])
+
+    def tarjeta(x):
+        return fp._fila_cartelera(x["p"], x["hora"].strftime("%H:%M"), x["liga"], x["espn"], x["sim"])
+    assert "82%" in tarjeta(g) and tarjeta(g) == tarjeta(f)
+    assert fp._resumen_html([g]) == fp._resumen_html([f])
+    assert all(fp._mercados_html([g], mas) == fp._mercados_html([f], mas) for mas in (True, False)) and "Fueras de juego" in fp._mercados_html([g])
+    assert tarjeta(g) in fp._lineas_pagina("2026-12-05", [g])
+
+
+def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats=True):
+    """Partido terminado como lo manda ESPN. `goles` = [(minuto, es del local)]."""
+    def lado(local):
+        datos = {"wonCorners": 5, "totalShots": 12, "shotsOnTarget": 4, "foulsCommitted": 11} if stats else {}
+        return {"team": {"id": str(int(local))}, "score": str(sum(x == local for _, x in goles)),
+                "statistics": [{"name": k, "displayValue": str(v)} for k, v in datos.items()]}
+    detalles = [{"scoringPlay": True, "clock": {"displayValue": m}, "team": {"id": str(int(x))}} for m, x in goles]
+    detalles.append({"yellowCard": True, "clock": {"displayValue": "20'"}, "team": {"id": "1"}})
+    return fp._final({"details": detalles}, {"period": periodo, "type": {"state": "post", "completed": completo, "name": nombre}}, lado(True), lado(False))
+
+
+def test_resultado_de_un_partido_terminado():
+    assert _terminado([("11'", True), ("45'+2'", False), ("90'+4'", True)]) == {
+        "gl": 2, "gv": 1, "min": [11, 45, 90], "p90": [2, 1], "corners": 10, "tiros": 24, "tp": 8, "faltas": 22, "tarjetas": 1, "atajadas": 5}
+    assert _terminado([("11'", True)], stats=False) == {"gl": 1, "gv": 0, "min": [11], "p90": [1, 0]}
+    assert _terminado([], nombre="STATUS_POSTPONED", completo=False) == {"nota": "Aplazado"}
+
+
+def test_con_prorroga_las_lineas_se_miran_a_los_90_minutos():
+    fin = _terminado([("11'", True), ("80'", False), ("105'", True)], periodo=4)
+    assert fin == {"gl": 2, "gv": 1, "prorroga": True, "min": [11, 80], "p90": [1, 1]}
+    assert [ok for _, ok in fp._aciertos({**_fila()["p"], "fin": fin}, _fila()["sim"])] == [False, False, True]
+
+
+def test_marca_las_lineas_del_analisis_guardado():
+    def marca(rotulo, linea):
+        html = fp._marcar_lineas(f'<div class="pr-t med"><small>{rotulo}</small><b>{linea}</b><em></em></div>', p)
+        return "✓" if "✓" in html else "✗" if "✗" in html else ""
+    p = {**_fila()["p"], "fin": {"gl": 2, "gv": 1, "p90": [2, 1], "corners": 10}}
+    assert marca("Pick total", "▲ Más 2.5") == "✓" and marca("🚩 Pick córners", "▼ Menos 9.5") == "✗"
+    assert marca("Pick hándicap", "<img src='x'>CEL +0.5") == "✗" and marca("Pick hándicap", "<img src='x'>BAR -0.5") == "✓"
+    assert marca("Pick ambos anotan", "Ambos anotan: Sí") == "✓"
+    assert marca("🟨 Pick tarjetas", "▲ Más 3.5") == marca("Mejores picks de jugadores", "Por % de acierto") == ""      # sin dato no se marca
