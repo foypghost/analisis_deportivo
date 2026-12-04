@@ -1054,30 +1054,29 @@ def _tarjeta_jugador(jug, dj):
     goles, asist = (int(dj.goles.sum()), int(dj.asist.sum())) if len(dj) else (0, 0)
     chips = "".join(f'<span class="fj-chip"><b>{v}</b>{_e(t)}</span>' for v, t in ((pj, "partidos"), (tit, "de titular"), (goles, "goles"), (asist, "asistencias")))
     logo = f'<img src="{_e(jug["logo"])}" alt="">' if jug.get("logo") else ""
+    pos = posicion(jug["pos"])
     foto = _foto_jugador(jug["nombre"], jug["foto"]) or _avatar(jug["nombre"], jug["equipo"])   # sin foto en ningún sitio: iniciales
     st.markdown(f'<div class="fj-card"><div class="fj-av" style="--c:{color}"><img src="{_e(foto)}" alt="" referrerpolicy="no-referrer"></div>'
                 f'<div class="fj-info"><div class="fj-nom">{_e(jug["nombre"])}</div>'
-                f'<div class="fj-eq">{logo}<span>{_e(jug["equipo"])} · {_e(jug["liga_n"])}{" · " + _e(jug["pos"]) if jug["pos"] else ""}</span></div>'
+                f'<div class="fj-eq">{logo}<span>{_e(f"{pos} de " if pos else "")}{_e(jug["equipo"])}, {_e(jug["liga_n"])}</span></div>'
                 f'<div class="fj-chips">{chips}<span class="fj-chip">últimos {MAX_PJ} de liga</span></div></div></div>', unsafe_allow_html=True)
 
 
-def _ir_a_jugador(i):
-    st.session_state["ff_jug_mundo"] = i
+def _ir_a_jugador(j):
+    st.session_state["ff_jug_sel"] = (j["jid"], j["team_id"])
 
 
-def _compañeros(mundo, sel):
+def _compañeros(mundo, jug):
     """Caras de la plantilla del mismo equipo; con «Ver» se salta a ese jugador."""
-    jug = mundo[sel]
-    otros = [i for i, j in enumerate(mundo) if j["team_id"] == jug["team_id"] and j["liga"] == jug["liga"]][:30]
+    otros = [j for j in mundo if j["team_id"] == jug["team_id"] and j["liga"] == jug["liga"]][:30]
     with st.expander(f"👥 Plantilla de {jug['equipo']} ({len(otros)})"):
-        fotos = _fotos_equipo(tuple((mundo[i]["jid"], mundo[i]["foto"]) for i in otros))
+        fotos = _fotos_equipo(tuple((j["jid"], j["foto"]) for j in otros))
         for fila in range(0, len(otros), 6):
-            for col, i in zip(st.columns(6), otros[fila:fila + 6]):
-                j = mundo[i]
+            for col, j in zip(st.columns(6), otros[fila:fila + 6]):
                 foto = fotos.get(j["jid"]) or _avatar(j["nombre"], j["equipo"])
                 col.markdown(f'<div class="fj-mini-av"><img src="{_e(foto)}" alt="" referrerpolicy="no-referrer"></div>'
-                             f'<div class="fj-mini">{_e(j["nombre"])}<br><span style="opacity:.6">{_e(j["pos"] or "—")}</span></div>', unsafe_allow_html=True)
-                col.button("Ver", key=f"ff_ver_{i}", on_click=_ir_a_jugador, args=(i,), use_container_width=True, disabled=i == sel)
+                             f'<div class="fj-mini">{_e(j["nombre"])}<br><span style="opacity:.6">{posicion(j["pos"]) or "—"}</span></div>', unsafe_allow_html=True)
+                col.button("Ver", key=f"ff_ver_{j['jid']}", on_click=_ir_a_jugador, args=(j,), use_container_width=True, disabled=j["jid"] == jug["jid"])
 
 
 def _grupo_pos(pos):
@@ -1092,6 +1091,12 @@ def _grupo_pos(pos):
     if "M" in p:
         return "Medio"
     return "Delantero"
+
+
+def posicion(pos):
+    """Posición escrita completa para mostrarla («M» -> «Mediocampista»). '' si no se sabe."""
+    g = _grupo_pos(pos) or ""
+    return "Mediocampista" if g == "Medio" else g
 
 
 def _numero(v):
@@ -1318,10 +1323,18 @@ def _atletas(js):
     return [a for a in out if isinstance(a, dict) and a.get("id")]
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+_LETRAS = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ı": "i", "ß": "ss", "æ": "ae", "Æ": "Ae", "œ": "oe", "þ": "th", "ð": "d"})
+
+
+def texto_busqueda(s):
+    """Texto para comparar al buscar: sin tildes ni signos y con un espacio delante, para encontrar el comienzo de cada palabra."""
+    return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", _n(str(s).translate(_LETRAS))).split())
+
+
+@st.cache_resource(ttl=86400, show_spinner=False)   # compartida y de solo lectura: copiar miles de jugadores en cada clic es lento
 def _jugadores_mundo():
     """Todos los jugadores de las plantillas de todas las ligas de ESPN_LIGA:
-    [{jid, nombre, pos, equipo, liga_n, liga, team_id}]. Se guarda 24 h (son unas cientos de peticiones la primera vez)."""
+    [{jid, nombre, pos, equipo, liga_n, liga, team_id, busca}]. Se guarda 24 h (son unas cientos de peticiones la primera vez)."""
     tareas = []
     for liga_n, codigo in ESPN_LIGA.items():
         try:
@@ -1349,7 +1362,7 @@ def _jugadores_mundo():
     for j in sorted(filas, key=lambda j: _n(j["nombre"])):
         if (j["jid"], j["team_id"]) not in vistos:
             vistos.add((j["jid"], j["team_id"]))
-            out.append(j)
+            out.append({**j, "busca": (texto_busqueda(j["nombre"]), texto_busqueda(f"{j['equipo']} {j['liga_n']}"))})
     return out
 
 
@@ -1361,14 +1374,10 @@ def _seccion_jugador():
     except Exception as ex:  # noqa: BLE001
         st.error(f"No se pudo cargar la lista de jugadores: {str(ex)[:300]}")
         return
-    sel = st.selectbox("Jugador", range(len(mundo)), index=None, key="ff_jug_mundo", placeholder="Escribe el nombre de un jugador…",
-                       format_func=lambda i: f"{mundo[i]['nombre']} · {mundo[i]['pos'] or '—'} · {mundo[i]['equipo']} ({mundo[i]['liga_n']})")
-    st.caption(f"{len(mundo):,} jugadores de {len({j['liga'] for j in mundo})} ligas con datos de ESPN. "
-               f"Estadísticas de sus últimos {MAX_PJ} partidos de liga.")
-    if sel is None:
-        st.info("Busca un jugador por su nombre para ver cuántas veces cumplió cada estadística.")
+    import football_buscador   # aquí dentro para no crear una importación circular
+    jug = football_buscador.buscador(mundo)
+    if jug is None:
         return
-    jug = mundo[sel]
     liga_espn, pid = jug["liga"], jug["jid"]
     eq_a = {"id": jug["team_id"], "nombre": jug["equipo"], "espn_id": jug["team_id"]}
     eq_b = None   # sin rival: ya no se elige equipo ni rival
@@ -1378,7 +1387,7 @@ def _seccion_jugador():
     except Exception as ex:  # noqa: BLE001
         st.error(f"No se pudieron cargar las estadísticas de {jug['nombre']}: {str(ex)[:300]}")
         return
-    _compañeros(mundo, sel)
+    _compañeros(mundo, jug)
     solo_tit = st.toggle("Solo partidos de titular", value=False, key="ff_jug_tit")
     df["jid"] = df["jid"].astype(str)
     dj = df[df.propio & (df.jid == pid)].sort_values("fecha")
@@ -1788,7 +1797,6 @@ def render(liga, comparativa, jugador=False):
     `jugador=True` muestra la pantalla de un jugador en vez de la de equipos (ver render_jugador)."""
     modo_jugador = jugador
     if jugador:
-        st.markdown("#### 🧍 Estadísticas de un jugador")
         _seccion_jugador()   # buscador de todos los jugadores: no usa Equipo A/B ni la liga cargada
         return
     else:
