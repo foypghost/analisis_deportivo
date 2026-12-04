@@ -1,7 +1,7 @@
 """Marca y panel lateral de ScoreLine (v3, oscuro).
 
   marca.sidebar()      tarjeta de marca (logo + nombre) y rótulo «Navegación», arriba del menú lateral.
-  marca.navegacion()   menú: una fila por sección y, bajo la activa, sus subsecciones en forma de árbol.
+  marca.navegacion()   menú: una fila por sección; las que llevan subsecciones se despliegan en forma de árbol.
   marca.estilo()       estilos del panel; llamarlo DESPUÉS de pulido.aplicar y movimiento.aplicar (gana a esas capas).
 
 Diseño
@@ -41,10 +41,11 @@ _TXT_SEL = ('[data-testid="stWidgetLabel"] :is(p, span, label)', '[data-testid="
             '[data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] :is(p, li, strong, em)')
 _TXT = ", ".join(f"[data-testid=\"stSidebar\"] {s}" for s in _TXT_SEL)
 
-# Selectores reutilizados (se sustituyen en _CSS): botones de sección y de subsección.
-_OFF = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"])'          # sección inactiva (m = tiene submenú)
-_ON = ':is([class*="st-key-navon_"], [class*="st-key-navmon_"], [class*="st-key-navmoc_"])'             # sección activa
-_SEC = ':is([class*="st-key-navoff_"], [class*="st-key-navoffm_"], [class*="st-key-navon_"], [class*="st-key-navmon_"], [class*="st-key-navmoc_"])'
+# Selectores reutilizados (se sustituyen en _CSS): fila de cada sección (botón, o cabecera desplegable si lleva submenú) y botones de subsección.
+_OFF = ':is([class*="st-key-navoff_"] button, [class*="st-key-navoffm_"] summary)'          # sección inactiva
+_ON = ':is([class*="st-key-navon_"] button, [class*="st-key-navonm_"] summary)'             # sección activa
+_SEC = ':is([class*="st-key-navoff_"] button, [class*="st-key-navoffm_"] summary, [class*="st-key-navon_"] button, [class*="st-key-navonm_"] summary)'
+_EXP = '[data-testid="stExpander"]:not(.st-key-nav_root *)'                                  # desplegables que no son del menú (alertas)
 _SUB = ':is([class*="st-key-suboff_"], [class*="st-key-subon_"])'
 
 _CSS = """<style>
@@ -110,34 +111,38 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
 /* ---------- Secciones ---------- */
 .st-key-nav_root, .st-key-nav_root > [data-testid="stVerticalBlock"] { gap: 2px !important; }
 .st-key-nav_root [data-testid="stElementContainer"] { margin: 0 !important; }
-[data-testid="stSidebar"] __SEC__ button {
+[data-testid="stSidebar"] __SEC__ {
   position: relative !important; width: 100% !important; min-height: 2.5rem !important; justify-content: flex-start !important; text-align: left !important; overflow: hidden !important;
   padding: .45rem 2.1rem .45rem .95rem !important; border: 0 !important; border-radius: 12px !important; background: transparent !important; background-image: none !important;
   box-shadow: none !important; transform: none !important; filter: none !important; animation: none !important; transition: background-color .2s ease, box-shadow .2s ease !important; }
-[data-testid="stSidebar"] __SEC__ button :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
-[data-testid="stSidebar"] __SEC__ button p { font-size: .94rem !important; line-height: 1.25 !important; }
-[data-testid="stSidebar"] __SEC__ button:active { transform: scale(.985) !important; }
+[data-testid="stSidebar"] __SEC__ :is(div, p) { justify-content: flex-start !important; text-align: left !important; margin: 0 !important; }
+[data-testid="stSidebar"] __SEC__ p { font-size: .94rem !important; line-height: 1.25 !important; }
+[data-testid="stSidebar"] __SEC__:active { transform: scale(.985) !important; }
 /* Sin el destello ::after de diseno.py; las flechas se redefinen más abajo */
-[data-testid="stSidebar"] __SEC__ button::after { content: none !important; display: none !important; }
+[data-testid="stSidebar"] __SEC__::after { content: none !important; display: none !important; }
 
-[data-testid="stSidebar"] __OFF__ button p { font-weight: 600 !important; color: var(--sl-txt) !important; }
-[data-testid="stSidebar"] __OFF__ button:hover { background-color: var(--sl-hover) !important; }
-[data-testid="stSidebar"] __OFF__ button:hover p { color: #fff !important; }
+[data-testid="stSidebar"] __OFF__ p { font-weight: 600 !important; color: var(--sl-txt) !important; }
+[data-testid="stSidebar"] __OFF__:hover { background-color: var(--sl-hover) !important; }
+[data-testid="stSidebar"] __OFF__:hover p { color: #fff !important; }
 
 /* Sección activa: tono del deporte sobre el azul noche, aro fino y marca lateral */
-[data-testid="stSidebar"] __ON__ button { background-color: var(--sl-sel) !important; box-shadow: inset 0 0 0 1px var(--sl-anillo), 0 10px 22px -14px var(--sl-glow2) !important; }
-[data-testid="stSidebar"] __ON__ button p { font-weight: 700 !important; color: #fff !important; }
-[data-testid="stSidebar"] __ON__ button::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac-claro); box-shadow: 0 0 10px var(--sl-ac); }
+[data-testid="stSidebar"] __ON__ { background-color: var(--sl-sel) !important; box-shadow: inset 0 0 0 1px var(--sl-anillo), 0 10px 22px -14px var(--sl-glow2) !important; }
+[data-testid="stSidebar"] __ON__ p { font-weight: 700 !important; color: #fff !important; }
+[data-testid="stSidebar"] __ON__::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 3px; border-radius: 0 3px 3px 0; background: var(--sl-ac-claro); box-shadow: 0 0 10px var(--sl-ac); }
 
-/* Flechas dibujadas con CSS: ⌄ abierta (activa) y › cerrada (con submenú) */
-[data-testid="stSidebar"] :is([class*="st-key-navmon_"], [class*="st-key-navmoc_"], [class*="st-key-navoffm_"]) button::after {
+/* Secciones con submenú: la fila es la cabecera de un desplegable de Streamlit, sin su tarjeta ni su icono */
+[data-testid="stSidebar"] .st-key-nav_root [data-testid="stExpander"], [data-testid="stSidebar"] .st-key-nav_root [data-testid="stExpander"] :is(details, [data-testid="stExpanderDetails"]) {
+  margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+[data-testid="stSidebar"] .st-key-nav_root summary :is(svg, summary > span > span) { display: none !important; }
+/* Flecha dibujada con CSS: › cerrada y ⌄ desplegada */
+[data-testid="stSidebar"] .st-key-nav_root summary::after {
   content: "" !important; display: block !important; position: absolute !important; left: auto !important; top: 50% !important; right: 17px !important; bottom: auto !important;
-  width: 7px !important; height: 7px !important; margin: 0 !important; background: none !important; animation: none !important; border: solid var(--sl-suave) !important; border-width: 0 2px 2px 0 !important; }
-[data-testid="stSidebar"] [class*="st-key-navoffm_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; opacity: .7; }
-[data-testid="stSidebar"] [class*="st-key-navoffm_"] button:hover::after { opacity: 1; border-color: #fff !important; }
-[data-testid="stSidebar"] [class*="st-key-navmon_"] button::after { transform: translateY(-75%) rotate(45deg) !important; border-color: var(--sl-ac-claro) !important; opacity: 1; }
-[data-testid="stSidebar"] [class*="st-key-navmoc_"] button::after { transform: translateY(-50%) rotate(-45deg) !important; border-color: var(--sl-ac-claro) !important; opacity: 1; }
-[data-testid="stSidebar"] :is(__SEC__, __SUB__) button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
+  width: 7px !important; height: 7px !important; margin: 0 !important; background: none !important; animation: none !important; border: solid var(--sl-suave) !important; border-width: 0 2px 2px 0 !important;
+  transform: translateY(-50%) rotate(-45deg) !important; transition: transform .2s ease !important; }
+[data-testid="stSidebar"] .st-key-nav_root details[open] > summary::after { transform: translateY(-75%) rotate(45deg) !important; }
+[data-testid="stSidebar"] .st-key-nav_root summary:hover::after { border-color: #fff !important; }
+[data-testid="stSidebar"] .st-key-nav_root [class*="st-key-navonm_"] summary::after { border-color: var(--sl-ac-claro) !important; }
+[data-testid="stSidebar"] :is(__SEC__, __SUB__ button):focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
 
 /* ---------- Subsecciones: árbol con riel y ramas ---------- */
 [class*="st-key-submenu_"], [class*="st-key-submenu_"] > [data-testid="stVerticalBlock"] { gap: 1px !important; }
@@ -176,35 +181,35 @@ __TXT__ { color: #E6E8F1 !important; }
 [data-testid="stSidebar"] [data-testid="stSliderThumbValue"] { color: #fff !important; }
 
 /* ---------- Alertas (expander): tarjeta de vidrio oscuro; el cuerpo abierto (interruptores, sliders, subtítulos, lista de avisos) sigue el mismo tono ---------- */
-[data-testid="stSidebar"] [data-testid="stExpander"] { border-radius: 14px !important; border: 1px solid rgba(255,255,255,.12) !important; background: rgba(255,255,255,.05) !important;
+[data-testid="stSidebar"] __EXP__ { border-radius: 14px !important; border: 1px solid rgba(255,255,255,.12) !important; background: rgba(255,255,255,.05) !important;
   overflow: hidden !important; box-shadow: none !important; transition: border-color .2s ease, background-color .2s ease; }
-[data-testid="stSidebar"] [data-testid="stExpander"]:hover { border-color: var(--sl-anillo) !important; background: rgba(255,255,255,.07) !important; box-shadow: none !important; }
+[data-testid="stSidebar"] __EXP__:hover { border-color: var(--sl-anillo) !important; background: rgba(255,255,255,.07) !important; box-shadow: none !important; }
 /* Streamlit pinta un fondo blanco propio en el <details> interno (y a veces en el <summary>): se anula para que se vea el vidrio oscuro de la tarjeta */
-[data-testid="stSidebar"] [data-testid="stExpander"] :is(details, summary) { background: transparent !important; background-image: none !important; border: 0 !important; box-shadow: none !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #E8EAFF !important; transition: background-color .2s ease; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover { background: rgba(255,255,255,.06) !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: -2px; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(p, span, div) { color: inherit !important; background: transparent !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] summary :is(svg, [data-testid="stExpanderToggleIcon"]) { color: var(--sl-txt2) !important; fill: currentColor; }
+[data-testid="stSidebar"] __EXP__ :is(details, summary) { background: transparent !important; background-image: none !important; border: 0 !important; box-shadow: none !important; }
+[data-testid="stSidebar"] __EXP__ summary { border-radius: 14px; padding: .7rem .9rem !important; font-weight: 600; color: #E8EAFF !important; transition: background-color .2s ease; }
+[data-testid="stSidebar"] __EXP__ summary:hover { background: rgba(255,255,255,.06) !important; }
+[data-testid="stSidebar"] __EXP__ summary:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: -2px; }
+[data-testid="stSidebar"] __EXP__ summary :is(p, span, div) { color: inherit !important; background: transparent !important; }
+[data-testid="stSidebar"] __EXP__ summary :is(svg, [data-testid="stExpanderToggleIcon"]) { color: var(--sl-txt2) !important; fill: currentColor; }
 /* Cuerpo: sin tarjeta propia, separado de la cabecera por una línea fina y con los controles más juntos */
-[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) { background: transparent !important; color: var(--sl-txt);
+[data-testid="stSidebar"] __EXP__ :is([data-testid="stExpanderDetails"], details > div) { background: transparent !important; color: var(--sl-txt);
   margin: 0 !important; padding: .55rem .95rem 1rem !important; border-top: 1px solid rgba(255,255,255,.09) !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] :is([data-testid="stExpanderDetails"], details > div) > [data-testid="stVerticalBlock"] { gap: .6rem !important; }
+[data-testid="stSidebar"] __EXP__ :is([data-testid="stExpanderDetails"], details > div) > [data-testid="stVerticalBlock"] { gap: .6rem !important; }
 /* Subtítulos y notas (st.caption): aquí NO son tarjetas como la descripción de la sección, solo texto tenue */
-[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stCaptionContainer"] { margin: .5rem 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; border-radius: 0 !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stCaptionContainer"] p { font-size: .74rem !important; line-height: 1.45; letter-spacing: .01em; color: var(--sl-suave) !important; }
+[data-testid="stSidebar"] __EXP__ [data-testid="stCaptionContainer"] { margin: .5rem 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; border-radius: 0 !important; }
+[data-testid="stSidebar"] __EXP__ [data-testid="stCaptionContainer"] p { font-size: .74rem !important; line-height: 1.45; letter-spacing: .01em; color: var(--sl-suave) !important; }
 /* Lista «Últimos avisos» (HTML suelto): texto claro, hora en blanco */
-[data-testid="stSidebar"] :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(div, span, p, li, em) { color: var(--sl-txt) !important; }
-[data-testid="stSidebar"] :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(b, strong) { color: #fff !important; }
+[data-testid="stSidebar"] __EXP__ :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(div, span, p, li, em) { color: var(--sl-txt) !important; }
+[data-testid="stSidebar"] __EXP__ :is([data-testid="stExpanderDetails"], details > div) [data-testid="stMarkdownContainer"] :is(b, strong) { color: #fff !important; }
 /* Iconos de ayuda (?) de los controles */
 [data-testid="stSidebar"] [data-testid="stTooltipIcon"], [data-testid="stSidebar"] [data-testid="stTooltipIcon"] svg { color: var(--sl-suave) !important; }
 [data-testid="stSidebar"] [data-testid="stTooltipIcon"]:hover, [data-testid="stSidebar"] [data-testid="stTooltipIcon"]:hover svg { color: #fff !important; }
 /* Botones de dentro (p. ej. «Probar un aviso»): vidrio oscuro igual que el botón del navegador */
-[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button { background: rgba(255,255,255,.08) !important; color: #E8EAFF !important; border: 1px solid rgba(255,255,255,.18) !important;
+[data-testid="stSidebar"] __EXP__ .stButton > button { background: rgba(255,255,255,.08) !important; color: #E8EAFF !important; border: 1px solid rgba(255,255,255,.18) !important;
   border-radius: 10px !important; font-weight: 600; box-shadow: none !important; transition: background-color .2s ease, border-color .2s ease; }
-[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button p { color: inherit !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button:hover { background: rgba(255,255,255,.14) !important; border-color: var(--sl-anillo) !important; color: #fff !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
+[data-testid="stSidebar"] __EXP__ .stButton > button p { color: inherit !important; }
+[data-testid="stSidebar"] __EXP__ .stButton > button:hover { background: rgba(255,255,255,.14) !important; border-color: var(--sl-anillo) !important; color: #fff !important; }
+[data-testid="stSidebar"] __EXP__ .stButton > button:focus-visible { outline: 2px solid var(--sl-ac-claro) !important; outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) { .sl-brand::after, [class*="st-key-submenu_"] { animation: none !important; } }
 </style>"""
@@ -212,7 +217,7 @@ __TXT__ { color: #E6E8F1 !important; }
 
 # El CSS final se arma una sola vez al importar el módulo: estilo() corre en CADA rerun de la app y solo debe inyectar el texto ya listo.
 _CSS_FINAL = (_CSS.replace("__TXT__", _TXT).replace("__SEC__", _SEC).replace("__OFF__", _OFF)
-              .replace("__ON__", _ON).replace("__SUB__", _SUB))
+              .replace("__ON__", _ON).replace("__SUB__", _SUB).replace("__EXP__", _EXP))
 
 
 def sidebar():
@@ -230,26 +235,21 @@ def estilo():
 # dibujar un widget (antes eran las de los radios y el menú «olvidaba» dónde estabas). Además se guarda una copia de respaldo.
 CLAVE_SECCION = "sl_seccion"
 _COPIA = "sl_nav_copia"
-CLAVE_CERRADO = "sl_cerrado"          # sección activa cuyo submenú está plegado (None = abierto); solo vale para la sección activa
 
 
 def _ir(nombre):
     st.session_state[CLAVE_SECCION] = nombre
 
 
-def _click_seccion(nombre, con_sub):
-    """Clic en una sección. Si ya es la activa y tiene submenú, lo pliega o lo despliega; si no, navega a ella (con el submenú abierto)."""
-    ss = st.session_state
-    if con_sub and ss.get(CLAVE_SECCION) == nombre:
-        ss[CLAVE_CERRADO] = None if ss.get(CLAVE_CERRADO) == nombre else nombre
-    else:
-        ss[CLAVE_SECCION] = nombre
-        ss[CLAVE_CERRADO] = None
-
-
 def _elegir(prefijo, grupo, vista):
     st.session_state[f"{prefijo}_grupo"] = grupo
     st.session_state[f"{prefijo}_vista_{grupo}"] = vista
+
+
+def _abrir(seccion, prefijo, grupo, vista):
+    """Clic en una opción del submenú: abre su sección en esa vista."""
+    _ir(seccion)
+    _elegir(prefijo, grupo, vista)
 
 
 def _actual(prefijo, vistas):
@@ -263,20 +263,20 @@ def _actual(prefijo, vistas):
     return g, v
 
 
-def _submenu(prefijo, vistas):
-    g_act, v_act = _actual(prefijo, vistas)
+def _submenu(seccion, prefijo, vistas):
+    g_act, v_act = _actual(prefijo, vistas) if st.session_state[CLAVE_SECCION] == seccion else (None, None)
     with st.container(key=f"submenu_{prefijo}"):
         for gi, (g, lista) in enumerate(vistas.items()):
             if len(vistas) > 1:
                 st.markdown(f'<span class="sl-subh">{html.escape(g)}</span>', unsafe_allow_html=True)
             for vi, v in enumerate(lista):
                 activo = g == g_act and v == v_act
-                st.button(v, key=f"{'subon' if activo else 'suboff'}_{prefijo}_{gi}_{vi}", on_click=_elegir,
-                          args=(prefijo, g, v), **_ANCHO)
+                st.button(v, key=f"{'subon' if activo else 'suboff'}_{prefijo}_{gi}_{vi}", on_click=_abrir,
+                          args=(seccion, prefijo, g, v), **_ANCHO)
 
 
 def _claves(submenus):
-    ks = [CLAVE_SECCION, CLAVE_CERRADO]
+    ks = [CLAVE_SECCION]
     for prefijo, vistas in submenus.values():
         ks.append(f"{prefijo}_grupo")
         ks += [f"{prefijo}_vista_{g}" for g in vistas]
@@ -318,8 +318,8 @@ def _guardar_url(actual, submenus):
 
 
 def navegacion(secciones, submenus=None, saltos=None):
-    """Menú lateral: una fila por sección y, bajo la sección activa, sus subsecciones (grupos y vistas).
-    La sección activa funciona como acordeón: al apretarla se pliega su submenú y al apretarla otra vez se abre.
+    """Menú lateral: una fila por sección. Las que llevan subsecciones (grupos y vistas) solo se despliegan al apretarlas,
+    sin salir de la página ni recargarla; lo que cambia de página es elegir una de sus opciones. Las demás se abren directo.
 
     secciones: {nombre: descripción} en el orden del menú.
     submenus:  {nombre de sección: (prefijo, {grupo: [vistas]})}; el prefijo es el de las claves de session_state
@@ -328,9 +328,8 @@ def navegacion(secciones, submenus=None, saltos=None):
                levanta una bandera y el menú ya marca «Líneas» en esa misma ejecución.
     Devuelve la sección activa.
 
-    Las claves de los botones indican su estado y si cuelga un submenú (lo usa el CSS para dibujar la flecha):
-    navoff_i / navoffm_i (inactiva, sin / con submenú), navon_i (activa, sin submenú) y navmon_i / navmoc_i
-    (activa con submenú abierto / plegado). Apretar la sección activa pliega o despliega su submenú.
+    Las claves indican el estado de cada fila (las usan el CSS y rueda.py): navoff_i / navon_i (botón, inactiva / activa)
+    y navoffm_i / navonm_i (con submenú).
     """
     submenus = submenus or {}
     ss = st.session_state
@@ -347,18 +346,15 @@ def navegacion(secciones, submenus=None, saltos=None):
     for bandera, (prefijo, grupo, vista) in (saltos or {}).items():
         if ss.get(bandera):
             _elegir(prefijo, grupo, vista)
-            ss[CLAVE_CERRADO] = None       # un salto debe verse: abre el submenú
     actual = ss[CLAVE_SECCION]
-    if ss.get(CLAVE_CERRADO) != actual:    # el pliegue solo aplica a la sección activa (si se cambió de sección por otro lado, se abre)
-        ss[CLAVE_CERRADO] = None
     with st.sidebar.container(key="nav_root"):
         for i, nombre in enumerate(secciones):
-            activo, con_sub = nombre == actual, nombre in submenus
-            plegada = activo and con_sub and ss.get(CLAVE_CERRADO) == nombre
-            estado = (("navmoc" if plegada else "navmon") if con_sub else "navon") if activo else ("navoffm" if con_sub else "navoff")
-            st.button(nombre, key=f"{estado}_{i}", on_click=_click_seccion, args=(nombre, con_sub), **_ANCHO)
-            if activo and con_sub and not plegada:     # plegado: no se dibuja ningún botón del submenú
-                _submenu(*submenus[nombre])
+            estado = "navon" if nombre == actual else "navoff"
+            if nombre in submenus:
+                with st.container(key=f"{estado}m_{i}"), st.expander(nombre, expanded=nombre == actual):
+                    _submenu(nombre, *submenus[nombre])
+            else:
+                st.button(nombre, key=f"{estado}_{i}", on_click=_ir, args=(nombre,), **_ANCHO)
     copia.update({k: ss[k] for k in claves if k in ss})
     _guardar_url(actual, submenus)
     return actual

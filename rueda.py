@@ -26,11 +26,11 @@ _JS = r"""
     // Dirección que corresponde al botón apretado, o null si no es del menú.
     function ruta(objetivo) {
       if (!objetivo.closest) objetivo = objetivo.parentElement;
-      if (!objetivo || !objetivo.closest('button')) return null;
+      if (!objetivo || !objetivo.closest('button, summary')) return null;
       const caja = objetivo.closest('[class*="st-key-nav"], [class*="st-key-sub"]');
       if (!caja) return null;
       for (const clase of caja.classList) {
-        let m = clase.match(/^st-key-nav(?:off|offm|on|mon|moc)_(\d+)$/);
+        let m = clase.match(/^st-key-nav(?:off|on)m?_(\d+)$/);
         if (m) return window.__slRutas['nav:' + m[1]] || null;
         m = clase.match(/^st-key-sub(?:on|off)_(.+)$/);
         if (m) return window.__slRutas['sub:' + m[1]] || null;
