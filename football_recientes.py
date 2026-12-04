@@ -254,7 +254,7 @@ def resumen(e):
             return None
         return zlib.compress(json.dumps([_leer_stats(js), fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
     hoy = pd.Timestamp.now(tz="UTC") - e["fecha"] < pd.Timedelta(days=1)
-    z = _cacheado(("re", e["slug"], e["id"]), 3600 if hoy else 7 * 86400, pedir)
+    z = _cacheado(("re2", e["slug"], e["id"]), 3600 if hoy else 7 * 86400, pedir)
     return json.loads(zlib.decompress(z)) if z else None
 
 

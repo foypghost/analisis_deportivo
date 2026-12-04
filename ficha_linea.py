@@ -418,6 +418,7 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     detalles  opcional, lista alineada con el final de las series (un dict por partido) con lo que aparece en el tooltip de cada
               barra: {"fecha": "2026-03-12", "rival": "Orlando Magic", "sede": "Local"/"Visita", "resultado": "Victoria 112–105",
               "gano": True/False, "minutos": 34.5, "fase": "Playoffs", "descanso": 0}. Todas las claves son opcionales.
+              También "rol": "Titular", "aviso": "Expulsado", "notas": {stat: texto bajo su valor} y "datos": {stat: valor} (sus otros números).
               «sede» y «descanso» (días de descanso; 0 = back-to-back) alimentan las marcas discretas bajo cada barra: punto
               lleno = local, anillo = visita, «BTB» = back-to-back. Sin «sede» se deduce de «vs» / «@» en el rival. Sin ella, el tooltip muestra
               solo el rival, el valor y la diferencia con la línea.
@@ -948,6 +949,13 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
   .__C__ .fl-riv.denso span.fl-esc img { width: clamp(12px, 92%, 28px); padding: 2px; }
   .__C__ .fl-barras.denso .fl-b { font-size: .6rem; }
 }
+@media (max-width: 640px) {
+  /* 15 barras o más: se encogen para caber en la tarjeta, sin la diferencia con la línea (está en el tooltip), y el tooltip no se sale de la pantalla */
+  .__C__ .fl-barras.denso .fl-b:not(.stk) { min-width: 0; } .__C__ .fl-barras.denso .fl-b:not(.stk) .df { display: none; }
+  .__C__ .fl-barras.denso .fl-b:nth-child(-n+7) .tt { left: -9px; right: auto; transform: none; }
+  .__C__ .fl-barras.denso .fl-b:nth-last-child(-n+6) .tt { left: auto; right: -9px; transform: none; }
+  .__C__ .fl-barras.denso .fl-b:nth-child(-n+7) .tt::after { left: 14px; } .__C__ .fl-barras.denso .fl-b:nth-last-child(-n+6) .tt::after { left: auto; right: 10px; }
+}
 
 /* Significado de los colores: el rojo se reserva para nada. «Más de / Menos de» es solo el lado elegido (neutro), y lo que no cumple va
    en gris suave, no en rojo. Verde = cumplió la línea, gris = no. La leyenda va junto al título de las barras. */
@@ -1326,9 +1334,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             extra.append(f'<span class="{"g" if det.get("gano") else "p" if det.get("gano") is False else ""}">{_e(det["resultado"])}</span>')
         if det.get("minutos") is not None:
             m = round(float(det["minutos"]))
-            extra.append(f'<span>Jugó {m} minuto{"s" if m != 1 else ""}</span>')
+            extra.append(f'<span>{det["rol"] + "," if det.get("rol") else "Jugó"} {m} minuto{"s" if m != 1 else ""}</span>')
+        elif det.get("rol"):
+            extra.append(f'<span>{det["rol"]}</span>')
         if pocos[i]:
             extra.append('<span class="rb">Pocos minutos</span>')
+        if det.get("aviso"):
+            extra.append(f'<span class="p">{_e(det["aviso"])}</span>')
         desc = det.get("descanso")
         if desc == 0:
             extra.append('<span class="rb">Back-to-back</span>')
@@ -1351,7 +1363,12 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             if partes_s:
                 filas.append(f'<div class="tt-x"><span>{" · ".join(partes_s)}</span></div>')
         else:
-            filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span></div>')
+            nota = (det.get("notas") or {}).get(stat)
+            filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span>{f"<em>{_e(nota)}</em>" if nota else ""}</div>')
+        otros = [x for x in (det.get("datos") or {}).items() if x[0] != stat]      # sus otros números del partido, de a tres por fila
+        if len(otros) >= 3:
+            filas.append('<div class="tt-q tt-d">' + "".join(
+                f'<span{"" if x else " class=cero"}><small>{_e(s_)}</small><b>{x:g}</b></span>' for s_, x in otros[:min(len(otros) // 3, 2) * 3]) + "</div>")
         anot = det.get("anotacion") if stat == "PTS" else None
         if anot:   # de dónde salieron los puntos: dobles (×2), triples (×3) y tiros libres (×1)
             etq = (("dobles", "Dobles", "d2", 2), ("triples", "Triples", "d3", 3), ("libres", "Tiros libres", "tl", 1))

@@ -30,6 +30,9 @@ _CSS = """<style>
 .fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:196px}
 @media(min-width:641px){.fl:has([src*="player-portraits"],[src^="data:image/webp"]) .fl-fila{margin-top:100px !important}}
 @media(max-width:640px){.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:8px;right:-10px;height:104px}.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
+.fl .fl-b .tt:has(.tt-d){width:214px}
+.fl .tt .tt-q.tt-d{grid-template-columns:repeat(3,1fr);margin-top:.55rem}
+.fl .tt .tt-d small{letter-spacing:.02em}.fl .tt .tt-d .cero b{color:rgba(255,255,255,.38)}
 [class*="st-key-ff_plg"]{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 14px}
 [class*="st-key-ff_plg"] > *{width:auto !important}[class*="st-key-ff_plg"] [data-testid="stMarkdownContainer"]{margin-bottom:0 !important}
 [class*="st-key-ff_plg"] > :first-child{grid-column:1/-1}
@@ -54,10 +57,14 @@ def _partidos(df, jid):
     return d.assign(tarjetas=d.amarillas + d.rojas), suyo
 
 
-def _detalle(r):
-    """Lo que se ve al pasar por una barra, y los datos con que se filtran los partidos."""
-    det = {"rival": r.opp, "sede": "Local" if r.local else "Visita", "fecha": "" if pd.isna(r.fecha) else f"{r.fecha:%Y-%m-%d}"}
-    ctx = {"local": bool(r.local), "titular": bool(r.titular)}
+def _detalle(r, stats, equipo):
+    """Lo que se ve al pasar por una barra, y los datos con que se filtran los partidos. `equipo`: lo que hizo todo su equipo en cada uno."""
+    total = equipo.loc[r.evento]
+    det = {"rival": r.opp, "sede": "Local" if r.local else "Visita", "fecha": "" if pd.isna(r.fecha) else f"{r.fecha:%Y-%m-%d}",
+           "rol": "Titular" if r.titular else "Suplente", "aviso": "Expulsado" if r.rojas else "",
+           "datos": {s: getattr(r, _STATS[s][0]) for s in stats if s != "G+A"},
+           "notas": {s: f"Su equipo hizo {total[_STATS[s][0]]:g}" for s in ("Tiros", "A puerta", "Faltas")}}
+    ctx = {"local": bool(r.local), "titular": bool(r.titular), "min": None if pd.isna(r.minutos) else int(r.minutos)}
     if pd.notna(r.gf) and pd.notna(r.gc):
         gano = None if r.gf == r.gc else bool(r.gf > r.gc)
         det.update(gano=gano, resultado=f"{'Empate' if gano is None else 'Victoria' if gano else 'Derrota'} {r.gf:g}–{r.gc:g}")
@@ -158,7 +165,8 @@ def ficha(mundo, jug):
     principales, juego = (("Portería", _PORTERIA), _JUEGO[:3]) if grupo == "Portero" else (("Ataque", _ATAQUE), _JUEGO)
     # si en todo el equipo una estadística está siempre en cero, es que ESPN no la trae en esa liga
     series = {s: d[_STATS[s][0]].tolist() for s in principales[1] + juego if s == "Tarjetas" or suyo[_STATS[s][0]].any()}
-    detalles, contexto = zip(*(_detalle(r) for r in d.itertuples()))
+    equipo = suyo.groupby("evento")[["tiros", "tp", "faltas"]].sum()
+    detalles, contexto = zip(*(_detalle(r, series, equipo) for r in d.itertuples()))
     escudos = dict(zip(d.opp_abbr, d.opp_id))
     proximo = None
     if px:

@@ -128,3 +128,14 @@ def test_tarjeta_nba_sigue_igual(monkeypatch):
 def test_tarjeta_sin_series_avisa(monkeypatch):
     _, pantalla = _dibujar(monkeypatch, nombre="X", foto_url=None, contexto="x", series={}, key="k")
     assert pantalla.avisos and not pantalla.html
+
+
+def test_minutos_segun_cambios_y_expulsion():
+    def jugada(reloj, tipo):
+        return {"clock": {"displayValue": reloj}, tipo: True}
+    assert fli._minutos({"starter": True}) == 90
+    assert fli._minutos({"starter": True, "subbedOut": True, "plays": [jugada("55'", "yellowCard"), jugada("64'", "substitution")]}) == 64
+    assert fli._minutos({"subbedIn": True, "plays": [jugada("90'+2'", "substitution")]}) == 1
+    assert fli._minutos({"subbedIn": True, "subbedOut": True, "plays": [jugada("46'", "substitution"), jugada("80'", "substitution")]}) == 34
+    assert fli._minutos({"starter": True, "plays": [jugada("44'", "redCard")]}) == 44
+    assert fli._minutos({"subbedIn": True}) is None

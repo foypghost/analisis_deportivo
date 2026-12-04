@@ -1010,10 +1010,22 @@ def _stats_dict(lista):
     return d
 
 
+def _minutos(p):
+    """Minutos que jugó (sobre 90) según los cambios y la expulsión que trae ESPN. None si falta el minuto de un cambio."""
+    def de(tipo):
+        relojes = [str((x.get("clock") or {}).get("displayValue") or "") for x in p.get("plays") or [] if x.get(tipo)]
+        return sorted(int(m.group()) for m in (re.search(r"\d+", r) for r in relojes) if m)
+    entra, sale, cambios = not p.get("starter"), bool(p.get("subbedOut")), de("substitution")
+    if len(cambios) < entra + sale:
+        return None
+    return max(min([cambios[-1] if sale else 90, *de("redCard")]) - (cambios[0] if entra else 0), 1)
+
+
 def _parse_resumen(js):
     """{id del equipo: [jugadores que jugaron con sus estadísticas]} a partir del resumen de un partido de ESPN."""
-    out = {}
-    for ro in (js or {}).get("rosters") or []:
+    out, equipos = {}, (js or {}).get("rosters") or []
+    hay_cambios = any(p.get("subbedIn") for ro in equipos for p in ro.get("roster") or [])      # sin ningún cambio, es que ESPN no los anotó
+    for ro in equipos:
         tid = str((ro.get("team") or {}).get("id", ""))
         jug = []
         for p in ro.get("roster") or []:
@@ -1025,7 +1037,8 @@ def _parse_resumen(js):
             titular = bool(p.get("starter"))
             jugo = titular or bool(p.get("subbedIn")) or (s.get("appearances") or 0) > 0
             if jugo:
-                jug.append({"id": str(at["id"]), "nombre": at.get("displayName") or at.get("shortName") or "?", "pos": pos, "titular": titular, "stats": s})
+                jug.append({"id": str(at["id"]), "nombre": at.get("displayName") or at.get("shortName") or "?", "pos": pos, "titular": titular, "stats": s,
+                            "min": _minutos(p) if hay_cambios else None})
         out[tid] = jug
     return out
 
@@ -1109,7 +1122,8 @@ def _cargar_jugadores(liga, team_id):
                 v["ga"] = v["goles"] + v["asist"]
                 filas.append({"fecha": e["fecha"], "evento": e["id"], "propio": tid == str(team_id), "opp_id": e["opp_id"], "opp": e["opp"],
                               "opp_abbr": e["opp_abbr"] or e["opp"][:3].upper(), "local": e["local"], "gf": e["gf"], "gc": e["gc"], "jid": p["id"], "jugador": p["nombre"],
-                              "pos": p["pos"], "grupo": _grupo_pos(p["pos"]), "titular": p["titular"], **v})
+                              "pos": p["pos"], "grupo": _grupo_pos(p["pos"]), "titular": p["titular"],
+                              "minutos": p.get("min"), **v})
     if not filas:
         raise RuntimeError(f"ESPN no trajo estadísticas por jugador ({len(eventos)} partidos; fallos: {'; '.join(sorted(set(fallos)))[:200] or 'sin datos'})")
     diag = {"partidos": len(eventos), "resumenes_ok": ok, "filas": len(filas), "datos_espn": sorted(nombres)[:40], "fallos": sorted(set(fallos))[:3]}
