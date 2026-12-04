@@ -139,6 +139,21 @@ def test_sin_red_no_se_sube_nada():
     assert set(H._cargar_registro()) == {"1", "2"}
 
 
+def test_los_abiertos_en_vivo_no_pisan_ni_cuentan():
+    antes, vivo = _partido(), _partido(vivo=True, final=[1, 2], cerrado=True)
+    assert H._fusionar_registro({"1": vivo}, {"1": antes})[0]["1"] is antes         # vale el guardado antes de empezar
+    assert H._fusionar_registro({"1": antes}, {"1": vivo})[0]["1"] is antes
+    assert list(H._para_medir({"1": antes, "2": vivo})) == ["1"]
+    gh = _nuevo()
+    gh.archivos["historial_nba/picks.json"] = json.dumps({"1": antes}).encode()
+    gh.caido = True
+    _arranque()
+    juegos = [{"id": 1}, {"id": 2}]
+    assert H._sin_guardar(juegos) == []                             # sin saber qué había en GitHub no se guarda nada en vivo
+    gh.caido, H._NUBE._fallo = False, 0
+    assert H._sin_guardar(juegos) == [{"id": 2}]
+
+
 def test_futbol_sigue_igual():
     gh, base = _nuevo(), Path(tempfile.mkdtemp())
     gh.archivos["historial_futbol/vistas/a.json"] = b"{}"
