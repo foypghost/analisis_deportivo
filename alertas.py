@@ -16,6 +16,7 @@ Cómo funciona
   · Lo que ya se «vio» (estado de lesiones, línea de referencia de cada partido) se guarda en alertas_estado.json. La primera
     vez solo se toma como punto de partida: no avisa de lo que ya estaba así.
   · Ajustes en alertas_config.json.
+  · Los avisos que escribes tú en la sección «🔔 Avisos» los detecta avisos.py por su cuenta; aquí solo se muestran en pantalla.
 """
 import json
 import os
@@ -26,6 +27,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+import avisos
 import favoritos
 import favoritos_datos as fd
 import nba
@@ -872,6 +874,16 @@ def _vigilar():
         st.caption("Agrega favoritos en Inicio o crea reglas en NBA → Jugadores → 🔔 Reglas para recibir avisos.")
 
 
+@st.fragment(run_every=10)
+def _mostrar_avisos():
+    """Muestra los avisos escritos por ti que detectó el servidor desde la última vez (avisos.py)."""
+    visto = st.session_state.setdefault("av_visto", time.time())
+    nuevos = avisos.desde(visto)
+    if nuevos:
+        st.session_state["av_visto"] = nuevos[-1]["ts"]
+        _enviar(nuevos)
+
+
 def _esc(t):
     from html import escape
     return escape(str(t))
@@ -880,6 +892,9 @@ def _esc(t):
 def panel():
     """Panel «🔔 Alertas» del menú lateral + vigilancia en segundo plano (cada 30 s)."""
     cfg = cargar_config()
+    avisos.vigilar()
+    with st.sidebar:
+        _mostrar_avisos()
     with st.sidebar.expander("🔔 Alertas de favoritos"):
         st.toggle("Partido por empezar", cfg["partido"], key="al_partido", on_change=_guardar_config)
         st.slider("Avisar con … min de anticipación", 10, 120, cfg["minutos"], step=5, key="al_minutos",

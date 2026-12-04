@@ -14,6 +14,7 @@ Este archivo solo arma el menú y enruta a cada página:
   favoritos.py / favoritos_datos.py   favoritos globales y sus datos
   movimiento.py  animaciones, interacciones, sonidos y celebración de goles
   rueda.py       clic con la ruedita en el menú: abre en pestaña nueva
+  avisos.py / avisos_pagina.py   avisos escritos por ti («Courtois lleva 2 atajadas»), también al celular
 """
 import streamlit as st
 
@@ -21,6 +22,7 @@ import streamlit as st
 st.set_page_config(page_title="ScoreLine", page_icon="⚡", layout="wide")
 
 import alertas  # noqa: E402
+import avisos_pagina  # noqa: E402
 import banner_vs  # noqa: E402
 import diagnostico  # noqa: E402
 import diseno  # noqa: E402
@@ -43,6 +45,7 @@ diseno.instalar_estilo_tablas()
 
 # Sección de Tenis: se agrega aquí, justo después de Fútbol, sin tocar secciones.py.
 TENIS = "🎾 Tenis"
+AVISOS = "🔔 Avisos"
 BANNERS = "🎬 Banners"
 FONDOS = "🖼️ Fondos"
 SECCIONES = {}
@@ -50,6 +53,7 @@ for _nombre, _desc in DESCRIPCIONES.items():
     SECCIONES[_nombre] = _desc
     if _nombre == FUTBOL:
         SECCIONES[TENIS] = "Líneas de jugadores ATP y WTA: games, sets, tie-breaks, rachas y cara a cara."
+        SECCIONES[AVISOS] = "Escribe de qué quieres que te avise durante un partido: atajadas, remates, tarjetas, goles, puntos…"
         SECCIONES[BANNERS] = "Genera banners VS de NBA, fútbol y tenis con logos y fotos oficiales para TikTok, Reels e Instagram."
         SECCIONES[FONDOS] = "Fondos verticales 736 × 1298 de NBA, tenis, fútbol y hockey con los colores de los equipos."
 
@@ -102,7 +106,7 @@ st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones
 
 # Tenis usa los colores de Fútbol (verde), porque diseno.py y efectos.py solo conocen las secciones de secciones.py.
-estilo = FUTBOL if seccion == TENIS else (NBA if seccion in (BANNERS, FONDOS) else seccion)
+estilo = {TENIS: FUTBOL, BANNERS: NBA, FONDOS: NBA, AVISOS: INICIO}.get(seccion, seccion)
 diseno.aplicar_estilos(list(DESCRIPCIONES).index(estilo))
 estilos.cargar("deporte")  # capa global «app deportiva» (css/deporte.css o la copia incluida en estilos.py)
 efectos.aplicar(estilo)  # colores por deporte + animaciones
@@ -117,6 +121,7 @@ PAGINAS = {
     NBA: nba_panel.render,
     FUTBOL: football.render,
     TENIS: tennis_lineas.render,
+    AVISOS: avisos_pagina.render,
     BANNERS: banner_vs.pagina,
     FONDOS: fondos.pagina,
     DIAGNOSTICO: diagnostico.pagina_diagnostico,

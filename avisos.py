@@ -1,0 +1,821 @@
+"""Avisos escritos por ti: «Courtois lleva 2 atajadas», «cada remate de Vidal», «tarjetas de River», «Curry 5 triples».
+
+Cómo funciona
+  · entender()  convierte la frase en una regla: estadística + cuándo avisar (cada vez, o al llegar a 1, 2, 3…) + de quién.
+  · buscar()    encuentra en ESPN al jugador o equipo que nombraste.
+  · Un hilo del servidor lee los partidos en juego de tus avisos cada 20 s y compara con lo último que te avisó. No depende de que
+    tengas la página abierta: mientras el servidor esté despierto, los avisos salen igual.
+  · Cada aviso va a la página (alertas.py lo muestra con sonido) y, si lo activas, al celular con la app gratuita ntfy.
+
+Lo que nunca hace: repetir un aviso (se recuerda el último valor avisado de cada partido) ni insistir si ESPN pide parar (403/429:
+15 minutos sin pedir nada). Solo se lee el detalle de los partidos que interesan a algún aviso.
+
+Se guarda todo en .cache_avisos/avisos.json, con copia en GitHub igual que el historial (respaldo_github). La pantalla es avisos_pagina.py.
+"""
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+import respaldo_github as rgh
+from common import ZONA, normalizar
+from selecciones import PAISES
+
+log = logging.getLogger(__name__)
+
+_DIR = Path(os.environ.get("AVISOS_DIR") or Path(__file__).parent / ".cache_avisos")     # AVISOS_DIR: para las pruebas
+_RUTA = _DIR / "avisos.json"
+_NUBE = rgh.Respaldo("avisos")
+
+MAX_REGLAS = 40
+CADA_VIVO, CADA_TABLERO = 20, 120        # segundos entre dos lecturas: partido en juego · lista de partidos del día
+PAUSA_ESPN, PAUSA_NTFY = 900, 3600
+ET = "America/New_York"                  # ESPN agrupa los partidos por día en hora del este
+
+_API = "https://site.api.espn.com/apis/site/v2/sports/"
+RUTAS = {"f": _API + "soccer/all/", "n": _API + "basketball/nba/"}
+BUSCADOR = "https://site.web.api.espn.com/apis/common/v3/search"
+FICHA = "https://site.web.api.espn.com/apis/common/v3/sports/soccer/all/athletes/"
+NTFY = "https://ntfy.sh"
+
+# ================================================================ estadísticas
+# clave: (emoji, singular, plural, «de»/«para», campos de ESPN que se suman, campo del equipo si no es la suma de sus jugadores)
+STATS = {
+    "f": {
+        "atajadas": ("🧤", "atajada", "atajadas", "de", ("saves",), "saves"),
+        "arco": ("🎯", "remate al arco", "remates al arco", "de", ("shotsOnTarget",), "shotsOnTarget"),
+        "remates": ("👟", "remate", "remates", "de", ("totalShots",), "totalShots"),
+        "goles": ("⚽", "gol", "goles", "de", ("totalGoals",), "marcador"),
+        "asistencias": ("🅰️", "asistencia", "asistencias", "de", ("goalAssists",), None),
+        "tarjetas": ("🟨", "tarjeta", "tarjetas", "para", ("yellowCards", "redCards"), None),
+        "amarillas": ("🟨", "amarilla", "amarillas", "para", ("yellowCards",), None),
+        "rojas": ("🟥", "roja", "rojas", "para", ("redCards",), None),
+        "faltas": ("🛑", "falta", "faltas", "de", ("foulsCommitted",), "foulsCommitted"),
+        "recibidas": ("🤕", "falta recibida", "faltas recibidas", "de", ("foulsSuffered",), None),
+        "offsides": ("🚩", "fuera de juego", "fueras de juego", "de", ("offsides",), "offsides"),
+        "corners": ("📐", "córner", "córners", "para", (), "wonCorners"),
+        "penales": ("🥅", "penal", "penales", "para", (), "penaltyKickShots"),
+        "cambios": ("🔁", "entrada de cambio", "cambios", "de", ("subIns",), None),
+    },
+    "n": {
+        "puntos": ("🏀", "punto", "puntos", "de", ("PTS",), "marcador"),
+        "rebotes": ("💪", "rebote", "rebotes", "de", ("REB",), None),
+        "asistencias": ("🅰️", "asistencia", "asistencias", "de", ("AST",), None),
+        "triples": ("🎯", "triple", "triples", "de", ("3PT",), None),
+        "robos": ("🥷", "robo", "robos", "de", ("STL",), None),
+        "tapones": ("🖐️", "tapón", "tapones", "de", ("BLK",), None),
+        "libres": ("🎯", "tiro libre", "tiros libres", "de", ("FT",), None),
+        "perdidas": ("💨", "pérdida", "pérdidas", "de", ("TO",), None),
+        "faltas": ("🛑", "falta", "faltas", "de", ("PF",), None),
+    },
+}
+# Momentos del partido: (emoji, frase del aviso, cómo se describe la regla)
+MOMENTOS = {"inicio": ("🟢", "Empezó", "Cuando empiece"), "descanso": ("⏸️", "Descanso", "Al descanso"), "final": ("🏁", "Terminó", "Cuando termine")}
+
+# ================================================================ entender la frase
+# En orden: lo más específico primero («remate al arco» antes que «remate»). Sobre el texto sin tildes y en minúsculas.
+_PATRONES = [(k, re.compile(r"\b(?:" + p + r")\b")) for k, p in (
+    ("arco", r"(?:remat\w*|tir\w{1,4}|dispar\w*|chut\w*)\s+(?:al?|en el)\s+(?:la\s+)?(?:arco|puerta|porteria|marco)|(?:remat\w*|tiros?|disparos?) entre los (?:3|tres) palos"),
+    ("corners", r"(?:tiros?|saques?) de esquina|corners?"),
+    ("libres", r"tiros? libres?"),
+    ("recibidas", r"faltas? (?:recibidas?|sufridas?)|(?:reciba|recibe|sufra|sufre) (?:una )?faltas?"),
+    ("penales", r"penal(?:es|tis?|ty)?"),
+    ("atajadas", r"ataj\w*|paradas?|salvadas?|tapadas?"),
+    ("asistencias", r"asist\w*"),
+    ("amarillas", r"(?:tarjetas? )?amarillas?|amonest\w*"),
+    ("rojas", r"(?:tarjetas? )?rojas?|expuls\w*"),
+    ("tarjetas", r"tarjetas?"),
+    ("goles", r"gol(?:es|azo)?"),
+    ("remates", r"remat\w*|tiros?|dispar\w*|chut\w*"),
+    ("faltas", r"faltas?|infraccion(?:es)?"),
+    ("offsides", r"fueras? de juego|off ?sides?|posicion(?:es)? adelantadas?"),
+    ("cambios", r"cambios?|sustitucion(?:es)?"),
+    ("puntos", r"puntos?|pts"),
+    ("rebotes", r"rebot\w*"),
+    ("triples", r"triples?"),
+    ("robos", r"rob(?:os?|a|e)"),
+    ("tapones", r"tapon(?:es)?|bloqueos?|tapas"),
+    ("perdidas", r"perdidas?"),
+)]
+_SUELTOS = [(k, re.compile(r"\b(?:" + p + r")\b")) for k, p in (      # solo si no hay ninguna estadística en la frase
+    ("goles", r"anot\w+|marque|marca|marco|convierta|convierte"),
+    ("descanso", r"entretiempo|descanso|medio tiempo"),
+    ("inicio", r"empiec\w+|empiez\w+|comienc\w+|comienz\w+|inici\w+|arran\w+"),
+    ("final", r"termin\w+|acab\w+|finalic\w+|finaliz\w+"),
+)]
+_NUMEROS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "quince": 15, "veinte": 20,
+            "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "primer": 1, "primera": 1, "primero": 1, "segunda": 2, "tercera": 3}
+_RE_NUM = re.compile(r"(?:(mas de|\+)\s*)?\b(\d+(?:[.,]\d+)?|" + "|".join(_NUMEROS) + r")\b")
+_RE_LIMITE = re.compile(r"\b(minutos?|(?:primer|segundo|1er|2do) tiempo|(?:primer|segundo|tercer|ultimo) cuarto|menos de)\b")
+_ROLES = {"arquero": "arquero", "arqueros": "arquero", "portero": "arquero", "porteros": "arquero", "guardameta": "arquero", "golero": "arquero",
+          "jugador": "jugador", "jugadores": "jugador", "alguien": "jugador", "partido": "partido", "partidos": "partido", "juego": "partido",
+          "ambos": "partido", "equipos": "partido"}
+_VACIAS = set("""a al algun alguna algun alcance alcanza avisa avisame avisar aviso cada como con cualquier cuando de del e el en entre es esta este
+ general ha haga hace hacen hagan hay haya hizo la las le les lleva llevan lleve lleven llega llegan llegue lleguen lo logre los mas me mete meta muestren
+ notifica notificame notificar o otra otro para pongan por que quiero reciba recibe reciben realice realiza saca saque saquen se si sobre su sus suma sume
+ tal tenga tengan tiene todas todos total u un una uno van vayan vez y ya equipo primer al menos minimo cometa comete haciendo vivo hoy""".split())
+_ARTICULOS = ("la", "las", "los", "al")
+_APODOS = {"la u": "universidad de chile", "u de chile": "universidad de chile", "la catolica": "universidad catolica", "la cato": "universidad catolica",
+           "napoles": "napoli", "marsella": "marseille", "barca": "barcelona", "atleti": "atletico de madrid", "dibu martinez": "emiliano martinez",
+           "dibu": "emiliano martinez", "emi martinez": "emiliano martinez", "bono": "yassine bounou", "cr7": "cristiano ronaldo", "vini": "vinicius junior", "vini jr": "vinicius junior"}
+_PAIS = {normalizar(es): en for en, (es, *_r) in PAISES.items()}
+
+
+def _numero(m):
+    """Valor entero que pide el número encontrado: «más de 2» → 3, «2.5» → 3."""
+    x = _NUMEROS.get(m.group(2)) or float(m.group(2).replace(",", "."))
+    return int(x) + 1 if m.group(1) else math.ceil(x)
+
+
+def entender(texto) -> dict:
+    """{partes: [{stat, cada | marcas}], sujeto, rol, error}. `cada` = avisar cada tantas; `marcas` = avisar al llegar a esos números."""
+    texto = " ".join(str(texto).split())
+    # sin tildes y en minúsculas, letra por letra: así cada posición es la misma que en el texto original
+    t = "".join((normalizar(c) or (c if c in ".,+" else " ")) if c != " " else " " for c in texto)
+    vacio = {"partes": [], "sujeto": "", "rol": "", "error": None}
+    if not t.strip():
+        return vacio
+    lim = _RE_LIMITE.search(t)
+    if lim:
+        return {**vacio, "error": f"Todavía no puedo limitar por «{lim.group(1)}». Escríbelo sin esa parte."}
+    libre, halladas = t, []                # libre = el texto, con lo ya reconocido borrado
+    for grupo in (_PATRONES, _SUELTOS):
+        for k, rx in grupo:
+            for m in list(rx.finditer(libre)):
+                if m.group() == "rojas" and texto[m.start()] == "R" and (halladas or _otra(libre, m)):
+                    continue               # «Rojas» con mayúscula junto a otra estadística es un apellido
+                halladas.append((m.start(), m.end(), k))
+                libre = libre[:m.start()] + "|" * (m.end() - m.start()) + libre[m.end():]
+        if halladas:
+            break
+    halladas.sort()
+    partes, orden = {}, []
+    nums = []
+    for m in _RE_NUM.finditer(libre):
+        nums.append((m.start(), _numero(m)))
+        libre = libre[:m.start()] + " " * (m.end() - m.start()) + libre[m.end():]
+    cada = re.search(r"\bcada\b", libre)
+    for i, (ini, _fin, k) in enumerate(halladas):
+        desde = halladas[i - 1][1] if i else 0
+        mios = [n for p, n in nums if desde <= p < ini or (i == len(halladas) - 1 and p > ini)]      # los números van antes: «2 atajadas»
+        if k not in partes:
+            partes[k] = []
+            orden.append(k)
+        partes[k] += [n for n in mios if n > 0]
+    palabras = [x for x in re.split(r"[^a-z0-9|]+", libre) if x]
+    rol = next((_ROLES[x] for x in palabras if x in _ROLES), "")
+    if not orden and rol == "arquero":
+        orden, partes = ["atajadas"], {"atajadas": [n for _p, n in nums if n > 0]}
+    trozos, actual = [], []
+    for x in palabras + ["|"]:
+        if "|" in x or x in _ROLES:
+            trozos.append(actual)
+            actual = []
+        else:
+            actual.append(x)
+    limpios = []
+    for tr in trozos:
+        entero = " ".join(tr)
+        apodo = next((a for a in _APODOS if re.search(rf"\b{a}\b", entero)), None)
+        articulo = ""
+        while not apodo and tr and tr[0] in _VACIAS:
+            articulo, tr = tr[0], tr[1:]
+        while not apodo and tr and tr[-1] in _VACIAS:
+            tr = tr[:-1]
+        if tr and articulo in _ARTICULOS:
+            tr = [articulo] + tr          # puede ser parte del nombre: Las Palmas, Al Hilal, La Calera
+        if apodo or tr:
+            limpios.append(apodo or " ".join(tr))
+    sal = []
+    for k in orden:
+        ns = sorted(set(partes[k]))
+        if cada and ns:
+            sal.append({"stat": k, "cada": ns[0]})
+        else:
+            sal.append({"stat": k, "marcas": ns} if ns else {"stat": k, "cada": 1})
+    error = None if sal else "No reconozco qué quieres contar. Prueba con atajadas, remates, remates al arco, goles, tarjetas, faltas, córners, puntos…"
+    return {"partes": sal, "sujeto": " ".join(limpios), "rol": rol, "error": error}
+
+
+def _otra(libre, m):
+    """¿Hay otra estadística en la frase además de `m`?"""
+    resto = libre[:m.start()] + " " * (m.end() - m.start()) + libre[m.end():]
+    return any(rx.search(resto) for _k, rx in _PATRONES)
+
+
+# ================================================================ leer ESPN
+_web = requests.Session()
+_web.headers.update({"User-Agent": "Mozilla/5.0 (analisis-deportivo)"})
+_pausa = {"espn": 0.0, "ntfy": 0.0}
+_cerrojo = threading.RLock()
+_memoria: dict = {}                       # (qué) -> (vence, valor)
+
+
+def _pedir(url, **params):
+    """Una sola petición, sin reintentos. Si ESPN pide parar, no se le pide nada más durante 15 minutos."""
+    if time.time() < _pausa["espn"]:
+        raise RuntimeError("ESPN pidió esperar")
+    r = _web.get(url, params=params, timeout=15)
+    if r.status_code in (403, 429):
+        _pausa["espn"] = time.time() + PAUSA_ESPN
+    r.raise_for_status()
+    return r.json()
+
+
+def _num(x):
+    """Número con el que empieza un valor de ESPN: 3, «3», «3-7» (triples) → 3.0; None si no hay."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(x))
+    return float(m.group(1)) if m else None
+
+
+def _equipo(c, dep):
+    t = c.get("team") or {}
+    logos = t.get("logos") or [{}]
+    logo = t.get("logo") or logos[0].get("href") or (f"https://a.espncdn.com/i/teamlogos/soccer/500/{t.get('id')}.png" if dep == "f" else "")
+    return {"id": str(t.get("id")), "nombre": t.get("displayName") or "?", "abrev": t.get("abbreviation") or "", "logo": logo, "marcador": _num(c.get("score"))}
+
+
+def _lados(comp, dep):
+    cs = sorted(comp.get("competitors") or [], key=lambda c: c.get("homeAway") != "home")
+    return [_equipo(c, dep) for c in cs[:2]]
+
+
+def tablero(dep, vence=CADA_TABLERO) -> list:
+    """Partidos de hoy de todo el mundo (fútbol) o de la NBA: [{id, dep, inicio, estado, minuto, equipos: [local, visita]}]."""
+    with _cerrojo:
+        hit = _memoria.get(dep)
+    if hit and time.time() - hit[0] < vence:
+        return hit[1]
+    et = pd.Timestamp.now(tz=ET)
+    dias = [et] + ([et - pd.Timedelta(days=1)] if et.hour < 6 else [])          # de madrugada siguen en juego los de ayer
+    out = {}
+    for d in dias:
+        for e in _pedir(RUTAS[dep] + "scoreboard", dates=d.strftime("%Y%m%d"), limit=1000).get("events", []):
+            comp = (e.get("competitions") or [{}])[0]
+            est = e.get("status") or comp.get("status") or {}
+            lados = _lados(comp, dep)
+            if len(lados) == 2:
+                out[str(e["id"])] = {"id": str(e["id"]), "dep": dep, "inicio": pd.Timestamp(e["date"]).timestamp(),
+                                     "estado": (est.get("type") or {}).get("state", "pre"), "minuto": est.get("displayClock") or "", "equipos": lados}
+    partidos = sorted(out.values(), key=lambda p: (p["estado"] != "in", p["inicio"]))
+    with _cerrojo:
+        _memoria[dep] = (time.time(), partidos)
+    return partidos
+
+
+def leer(dep, evento) -> dict:
+    """El partido ahora mismo: estado, minuto, equipos (con sus estadísticas en `st`) y jugadores {id: {nombre, eid, pos, st}}."""
+    d = _pedir(RUTAS[dep] + "summary", event=evento)
+    comp = d["header"]["competitions"][0]
+    est = comp.get("status") or {}
+    tipo = est.get("type") or {}
+    p = {"id": str(evento), "dep": dep, "estado": tipo.get("state", "pre"), "fase": tipo.get("name") or "", "periodo": est.get("period") or 0,
+         "minuto": (est.get("displayClock") if dep == "f" else tipo.get("shortDetail")) or "", "equipos": _lados(comp, dep), "jug": {}}
+    if "HALFTIME" in p["fase"]:
+        p["minuto"] = "descanso"
+    de_equipo = {str((t.get("team") or {}).get("id")): {s.get("name"): _num(s.get("displayValue")) for s in t.get("statistics") or []}
+                 for t in (d.get("boxscore") or {}).get("teams", [])}
+    for e in p["equipos"]:
+        e["st"] = {**de_equipo.get(e["id"], {}), "marcador": e["marcador"]}
+    if dep == "f":
+        for r in d.get("rosters") or []:
+            for j in r.get("roster") or []:
+                a = j.get("athlete") or {}
+                p["jug"][str(a.get("id"))] = {"nombre": a.get("displayName") or "?", "corto": a.get("shortName") or "", "eid": str(r["team"]["id"]),
+                                              "pos": (j.get("position") or {}).get("abbreviation") or "",
+                                              "st": {s.get("name"): _num(s.get("displayValue", s.get("value"))) for s in j.get("stats") or []}}
+        if not any(j["st"] for j in p["jug"].values()):
+            p["jug"] = _de_eventos(d)
+    else:
+        for b in (d.get("boxscore") or {}).get("players", []):
+            for tabla in b.get("statistics") or []:
+                etq = tabla.get("labels") or tabla.get("names") or []
+                for j in tabla.get("athletes") or []:
+                    a = j.get("athlete") or {}
+                    p["jug"][str(a.get("id"))] = {"nombre": a.get("displayName") or "?", "corto": a.get("shortName") or "", "eid": str(b["team"]["id"]), "pos": "",
+                                                  "st": {k: _num(v) or 0.0 for k, v in zip(etq, j.get("stats") or [])}}
+    return p
+
+
+def _de_eventos(d) -> dict:
+    """En las ligas sin estadísticas, ESPN publica al menos los goles y las tarjetas: se cuentan por jugador."""
+    out = {}
+    for ev in d.get("keyEvents") or []:
+        tx = str((ev.get("type") or {}).get("type") or "")
+        k = "redCards" if "red" in tx.split("-") else "yellowCards" if "yellow" in tx else "totalGoals" if ev.get("scoringPlay") and not ev.get("shootout") else None
+        a = ((ev.get("participants") or [{}])[0].get("athlete")) or {}
+        if k and a.get("id") and "own" not in tx:
+            j = out.setdefault(str(a["id"]), {"nombre": a.get("displayName") or "?", "corto": "", "eid": str((ev.get("team") or {}).get("id")), "pos": "",
+                                              "st": dict.fromkeys(("totalGoals", "yellowCards", "redCards"), 0.0)})
+            j["st"][k] += 1
+    return out
+
+
+# ================================================================ de quién hablas
+def buscar(sujeto) -> list:
+    """Jugadores y equipos (fútbol y NBA) que se llaman así: [{tipo, id, nombre, dep, eid, equipo, foto}]. El más probable, primero."""
+    q = normalizar(sujeto)
+    q = _APODOS.get(q) or _PAIS.get(q) or q
+    entero = q
+    if q.split(" ")[0] in _ARTICULOS and " " in q:
+        q = q.split(" ", 1)[1]
+    partes = re.split(r"\b(?:del?|en|con|contra|vs)\b", q)
+    for intento in dict.fromkeys([q, partes[0].strip()]):          # «courtois del real madrid»: si todo junto no existe, vale «courtois»
+        if len(intento) < 2:
+            continue
+        hit = _memoria.get(("b", intento))
+        if not hit or time.time() - hit[0] > 3600:
+            hit = (time.time(), _pedir(BUSCADOR, query=intento, limit=10, type="player,team").get("items", []))
+            _memoria[("b", intento)] = hit
+        out = [c for c in map(_candidato, hit[1]) if c]
+        if out:
+            pide = set(normalizar(intento).split())
+            extra = set(normalizar(" ".join(partes[1:])).split())
+            out.sort(key=lambda c: (entero == q or not f" {normalizar(c['nombre'])} ".count(f" {entero} "), not pide <= set(normalizar(c["nombre"]).split()), bool(extra) and not extra & set(normalizar(c["equipo"]).split()),
+                                    c["tipo"] == "jugador"))      # «Monterrey» es antes el equipo que alguien con ese apellido
+            return out[:8]
+    return []
+
+
+def _tablero_seguro(dep):
+    try:
+        return tablero(dep)
+    except Exception:  # noqa: BLE001 - solo sirve para ordenar o mostrar
+        return []
+
+
+def _foto(dep, pid, eid) -> str:
+    """NBA: la foto del jugador. Fútbol: el escudo de su equipo, porque ESPN casi no tiene fotos de futbolistas."""
+    if dep == "n":
+        return f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png"
+    return f"https://a.espncdn.com/i/teamlogos/soccer/500/{eid}.png" if eid else ""
+
+
+def _candidato(x):
+    dep = "f" if x.get("sport") == "soccer" else "n" if x.get("league") == "nba" else None
+    if not dep or x.get("type") not in ("player", "team"):
+        return None
+    if x["type"] == "team":
+        logo = next((i.get("href") for i in x.get("logos") or []), "") or (f"https://a.espncdn.com/i/teamlogos/soccer/500/{x['id']}.png" if dep == "f" else "")
+        return {"tipo": "equipo", "id": str(x["id"]), "nombre": x["displayName"], "dep": dep, "eid": str(x["id"]), "equipo": "", "foto": logo,
+                "liga": x.get("defaultLeagueSlug") or ""}
+    rel = next((r for r in x.get("teamRelationships") or [] if r.get("type") == "team"), {})
+    eid = str((rel.get("core") or {}).get("id") or "")
+    return {"tipo": "jugador", "id": str(x["id"]), "nombre": x["displayName"], "dep": dep, "eid": eid,
+            "equipo": re.sub(r"\s*\(.*\)$", "", rel.get("displayName") or ""), "foto": _foto(dep, x["id"], eid)}
+
+
+def completar(c) -> dict:
+    """El candidato con `eids`: todos los equipos donde mirar. La búsqueda de ESPN da a veces solo la selección de un futbolista; su ficha, el club."""
+    c = {**c, "eids": [c["eid"]] if c["eid"] else []}
+    if c["tipo"] == "jugador" and c["dep"] == "f":
+        hit = _memoria.get(("j", c["id"]))
+        if not hit or time.time() - hit[0] > 3600:
+            try:
+                hit = (time.time(), _pedir(FICHA + c["id"]).get("athlete", {}).get("team") or {})
+                _memoria[("j", c["id"])] = hit
+            except Exception:  # noqa: BLE001 - sin ficha se mira el equipo que dio la búsqueda
+                return c
+        if hit[1].get("id"):
+            c["eids"] = list(dict.fromkeys([str(hit[1]["id"])] + c["eids"]))
+            c["eid"], c["equipo"] = c["eids"][0], hit[1].get("displayName") or hit[1].get("name") or c["equipo"]
+            c["foto"] = _foto("f", c["id"], c["eid"])
+    return c
+
+
+# ================================================================ guardar
+_datos = None
+
+
+def _restaurar():
+    """Al arrancar en la nube, trae de GitHub lo guardado. Hasta saber qué había no se guarda nada encima."""
+    if _NUBE.activo() and not _NUBE.estado()["restaurado_ok"]:
+        _NUBE.restaurar(_DIR)
+        return _NUBE.estado()["restaurado_ok"]
+    return True
+
+
+def datos() -> dict:
+    """{reglas, estado: {regla: {partido: {t, v: {quién: último valor avisado}}}}, ultimos, canal, celular}. Es la copia viva: no la modifiques sin guardar()."""
+    global _datos
+    with _cerrojo:
+        if _datos is None:
+            listo = _restaurar()
+            try:
+                d = json.loads(_RUTA.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                d = {}
+            base = {"reglas": [], "estado": {}, "ultimos": [], "canal": "scoreline-" + secrets.token_hex(6), "celular": False}
+            d = {**base, **(d if isinstance(d, dict) else {})}
+            if not listo:
+                return d                  # GitHub aún no responde: se enseña lo que haya, sin darlo por bueno
+            _datos = d
+        return _datos
+
+
+def guardar() -> bool:
+    with _cerrojo:
+        if _datos is None:
+            return False
+        try:
+            _DIR.mkdir(parents=True, exist_ok=True)
+            tmp = _RUTA.with_suffix(".nuevo")
+            tmp.write_text(json.dumps(_datos, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(_RUTA)
+        except OSError:
+            log.exception("avisos: no se pudo guardar")
+            return False
+    _NUBE.encolar(_RUTA, rel=_RUTA.name)
+    return True
+
+
+def armar(texto, parte, cand=None, partido=None, rol="") -> tuple:
+    """(regla, "") a partir de una parte de entender(), el candidato de completar() y/o un partido de tablero(); (None, motivo) si no se puede."""
+    dep = cand["dep"] if cand else partido["dep"]
+    stat = parte["stat"]
+    if stat not in MOMENTOS and stat not in STATS[dep]:
+        nombre = next(s[stat][2] for s in STATS.values() if stat in s)
+        return None, f"ESPN no publica {nombre} en {'fútbol' if dep == 'f' else 'la NBA'}."
+    if cand and cand["tipo"] == "jugador" and stat not in MOMENTOS:
+        if not STATS[dep][stat][4]:
+            return None, f"Los {STATS[dep][stat][2]} se cuentan por equipo, no por jugador. Escribe el nombre del equipo."
+        alcance = "jugador"
+    elif rol in ("arquero", "jugador") and stat not in MOMENTOS and STATS[dep][stat][4]:
+        alcance = "cualquiera"
+    else:
+        alcance = "partido" if rol == "partido" or not cand else "equipo"
+    r = {"id": uuid.uuid4().hex[:8], "texto": str(texto)[:120], "activa": True, "creada": int(time.time()), "dep": dep, "stat": stat, "alcance": alcance, "rol": rol,
+         "pid": cand["id"] if alcance == "jugador" else "", "eid": cand["eid"] if cand else "", "eids": cand["eids"] if cand else [], "nombre": cand["nombre"] if cand else "",
+         "foto": cand["foto"] if cand else "", "equipo": cand["equipo"] if cand else "",
+         "evento": partido["id"] if partido else "", "duelo": " – ".join(e["nombre"] for e in partido["equipos"]) if partido else "",
+         "hora": partido["inicio"] if partido else 0}
+    r.update({k: parte[k] for k in ("cada", "marcas") if k in parte})
+    return r, ""
+
+
+def crear(r) -> tuple:
+    """Guarda una regla de armar(). (ok, mensaje)."""
+    d, dep = datos(), r["dep"]
+    if _datos is None:
+        return False, "Todavía no se pudo leer lo guardado en GitHub. Prueba otra vez en medio minuto."
+    if len(d["reglas"]) >= MAX_REGLAS:
+        return False, f"Ya tienes {MAX_REGLAS} avisos. Borra alguno para crear otro."
+    igual = ("dep", "stat", "alcance", "pid", "eid", "evento", "cada", "marcas")
+    if any(all(x.get(k) == r.get(k) for k in igual) for x in d["reglas"]):
+        return False, "Ya tienes un aviso igual."
+    # si el partido ya está en juego, lo que ya pasó no se avisa: se cuenta desde ahora
+    for p in [x for x in _tablero_seguro(dep) if x["estado"] == "in" and interesa(r, x)][:1]:
+        try:
+            foto = leer(dep, p["id"])
+            d["estado"].setdefault(r["id"], {})[p["id"]] = {"t": int(time.time()), "v": {c["clave"]: c["valor"] for c in contadores(r, foto) if c["valor"]}}
+            _fotos[p["id"]] = foto
+        except Exception:  # noqa: BLE001
+            log.warning("avisos: no se pudo leer el partido %s al crear el aviso", p["id"])
+    with _cerrojo:
+        d["reglas"].append(r)
+    ok = guardar()
+    _despertar.set()
+    return ok, "Aviso creado." if ok else "No se pudo guardar el aviso."
+
+
+def cambiar(rid, activa):
+    for r in datos()["reglas"]:
+        if r["id"] == rid:
+            r["activa"] = bool(activa)
+    guardar()
+    _despertar.set()
+
+
+def borrar(rid):
+    d = datos()
+    with _cerrojo:
+        d["reglas"] = [r for r in d["reglas"] if r["id"] != rid]
+        d["estado"].pop(rid, None)
+    guardar()
+
+
+def usar_celular(si):
+    datos()["celular"] = bool(si)
+    guardar()
+
+
+def _y(xs):
+    xs = [str(x) for x in xs]
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
+
+
+def describir(r) -> str:
+    """La regla en una frase: «Cada remate de Arturo Vidal», «Thibaut Courtois llega a 1 y 2 atajadas»."""
+    quien = {"jugador": r["nombre"], "equipo": r["nombre"], "partido": r["nombre"] and f"el partido de {r['nombre']}"}.get(r["alcance"], "")
+    if r["alcance"] == "cualquiera":
+        quien = ("un arquero" if r["rol"] == "arquero" else "un jugador") + (f" de {r['nombre']}" if r["nombre"] else "")
+    if r["stat"] in MOMENTOS:
+        return f"{MOMENTOS[r['stat']][2]} el partido" + (f" de {r['nombre']}" if r["nombre"] else f" {r['duelo']}")
+    _e, sing, plur, prep, *_r = STATS[r["dep"]][r["stat"]]
+    sufijo = f" en {r['duelo']}" if r["duelo"] else ""
+    if r.get("cada"):
+        que = f"Cada {sing}" if r["cada"] == 1 else f"Cada {r['cada']} {plur}"
+        return f"{que} {prep} {quien}{sufijo}" if quien and r["alcance"] != "partido" else f"{que} en {quien or r['duelo']}"
+    quien = quien or r["duelo"]
+    return f"{quien[0].upper()}{quien[1:]} llega a {_y(r['marcas'])} {sing if r['marcas'] == [1] else plur}" + (sufijo if r["nombre"] or r["alcance"] == "cualquiera" else "")
+
+
+# ================================================================ comparar el partido con cada aviso
+_fotos: dict = {}                         # partido -> última lectura (la pantalla la usa para mostrar cómo va)
+_antes: dict = {}                         # (regla, partido) -> {jugador: valor}, para saber quién lo hizo
+_bajas: dict = {}                         # (regla, partido, quién) -> lecturas seguidas con menos goles que los avisados
+
+
+def interesa(r, p) -> bool:
+    return p["id"] == r["evento"] if r["evento"] else p["dep"] == r["dep"] and any(e["id"] in r["eids"] for e in p["equipos"])
+
+
+def _suma(st, campos):
+    vals = [st[c] for c in campos if st.get(c) is not None]
+    return int(sum(vals)) if vals else None
+
+
+def contadores(r, p) -> list:
+    """Lo que cuenta la regla en ese partido: [{clave, nombre, eid, pid, valor}]. valor None = ESPN no publica ese dato."""
+    nombre = " – ".join(e["nombre"] for e in p["equipos"])
+    if r["stat"] in MOMENTOS:
+        v = {"inicio": p["estado"] == "in" and p["periodo"] == 1, "descanso": "HALFTIME" in p["fase"], "final": p["estado"] == "post"}[r["stat"]]
+        return [{"clave": "p", "nombre": nombre, "eid": r["eid"], "pid": "", "valor": int(v)}]
+    _e, _s, _p, _prep, campos, de_equipo = STATS[r["dep"]][r["stat"]]
+    if r["alcance"] == "jugador":
+        j = p["jug"].get(r["pid"])
+        return [{"clave": r["pid"], "nombre": j["nombre"], "eid": j["eid"], "pid": r["pid"], "valor": _suma(j["st"], campos)}] if j else []
+    if r["alcance"] == "cualquiera":
+        return [{"clave": i, "nombre": j["nombre"], "eid": j["eid"], "pid": i, "valor": _suma(j["st"], campos)} for i, j in p["jug"].items()
+                if r["eid"] in ("", j["eid"]) and (r["rol"] != "arquero" or j["pos"] in ("G", "GK") or j["st"].get("saves"))]
+    totales = []
+    for e in p["equipos"]:
+        v = e["st"].get(de_equipo) if de_equipo else None
+        totales.append(int(v) if v is not None else _suma({i: _suma(j["st"], campos) for i, j in p["jug"].items() if j["eid"] == e["id"]}, p["jug"]))
+    if r["alcance"] == "equipo" or r.get("cada") == 1:      # «cada córner del partido» se cuenta por equipo: así el aviso dice de quién fue
+        return [{"clave": e["id"], "nombre": e["nombre"], "eid": e["id"], "pid": "", "valor": v} for e, v in zip(p["equipos"], totales)
+                if r["alcance"] == "partido" or e["id"] == r["eid"]]
+    return [{"clave": "p", "nombre": nombre, "eid": r["eid"], "pid": "", "valor": None if all(v is None for v in totales) else sum(v or 0 for v in totales)}]
+
+
+def como_va(r) -> tuple:
+    """(estado, texto) del aviso ahora mismo: vivo, hoy, espera, pausa o fin."""
+    if r.get("terminado"):
+        return "fin", "Partido terminado"
+    if not r["activa"]:
+        return "pausa", "En pausa"
+    p = next((p for p in _tablero_seguro(r["dep"]) if p["estado"] != "post" and interesa(r, p)), None)
+    if not p:
+        return "espera", "Hoy no juega" if r["eids"] else "Partido terminado"
+    if p["estado"] == "pre":
+        return "hoy", f"{hora(p['inicio'])} · " + " – ".join(e["nombre"] for e in p["equipos"])
+    foto = _fotos.get(p["id"])
+    p = foto if foto and foto["estado"] != "pre" else p
+    vals = [c["valor"] for c in contadores(r, p) if c["valor"] is not None] if "jug" in p and r["stat"] not in MOMENTOS else []
+    van = "" if r["stat"] in MOMENTOS or "jug" not in p else f" · va {max(vals)}" if vals else " · sin datos de ESPN"
+    return "vivo", " · ".join(x for x in (p["minuto"], _marcador(p)) if x) + van
+
+
+def _toca(r, antes, ahora):
+    if r.get("cada"):
+        return ahora // r["cada"] > antes // r["cada"]
+    return any(antes < m <= ahora for m in r.get("marcas") or [1])
+
+
+def evaluar(r, p, visto) -> list:
+    """Avisos nuevos de una regla en un partido. `visto` = {quién: último valor avisado} y se modifica."""
+    campos = () if r["stat"] in MOMENTOS else STATS[r["dep"]][r["stat"]][4]
+    ahora_j = {i: _suma(j["st"], campos) or 0 for i, j in p["jug"].items()} if campos else {}
+    antes_j = _antes.get((r["id"], p["id"]))
+    _antes[(r["id"], p["id"])] = ahora_j
+    subieron = [i for i, v in ahora_j.items() if v > (antes_j or {}).get(i, 0)]
+    out = []
+    for c in contadores(r, p):
+        v, antes, llave = c["valor"], visto.get(c["clave"], 0), (r["id"], p["id"], c["clave"])
+        if v is None:
+            continue
+        if v < antes:                     # solo los goles se anulan de verdad; y se espera a verlo en dos lecturas seguidas
+            _bajas[llave] = _bajas.get(llave, 0) + 1
+            if r["stat"] == "goles" and _bajas[llave] >= 2:
+                visto[c["clave"]] = v
+                out.append(_aviso(r, p, c, v, anulado=True))
+            continue
+        _bajas.pop(llave, None)
+        if _toca(r, antes, v):
+            visto[c["clave"]] = v
+            autores = [i for i in subieron if p["jug"][i]["eid"] == c["eid"]]
+            out.append(_aviso(r, p, c, antes, autor=autores[0] if not c["pid"] and len(autores) == 1 else ""))
+    return out
+
+
+def _marcador(p):
+    a, b = p["equipos"]
+    if a["marcador"] is None or b["marcador"] is None:
+        return f"{a['nombre']} – {b['nombre']}"
+    return f"{a['nombre']} {a['marcador']:.0f}-{b['marcador']:.0f} {b['nombre']}"
+
+
+def _corta(t, n):
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
+    """El aviso listo para el celular (titulo, texto) y para la página (el resto lo dibuja movimiento.py)."""
+    n, pid = c["valor"], c["pid"] or autor
+    j = p["jug"].get(pid)
+    nombre = j["nombre"] if j else c["nombre"]
+    sub = []                              # cuántos van, si el titular no lo dice ya
+    if r["stat"] in MOMENTOS:
+        emoji, frase = MOMENTOS[r["stat"]][0], MOMENTOS[r["stat"]][1] if r["stat"] == "descanso" else f"{MOMENTOS[r['stat']][1]} el partido"
+    else:
+        emoji, sing, plur, prep, *_r = STATS[r["dep"]][r["stat"]]
+        if r["stat"] == "tarjetas" and j and j["st"].get("redCards"):
+            emoji = "🟥"
+        van = f"{n} {sing if n == 1 else plur}"
+        if anulado:
+            emoji, frase = "❌", f"Gol anulado: {c['nombre']} queda con {n}"
+        elif r.get("cada") == 1 and n - antes == 1:
+            frase = f"{sing[0].upper()}{sing[1:]} {prep} {nombre}"
+            sub = [f"{van} del equipo" if autor else f"Lleva {n}"]
+        else:
+            frase = f"Van {van}" if c["clave"] == "p" else f"{c['nombre']} lleva {van}"
+    breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
+    for largo, breve in breves:           # en el celular el título se corta: «B. Cortés lleva 2 atajadas» cabe entero
+        if len(frase) > 42 and breve:
+            frase = frase.replace(largo, breve)
+    minuto = p["minuto"] if p["estado"] == "in" else "final"
+    texto = _corta(" · ".join(sub + [_marcador(p)] + ([minuto] if minuto else [])), 110)
+    e = next((x for x in p["equipos"] if x["id"] == (j["eid"] if j else c["eid"])), None)
+    escudo = lambda x: {"abrev": x["abrev"] or x["nombre"][:3].upper(), "nombre": x["nombre"], "url": x["logo"], "fav": bool(e) and x["id"] == e["id"]}  # noqa: E731
+    foto = _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
+    a = {"id": f"av:{r['id']}:{p['id']}:{c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji, "titulo": _corta(f"{emoji} {frase}", 45),
+         "texto": texto, "v": 2, "kicker": "Tu aviso", "titulo2": frase, "nivel": "baja" if anulado else "marcador" if r["stat"] in ("goles", "rojas", "penales") else "info",
+         "chips": [{"k": "Marcador", "t": f"{p['equipos'][0]['marcador'] or 0:.0f}-{p['equipos'][1]['marcador'] or 0:.0f}"}] + ([{"k": "Minuto", "t": minuto}] if minuto else []),
+         "lineas": sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto}
+    if j and p["dep"] == "n":
+        a["jugador"] = {"nombre": nombre, "foto": foto, "equipo": escudo(e) if e else None, "sub": _marcador(p)}
+    else:
+        a.update(equipos=[escudo(x) for x in p["equipos"]], sede="–")
+    return a
+
+
+# ================================================================ celular (ntfy)
+_cola: list = []
+envio = {"error": ""}
+
+
+def _publicar(titulo, texto, icono=""):
+    """Manda una notificación a tu canal de ntfy. Prioridad alta: suena aunque el teléfono esté en reposo."""
+    cuerpo = {"topic": datos()["canal"], "title": titulo, "message": texto, "priority": 4}
+    if icono:
+        cuerpo["icon"] = icono
+    r = requests.post(NTFY, json=cuerpo, timeout=10)
+    if r.status_code in (403, 429):       # límite de ntfy: no se insiste
+        _pausa["ntfy"] = time.time() + PAUSA_NTFY
+    r.raise_for_status()
+
+
+def _enviar_cola():
+    """Envía lo pendiente; si falla la red se reintenta en la próxima vuelta, durante 10 minutos como mucho."""
+    if not datos()["celular"] or time.time() < _pausa["ntfy"]:
+        _cola.clear()
+        return
+    _cola[:] = [a for a in _cola if time.time() - a["ts"] < 600]
+    lote = [(a["titulo"], a["texto"], a["icono"]) for a in _cola]
+    if len(lote) > 4:                     # muchos a la vez: uno solo que los resume
+        lote = [(f"🔔 {len(lote)} avisos", "\n".join(f"{t} · {x}" for t, x, _i in lote)[:3000], "")]
+    try:
+        for x in lote:
+            _publicar(*x)
+        if lote:
+            envio["error"] = ""
+        _cola.clear()
+    except requests.HTTPError as e:
+        envio["error"] = f"ntfy rechazó el envío (código {e.response.status_code})"
+        _cola.clear()
+    except requests.RequestException as e:
+        envio["error"] = f"no se pudo conectar con ntfy ({type(e).__name__})"
+
+
+def probar_celular() -> str:
+    """Manda un aviso de prueba. '' si ntfy lo aceptó; si no, el motivo."""
+    try:
+        _publicar("🔔 Avisos activados", "Así te llegarán los avisos de ScoreLine.")
+        envio["error"] = ""
+    except requests.HTTPError as e:
+        envio["error"] = f"ntfy rechazó el envío (código {e.response.status_code})"
+    except requests.RequestException as e:
+        envio["error"] = f"no se pudo conectar con ntfy ({type(e).__name__})"
+    return envio["error"]
+
+
+# ================================================================ el vigilante
+_NOMBRE = "vigilante-avisos"
+_despertar = threading.Event()
+_seguidos: dict = {}                      # partidos en juego que se están leyendo: id -> deporte
+_arranque = threading.Lock()
+
+
+def vuelta() -> float:
+    """Una revisión completa. Devuelve cuántos segundos esperar hasta la siguiente."""
+    d = datos()
+    if _datos is None:                    # en la nube, GitHub aún no dijo qué había guardado
+        return 30
+    reglas = [r for r in d["reglas"] if r["activa"]]
+    ahora = time.time()
+    if not reglas or ahora < _pausa["espn"]:
+        _seguidos.clear()
+        return CADA_TABLERO
+    proximo = ahora + CADA_TABLERO
+    for dep in sorted({r["dep"] for r in reglas}):
+        for p in _tablero_seguro(dep):
+            if p["id"] in _seguidos or not any(interesa(r, p) for r in reglas):
+                continue
+            if p["estado"] == "in" or (p["estado"] == "pre" and ahora - 3 * 3600 < p["inicio"] <= ahora):      # la lista puede ir 2 min atrasada
+                _seguidos[p["id"]] = dep
+            elif p["estado"] == "pre" and p["inicio"] > ahora:
+                proximo = min(proximo, p["inicio"])
+    nuevos, cerrados, sin_empezar = [], set(), 0
+    for ev, dep in list(_seguidos.items()):
+        try:
+            p = leer(dep, ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("avisos: no se pudo leer el partido %s: %s", ev, e)
+            if time.time() < _pausa["espn"]:
+                break
+            continue
+        _fotos[ev] = p
+        if p["estado"] == "pre":          # se retrasa: se vuelve a mirar cuando toque la lista
+            _seguidos.pop(ev)
+            sin_empezar += 1
+            continue
+        for r in reglas:
+            if interesa(r, p):
+                guardado = d["estado"].get(r["id"], {}).get(ev, {"v": {}})
+                avisos = evaluar(r, p, guardado["v"])
+                if avisos:
+                    d["estado"].setdefault(r["id"], {})[ev] = {"t": int(ahora), "v": guardado["v"]}
+                    nuevos += avisos
+        if p["estado"] == "post":
+            _seguidos.pop(ev)
+            cerrados.add(ev)
+        time.sleep(0.3)
+    fin = [r for r in reglas if r["evento"] and (r["evento"] in cerrados or ahora - r["hora"] > 86400)]
+    if nuevos or fin:
+        with _cerrojo:
+            for r in fin:                 # un aviso para un solo partido ya cumplió su función
+                r.update(activa=False, terminado=True)
+            d["ultimos"] = (sorted(nuevos, key=lambda a: -a["ts"]) + d["ultimos"])[:30]
+            for rid in list(d["estado"]):
+                d["estado"][rid] = {ev: x for ev, x in d["estado"][rid].items() if ahora - x["t"] < 3 * 86400}
+        guardar()
+        _cola.extend(nuevos)
+    if _cola:
+        _enviar_cola()
+    if _seguidos:
+        return max(CADA_VIVO, 2 * len(_seguidos))
+    return 60 if sin_empezar else max(5, min(CADA_TABLERO, proximo - time.time()))
+
+
+def _trabajar(parar):
+    while not parar.is_set():
+        try:
+            espera = vuelta()
+        except Exception as e:  # noqa: BLE001 - un fallo de red no detiene la vigilancia
+            log.warning("avisos: %s: %s", type(e).__name__, e)
+            espera = 60
+        _despertar.wait(espera)
+        _despertar.clear()
+
+
+def vigilar():
+    """Arranca el vigilante si no está en marcha (alertas.py lo llama en cada pantalla; es inmediato)."""
+    with _arranque:
+        for h in threading.enumerate():
+            if h.name == _NOMBRE:
+                if getattr(h, "modulo", None) is _arranque:
+                    return
+                h.parar.set()             # es de una versión anterior del código: se detiene
+        parar = threading.Event()
+        h = threading.Thread(target=_trabajar, args=(parar,), daemon=True, name=_NOMBRE)
+        h.parar, h.modulo = parar, _arranque
+        h.start()
+
+
+def desde(ts) -> list:
+    """Avisos posteriores a `ts`, del más antiguo al más nuevo (para mostrarlos en la página)."""
+    return sorted((a for a in datos()["ultimos"] if a["ts"] > ts), key=lambda a: a["ts"])
+
+
+def hora(ts) -> str:
+    t = pd.Timestamp(ts, unit="s", tz="UTC").tz_convert(ZONA)
+    return t.strftime("%H:%M") if t.date() == pd.Timestamp.now(tz=ZONA).date() else t.strftime("%d/%m %H:%M")
