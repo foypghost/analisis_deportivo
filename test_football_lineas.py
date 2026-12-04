@@ -133,9 +133,9 @@ def test_tarjeta_sin_series_avisa(monkeypatch):
 def test_minutos_segun_cambios_y_expulsion():
     def jugada(reloj, tipo):
         return {"clock": {"displayValue": reloj}, tipo: True}
-    assert fli._minutos({"starter": True}) == 90
-    assert fli._minutos({"starter": True, "subbedOut": True, "plays": [jugada("55'", "yellowCard"), jugada("64'", "substitution")]}) == 64
-    assert fli._minutos({"subbedIn": True, "plays": [jugada("90'+2'", "substitution")]}) == 1
-    assert fli._minutos({"subbedIn": True, "subbedOut": True, "plays": [jugada("46'", "substitution"), jugada("80'", "substitution")]}) == 34
-    assert fli._minutos({"starter": True, "plays": [jugada("44'", "redCard")]}) == 44
-    assert fli._minutos({"subbedIn": True}) is None
+    assert fli._tramo({"starter": True}) == [0, 90, False]
+    assert fli._tramo({"starter": True, "subbedOut": True, "plays": [jugada("55'", "yellowCard"), jugada("64'", "substitution")]}) == [0, 64, False]
+    assert fli._tramo({"subbedIn": True, "plays": [jugada("90'+2'", "substitution")]}) == [90, 91, False]
+    assert fli._tramo({"subbedIn": True, "subbedOut": True, "plays": [jugada("46'", "substitution"), jugada("80'", "substitution")]}) == [46, 80, False]
+    assert fli._tramo({"starter": True, "plays": [jugada("44'", "redCard")]}) == [0, 44, True]
+    assert fli._tramo({"subbedIn": True}) is None

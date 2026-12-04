@@ -31,6 +31,7 @@ import football_recientes as fr
 import football_rostros
 import football_historia
 import football_tarjeta
+import football_tiempos
 import selecciones
 from common import get_json, normalizar
 
@@ -1010,15 +1011,17 @@ def _stats_dict(lista):
     return d
 
 
-def _minutos(p):
-    """Minutos que jugó (sobre 90) según los cambios y la expulsión que trae ESPN. None si falta el minuto de un cambio."""
+def _tramo(p):
+    """[minuto en que entró, minuto en que salió (sobre 90), si salió expulsado], según los cambios y la roja que trae ESPN.
+    None si falta el minuto de un cambio."""
     def de(tipo):
         relojes = [str((x.get("clock") or {}).get("displayValue") or "") for x in p.get("plays") or [] if x.get(tipo)]
         return sorted(int(m.group()) for m in (re.search(r"\d+", r) for r in relojes) if m)
-    entra, sale, cambios = not p.get("starter"), bool(p.get("subbedOut")), de("substitution")
-    if len(cambios) < entra + sale:
+    suplente, cambiado, cambios = not p.get("starter"), bool(p.get("subbedOut")), de("substitution")
+    if len(cambios) < suplente + cambiado:
         return None
-    return max(min([cambios[-1] if sale else 90, *de("redCard")]) - (cambios[0] if entra else 0), 1)
+    entra, sale, roja = cambios[0] if suplente else 0, cambios[-1] if cambiado else 90, min(de("redCard"), default=999)
+    return [entra, max(min(sale, roja), entra + 1), roja <= sale]
 
 
 def _parse_resumen(js):
@@ -1038,8 +1041,9 @@ def _parse_resumen(js):
             jugo = titular or bool(p.get("subbedIn")) or (s.get("appearances") or 0) > 0
             if jugo:
                 jug.append({"id": str(at["id"]), "nombre": at.get("displayName") or at.get("shortName") or "?", "pos": pos, "titular": titular, "stats": s,
-                            "min": _minutos(p) if hay_cambios else None})
+                            "tramo": _tramo(p) if hay_cambios else None})
         out[tid] = jug
+    football_tiempos.repartir(js or {}, out)
     return out
 
 
@@ -1119,11 +1123,13 @@ def _cargar_jugadores(liga, team_id):
                 v = {}
                 for k, (nom, _etq) in _STATS_J.items():
                     v[k] = next((s[n] for n in nom if n in s), 0.0)
-                v["ga"] = v["goles"] + v["asist"]
+                v["ga"], v["tarjetas"] = v["goles"] + v["asist"], v["amarillas"] + v["rojas"]
+                entra, sale, roja = p.get("tramo") or (None, None, False)
                 filas.append({"fecha": e["fecha"], "evento": e["id"], "propio": tid == str(team_id), "opp_id": e["opp_id"], "opp": e["opp"],
                               "opp_abbr": e["opp_abbr"] or e["opp"][:3].upper(), "local": e["local"], "gf": e["gf"], "gc": e["gc"], "jid": p["id"], "jugador": p["nombre"],
                               "pos": p["pos"], "grupo": _grupo_pos(p["pos"]), "titular": p["titular"],
-                              "minutos": p.get("min"), **v})
+                              "minutos": None if entra is None else sale - entra, "entra": entra, "expulsado": sale if roja else None,
+                              "tiempos": football_tiempos.validos(p.get("t"), v), **v})
     if not filas:
         raise RuntimeError(f"ESPN no trajo estadísticas por jugador ({len(eventos)} partidos; fallos: {'; '.join(sorted(set(fallos)))[:200] or 'sin datos'})")
     diag = {"partidos": len(eventos), "resumenes_ok": ok, "filas": len(filas), "datos_espn": sorted(nombres)[:40], "fallos": sorted(set(fallos))[:3]}

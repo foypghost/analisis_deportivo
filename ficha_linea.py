@@ -418,7 +418,9 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     detalles  opcional, lista alineada con el final de las series (un dict por partido) con lo que aparece en el tooltip de cada
               barra: {"fecha": "2026-03-12", "rival": "Orlando Magic", "sede": "Local"/"Visita", "resultado": "Victoria 112–105",
               "gano": True/False, "minutos": 34.5, "fase": "Playoffs", "descanso": 0}. Todas las claves son opcionales.
-              También "rol": "Titular", "aviso": "Expulsado", "notas": {stat: texto bajo su valor} y "datos": {stat: valor} (sus otros números).
+              También "rol": "Titular", "aviso": "Expulsado", "info": [textos sueltos], "notas": {stat: texto bajo su valor}, "datos": {stat: valor}
+              (sus otros números) y, si se sabe qué hizo en cada tiempo, "tiempos": {stat: [(título, valor, detalle), ...]} y
+              "tabla": {stat: [(nombre, color, 1.er tiempo, 2.º tiempo, total), ...]}, que reemplaza a "datos".
               «sede» y «descanso» (días de descanso; 0 = back-to-back) alimentan las marcas discretas bajo cada barra: punto
               lleno = local, anillo = visita, «BTB» = back-to-back. Sin «sede» se deduce de «vs» / «@» en el rival. Sin ella, el tooltip muestra
               solo el rival, el valor y la diferencia con la línea.
@@ -435,7 +437,8 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
               muestra «Historial 47 % · Simulación 52 %» y se ve de un vistazo si el historial y la proyección coinciden.
 
     deporte   opcional, lo que cambia si no es la NBA (ver _NBA): los dos grupos del selector de estadística, cómo se explica la
-              simulación y el nombre de la celda con todos los partidos de `historico`.
+              simulación y el nombre de la celda con todos los partidos de `historico`. También "control" (función que dibuja un control
+              más, junto a la cuota) y "tramo" (texto que separa la línea y la cuota escritas cuando ese control cambia las series).
 
     Además de las barras, la tarjeta muestra: el rango probable del porcentaje (Wilson 95 %), la tendencia en todas las
     ventanas a la vez y la escalera de líneas (qué % habría con la línea ±4).
@@ -952,9 +955,10 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 @media (max-width: 640px) {
   /* 15 barras o más: se encogen para caber en la tarjeta, sin la diferencia con la línea (está en el tooltip), y el tooltip no se sale de la pantalla */
   .__C__ .fl-barras.denso .fl-b:not(.stk) { min-width: 0; } .__C__ .fl-barras.denso .fl-b:not(.stk) .df { display: none; }
-  .__C__ .fl-barras.denso .fl-b:nth-child(-n+7) .tt { left: -9px; right: auto; transform: none; }
-  .__C__ .fl-barras.denso .fl-b:nth-last-child(-n+6) .tt { left: auto; right: -9px; transform: none; }
-  .__C__ .fl-barras.denso .fl-b:nth-child(-n+7) .tt::after { left: 14px; } .__C__ .fl-barras.denso .fl-b:nth-last-child(-n+6) .tt::after { left: auto; right: 10px; }
+  /* también los de la 3.ª barra (con 8 o más) y la 4.ª (con 11 o más) desde cada orilla */
+  .__C__ :is(.fl-barras.denso .fl-b:nth-child(-n+7), .fl-b:nth-child(4):nth-last-child(n+6), .fl-b:nth-child(5):nth-last-child(n+8)) .tt { left: -9px; right: auto; transform: none; }
+  .__C__ :is(.fl-barras.denso .fl-b:nth-last-child(-n+6), .fl-b:nth-last-child(3):nth-child(n+7), .fl-b:nth-last-child(4):nth-child(n+9)) .tt { left: auto; right: -9px; transform: none; }
+  .__C__ :is(.fl-barras.denso .fl-b:nth-child(-n+7), .fl-b:nth-child(4):nth-last-child(n+6), .fl-b:nth-child(5):nth-last-child(n+8)) .tt::after { left: 18px; } .__C__ :is(.fl-barras.denso .fl-b:nth-last-child(-n+6), .fl-b:nth-last-child(3):nth-child(n+7), .fl-b:nth-last-child(4):nth-child(n+9)) .tt::after { left: auto; right: 14px; }
 }
 
 /* Significado de los colores: el rojo se reserva para nada. «Más de / Menos de» es solo el lado elegido (neutro), y lo que no cumple va
@@ -1204,7 +1208,11 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
     c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
-    c2, c3, c4, c5, _ = st.columns([1.7, 1, 1, 1.5, 2.0], vertical_alignment="bottom")   # c5: botón «📸 Historia»
+    c2, c3, c4, c5, c6 = st.columns([1.7, 1, 1, 1.5, 2.0], vertical_alignment="bottom")   # c5: botón «📸 Historia»
+    if deporte.get("control"):
+        with c6:
+            deporte["control"]()
+    tramo = deporte.get("tramo", "")
     if not ventanas:
         cv = None
     cont_f = st.container()   # fila de filtros de contexto, justo debajo de los controles
@@ -1265,7 +1273,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                     format_func=(lambda x: "Sí" if x == "Más de" else "No") if es_dd else (lambda x: x))
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
     sugerida = 0.5 if es_dd else min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
-    wk = f"{key}_linea_{stat}"
+    wk = f"{key}_linea_{stat}{tramo}"
     if es_dd and st.session_state.get(wk, 0.5) != 0.5:   # el campo está bloqueado en 0.5 (solo se corrige si ya existía con otro valor)
         st.session_state[wk] = 0.5
     if wk in st.session_state:   # un valor guardado antes (p. ej. 7.0) se corrige también en pantalla
@@ -1274,7 +1282,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                             on_change=_ajusta_medio, args=(wk,), disabled=es_dd,
                             help="Doble-doble es sí/no: la línea es siempre 0.5." if es_dd else None)
     # Cuota de la casa: una por estadística y lado (cada mercado tiene la suya). Vacía = sin análisis de valor.
-    cuota_txt = c4.text_input("Cuota", key=f"{key}_cuota_{stat}_{'mas' if lado == 'Más de' else 'menos'}", placeholder="1.91",
+    cuota_txt = c4.text_input("Cuota", key=f"{key}_cuota_{stat}{tramo}_{'mas' if lado == 'Más de' else 'menos'}", placeholder="1.91",
                               help="Cuota decimal de la casa para esta línea y lado (por ejemplo 1.91). "
                                    "Convierte la cuota en probabilidad implícita y la compara con el historial, el ponderado y la simulación.")
     linea = _a_medio(linea)
@@ -1346,8 +1354,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             extra.append('<span class="rb">Back-to-back</span>')
         elif isinstance(desc, int) and desc > 0:
             extra.append(f'<span>{desc} día{"s" if desc != 1 else ""} de descanso</span>')
+        extra += [f"<span>{_e(x)}</span>" for x in det.get("info") or ()]
         if extra:
             filas.append(f'<div class="tt-x">{"".join(extra)}</div>')
+        tiempos, tabla = ((det.get(k) or {}).get(stat) for k in ("tiempos", "tabla"))
+        if tiempos:
+            filas.append('<div class="tt-q tt-m">' + "".join(
+                f"<span><small>{_e(t)}</small><b>{x:g}</b><small>{_e(d)}</small></span>" for t, x, d in tiempos) + "</div>")
         cuartos = det.get("cuartos")
         if cuartos:   # tiempo jugado en cada cuarto, en min:seg (el dato viene en segundos) (C1…C4 y, si hubo, TP1, TP2…)
             etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(len(cuartos))]
@@ -1365,7 +1378,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         else:
             nota = (det.get("notas") or {}).get(stat)
             filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span>{f"<em>{_e(nota)}</em>" if nota else ""}</div>')
-        otros = [x for x in (det.get("datos") or {}).items() if x[0] != stat]      # sus otros números del partido, de a tres por fila
+        if tabla:
+            filas.append('<div class="tt-p tt-t"><div class="cab"><i></i><span></span><em>1T</em><em>2T</em><b>Total</b></div>' + "".join(
+                f'<div class="{c}{"" if x else " cero"}"><i></i><span>{_e(n_)}</span><em>{a}</em><em>{b}</em><b>{x:g}</b></div>' for n_, c, a, b, x in tabla) + "</div>")
+        otros = [] if tabla else [x for x in (det.get("datos") or {}).items() if x[0] != stat]      # sus otros números del partido, de a tres por fila
         if len(otros) >= 3:
             filas.append('<div class="tt-q tt-d">' + "".join(
                 f'<span{"" if x else " class=cero"}><small>{_e(s_)}</small><b>{x:g}</b></span>' for s_, x in otros[:min(len(otros) // 3, 2) * 3]) + "</div>")
@@ -1698,8 +1714,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             vals = list(series[s_][-ventana:] if ventana else series[s_])
             if s_ == stat:
                 ln = linea
-            elif f"{key}_linea_{s_}" in st.session_state:       # la línea que ya pusiste en esa estadística
-                ln = _a_medio(st.session_state[f"{key}_linea_{s_}"])
+            elif f"{key}_linea_{s_}{tramo}" in st.session_state:       # la línea que ya pusiste en esa estadística
+                ln = _a_medio(st.session_state[f"{key}_linea_{s_}{tramo}"])
             else:
                 ln = min(max(math.floor(median(vals)) + 0.5, 0.5), 399.5) if vals else 0.5
             if vals:

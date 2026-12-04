@@ -12,6 +12,7 @@ import ficha_linea
 import football_lineas as fl
 import football_modelo as fm
 import football_proximos as fp
+import football_recientes as fr
 import football_rostros as rostros
 
 # estadística del selector -> (dato de cada partido, nombre completo)
@@ -22,6 +23,16 @@ _STATS = {"Tiros": ("tiros", "Tiros"), "A puerta": ("tp", "Tiros a puerta"), "Go
 _PORTERIA, _ATAQUE = ("Paradas", "Goles rec."), ("Tiros", "A puerta", "Goles", "Asist.", "G+A")
 _JUEGO = ("Faltas", "Recibidas", "Tarjetas", "Offside")
 _PUESTOS = {"Portero": "Porteros", "Defensa": "Defensas", "Mediocampista": "Mediocampistas", "Delantero": "Delanteros", "": "Sin posición"}
+# lo que se lee en el recuadro de cada barra: (nombre, dato, color). Los que llevan color son las partes de la estadística elegida
+_TIROS, _PUERTA, _GOLES, _PASES = (("Tiros", "tiros", ""), ("A puerta", "tp", ""), ("Goles", "goles", ""), ("Pases para tiro", "pases", ""))
+_AREA, _ARCO = (("Dentro del área", "area", ""), ("De cabeza", "cabeza", "")), ("Tiros a su arco", "arco", "")
+_FALTAS = {"Faltas": "Faltas cometidas", "Recibidas": "Faltas recibidas", "Tarjetas": "Tarjetas", "Offside": "Fueras de juego"}
+_TABLAS = {"Tiros": (("A puerta", "tp", "d2"), ("Fuera", "fuera", "d3"), ("Bloqueados", "bloq", "tl"), *_AREA, _GOLES, _PASES),
+           "A puerta": (_TIROS, *_AREA, _GOLES, _PASES), "Goles": (_TIROS, _PUERTA, *_AREA, _PASES), "Asist.": (_PASES, _TIROS, _PUERTA, _GOLES),
+           "G+A": (("Goles", "goles", "d2"), ("Asistencias", "asist", "d3"), _TIROS, _PUERTA, _PASES),
+           "Paradas": (_ARCO, ("Goles recibidos", "goles_rec", "")), "Goles rec.": (_ARCO, ("Paradas", "paradas", "")),
+           **{s: tuple((n, _STATS[x][0], "") for x, n in _FALTAS.items() if x != s) for s in _FALTAS}}
+_TIEMPOS, _EN_TIEMPO = ("Ambos", "1.º", "2.º"), ("1.er tiempo", "2.º tiempo")
 _SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el próximo rival si juega hoy o mañana."
 
 _CSS = """<style>
@@ -30,7 +41,11 @@ _CSS = """<style>
 .fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:196px}
 @media(min-width:641px){.fl:has([src*="player-portraits"],[src^="data:image/webp"]) .fl-fila{margin-top:100px !important}}
 @media(max-width:640px){.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:8px;right:-10px;height:104px}.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
-.fl .fl-b .tt:has(.tt-d){width:214px}
+.fl .fl-b .tt:has(.tt-d,.tt-t){width:218px}
+.fl .tt .tt-m small{letter-spacing:.02em}.fl .tt .tt-m b{font-size:.95rem}
+.fl .tt .tt-p.tt-t{gap:2px;margin-top:.4rem;padding-top:.35rem}.fl .tt .tt-p.tt-t div{grid-template-columns:8px 1fr 1rem 1rem 1.8rem;column-gap:7px}.fl .tt .tt-p.tt-t em{text-align:right}
+.fl .tt .tt-p.tt-t .cab :is(em,b){font-size:.6rem;font-weight:700;color:rgba(255,255,255,.5)}
+.fl .tt .tt-p.tt-t [class^="d3"]+[class^="tl"]{margin-bottom:4px}
 .fl .tt .tt-q.tt-d{grid-template-columns:repeat(3,1fr);margin-top:.55rem}
 .fl .tt .tt-d small{letter-spacing:.02em}.fl .tt .tt-d .cero b{color:rgba(255,255,255,.38)}
 [class*="st-key-ff_plg"]{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 14px}
@@ -54,16 +69,69 @@ def _partidos(df, jid):
     if tiros.any():
         suyo = suyo[suyo.evento.isin(tiros[tiros > 0].index)]
     d = suyo[suyo.jid.astype(str) == jid].sort_values("fecha")
-    return d.assign(tarjetas=d.amarillas + d.rojas), suyo
+    return d, suyo
 
 
-def _detalle(r, stats, equipo):
-    """Lo que se ve al pasar por una barra, y los datos con que se filtran los partidos. `equipo`: lo que hizo todo su equipo en cada uno."""
+def _mitades(r):
+    """({dato: [1.er tiempo, 2.º tiempo]}, [minutos jugados en cada uno]) de un partido. Sin minutos conocidos, (None, None)."""
+    t = dict(r.tiempos)
+    for suma, a, b in (("ga", "goles", "asist"), ("arco", "paradas", "goles_rec")):
+        if a in t and b in t:
+            t[suma] = [x + y for x, y in zip(t[a], t[b])]
+    if pd.isna(r.minutos):
+        return t, (None, None)
+    primero = max(int(min(45, r.entra + r.minutos) - min(45, r.entra)), 0)
+    return t, (primero, int(r.minutos) - primero)
+
+
+def _un_tiempo(d, stats, k):
+    """{estadística: [(posición del partido en `d`, lo que hizo, minutos)]} contando solo el tiempo `k` (0 o 1). Sin los partidos en que no
+    jugó ese tiempo ni los que ESPN no separa."""
+    partidos = [_mitades(r) for r in d.itertuples()]
+    pide = {"Goles": "ga", "Asist.": "ga"}      # los mismos partidos que «G+A», cuya barra se parte en goles y asistencias
+    filas = {s: [(i, t[_STATS[s][0]][k], m[k]) for i, (t, m) in enumerate(partidos) if pide.get(s, _STATS[s][0]) in t and m[k] != 0] for s in stats}
+    return {s: f for s, f in filas.items() if f}
+
+
+def _por_tiempos(r, stats):
+    """(cuadros de cada tiempo, tabla) de cada estadística en un partido. Vacíos si ESPN no lo narró."""
+    (t, minutos), cuadros, tablas = _mitades(r), {}, {}
+    jugo = ["" if m is None else f"en {m} min" if m else "no jugó" for m in minutos]
+    for s in stats if t else ():
+        dato = _STATS[s][0]
+        if dato in t:
+            cuadros[s] = list(zip(_EN_TIEMPO, t[dato], jugo))
+        tablas[s] = [(n, c, *t.get(d, ("–", "–")), getattr(r, d) if hasattr(r, d) else sum(t[d])) for n, d, c in _TABLAS[s]
+                     if (d in t or hasattr(r, d)) and (d != "cabeza" or sum(t[d]))]
+    return cuadros, tablas
+
+
+def _descansos(team_id, d):
+    """{partido: días de descanso con que llegó el equipo}, contando todas las competiciones. Sin los parones de más de dos semanas."""
+    dias = [e["fecha"].normalize() for e in fr.jugados(team_id, pd.Timestamp.now(tz="UTC")) or []]
+    previo = {r.evento: max((x for x in dias if x < r.fecha.normalize()), default=None) for r in d.itertuples() if pd.notna(r.fecha)}
+    libres = {ev: (f - previo[ev]).days - 1 for ev, f in zip(d.evento, d.fecha.dt.normalize()) if previo.get(ev) is not None}
+    return {ev: n for ev, n in libres.items() if n <= 14}
+
+
+def _detalle(r, stats, equipo, descansos, rojas):
+    """Lo que se ve al pasar por una barra, y los datos con que se filtran los partidos. `equipo`: lo que hizo todo su equipo en cada uno;
+    `rojas`: {(partido, es de su equipo): minuto de la primera expulsión}."""
     total = equipo.loc[r.evento]
     det = {"rival": r.opp, "sede": "Local" if r.local else "Visita", "fecha": "" if pd.isna(r.fecha) else f"{r.fecha:%Y-%m-%d}",
-           "rol": "Titular" if r.titular else "Suplente", "aviso": "Expulsado" if r.rojas else "",
-           "datos": {s: getattr(r, _STATS[s][0]) for s in stats if s != "G+A"},
-           "notas": {s: f"Su equipo hizo {total[_STATS[s][0]]:g}" for s in ("Tiros", "A puerta", "Faltas")}}
+           "rol": "Titular" if r.titular else "Suplente", "aviso": "Expulsado" if r.rojas else "", "info": [],
+           "datos": {s: getattr(r, _STATS[s][0]) for s in stats if s != "G+A"}, "notas": {}}
+    det["tiempos"], det["tabla"] = _por_tiempos(r, stats)
+    for s in ("Tiros", "A puerta", "Faltas"):
+        suyos, todos = getattr(r, _STATS[s][0]), total[_STATS[s][0]]
+        det["notas"][s] = f"El {100 * suyos / todos:.0f}% de los {todos:g} de su equipo" if suyos else f"Su equipo hizo {todos:g}"
+    if r.evento in descansos:
+        n = descansos[r.evento]
+        det["info"].append(f"{n} día{'s' if n != 1 else ''} de descanso")
+    for propio, quien in ((True, "Su equipo"), (False, "Rival")):
+        minuto = rojas.get((r.evento, propio))
+        if minuto and minuto < 85 and not (propio and r.rojas):
+            det["info"].append(f"{quien} con 10 desde el {minuto:g}'")
     ctx = {"local": bool(r.local), "titular": bool(r.titular), "min": None if pd.isna(r.minutos) else int(r.minutos)}
     if pd.notna(r.gf) and pd.notna(r.gc):
         gano = None if r.gf == r.gc else bool(r.gf > r.gc)
@@ -102,14 +170,14 @@ def _simulacion(d, suyo, grupo, factores, casa):
     return pct
 
 
-def _autoanalisis(series, nombre, ventana):
+def _autoanalisis(series, nombres, nombre, ventana):
     """La mejor línea de cada estadística en los partidos elegidos."""
     filas = []
     for s, v in series.items():
         v = v[-ventana:]
         if len(v) >= 3:
             p = fl._mejor_lado_f(v, [], "linea", max(0.5, fl.fe._medio(mean(v))))
-            filas.append((_STATS[s][1], p, round(100 * p["pct"])))
+            filas.append((nombres[s], p, round(100 * p["pct"])))
     if not filas:
         st.info("Hacen falta al menos 3 partidos para el autoanálisis.")
         return
@@ -166,7 +234,9 @@ def ficha(mundo, jug):
     # si en todo el equipo una estadística está siempre en cero, es que ESPN no la trae en esa liga
     series = {s: d[_STATS[s][0]].tolist() for s in principales[1] + juego if s == "Tarjetas" or suyo[_STATS[s][0]].any()}
     equipo = suyo.groupby("evento")[["tiros", "tp", "faltas"]].sum()
-    detalles, contexto = zip(*(_detalle(r, series, equipo) for r in d.itertuples()))
+    rojas = df.assign(expulsado=df.expulsado.astype(float)).groupby(["evento", "propio"]).expulsado.min().dropna().to_dict()
+    descansos = _descansos(jug["team_id"], d)
+    detalles, contexto = zip(*(_detalle(r, series, equipo, descansos, rojas) for r in d.itertuples()))
     escudos = dict(zip(d.opp_abbr, d.opp_id))
     proximo = None
     if px:
@@ -177,19 +247,38 @@ def ficha(mundo, jug):
     clave = f"ff_j{jug['jid']}"
     if st.session_state.get("ff_jug_stat") in series:      # al cambiar de jugador sigue la misma estadística
         st.session_state.setdefault(f"{clave}_stat", st.session_state["ff_jug_stat"])
+    nombres, rivales = {s: n for s, (_, n) in _STATS.items()}, [(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()]
+    deporte = {"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}"}
+    simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
+    if any(d.tiempos):
+        deporte["control"] = lambda: st.radio("Tiempo", _TIEMPOS, horizontal=True, key="ff_jug_tiempo")
+        k = _TIEMPOS.index(st.session_state.get("ff_jug_tiempo", "Ambos")) - 1
+        filas = _un_tiempo(d, series, k) if k >= 0 else {}
+        if filas:
+            elegida = st.session_state.get(f"{clave}_stat")
+            elegida = elegida if elegida in filas else next(iter(filas))
+            completo = series[elegida]
+            nombres = {s: f"{n}, {_EN_TIEMPO[k]}" for s, n in nombres.items()}
+            series, rivales = {s: [v for _, v, _ in f] for s, f in filas.items()}, {s: [rivales[i] for i, _, _ in f] for s, f in filas.items()}
+            detalles = [{**detalles[i], "minutos": contexto[i]["min"],
+                         "notas": {elegida: f"en el {_EN_TIEMPO[k]}, de {completo[i]:g} en todo el partido"}} for i, _, _ in filas[elegida]]
+            contexto = [{**contexto[i], "min": m} for i, _, m in filas[elegida]]
+            deporte.update(tramo=f"_{k + 1}t", temporada=f"Últ. {len(detalles)}")
+            simulacion = None        # el modelo calcula el partido completo
+            if proximo:
+                proximo["concede"] = {}
+        elif k >= 0:
+            st.info(f"{nombre} no tiene partidos con datos del {_EN_TIEMPO[k]}. Se muestra el partido completo.")
     ficha_linea.render(
         nombre=nombre, foto_url=foto or ficha_linea.SILUETA, logo_equipo=jug["logo"],
         contexto=" · ".join(x for x in (jug["equipo"], fl.posicion(jug["pos"]), fp._nombre_corto(jug["liga_n"])) if x),
-        series=series, nombres={s: n for s, (_, n) in _STATS.items()}, key=clave, ultimos=20, ventanas=(5, 10, 15, 20), historico=series,
-        rivales=[(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()],
+        series=series, nombres=nombres, key=clave, ultimos=20, ventanas=(5, 10, 15, 20), historico=series, rivales=rivales,
         escudo=lambda abbr: fl.URL_ESCUDO.format(id=escudos[abbr]) if abbr in escudos else "",
-        simulacion=_simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home"),
-        detalles=list(detalles), partidos=list(contexto), proximo=proximo,
-        deporte={"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}"})
+        simulacion=simulacion, detalles=list(detalles), partidos=list(contexto), proximo=proximo, deporte=deporte)
     st.session_state["ff_jug_stat"] = st.session_state.get(f"{clave}_stat")
 
     if st.toggle("🤖 Autoanálisis de todas sus estadísticas", key="ff_jug_auto"):
-        _autoanalisis(series, nombre, st.session_state.get(f"{clave}_vent", 10))
+        _autoanalisis(series, nombres, nombre, st.session_state.get(f"{clave}_vent", 10))
     _plantel(mundo, jug)
     with st.expander("🔧 Diagnóstico de datos"):
         st.write(f"Partidos del equipo: {diag['partidos']}. Resúmenes leídos: {diag['resumenes_ok']}. Filas jugador-partido: {diag['filas']}.")
