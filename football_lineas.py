@@ -1178,13 +1178,12 @@ def _jugadores_mundo():
         filas = [j for lista in pool.map(uno, tareas) for j in lista]
     if not filas:
         raise RuntimeError("ESPN no devolvió plantillas")
-    vistos, out = set(), []
+    vistos, out, caras = set(), [], football_rostros.caras()
     for j in sorted(filas, key=lambda j: _n(j["nombre"])):
         if (j["jid"], j["team_id"]) not in vistos:
             vistos.add((j["jid"], j["team_id"]))
-            nombre = texto_busqueda(j["nombre"])
-            out.append({**j, "busca": (nombre, texto_busqueda(f"{j['equipo']} {j['liga_n']}")),
-                        "foto": football_rostros.retrato(nombre, j["nac"]) or j["foto"]})
+            out.append({**j, "busca": (texto_busqueda(j["nombre"]), texto_busqueda(f"{j['equipo']} {j['liga_n']}")),
+                        "foto": caras.get(j["jid"]) or j["foto"]})
     return out
 
 

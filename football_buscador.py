@@ -145,22 +145,14 @@ def _panel(mundo):
             if not texto.strip():
                 return
             hallados = buscar(mundo, texto)
-            filas = []
             for n, j in enumerate(hallados[:_MAX]):
                 with st.container(key=f"ff_bj_r{n}"):
-                    filas.append((st.empty(), j))
-                    filas[-1][0].markdown(_fila(j), unsafe_allow_html=True)
+                    st.markdown(_fila(j), unsafe_allow_html=True)
                     st.button(f"Ver a {j['nombre']}, {j['equipo']}", key=f"ff_bj_b{n}", on_click=elegir, args=(j,), use_container_width=True)
             if not hallados:
                 st.markdown('<div class="bj-pie">Ningún jugador calza con eso. Prueba solo con el apellido.</div>', unsafe_allow_html=True)
             elif len(hallados) > _MAX:
                 st.markdown(f'<div class="bj-pie">Hay {len(hallados) - _MAX} más. Agrega el apellido o el equipo para acotar.</div>', unsafe_allow_html=True)
-            nuevas = rostros.faltan(j["foto"] for _, j in filas)      # los nombres salen al instante; las caras que falten, apenas llegan
-            if nuevas:
-                rostros.bajar(nuevas)
-                for hueco, j in filas:
-                    if j["foto"] in nuevas:
-                        hueco.markdown(_fila(j), unsafe_allow_html=True)
 
 
 def buscador(mundo):

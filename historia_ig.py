@@ -10,6 +10,7 @@ Fuentes: busca primero en una carpeta «fuentes/» junto a este archivo (Inter-B
 *Bold*.ttf / *Regular*.ttf) y después en las del sistema (Inter, Poppins, DejaVu, Liberation, Arial). Si no hay ninguna,
 usa la fuente interna de Pillow.
 """
+import base64
 import glob
 import io
 import os
@@ -130,7 +131,9 @@ def _fuente(negrita, px):
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def _bajar(url):
-    """Bytes de una imagen https (foto o escudo). None si falla o no es https."""
+    """Bytes de una imagen https o incrustada (foto o escudo). None si falla o es otra cosa."""
+    if str(url or "").startswith("data:image/webp;base64,"):
+        return base64.b64decode(url.partition(",")[2])
     if not str(url or "").lower().startswith("https://"):
         return None
     try:
@@ -1046,7 +1049,6 @@ def _logo_marca():
             except OSError:
                 continue
     try:    # sin archivo: el logo incrustado
-        import base64
         im = Image.open(io.BytesIO(base64.b64decode(_LOGO_B64))).convert("RGBA")
         _LOGO["im"] = im.crop(im.getchannel("A").getbbox())
         return _LOGO["im"]

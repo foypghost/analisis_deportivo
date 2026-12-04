@@ -380,9 +380,9 @@ SILUETA = "data:image/svg+xml;utf8," + quote(_SILUETA_SVG)   # foto_url=ficha_li
 
 
 def _url_segura(url):
-    """Solo se admiten imágenes por https (y la silueta propia); cualquier otra cosa se descarta."""
+    """Solo se admiten imágenes por https (y la silueta propia o un WebP incrustado); cualquier otra cosa se descarta."""
     url = str(url or "").strip()
-    if url == SILUETA:
+    if url == SILUETA or url.startswith("data:image/webp;base64,"):
         return url
     return url if url.lower().startswith("https://") else ""
 

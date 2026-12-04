@@ -25,9 +25,9 @@ _SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el pr
 
 _CSS = """<style>
 /* los retratos son cuadrados y con la cara más grande que las fotos de la NBA: aquí se ve entera y se desvanecen solo los hombros */
-.fl .fl-foto[src*="player-portraits"]{top:-18px;right:6px;height:192px;opacity:1;-webkit-mask:linear-gradient(180deg,#000 78%,transparent 95%) !important;mask:linear-gradient(180deg,#000 78%,transparent 95%) !important}
-.fl:has([src*="player-portraits"]) :is(.fl-nombre,.fl-ctx){padding-right:196px}
-@media(max-width:640px){.fl .fl-foto[src*="player-portraits"]{top:-6px;right:-10px;height:112px}.fl:has([src*="player-portraits"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
+.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:-18px;right:6px;height:192px;opacity:1;--m:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent),linear-gradient(180deg,#000 74%,transparent 95%);-webkit-mask-image:var(--m) !important;mask-image:var(--m) !important}
+.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:196px}
+@media(max-width:640px){.fl .fl-foto:is([src*="player-portraits"],[src^="data:image/webp"]){top:-6px;right:-10px;height:112px}.fl:has([src*="player-portraits"],[src^="data:image/webp"]) :is(.fl-nombre,.fl-ctx){padding-right:92px}}
 .st-key-ff_plantel{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 4px}
 .st-key-ff_plantel > *{width:auto !important}.st-key-ff_plantel [data-testid="stMarkdownContainer"]{margin-bottom:0 !important}
 [class*="st-key-ff_pl_c"]{position:relative;gap:0 !important}
@@ -121,9 +121,6 @@ def _plantel(mundo, jug):
     otros = [j for j in mundo if j["team_id"] == jug["team_id"] and j["liga"] == jug["liga"] and j["jid"] != jug["jid"]]
     if not otros or not st.toggle(f"Ver a sus compañeros de {jug['equipo']}", key="ff_plantel_ver"):
         return
-    if rostros.faltan(j["foto"] for j in otros):
-        with st.spinner("Cargando las caras..."):
-            rostros.bajar(j["foto"] for j in otros)
     with st.container(key="ff_plantel"):
         for n, j in enumerate(otros):
             with st.container(key=f"ff_pl_c{n}"):
@@ -140,7 +137,7 @@ def ficha(mundo, jug):
         with ficha_linea.cargando():
             df, diag = fl._cargar_jugadores(jug["liga"], jug["team_id"])
             px, factores, bajas = _proximo(jug)
-            rostros.bajar([jug["foto"]])      # de paso se sabe si el retrato existe
+            foto = rostros.grande(jug["foto"])
     except Exception as ex:  # noqa: BLE001
         st.error(f"No se pudieron cargar las estadísticas de {nombre}: {str(ex)[:300]}")
         return
@@ -166,7 +163,7 @@ def ficha(mundo, jug):
     if st.session_state.get("ff_jug_stat") in series:      # al cambiar de jugador sigue la misma estadística
         st.session_state.setdefault(f"{clave}_stat", st.session_state["ff_jug_stat"])
     ficha_linea.render(
-        nombre=nombre, foto_url=jug["foto"] if rostros.mini(jug["foto"]) else ficha_linea.SILUETA, logo_equipo=jug["logo"],
+        nombre=nombre, foto_url=foto or ficha_linea.SILUETA, logo_equipo=jug["logo"],
         contexto=" · ".join(x for x in (jug["equipo"], fl.posicion(jug["pos"]), fp._nombre_corto(jug["liga_n"])) if x),
         series=series, nombres={s: n for s, (_, n) in _STATS.items()}, key=clave, ultimos=20, ventanas=(5, 10, 15, 20), historico=series,
         rivales=[(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()],
