@@ -3,9 +3,9 @@
 Cómo funciona
   · entender()  convierte la frase en una regla: estadística + cuándo avisar (cada vez, o al llegar a 1, 2, 3…) + de quién.
   · buscar()    encuentra en ESPN al jugador o equipo que nombraste.
-  · Un hilo del servidor lee los partidos en juego de tus avisos cada 20 s y compara con lo último que te avisó. No depende de que
+  · Un hilo del servidor lee los partidos en juego de tus avisos cada 10 s (ESPN no renueva sus datos antes) y compara con lo último que te avisó. No depende de que
     tengas la página abierta: mientras el servidor esté despierto, los avisos salen igual.
-  · Cada aviso va a la página (alertas.py lo muestra con sonido) y, si lo activas, al celular con la app gratuita ntfy.
+  · Cada aviso va a la página, que lo recoge en 2 s (difundir) y lo muestra con sonido, y, si lo activas, al celular con la app gratuita ntfy.
 
 Lo que nunca hace: repetir un aviso (se recuerda el último valor avisado de cada partido) ni insistir si ESPN pide parar (403/429:
 15 minutos sin pedir nada). Solo se lee el detalle de los partidos que interesan a algún aviso.
@@ -34,10 +34,11 @@ log = logging.getLogger(__name__)
 
 _DIR = Path(os.environ.get("AVISOS_DIR") or Path(__file__).parent / ".cache_avisos")     # AVISOS_DIR: para las pruebas
 _RUTA = _DIR / "avisos.json"
+CANAL = _DIR / "canal"                    # carpeta que lee la página (alertas.py)
 _NUBE = rgh.Respaldo("avisos")
 
 MAX_REGLAS = 40
-CADA_VIVO, CADA_TABLERO = 20, 120        # segundos entre dos lecturas: partido en juego · lista de partidos del día
+CADA_VIVO, CADA_TABLERO = 10, 120        # segundos entre dos lecturas: partido en juego · lista de partidos del día
 PAUSA_ESPN, PAUSA_NTFY = 900, 3600
 ET = "America/New_York"                  # ESPN agrupa los partidos por día en hora del este
 
@@ -237,11 +238,19 @@ def _num(x):
     return float(m.group(1)) if m else None
 
 
+def _color(t):
+    """Color del equipo; si el principal es casi blanco (o no hay), el alterno."""
+    for c in (t.get("color"), t.get("alternateColor")):
+        if re.fullmatch(r"[0-9a-fA-F]{6}", str(c or "")) and sum(int(c[i:i + 2], 16) * k for i, k in ((0, .3), (2, .59), (4, .11))) < 175:
+            return "#" + c
+    return ""
+
+
 def _equipo(c, dep):
     t = c.get("team") or {}
     logos = t.get("logos") or [{}]
     logo = t.get("logo") or logos[0].get("href") or (f"https://a.espncdn.com/i/teamlogos/soccer/500/{t.get('id')}.png" if dep == "f" else "")
-    return {"id": str(t.get("id")), "nombre": t.get("displayName") or "?", "abrev": t.get("abbreviation") or "", "logo": logo, "marcador": _num(c.get("score"))}
+    return {"id": str(t.get("id")), "nombre": t.get("displayName") or "?", "abrev": t.get("abbreviation") or "", "logo": logo, "color": _color(t), "marcador": _num(c.get("score"))}
 
 
 def _lados(comp, dep):
@@ -272,6 +281,14 @@ def tablero(dep, vence=CADA_TABLERO) -> list:
     return partidos
 
 
+def cuarto(n, reloj="", fin=False) -> str:
+    """Momento de un partido de la NBA: «4.º cuarto, 5:32», «fin del 3.er cuarto», «prórroga, 2:10»."""
+    q = f"{n}{'.er' if n in (1, 3) else '.º'} cuarto" if n <= 4 else "prórroga" if n == 5 else f"{n - 4}.ª prórroga"
+    if fin:
+        return f"fin {'del' if n <= 4 else 'de la'} {q}"
+    return f"{q}, {reloj}" if reloj else q
+
+
 def leer(dep, evento) -> dict:
     """El partido ahora mismo: estado, minuto, equipos (con sus estadísticas en `st`) y jugadores {id: {nombre, eid, pos, st}}."""
     d = _pedir(RUTAS[dep] + "summary", event=evento)
@@ -279,9 +296,11 @@ def leer(dep, evento) -> dict:
     est = comp.get("status") or {}
     tipo = est.get("type") or {}
     p = {"id": str(evento), "dep": dep, "estado": tipo.get("state", "pre"), "fase": tipo.get("name") or "", "periodo": est.get("period") or 0,
-         "minuto": (est.get("displayClock") if dep == "f" else tipo.get("shortDetail")) or "", "equipos": _lados(comp, dep), "jug": {}}
+         "minuto": est.get("displayClock") or "", "equipos": _lados(comp, dep), "jug": {}}
     if "HALFTIME" in p["fase"]:
         p["minuto"] = "descanso"
+    elif dep == "n":
+        p["minuto"] = cuarto(p["periodo"], p["minuto"], "END_PERIOD" in p["fase"]) if p["estado"] == "in" else "final" if p["estado"] == "post" else ""
     de_equipo = {str((t.get("team") or {}).get("id")): {s.get("name"): _num(s.get("displayValue")) for s in t.get("statistics") or []}
                  for t in (d.get("boxscore") or {}).get("teams", [])}
     for e in p["equipos"]:
@@ -634,6 +653,7 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
     j = p["jug"].get(pid)
     nombre = j["nombre"] if j else c["nombre"]
     sub = []                              # cuántos van, si el titular no lo dice ya
+    quien, grande, pie = "", "", []       # cómo se reparte la frase en la tarjeta de la página: «Curry» / «15 puntos»
     if r["stat"] in MOMENTOS:
         emoji, frase = MOMENTOS[r["stat"]][0], MOMENTOS[r["stat"]][1] if r["stat"] == "descanso" else f"{MOMENTOS[r['stat']][1]} el partido"
     else:
@@ -643,11 +663,14 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
         van = f"{n} {sing if n == 1 else plur}"
         if anulado:
             emoji, frase = "❌", f"Gol anulado: {c['nombre']} queda con {n}"
+            quien, grande, pie = c["nombre"], "Gol anulado", [f"Queda con {n}"]
         elif r.get("cada") == 1 and n - antes == 1:
             frase = f"{sing[0].upper()}{sing[1:]} {prep} {nombre}"
             sub = [f"{van} del equipo" if autor else f"Lleva {n}"]
+            quien, grande = nombre, sing[0].upper() + sing[1:]
         else:
             frase = f"Van {van}" if c["clave"] == "p" else f"{c['nombre']} lleva {van}"
+            quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
     breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
     for largo, breve in breves:           # en el celular el título se corta: «B. Cortés lleva 2 atajadas» cabe entero
         if len(frase) > 42 and breve:
@@ -655,16 +678,14 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
     minuto = p["minuto"] if p["estado"] == "in" else "final"
     texto = _corta(" · ".join(sub + [_marcador(p)] + ([minuto] if minuto else [])), 110)
     e = next((x for x in p["equipos"] if x["id"] == (j["eid"] if j else c["eid"])), None)
-    escudo = lambda x: {"abrev": x["abrev"] or x["nombre"][:3].upper(), "nombre": x["nombre"], "url": x["logo"], "fav": bool(e) and x["id"] == e["id"]}  # noqa: E731
+    escudo = lambda x: {"abrev": x["abrev"] or x["nombre"][:3].upper(), "nombre": x["nombre"], "url": x["logo"], "color": x.get("color") or "",  # noqa: E731
+                        "fav": bool(e) and x["id"] == e["id"], "p": None if x["marcador"] is None else int(x["marcador"])}
     foto = _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
     a = {"id": f"av:{r['id']}:{p['id']}:{c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji, "titulo": _corta(f"{emoji} {frase}", 45),
-         "texto": texto, "v": 2, "kicker": "Tu aviso", "titulo2": frase, "nivel": "baja" if anulado else "marcador" if r["stat"] in ("goles", "rojas", "penales") else "info",
-         "chips": [{"k": "Marcador", "t": f"{p['equipos'][0]['marcador'] or 0:.0f}-{p['equipos'][1]['marcador'] or 0:.0f}"}] + ([{"k": "Minuto", "t": minuto}] if minuto else []),
-         "lineas": sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto}
+         "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
+         "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto}
     if j and p["dep"] == "n":
-        a["jugador"] = {"nombre": nombre, "foto": foto, "equipo": escudo(e) if e else None, "sub": _marcador(p)}
-    else:
-        a.update(equipos=[escudo(x) for x in p["equipos"]], sede="–")
+        a["jugador"] = {"nombre": nombre, "foto": foto, "equipo": escudo(e) if e else None}
     return a
 
 
@@ -725,6 +746,15 @@ _seguidos: dict = {}                      # partidos en juego que se están leye
 _arranque = threading.Lock()
 
 
+def difundir(ultimos):
+    """Deja los avisos recientes en un archivo que la página lee cada 2 s: no espera a que Streamlit la vuelva a ejecutar."""
+    try:
+        CANAL.mkdir(parents=True, exist_ok=True)
+        (CANAL / "avisos.json").write_text(json.dumps([a for a in ultimos if time.time() - a["ts"] < 120]), encoding="utf-8")
+    except OSError:
+        log.exception("avisos: no se pudo escribir el canal de la página")       # la página los recibe igual, unos segundos después
+
+
 def vuelta() -> float:
     """Una revisión completa. Devuelve cuántos segundos esperar hasta la siguiente."""
     d = datos()
@@ -758,13 +788,19 @@ def vuelta() -> float:
             _seguidos.pop(ev)
             sin_empezar += 1
             continue
+        salen = []
         for r in reglas:
             if interesa(r, p):
                 guardado = d["estado"].get(r["id"], {}).get(ev, {"v": {}})
                 avisos = evaluar(r, p, guardado["v"])
                 if avisos:
                     d["estado"].setdefault(r["id"], {})[ev] = {"t": int(ahora), "v": guardado["v"]}
-                    nuevos += avisos
+                    salen += avisos
+        if salen:                         # a la página van ya, sin esperar a leer los demás partidos
+            with _cerrojo:
+                d["ultimos"] = (sorted(salen, key=lambda a: -a["ts"]) + d["ultimos"])[:30]
+            difundir(d["ultimos"])
+            nuevos += salen
         if p["estado"] == "post":
             _seguidos.pop(ev)
             cerrados.add(ev)
@@ -774,7 +810,6 @@ def vuelta() -> float:
         with _cerrojo:
             for r in fin:                 # un aviso para un solo partido ya cumplió su función
                 r.update(activa=False, terminado=True)
-            d["ultimos"] = (sorted(nuevos, key=lambda a: -a["ts"]) + d["ultimos"])[:30]
             for rid in list(d["estado"]):
                 d["estado"][rid] = {ev: x for ev, x in d["estado"][rid].items() if ahora - x["t"] < 3 * 86400}
         guardar()

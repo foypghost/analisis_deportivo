@@ -57,6 +57,12 @@ def escudo(abrev) -> str:
     return f"https://a.espncdn.com/i/teamlogos/nba/500/{a}.png" if re.fullmatch(r"[a-z]{2,5}", a) else ""
 
 
+def color(abrev) -> str:
+    """Color del equipo de la NBA, para pintar su aviso."""
+    import nba_hoy                                                     # import tardío: solo se usa al armar un aviso
+    return nba_hoy._colores_equipo({"abrev": str(abrev or "?")})[0]
+
+
 def foto(pid) -> str:
     return f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png" if re.fullmatch(r"\d+", str(pid)) else ""
 

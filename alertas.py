@@ -16,7 +16,8 @@ Cómo funciona
   · Lo que ya se «vio» (estado de lesiones, línea de referencia de cada partido) se guarda en alertas_estado.json. La primera
     vez solo se toma como punto de partida: no avisa de lo que ya estaba así.
   · Ajustes en alertas_config.json.
-  · Los avisos que escribes tú en la sección «🔔 Avisos» los detecta avisos.py por su cuenta; aquí solo se muestran en pantalla.
+  · Los avisos que escribes tú en la sección «🔔 Avisos» los detecta avisos.py por su cuenta; aquí solo se muestran en pantalla. La página
+    los pide cada 2 s por su cuenta (_JS_CANAL), también mientras carga algo o con la pestaña en segundo plano.
 """
 import json
 import os
@@ -25,6 +26,7 @@ import time
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 import avisos
 import favoritos
@@ -100,7 +102,7 @@ def alerta(tipo, emoji, titulo, texto, ident, **extra) -> dict:
 
 
 def equipo_datos(abrev, nombre=None, fav=False) -> dict:
-    return {"abrev": str(abrev or "?"), "nombre": nombre or str(abrev or "?"), "url": fd.escudo(abrev), "fav": bool(fav)}
+    return {"abrev": str(abrev or "?"), "nombre": nombre or str(abrev or "?"), "url": fd.escudo(abrev), "color": fd.color(abrev), "fav": bool(fav)}
 
 
 def explicar_estado(estado):
@@ -265,16 +267,22 @@ def _juegos_favoritos(objetivos) -> list[dict]:
     return out
 
 
+def _momento(j) -> str:
+    """«4.º cuarto, 5:32»."""
+    return avisos.cuarto(j["periodo"], _fmt_reloj(j.get("reloj"))) if j["periodo"] else ""
+
+
 def _aviso_vivo(j, objetivos, clave, *, emoji, kicker, titulo2, lineas, chips=(), nivel="info", sonido="alerta", reloj=True, **extra):
     L, V = j["local"], j["visita"]
     loc = equipo_datos(L["abrev"], L["nombre"], fav=L["id"] in objetivos)
     vis = equipo_datos(V["abrev"], V["nombre"], fav=V["id"] in objetivos)
     fav = loc if loc["fav"] else vis
     marcador = f'{V["abrev"]} {V["puntos"]:.0f} – {L["puntos"]:.0f} {L["abrev"]}'
-    fila = [{"k": "Marcador", "t": marcador}] + ([{"k": "Reloj", "t": j["detalle"]}] if reloj and j.get("detalle") else [])
+    loc["p"], vis["p"] = int(L["puntos"]), int(V["puntos"])
+    momento = _momento(j) if reloj else "descanso" if clave == "medio" else "final" if clave == "final" else ""
     return alerta("vivo", emoji, kicker, f'{vis["abrev"]} @ {loc["abrev"]}: {titulo2}. {marcador}.', f'vivo:{j["id"]}:{clave}',
-                  kicker=kicker, titulo2=titulo2, nivel=nivel, equipos=[vis, loc], sede="@", sub=f'{vis["nombre"]} @ {loc["nombre"]}',
-                  chips=fila + list(chips), lineas=lineas, icono=fav["url"], sonido=sonido,
+                  kicker=kicker, titulo2=titulo2, nivel=nivel, equipos=[vis, loc], reloj=momento,
+                  chips=list(chips), lineas=lineas, icono=fav["url"], sonido=sonido,
                   cuerpo=f'{vis["nombre"]} @ {loc["nombre"]}: {titulo2}. {marcador}. ' + " ".join(lineas), **extra)
 
 
@@ -488,7 +496,7 @@ def _aviso_publicada(prox, lin, local, visita, vis_d, loc_d, mio, hora, duelo):
     chips = ([{"k": "Handicap", "t": str(lin["txt"])}] if lin.get("txt") else []) + ([{"k": "Total", "t": f'{lin["total"]:g}'}] if lin.get("total") is not None else [])
     return alerta("linea", "📋", "Línea publicada", f"{duelo}: ya salió la línea" + (f" ({lin['txt']})" if lin.get("txt") else ""), f'pub:{prox["evento"]}',
                   kicker="Línea publicada", titulo2="Ya salió la línea del partido", nivel="info", equipos=[vis_d, loc_d], sede="@",
-                  sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', chips=chips, lineas=frases, icono=mio["url"],
+                  reloj=hora, chips=chips, lineas=frases, icono=mio["url"],
                   cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ya salió la línea. ' + " ".join(frases))
 
 
@@ -595,11 +603,12 @@ def avisos_hitos(juegos, cfg, est_vivo, ahora) -> list[dict]:
             if s["3PM"]:
                 chips.append({"k": "Triples", "t": str(s["3PM"])})
             lineas = [f'Va {s["PTS"]} pts, {s["REB"]} reb y {s["AST"]} ast en {s["MIN"]} min.', f"Marcador: {marcador}."]
+            lados = [{**equipo_datos(x["abrev"], x["nombre"], fav=x is propio), "p": int(x["puntos"])} for x in (V, L)]
             grande = top[2] >= 5
             avisos.append(alerta("hito", "⭐", "Hito de tu jugador", f'{nombre} ya lleva {top[1]}. {marcador}.', f'hito:{j["id"]}:{pid}:{top[0]}',
-                                 kicker="Hito de tu jugador", titulo2=f"{nombre} ya lleva {top[1]}", nivel="marcador", chips=chips, lineas=lineas,
-                                 jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": equipo_datos(propio["abrev"], propio["nombre"], fav=True),
-                                          "sub": f'{V["abrev"]} @ {L["abrev"]}' + (f' · {j["detalle"]}' if j.get("detalle") else "")},
+                                 kicker="Hito de tu jugador", titulo2=f"Ya lleva {top[1]}", nivel="marcador", chips=chips, equipos=lados,
+                                 reloj=_momento(j),
+                                 jugador={"nombre": nombre, "foto": fd.foto(pid), "equipo": equipo_datos(propio["abrev"], propio["nombre"], fav=True)},
                                  icono=fd.foto(pid), sonido="gol" if grande else "ok", confeti=grande,
                                  cuerpo=f'{nombre} ya lleva {top[1]} ({s["PTS"]} pts, {s["REB"]} reb, {s["AST"]} ast). {marcador}.'))
     return avisos
@@ -683,7 +692,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
             avisos.append(alerta("partido", "🏀", "Tu favorito juega pronto",
                                  f'{duelo} {cuenta} ({siguiendo}){extra}', f'ini:{prox["evento"]}',
                                  kicker="Partido por empezar", titulo2=f"Empieza {cuenta}", nivel="info", equipos=[vis_d, loc_d], sede="@",
-                                 sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', chips=chips, lineas=frases, icono=mio["url"],
+                                 reloj=hora, chips=chips, lineas=frases, icono=mio["url"],
                                  cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]} empieza {cuenta} ({hora}). ' + " ".join(frases)))
 
         if cfg["linea"] and lin and prox.get("estado") == "pre":
@@ -699,7 +708,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     nivel = ("sube" if True in signos else "baja") if len(signos) == 1 else "info"
                     avisos.append(alerta("linea", "📈", "Se movió la línea", f"{duelo}: {texto}", f'lin:{prox["evento"]}:{ahora}',
                                          kicker="Línea movida", titulo2="El mercado ajustó la línea", nivel=nivel, equipos=[vis_d, loc_d], sede="@",
-                                         sub=f'{vis_d["nombre"]} @ {loc_d["nombre"]} · {hora}', movs=movs, icono=mio["url"],
+                                         reloj=hora, movs=movs, icono=mio["url"],
                                          lineas=[f'Te avisamos porque cambió {_pts(cfg["umbral"])} o más desde la última referencia.'],
                                          cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí
@@ -794,6 +803,27 @@ def _enviar(avisos):
         "if(p&&p.alertas){p.alertas(A);return}if(n++<25)setTimeout(t,400)})()})()</script>")
 
 
+avisos.difundir([])                                                    # crea la carpeta que publica declare_component
+_CANAL = components.declare_component("canal_avisos", path=str(avisos.CANAL))
+_JS_CANAL = """<script>(function () {
+  const P = window.parent;
+  if (P.__slCanal) return;
+  // Todo corre en la página principal (este marco desaparece) y en un Worker: el navegador no lo frena con la pestaña en segundo plano.
+  function instalar(ruta, desde) {
+    window.__slCanal = true;
+    const trabajo = `onmessage = e => { let antes = '';
+      const ver = async () => { try { const r = await fetch(e.data + '?t=' + Date.now(), { cache: 'no-store' }), t = r.ok ? await r.text() : antes;
+        if (t !== antes) { antes = t; postMessage(t); } } catch (x) {} setTimeout(ver, 2000); }; ver(); }`;
+    const w = new Worker(URL.createObjectURL(new Blob([trabajo], { type: 'text/javascript' })));
+    w.onmessage = e => { let a = []; try { a = JSON.parse(e.data); } catch (x) { return; }
+      a = a.filter(x => x.ts > desde).reverse(); if (a.length && window.__pl) window.__pl.alertas(a); };
+    w.postMessage(new URL(ruta, location.origin + location.pathname).href);
+  }
+  const s = P.document.createElement('script');
+  s.textContent = '(' + instalar.toString() + ')(__RUTA__, __DESDE__);';
+  P.document.head.appendChild(s);
+})()</script>"""
+
 _BOTON_NOTIF = """
 <style>:root{--ac:#8B8FFF}
 body{margin:0;overflow:hidden;font-family:Inter,system-ui,sans-serif}
@@ -848,8 +878,8 @@ def _vigilar():
         nuevos.append(alerta("prueba", "🔔", "Aviso de prueba", "Así se verá y sonará una alerta de tus favoritos.", f"prueba:{int(time.time() * 1000)}",
                              kicker="Aviso de prueba", titulo2="Así te llegarán las alertas", nivel="info", sede="@",
                              equipos=[equipo_datos("BOS", "Boston Celtics"), equipo_datos("LAL", "Los Angeles Lakers", fav=True)],
-                             sub="Ejemplo con dos equipos (★ = tu favorito)", chips=[{"k": "Handicap", "t": "LAL -3.5"}, {"k": "Total", "t": "221.5"}],
-                             lineas=["Pasa el mouse por encima para pausar el tiempo y usa la ✕ para cerrarlo cuando quieras."]))
+                             chips=[{"k": "Handicap", "t": "LAL -3.5"}, {"k": "Total", "t": "221.5"}],
+                             lineas=["Con el mouse encima no se cierra."]))
     # La primera pasada de la sesión no revisa: así no frena el arranque de la página. Revisa desde el minuto siguiente.
     primera = not st.session_state.get("al_listo")
     st.session_state["al_listo"] = True
@@ -876,7 +906,7 @@ def _vigilar():
 
 @st.fragment(run_every=10)
 def _mostrar_avisos():
-    """Muestra los avisos escritos por ti que detectó el servidor desde la última vez (avisos.py)."""
+    """Respaldo de _JS_CANAL: los avisos escritos por ti desde la última vez. El navegador no repite los que ya mostró."""
     visto = st.session_state.setdefault("av_visto", time.time())
     nuevos = avisos.desde(visto)
     if nuevos:
@@ -893,7 +923,9 @@ def panel():
     """Panel «🔔 Alertas» del menú lateral + vigilancia en segundo plano (cada 30 s)."""
     cfg = cargar_config()
     avisos.vigilar()
+    desde = st.session_state.setdefault("av_desde", time.time())       # fijo en la sesión: el marco no cambia en cada ejecución
     with st.sidebar:
+        movimiento.script(_JS_CANAL.replace("__RUTA__", json.dumps(f"component/{_CANAL.name}/avisos.json")).replace("__DESDE__", str(desde)))
         _mostrar_avisos()
     with st.sidebar.expander("🔔 Alertas de favoritos"):
         st.toggle("Partido por empezar", cfg["partido"], key="al_partido", on_change=_guardar_config)

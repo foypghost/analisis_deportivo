@@ -115,112 +115,46 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .pl-dock button.off { opacity: .45; filter: grayscale(1); }
 .pl-dock button.sube { width: 0; opacity: 0; pointer-events: none; overflow: hidden; margin-left: -6px; }
 .pl-dock button.sube.ver { width: 34px; opacity: 1; pointer-events: auto; margin-left: 0; }
-#pl-toasts { position: fixed; left: 18px; bottom: 18px; z-index: 1000002; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.pl-toast { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; border-radius: 14px; color: #fff; font-weight: 600; font-size: .9rem; max-width: min(86vw, 380px);
-  background: linear-gradient(135deg, #0F172A, #1E1B4B); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 16px 36px -12px rgba(15, 23, 42, .6);
-  animation: pl-toast-in .4s cubic-bezier(.2, .9, .3, 1.2) both; }
-.pl-toast.sale { animation: pl-toast-out .35s ease forwards; }
-.pl-toast b { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-variant-numeric: tabular-nums; }
-@keyframes pl-toast-in { from { opacity: 0; transform: translate3d(-24px, 0, 0) scale(.95); } to { opacity: 1; transform: none; } }
-@keyframes pl-toast-out { to { opacity: 0; transform: translate3d(-24px, 0, 0); } }
-
-/* Aviso enriquecido (cambio de línea y alertas de favoritos): icono, partido, mercado, de → a, variación y barra de tiempo */
-.pl-toast { pointer-events: auto; cursor: default; position: relative; overflow: hidden; --acr: 165, 180, 252;
-  transition: height .38s cubic-bezier(.4, 0, .2, 1), margin .38s cubic-bezier(.4, 0, .2, 1), padding .38s cubic-bezier(.4, 0, .2, 1),
-              border-color .2s ease, box-shadow .25s ease; }
-.pl-toast:not(.pl-rica) { padding-right: 2.6rem; }
-.pl-toast:hover, .pl-toast:focus-within { border-color: rgba(var(--acr), .55); box-shadow: 0 18px 40px -12px rgba(15, 23, 42, .7), 0 0 0 1px rgba(var(--acr), .25); }
-/* Salida: se desliza y se pliega, y los demás avisos bajan suavemente en vez de saltar */
-.pl-toast.sale { height: 0 !important; margin-bottom: -8px; padding-top: 0 !important; padding-bottom: 0 !important; border-width: 0; opacity: 0; pointer-events: none; }
-/* Cerrar: aparece solo con el mouse encima (o con el foco del teclado); en pantallas táctiles se ve siempre */
-.pl-x { position: absolute; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
-  font: inherit; font-size: .78rem; line-height: 1; color: #fff; cursor: pointer; background: rgba(255, 255, 255, .14);
-  opacity: 0; transform: scale(.6); transition: opacity .18s ease, transform .22s cubic-bezier(.3, 1.5, .5, 1), background .15s ease; }
-.pl-toast:hover .pl-x, .pl-toast:focus-within .pl-x, .pl-x:focus-visible { opacity: 1; transform: scale(1); }
-.pl-x:hover { background: rgba(255, 255, 255, .3); } .pl-x:active { transform: scale(.88); }
-.pl-x:focus-visible { outline: 2px solid rgb(var(--acr)); outline-offset: 2px; }
-.pl-tk em { transition: opacity .15s ease; }
-.pl-toast:hover .pl-tk em, .pl-toast:focus-within .pl-tk em { opacity: 0; }
-@media (hover: none) { .pl-x { opacity: 1; transform: none; } .pl-toast .pl-tk em { opacity: 0; } }
-/* Con el mouse encima el tiempo se detiene: la barra se congela y se atenúa */
-.pl-toast.pausa .pl-pb { animation-play-state: paused; opacity: .45; }
-.pl-pb { transition: opacity .2s ease; }
-.pl-todo { align-self: flex-start; pointer-events: auto; padding: .28rem .8rem; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: .72rem; font-weight: 700; color: rgba(255, 255, 255, .85); background: rgba(15, 23, 42, .82); backdrop-filter: blur(8px);
-  animation: pl-toast-in .35s cubic-bezier(.2, .9, .3, 1.2) both; transition: background .15s ease; }
-.pl-todo:hover { background: rgba(79, 70, 229, .9); } .pl-todo[hidden] { display: none; }
-
-/* ---- Avisos de favoritos v2: escudos, foto, chips y explicación ---- */
-.pl-v2 { width: min(92vw, 380px); }
-.pl-v2.n-out { --acr: 248, 113, 113; } .pl-v2.n-dudoso { --acr: 251, 146, 60; } .pl-v2.n-duda { --acr: 250, 204, 21; }
-.pl-v2.n-probable, .pl-v2.n-ok, .pl-v2.sube { --acr: 74, 222, 128; } .pl-v2.baja { --acr: 251, 146, 60; } .pl-v2.n-marcador { --acr: 250, 204, 21; }
-.pl-duelo { display: flex; align-items: center; gap: .55rem; margin: .65rem 0 .1rem; }
-.pl-eqb { display: flex; flex-direction: column; align-items: center; gap: .22rem; min-width: 56px; padding: .35rem .5rem .3rem; border-radius: 12px; background: rgba(255, 255, 255, .06); }
-.pl-eqb b { font-size: .66rem; font-weight: 800; letter-spacing: .1em; color: rgba(255, 255, 255, .85); }
-.pl-eqb.fav { background: rgba(var(--acr), .14); box-shadow: inset 0 0 0 1px rgba(var(--acr), .45); }
-.pl-eqb.fav b::after { content: " ★"; color: rgb(var(--acr)); }
-.pl-esc { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .45)); }
-.pl-at { font-style: normal; font-size: .8rem; font-weight: 700; color: rgba(255, 255, 255, .4); }
-.pl-jug { display: flex; align-items: center; gap: .8rem; margin: .6rem 0 .1rem; }
-.pl-av { position: relative; flex: none; width: 54px; height: 54px; }
-.pl-foto { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; object-position: 50% 8%; background: radial-gradient(circle at 50% 28%, #c7d2fe, #6366f1);
-  box-shadow: 0 0 0 2px rgba(var(--acr), .85); }
-.pl-av .pl-esc { position: absolute; right: -7px; bottom: -5px; width: 26px; height: 26px; padding: 2px; border-radius: 50%; background: #fff; filter: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
-.pl-jn { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.05rem; font-weight: 800; line-height: 1.15; }
-.pl-js { margin-top: .15rem; font-size: .78rem; color: rgba(255, 255, 255, .62); }
-.pl-h { margin-top: .6rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.05rem; font-weight: 800; line-height: 1.25; }
-.pl-sub { margin-top: .15rem; font-size: .78rem; color: rgba(255, 255, 255, .6); }
-.pl-chs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .6rem; }
-.pl-ch { display: inline-flex; align-items: baseline; gap: .35rem; padding: .22rem .6rem; border-radius: 8px; font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, .92); background: rgba(255, 255, 255, .1); }
-.pl-ch i { font-style: normal; font-size: .62rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; opacity: .62; }
-.pl-ch.out { color: #fecaca; background: rgba(248, 113, 113, .2); } .pl-ch.dudoso { color: #fed7aa; background: rgba(251, 146, 60, .2); }
-.pl-ch.duda { color: #fef08a; background: rgba(250, 204, 21, .18); } .pl-ch.probable, .pl-ch.ok { color: #bbf7d0; background: rgba(74, 222, 128, .18); }
-.pl-v2 .pl-tx { margin-top: .45rem; font-size: .8rem; line-height: 1.4; color: rgba(255, 255, 255, .74); }
-.pl-v2 .pl-mv:first-of-type { margin-top: .2rem; }
-.pl-bars { margin-top: .7rem; padding-top: 14px; }
-.pl-barea { position: relative; display: flex; align-items: flex-end; gap: 5px; height: 54px; }
-.pl-bar { position: relative; flex: 1; max-width: 40px; }
-.pl-bar i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(255, 255, 255, .22); }
-.pl-bar.ok i { background: linear-gradient(180deg, #86efac, #4ade80); }
-.pl-bar span { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 2px; text-align: center; font-size: .66rem; font-weight: 700;
-  font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .85); }
-.pl-bl { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed rgba(250, 204, 21, .9); pointer-events: none; }
-.pl-blt { position: absolute; right: 0; transform: translateY(-115%); font-size: .62rem; font-weight: 700; color: #fde047; }
-
-.pl-toast.pl-rica { position: relative; overflow: hidden; align-items: flex-start; gap: .75rem; width: min(86vw, 360px); padding: .8rem .95rem .95rem 1.05rem;
-  font-weight: 500; background: linear-gradient(145deg, #12102f, #1e1b4b 72%); --acr: 165, 180, 252; }
-.pl-rica.sube { --acr: 74, 222, 128; } .pl-rica.baja { --acr: 251, 146, 60; }
-.pl-rica::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: rgb(var(--acr)); }
-.pl-ti { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-size: 1.15rem;
-  background: rgba(var(--acr), .16); box-shadow: inset 0 0 0 1px rgba(var(--acr), .38); }
-.pl-tb { min-width: 0; flex: 1; }
-.pl-tk { display: flex; justify-content: space-between; align-items: center; gap: .6rem; font-size: .62rem; font-weight: 800; letter-spacing: .14em;
-  text-transform: uppercase; color: rgb(var(--acr)); }
-.pl-tk em { font-style: normal; font-weight: 600; letter-spacing: .04em; color: rgba(255, 255, 255, .45); font-variant-numeric: tabular-nums; }
-.pl-tp { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .25rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1rem; font-weight: 800; }
-.pl-tp i { font-style: normal; font-size: .75rem; font-weight: 600; color: rgba(255, 255, 255, .5); }
-.pl-eq { padding: .05rem .5rem; border-radius: 7px; background: rgba(255, 255, 255, .1); }
-.pl-tp.pl-tt { font-family: inherit; font-size: .88rem; font-weight: 600; line-height: 1.35; display: block; }
-.pl-tm { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; margin-top: .55rem; }
-.pl-mk { align-self: center; padding: .1rem .5rem; border-radius: 999px; font-size: .64rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
-  color: rgba(255, 255, 255, .78); background: rgba(255, 255, 255, .1); }
-.pl-de { font-size: .95rem; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .5); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .3); }
-.pl-ar { color: rgba(255, 255, 255, .45); }
-.pl-toast .pl-a { font-size: 1.5rem; line-height: 1; color: #fff; }
-.pl-dl { align-self: center; margin-left: auto; padding: .12rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums;
-  color: rgb(var(--acr)); background: rgba(var(--acr), .16); }
-.pl-tx { margin-top: .4rem; font-size: .74rem; font-weight: 500; color: rgba(255, 255, 255, .62); }
-.pl-mv + .pl-mv { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid rgba(255, 255, 255, .09); }
-.pl-mv .pl-tm { margin-top: .5rem; }
-.pl-mv + .pl-mv .pl-tm { margin-top: 0; }
-.pl-dl.sube { color: #4ade80; background: rgba(74, 222, 128, .16); } .pl-dl.baja { color: #fb923c; background: rgba(251, 146, 60, .16); }
-.pl-pb { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(var(--acr), .85); transform-origin: left;
-  animation: pl-pb var(--ms, 9s) linear forwards; }
-@keyframes pl-pb { to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) { .pl-pb { display: none; } .pl-toast { transition: none; } }
+/* Avisos: como el marcador de una transmisión. Franja con el color del equipo, lo que pasó en grande y el resultado abajo.
+   Las clases empiezan por slt- y no por pl-, que ya usan otras pantallas (un choque de nombres dejaba el texto en blanco sobre blanco). */
+#pl-toasts { position: fixed; right: 18px; top: 62px; z-index: 1000002; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; width: min(380px, calc(100vw - 20px)); pointer-events: none; }
+.slt { --eq: #4338CA; position: relative; box-sizing: border-box; display: grid; grid-template-columns: 96px minmax(0, 1fr); width: 100%; overflow: hidden; pointer-events: auto; border-radius: 14px;
+  font-family: 'Inter', 'Segoe UI', sans-serif; color: #12162E; background: #fff; box-shadow: 0 0 0 1px rgba(18, 22, 46, .08), 0 20px 44px -16px rgba(18, 22, 46, .5);
+  animation: slt-entra .22s cubic-bezier(.2, .8, .3, 1) both; transition: height .3s ease, margin .3s ease, opacity .2s ease, transform .3s ease; }
+.slt.sale { height: 0 !important; margin-bottom: -10px; opacity: 0; transform: translateX(40px); pointer-events: none; }
+@keyframes slt-entra { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+.slt-f { position: relative; display: grid; place-items: center; min-height: 92px; overflow: hidden; background: var(--eq); background: color-mix(in srgb, var(--eq) 14%, #fff); }
+.slt-f.foto { background: var(--eq); }
+.slt-foto { position: absolute; left: 50%; bottom: 0; height: 90px; max-width: none; transform: translateX(-50%); }
+.slt-esc { width: 58px; height: 58px; object-fit: contain; }
+.slt-emo { font-size: 1.9rem; line-height: 1; }
+.slt-c { min-width: 0; align-self: center; padding: .75rem 2.3rem .8rem .95rem; }
+.slt-q { font-size: .88rem; font-weight: 600; line-height: 1.3; color: #4A5370; }
+.slt-g { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.36rem; font-weight: 800; line-height: 1.16; letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-wrap: balance; }
+.slt-g.largo { font-size: 1.08rem; line-height: 1.24; }
+.slt-t { margin-top: .3rem; font-size: .84rem; line-height: 1.42; color: #4A5370; }
+.slt-k { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .4rem; font-size: .84rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.slt-k i { margin-right: .3rem; font-style: normal; font-weight: 500; color: #4A5370; }
+.slt-k .out { color: #B91C1C; } .slt-k .dudoso { color: #B45309; } .slt-k .duda { color: #A16207; } .slt-k .probable, .slt-k .ok { color: #15803D; }
+.slt-mv { margin-top: .5rem; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.slt-mv s { margin: 0 .35rem; color: #6B7390; } .slt-mv b { font-size: 1.1rem; } .slt-mv em { margin-left: .45rem; font-style: normal; font-weight: 700; color: #B45309; } .slt-mv em.sube { color: #15803D; }
+.slt-b { position: relative; display: flex; align-items: flex-end; gap: 5px; height: 52px; margin-top: 1.5rem; }
+.slt-b > span { position: relative; flex: 1; max-width: 38px; border-radius: 5px 5px 2px 2px; background: #CBD2E3; } .slt-b > span.ok { background: #22A559; }
+.slt-b small { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 1; background: #fff; text-align: center; font-size: .72rem; font-weight: 700; }
+.slt-b hr { position: absolute; left: 0; right: 0; height: 0; margin: 0; border: 0; border-top: 2px dashed #12162E; }
+.slt-m { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; padding: .5rem .95rem; font-size: .88rem; font-weight: 600; background: #F1F3F9; border-top: 1px solid #E3E7F1; }
+.slt-m img { flex: none; width: 22px; height: 22px; object-fit: contain; }
+.slt-m span { max-width: 6.2em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.slt-m b { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.12rem; font-weight: 800; font-variant-numeric: tabular-nums; } .slt-m b.pierde { color: #6B7390; }
+.slt-m i { font-style: normal; color: #6B7390; } .slt-m time { margin-left: auto; white-space: nowrap; font-size: .8rem; font-weight: 500; color: #4A5370; }
+.slt-m time::first-letter { text-transform: uppercase; }
+.slt-x { position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; font: 500 .85rem/1 'Inter', sans-serif; color: #4A5370; background: transparent; cursor: pointer; }
+.slt-x:hover { color: #12162E; background: #E9ECF5; } .slt-x:focus-visible, .pl-todo:focus-visible { outline: 2px solid #4338CA; outline-offset: -2px; }
+.slt.breve { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .7rem; padding: .85rem 2.6rem .85rem 1rem; font-size: .92rem; line-height: 1.35; }
+.pl-todo { pointer-events: auto; padding: .4rem .9rem; border: 0; border-radius: 999px; font: 600 .8rem 'Inter', sans-serif; color: #fff; background: #12162E; cursor: pointer; } .pl-todo[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .slt { animation: none; transition: none; } }
 .pl-confeti { position: fixed; inset: 0; z-index: 1000003; pointer-events: none; }
-@media (max-width: 640px) { .pl-dock { right: 10px; bottom: 12px; } #pl-toasts { left: 10px; bottom: 64px; } }
+@media (max-width: 640px) { .pl-dock { right: 10px; bottom: 12px; } #pl-toasts { right: 10px; top: 10px; } .slt-m { gap: .32rem; padding: .5rem .7rem; } .slt-m time { font-size: .76rem; } }
 
 /* Los marcos que solo ejecutan código (ver script()) no ocupan espacio */
 [data-testid="stElementContainer"]:has(iframe[srcdoc^="<!--pl-oculto-->"]), [data-testid="element-container"]:has(iframe[srcdoc^="<!--pl-oculto-->"]) {
@@ -243,7 +177,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 9;
+  const P = window.parent, D = P && P.document, V = 10;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -380,34 +314,32 @@ _JS = r"""
   // ---------------------------------------------------------------- Avisos y confeti
   const cont = mk('div'); cont.id = 'pl-toasts'; cont.setAttribute('aria-live', 'polite'); D.body.appendChild(cont);
   const bTodo = mk('button', 'pl-todo', 'Cerrar todo'); bTodo.type = 'button'; bTodo.hidden = true; cont.appendChild(bTodo);
-  const activos = () => Array.from(cont.querySelectorAll('.pl-toast:not(.sale)'));
+  const activos = () => Array.from(cont.querySelectorAll('.slt:not(.sale)'));
   const refTodo = () => { bTodo.hidden = activos().length < 2; };
   function cerrar(t, rapido) {
     if (!t || !t.isConnected || t.classList.contains('sale')) return;
-    t.style.height = t.offsetHeight + 'px'; void t.offsetHeight;          // fija la altura para que los demás avisos bajen suave al irse este
+    t.style.height = t.offsetHeight + 'px'; void t.offsetHeight;          // fija la altura para que los demás avisos se junten suave al irse este
     t.classList.add('sale'); refTodo();
     timers.push(setTimeout(() => { t.remove(); refTodo(); }, rapido ? 60 : 400));
   }
   bTodo.addEventListener('click', () => { activos().forEach(t => cerrar(t)); sonar('tick'); });
   function colocar(t, ms) {                                   // pone un aviso en pantalla: se quita solo, o con la ✕
     ms = ms || 5200;
-    while (activos().length >= 4) cerrar(activos()[0], true);
-    t.style.setProperty('--ms', ms + 'ms');
-    const x = mk('button', 'pl-x', '\u2715'); x.type = 'button'; x.title = 'Cerrar'; x.setAttribute('aria-label', 'Cerrar aviso');
+    while (activos().length >= 4) cerrar(activos().pop(), true);          // el más nuevo va arriba: se va el último
+    const x = mk('button', 'slt-x', '\u2715'); x.type = 'button'; x.title = 'Cerrar'; x.setAttribute('aria-label', 'Cerrar aviso');
     x.addEventListener('click', e => { e.stopPropagation(); sonar('tick'); cerrar(t); });
-    if (!t.querySelector('.pl-pb')) t.append(mk('i', 'pl-pb'));
-    t.append(x); cont.appendChild(t); refTodo();
+    t.append(x); cont.prepend(t); refTodo();
     // El tiempo corre SOLO mientras el mouse (o el foco del teclado) no está encima; al soltarlo sigue por donde iba.
     let resta = ms, ini = performance.now(), h = setTimeout(() => cerrar(t), resta);
-    const pausar = () => { if (!h) return; clearTimeout(h); h = 0; resta -= performance.now() - ini; t.classList.add('pausa'); };
-    const seguir = () => { if (h || !t.isConnected || t.classList.contains('sale')) return; ini = performance.now(); h = setTimeout(() => cerrar(t), Math.max(1500, resta)); t.classList.remove('pausa'); };
+    const pausar = () => { if (!h) return; clearTimeout(h); h = 0; resta -= performance.now() - ini; };
+    const seguir = () => { if (h || !t.isConnected || t.classList.contains('sale')) return; ini = performance.now(); h = setTimeout(() => cerrar(t), Math.max(1500, resta)); };
     t.addEventListener('pointerenter', pausar); t.addEventListener('pointerleave', seguir);
     t.addEventListener('focusin', pausar); t.addEventListener('focusout', seguir);
     t.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(t); });
   }
   function aviso(emoji, partes, ms) {
-    const t = mk('div', 'pl-toast'); t.append(mk('span', '', emoji));
-    partes.forEach(p => t.append(p.b ? mk('b', '', p.t) : D.createTextNode(p.t)));
+    const t = mk('div', 'slt breve'), d = mk('div'); t.append(mk('span', 'slt-emo', emoji), d);
+    partes.forEach(p => d.append(p.b ? mk('b', '', p.t) : D.createTextNode(p.t)));
     colocar(t, ms);
   }
   function confeti(x, y) {
@@ -433,129 +365,56 @@ _JS = r"""
     const N = P.Notification; if (!N || N.permission !== 'granted') return;
     try { const n = new N(a.titulo || 'Aviso', { body: a.cuerpo || a.texto || '', tag: a.id, icon: a.icono || undefined }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
   }
-  const hora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  const NUM = '([+\\u2212\\u2013-]?[0-9]+(?:[.,][0-9]+)?)';       // admite +, -, − (U+2212) y – (U+2013)
-  const RE_MOV = new RegExp('^(.+?) +' + NUM + ' *\\u2192 *' + NUM + ' *$');
-  const num = s => parseFloat(String(s).replace(/[\u2212\u2013]/g, '-').replace(',', '.'));
-  // Un cambio de línea llega como «BOS @ GS: Handicap local +8.5 → +7.5 · Total 210.5 → 209.5» (uno o varios mercados separados
-  // por « · »), o con campos partido / mercado / de / a. Devuelve null si no es un cambio de línea.
-  function leerLinea(a) {
-    let partido, movs = [];
-    if (a.de !== undefined && a.a !== undefined) { partido = String(a.partido || ''); movs = [{ mercado: String(a.mercado || 'Línea'), de: String(a.de), a: String(a.a) }]; }
-    else {
-      if (!(a.tipo === 'linea' || /l[ií]nea/i.test(String(a.titulo || '')))) return null;
-      const txt = String(a.texto || ''), i = txt.indexOf(': ');
-      if (i < 0) return null;
-      partido = txt.slice(0, i);
-      txt.slice(i + 2).split(' \u00B7 ').forEach(seg => { const m = RE_MOV.exec(seg.trim()); if (m) movs.push({ mercado: m[1], de: m[2], a: m[3] }); });
-    }
-    if (!movs.length) return null;
-    const pp = partido.split(' @ '), pv = partido.split(' vs ');       // «visita @ local» o «local vs visita»
-    const L = { partido, movs, local: '', visita: '' };
-    if (pp.length === 2) { L.visita = pp[0]; L.local = pp[1]; } else if (pv.length === 2) { L.local = pv[0]; L.visita = pv[1]; }
-    return L;
-  }
-  function cabecera(titulo) { const c = mk('div', 'pl-tk'); c.append(mk('span', '', titulo), mk('em', '', hora())); return c; }
-  function explicar(m, L) {
-    const de = num(m.de), x = num(m.a), dn = x - de;
-    if (/^total/i.test(m.mercado)) return dn > 0 ? 'El mercado espera más puntos' : 'El mercado espera menos puntos';
-    let eq = null;
-    if (/local/i.test(m.mercado)) eq = L.local; else if (/visita/i.test(m.mercado)) eq = L.visita;
-    else { const t = /[A-Z]{2,5}$/.exec(m.mercado); eq = t && t[0]; }
-    if (!eq) return dn > 0 ? 'La línea sube' : 'La línea baja';
-    if (de < 0 && x > 0) return eq + ' deja de ser favorito';
-    if (de > 0 && x < 0) return eq + ' pasa a ser favorito';
-    return dn < 0 ? eq + ' gana terreno en la línea' : eq + ' pierde terreno en la línea';
-  }
-  function filaMov(m, L) {
-    const dn = num(m.a) - num(m.de), sube = dn > 0, w = mk('div', 'pl-mv');
-    const etiqueta = m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita');
-    const fila = mk('div', 'pl-tm');
-    fila.append(mk('span', 'pl-mk', etiqueta), mk('span', 'pl-de', m.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', m.a),
-                mk('span', 'pl-dl ' + (sube ? 'sube' : 'baja'), (sube ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(dn).toFixed(2))));
-    w.append(fila, mk('div', 'pl-tx', explicar(m, L)));
-    return w;
-  }
-  function tarjetaLinea(L) {
-    const sig = L.movs.map(m => Math.sign(num(m.a) - num(m.de))), mismo = sig.every(x => x === sig[0]);
-    const t = mk('div', 'pl-toast pl-rica' + (mismo ? (sig[0] > 0 ? ' sube' : ' baja') : '')), cuerpo = mk('div', 'pl-tb');
-    const par = mk('div', 'pl-tp');
-    if (L.local && L.visita) par.append(mk('span', 'pl-eq', L.partido.indexOf(' @ ') > 0 ? L.visita : L.local), mk('i', '', L.partido.indexOf(' @ ') > 0 ? '@' : 'vs'),
-                                         mk('span', 'pl-eq', L.partido.indexOf(' @ ') > 0 ? L.local : L.visita));
-    else par.append(D.createTextNode(L.partido));
-    cuerpo.append(cabecera('Línea movida'), par);
-    L.movs.forEach(m => cuerpo.append(filaMov(m, L)));
-    t.append(mk('div', 'pl-ti', mismo ? (sig[0] > 0 ? '\uD83D\uDCC8' : '\uD83D\uDCC9') : '\uD83D\uDCCA'), cuerpo, mk('i', 'pl-pb'));
-    return t;
-  }
-  function tarjetaGenerica(a) {
-    const t = mk('div', 'pl-toast pl-rica'), cuerpo = mk('div', 'pl-tb');
-    cuerpo.append(cabecera(a.titulo || 'Aviso'), mk('div', 'pl-tp pl-tt', a.texto || ''));
-    t.append(mk('div', 'pl-ti', a.emoji || '\uD83D\uDD14'), cuerpo, mk('i', 'pl-pb'));
-    return t;
-  }
-  // Aviso v2 (lo arma alertas.py con todo explicado): escudos del duelo o foto del jugador, titular, chips, cambios de línea y frases.
-  const dur = t => Math.min(22000, Math.max(9000, 5500 + (t.textContent || '').length * 55));   // más texto, más tiempo para leerlo
-  function img(src, cls, alt) { const i = mk('img', cls); i.alt = alt || ''; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; i.onerror = () => { i.style.visibility = 'hidden'; }; i.src = src; return i; }
-  function cresta(e) {
-    const w = mk('div', 'pl-eqb' + (e.fav ? ' fav' : '')); w.title = (e.nombre || e.abrev || '') + (e.fav ? ' (tu favorito)' : '');
-    if (e.url) w.append(img(e.url, 'pl-esc', e.abrev)); w.append(mk('b', '', e.abrev || '')); return w;
-  }
-  function filaMovV2(m) {
-    const w = mk('div', 'pl-mv'), f = mk('div', 'pl-tm');
-    f.append(mk('span', 'pl-mk', m.etiqueta), mk('span', 'pl-de', m.de), mk('span', 'pl-ar', '\u2192'), mk('b', 'pl-a', m.a),
-             mk('span', 'pl-dl ' + (m.sube ? 'sube' : 'baja'), (m.sube ? '\u25B2 ' : '\u25BC ') + m.delta));
-    w.append(f, mk('div', 'pl-tx', m.texto)); return w;
-  }
-  function tarjetaV2(a) {
-    const t = mk('div', 'pl-toast pl-rica pl-v2 n-' + (a.nivel || 'info') + (a.nivel === 'sube' || a.nivel === 'baja' ? ' ' + a.nivel : '')), c = mk('div', 'pl-tb');
-    t.setAttribute('role', 'status');
-    c.append(cabecera((a.emoji ? a.emoji + '  ' : '') + (a.kicker || a.titulo || 'Aviso')));
-    if (a.equipos && a.equipos.length) { const d = mk('div', 'pl-duelo'); a.equipos.forEach((e, i) => { if (i) d.append(mk('i', 'pl-at', a.sede || '@')); d.append(cresta(e)); }); c.append(d); }
-    if (a.jugador) {
-      const j = a.jugador, av = mk('div', 'pl-av'), tx = mk('div');
-      if (j.foto) av.append(img(j.foto, 'pl-foto', j.nombre));
-      if (j.equipo && j.equipo.url) av.append(img(j.equipo.url, 'pl-esc', j.equipo.abrev));
-      tx.append(mk('div', 'pl-jn', j.nombre || ''), mk('div', 'pl-js', j.sub || ''));
-      const f = mk('div', 'pl-jug'); f.append(av, tx); c.append(f);
-    }
-    if (a.titulo2) c.append(mk('div', 'pl-h', a.titulo2));
-    if (a.sub) c.append(mk('div', 'pl-sub', a.sub));
+  const dur = t => Math.min(20000, Math.max(9000, 5500 + (t.textContent || '').length * 55));   // más texto, más tiempo para leerlo
+  function img(src, cls, alt, falla) { const i = mk('img', cls); i.alt = alt || ''; i.referrerPolicy = 'no-referrer'; i.onerror = falla || (() => i.remove()); i.src = src; return i; }
+  // Los datos los arman alertas.py, reglas.py y avisos.py: jugador o equipos, titulo2 (lo que pasó), lineas, chips, movs, barras y reloj.
+  function tarjeta(a) {
+    const eqs = a.equipos || [], j = a.jugador, eq = (j && j.equipo) || eqs.find(e => e.fav) || eqs[0] || {};
+    const t = mk('div', 'slt'), f = mk('div', 'slt-f'), c = mk('div', 'slt-c');
+    t.setAttribute('role', 'status'); if (eq.color) t.style.setProperty('--eq', eq.color);
+    const emoji = () => f.replaceChildren(mk('span', 'slt-emo', a.emoji || '\uD83D\uDD14'));
+    const escudo = () => { f.className = 'slt-f'; if (eq.url) f.replaceChildren(img(eq.url, 'slt-esc', eq.nombre, emoji)); else emoji(); };
+    if (j && j.foto) { f.classList.add('foto'); f.append(img(j.foto, 'slt-foto', j.nombre, escudo)); } else escudo();
+
+    const quien = j ? j.nombre : a.kicker, grande = a.titulo2 || a.titulo || 'Aviso';
+    if (quien) c.append(mk('div', 'slt-q', quien));
+    c.append(mk('div', 'slt-g' + (grande.length > 24 ? ' largo' : ''), grande));
+    (a.v === 2 ? [j && j.sub, a.sub] : [a.texto]).forEach(s => { if (s) c.append(mk('div', 'slt-t', s)); });
     if (a.chips && a.chips.length) {
-      const f = mk('div', 'pl-chs');
-      a.chips.forEach(x => { const s = mk('span', 'pl-ch' + (x.c ? ' ' + x.c : '')); if (x.k) s.append(mk('i', '', x.k)); s.append(D.createTextNode(x.t)); f.append(s); });
-      c.append(f);
+      const k = mk('div', 'slt-k');
+      a.chips.forEach(x => { const s = mk('span', x.c || ''); if (x.k) s.append(mk('i', '', x.k)); s.append(D.createTextNode(x.t)); k.append(s); });
+      c.append(k);
     }
     if (a.barras && a.barras.items && a.barras.items.length) {          // un partido por barra (verde = cumplió) y la línea punteada
-      const its = a.barras.items, lr = a.barras.linea, ln = (lr === null || lr === undefined || lr === '') ? NaN : Number(lr), hayLn = isFinite(ln);
-      const tope = Math.max(hayLn ? ln : 0, ...its.map(x => Number(x.v) || 0), 1) * 1.08;
-      const b = mk('div', 'pl-bars'), ar = mk('div', 'pl-barea');
-      its.forEach(x => {
-        const v = Number(x.v) || 0, w = mk('div', 'pl-bar' + (x.ok ? ' ok' : '')), i = mk('i');
-        w.title = x.t || ''; i.style.height = Math.max(6, Math.round(100 * v / tope)) + '%';
-        w.append(mk('span', '', String(x.v)), i); ar.append(w);
-      });
-      if (hayLn) {
-        const l = mk('em', 'pl-bl'), t = mk('small', 'pl-blt', String(ln)), pos = Math.round(100 * ln / tope) + '%';
-        l.style.bottom = pos; t.style.bottom = pos; ar.append(l, t);
-      }
-      b.append(ar); c.append(b);
+      const its = a.barras.items, ln = parseFloat(a.barras.linea), b = mk('div', 'slt-b');
+      const tope = Math.max(ln || 0, ...its.map(x => Number(x.v) || 0), 1);
+      its.forEach(x => { const s = mk('span', x.ok ? 'ok' : ''); s.title = x.t || ''; s.style.height = Math.max(6, 100 * (Number(x.v) || 0) / tope) + '%'; s.append(mk('small', '', String(x.v))); b.append(s); });
+      if (isFinite(ln)) { const h = mk('hr'); h.style.bottom = 100 * ln / tope + '%'; b.append(h); }
+      c.append(b);
     }
-    (a.movs || []).forEach(m => c.append(filaMovV2(m)));
-    (a.lineas || []).forEach(s => c.append(mk('div', 'pl-tx', s)));
-    t.append(c, mk('i', 'pl-pb')); return t;
+    (a.movs || []).forEach(m => {
+      const w = mk('div', 'slt-mv');
+      w.append(m.etiqueta, mk('s', '', m.de), mk('b', '', m.a), mk('em', m.sube ? 'sube' : '', (m.sube ? '\u25B2 ' : '\u25BC ') + m.delta)); c.append(w, mk('div', 'slt-t', m.texto));
+    });
+    (a.lineas || []).forEach(s => c.append(mk('div', 'slt-t', s)));
+    t.append(f, c);
+    if (eqs.length === 2) {                                             // el resultado: escudo, equipo y puntos de cada lado
+      const m = mk('div', 'slt-m'), [x, y] = eqs, hay = x.p !== undefined && x.p !== null && y.p !== undefined && y.p !== null;
+      const lado = (e, otro, izq) => { const s = [e.url ? img(e.url, '', '') : '', mk('span', '', e.abrev)]; if (hay) s.push(mk('b', e.p < otro.p ? 'pierde' : '', String(e.p))); return izq ? s : s.reverse(); };
+      m.append(...lado(x, y, true), mk('i', '', hay ? '\u2013' : a.sede || '\u2013'), ...lado(y, x, false));
+      if (a.reloj) m.append(mk('time', '', a.reloj));
+      t.append(m);
+    }
+    return t;
   }
   function alertas(items) {
     (items || []).forEach(a => {
       if (!a || !a.id || vistas.indexOf(a.id) !== -1) return;       // el navegador recuerda lo que ya mostró: nunca se repite
       vistas.push(a.id);
-      const v2 = a.v === 2, L = v2 ? null : leerLinea(a), t = v2 ? tarjetaV2(a) : (L ? tarjetaLinea(L) : tarjetaGenerica(a));
-      colocar(t, v2 ? dur(t) : 9000);
+      const t = tarjeta(a); colocar(t, dur(t));
       sonar(a.sonido || 'alerta');                                   // cada aviso puede traer su propio sonido
       if (a.confeti) confeti(P.innerWidth / 2, P.innerHeight * .4);
-      notificar(L ? { id: a.id, titulo: 'Línea movida' + (L.partido ? ' \u00B7 ' + L.partido : ''),
-                      texto: L.movs.map(m => m.mercado.replace(/local/i, L.local || 'local').replace(/visita/i, L.visita || 'visita') + ' ' + m.de + ' \u2192 ' + m.a
-                             + ' (' + (num(m.a) > num(m.de) ? '\u25B2 ' : '\u25BC ') + String(+Math.abs(num(m.a) - num(m.de)).toFixed(2)) + ')').join(' \u00B7 ') } : a);
+      notificar(a);
     });
     store.set('pl_alertas', JSON.stringify(vistas.slice(-300)));
   }

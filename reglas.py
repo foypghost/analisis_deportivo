@@ -324,9 +324,9 @@ def construir_aviso(r, res, cumple) -> dict:
         chips.append({"k": "Filtro", "t": LOCS[r["loc"]]})
     items = [{"v": _num_json(it["v"]), "ok": it["ok"], "t": f'{"vs" if it["sede"] == "Local" else "@"} {it["rival"]} · {it["fecha"][8:10]}/{it["fecha"][5:7]}'}
              for it in res["items"]]
-    eq_d = ({"abrev": eq["abrev"], "nombre": eq["nombre"], "url": fd.escudo(eq["abrev"]), "fav": True}) if eq else None
+    eq_d = ({"abrev": eq["abrev"], "nombre": eq["nombre"], "url": fd.escudo(eq["abrev"]), "color": fd.color(eq["abrev"]), "fav": True}) if eq else None
     return {"id": f'regla:{r["id"]}:{"si" if cumple else "no"}:{res["firma"]}', "tipo": "regla", "emoji": "🎯" if cumple else "📉",
-            "titulo": kicker, "texto": f'{titulo(r)} — {res["ok"]} de {r["n"]}', "v": 2, "kicker": kicker, "titulo2": titulo(r),
+            "titulo": kicker, "texto": f'{titulo(r)} — {res["ok"]} de {r["n"]}', "v": 2, "kicker": kicker, "titulo2": kicker,
             "nivel": "sube" if cumple else "baja", "chips": chips, "lineas": lineas, "icono": fd.foto(r["pid"]), "sonido": "ok",
             "jugador": {"nombre": r["jugador"], "foto": fd.foto(r["pid"]), "equipo": eq_d, "sub": describir(r)},
             "barras": {"linea": r["linea"], "items": items},

@@ -1,5 +1,6 @@
 """Avisos escritos por el usuario (avisos.py): entender la frase, contar, no repetir y enviar al celular. Sin internet."""
 import importlib
+import json
 import os
 import tempfile
 import time
@@ -119,6 +120,21 @@ def test_lo_que_ya_paso_no_se_avisa():
         A._datos = None                   # se reinicia el servidor: se lee lo guardado y no se repite nada
         A.vuelta()
         assert [a["texto"].split(" · ")[0] for a in A.datos()["ultimos"]] == ["Lleva 3"]
+
+
+def test_llega_a_la_pagina_al_momento():
+    _limpio()
+    ahora = {"p": _partido(saves=0)}
+    with _en_juego(lambda: ahora["p"]):
+        assert A.crear(_regla("cada atajada de Cortés", JUG))[0]
+        ahora["p"] = _partido(saves=1)
+        A.vuelta()
+    a, = json.loads((A.CANAL / "avisos.json").read_text(encoding="utf-8"))
+    assert (a["kicker"], a["titulo2"], a["reloj"], [x["p"] for x in a["equipos"]]) == ("Brayan Cortés", "Atajada", "30'", [0, 0])
+
+
+def test_momento_de_la_nba():
+    assert [A.cuarto(4, "5:32"), A.cuarto(3, fin=True), A.cuarto(5, "2:10"), A.cuarto(6, fin=True)] == ["4.º cuarto, 5:32", "fin del 3.er cuarto", "prórroga, 2:10", "fin de la 2.ª prórroga"]
 
 
 def test_aviso_de_un_solo_partido_termina_con_el():
