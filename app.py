@@ -7,7 +7,7 @@ Este archivo solo arma el menú y enruta a cada página:
   secciones.py   nombres y descripciones del menú          inicio.py        página de Inicio
   nba_panel.py   sección NBA (grupos y vistas)             diagnostico.py   prueba de las fuentes de datos
   football.py    sección de fútbol                         diseno.py        estilos globales
-  tennis_lineas.py  sección de tenis (líneas de jugadores)
+  tenis_proximos.py  sección de tenis (líneas de jugadores y próximos partidos)
   banner_vs.py   banners VS para redes             fondos.py      fondos verticales (NBA, tenis, fútbol, hockey)
   pulido.py      identidad visual (navegación en tres niveles)
   portada.py     portada personalizada (favoritos)         alertas.py    avisos de favoritos
@@ -38,7 +38,7 @@ import nba_panel  # noqa: E402
 import portada  # noqa: E402
 import pulido  # noqa: E402
 import rueda  # noqa: E402
-import tennis_lineas  # noqa: E402
+import tenis_proximos  # noqa: E402
 from secciones import DESCRIPCIONES, DIAGNOSTICO, FUTBOL, INICIO, NBA, VIVO  # noqa: E402
 
 diseno.instalar_estilo_tablas()
@@ -52,7 +52,7 @@ SECCIONES = {}
 for _nombre, _desc in DESCRIPCIONES.items():
     SECCIONES[_nombre] = _desc
     if _nombre == FUTBOL:
-        SECCIONES[TENIS] = "Líneas de jugadores ATP y WTA: games, sets, tie-breaks, rachas y cara a cara."
+        SECCIONES[TENIS] = "ATP y WTA: próximos partidos con pronóstico y picks, y líneas de jugadores."
         SECCIONES[AVISOS] = "Escribe de qué quieres que te avise durante un partido: atajadas, remates, tarjetas, goles, puntos…"
         SECCIONES[BANNERS] = "Genera banners VS de NBA, fútbol y tenis con logos y fotos oficiales para TikTok, Reels e Instagram."
         SECCIONES[FONDOS] = "Fondos verticales 736 × 1298 de NBA, tenis, fútbol y hockey con los colores de los equipos."
@@ -96,9 +96,11 @@ def pagina_vivo():
 # ---------------------------------------------------------------------------
 marca.sidebar()   # logo y nombre «ScoreLine» (degradado) en el menú lateral
 # Menú propio de ScoreLine: bajo NBA y Fútbol cuelgan sus subsecciones (antes eran selectores dentro de la página).
-SUBMENUS = {NBA: ("sl_nba", nba_panel.VISTAS_MENU), FUTBOL: ("sl_f", football.GRUPOS_MENU)}
+SUBMENUS = {NBA: ("sl_nba", nba_panel.VISTAS_MENU), FUTBOL: ("sl_f", football.GRUPOS_MENU),
+            TENIS: ("sl_t", tenis_proximos.VISTAS_MENU)}
 SALTOS = {"nba_ir_a_lineas": ("sl_nba", nba_panel.G_EQUIPOS, nba_panel.LINEAS),
-          "f_ir_a_lineas": ("sl_f", football.G_EQUIPOS, football.LINEAS)}
+          "f_ir_a_lineas": ("sl_f", football.G_EQUIPOS, football.LINEAS),
+          "tn_ir_a_lineas": ("sl_t", tenis_proximos.GRUPO, tenis_proximos.LINEAS)}
 seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS)
 rueda.activar(SECCIONES, SUBMENUS)   # clic con la ruedita: abre la sección en una pestaña nueva
 st.sidebar.caption(SECCIONES[seccion])
@@ -120,7 +122,7 @@ PAGINAS = {
     VIVO: pagina_vivo,
     NBA: nba_panel.render,
     FUTBOL: football.render,
-    TENIS: tennis_lineas.render,
+    TENIS: tenis_proximos.render,
     AVISOS: avisos_pagina.render,
     BANNERS: banner_vs.pagina,
     FONDOS: fondos.pagina,
