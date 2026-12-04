@@ -959,22 +959,15 @@ _JUG_CSS = """<style>
 </style>"""
 
 
+_CANCHA = quote("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 620'><linearGradient id='g' gradientUnits='userSpaceOnUse' x2='0' y2='330'>"
+                "<stop stop-color='#0b6b3a' stop-opacity='.24'/><stop offset='1' stop-color='#0b6b3a' stop-opacity='0'/></linearGradient>"
+                "<path fill='none' stroke='url(#g)' stroke-width='1.5' d='M470 0V620M220 60a250 250 0 1 0 500 0a250 250 0 1 0-500 0'/></svg>")
 _FONDO_CSS = """<style>
-/* ---- fondo de cancha: césped fijo, líneas de campo y balones rodando (solo transform: lo dibuja la GPU, sin repintar la página) ---- */
-.stApp,[data-testid="stAppViewContainer"]{background:repeating-linear-gradient(90deg,#dff1e1 0 120px,#f3fbf4 120px 240px) !important;
-  background-size:240px 100% !important}
+/* ---- fondo: luz verde suave y el círculo central de la cancha asomando tras la cabecera ---- */
+[data-testid="stMain"]{background:url("data:image/svg+xml,__CANCHA__") right top/760px 620px no-repeat,
+  radial-gradient(70% 60% at 78% 0,rgba(22,163,74,.13),rgba(22,163,74,0) 70%),linear-gradient(180deg,#fbfdfc,#f0f5f3) !important}
+@media (max-width:640px){[data-testid="stMain"]{background-size:0 0,auto,auto !important}}      /* en el celular la línea cruzaría el título */
 [data-testid="stHeader"]{background:transparent !important}
-[data-testid="stMainBlockContainer"],.block-container{position:relative;z-index:1}
-.fj-cancha{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
-.fj-cancha .medio{position:absolute;top:0;bottom:0;left:50%;width:4px;margin-left:-2px;background:rgba(22,163,74,.16)}
-.fj-cancha .centro{position:absolute;top:50%;left:50%;width:300px;height:300px;margin:-150px 0 0 -150px;border:4px solid rgba(22,163,74,.16);border-radius:50%}
-.fj-cancha .area{position:absolute;top:50%;width:150px;height:340px;margin-top:-170px;border:4px solid rgba(22,163,74,.16)}
-.fj-cancha .area.i{left:-4px}.fj-cancha .area.d{right:-4px}
-.fj-pelota{position:absolute;left:0;font-size:34px;line-height:1;will-change:transform;animation:fjRueda var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
-.fj-pelota i{display:block;font-style:normal;will-change:transform;animation:fjGira var(--t,24s) linear infinite;animation-delay:var(--r,0s)}
-@keyframes fjRueda{from{transform:translateX(-8vw)}to{transform:translateX(108vw)}}
-@keyframes fjGira{from{transform:rotate(0)}to{transform:rotate(1440deg)}}
-@media (prefers-reduced-motion:reduce){.fj-pelota,.fj-pelota i{animation:none !important}}
 /* ---- tarjeta del jugador con su cara ---- */
 .fj-card{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #cfe3d3;border-radius:20px;padding:16px 20px;
   box-shadow:0 10px 28px -14px rgba(16,40,28,.45);animation:faUp .5s cubic-bezier(.2,.7,.2,1) backwards;margin:6px 0 14px}
@@ -995,11 +988,8 @@ _FONDO_CSS = """<style>
 
 
 def fondo_futbol():
-    """Fondo general de cancha animada + botones sólidos. Se inyecta una vez por pantalla de Fútbol (ver football.render)."""
-    pelotas = "".join(f'<span class="fj-pelota" style="bottom:{b}px;--t:{t}s;--r:-{r}s"><i>⚽</i></span>'
-                      for b, t, r in ((14, 26, 0), (58, 34, 11), (30, 42, 23)))
-    st.markdown(_FONDO_CSS + '<div class="fj-cancha"><div class="medio"></div><div class="centro"></div>'
-                '<div class="area i"></div><div class="area d"></div>' + pelotas + "</div>", unsafe_allow_html=True)
+    """Fondo de las pantallas de Fútbol (ver football.render) y estilos de la tarjeta del jugador."""
+    st.markdown(_FONDO_CSS.replace("__CANCHA__", _CANCHA), unsafe_allow_html=True)
 
 
 _UA = {"User-Agent": "Mozilla/5.0 (futbol-app)"}

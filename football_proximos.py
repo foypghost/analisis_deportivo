@@ -1890,20 +1890,21 @@ _CSS_COMP = """
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"],
 [class*="st-key-fut_px_comp_"] [data-testid="stElementContainer"]:has([data-testid="stButtonGroup"]){width:100% !important}
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;
-  grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px !important}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{width:100% !important;justify-content:flex-start !important;
+  grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:8px !important}
+[class*="st-key-fut_px_comp_inter_"] [data-testid="stButtonGroup"] > div{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}   /* nombres más largos */
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button{width:100% !important;min-width:0 !important;justify-content:flex-start !important;
   border-radius:10px !important;height:36px !important;min-height:36px !important;padding:0 12px !important}
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button > div,
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut],
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button [data-testid="stMarkdownContainer"]{width:100% !important;min-width:0}
 [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button span[data-has-shortcut]{display:flex !important;align-items:center}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{display:flex !important;align-items:center;width:100%;
-  white-space:nowrap;overflow:hidden;text-align:left}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p > span{margin-left:auto !important;padding-left:10px;
-  font-variant-numeric:tabular-nums}
-[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button img{flex:none}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p{display:block !important;position:relative;width:100%;padding-right:24px !important;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+[class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"] button p > span{position:absolute;right:0;font-variant-numeric:tabular-nums}
 /* rótulo del grupo alineado con la primera fila de la rejilla */
 .cp-g{height:36px}
+@media(min-width:641px){.st-key-fut_px_comp_card [data-testid="stColumn"]:has(.cp-g){flex:0 0 166px !important;width:166px !important}
+  .st-key-fut_px_comp_card [data-testid="stColumn"]:has(.cp-g) + [data-testid="stColumn"]{flex:1 1 0 !important;min-width:0}}
 /* «Ver todas»: enlace discreto */
 .st-key-fut_px_comp_limpiar button{border:0 !important;background:transparent !important;box-shadow:none !important;min-height:28px !important;
   padding:0 4px !important;color:#6366f1 !important;font-weight:700 !important;font-size:.78rem !important;justify-content:flex-end}

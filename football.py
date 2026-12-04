@@ -743,7 +743,7 @@ def render():
     import diag
     import football_lineas  # aquí dentro para no crear una importación circular
     diag.iniciar()
-    football_lineas.fondo_futbol()   # fondo de cancha animado y botones sólidos
+    football_lineas.fondo_futbol()
     if st.session_state.pop("f_ir_a_lineas", False):   # lo pone el botón «Analizar» de Próximos
         st.session_state["sl_f_grupo"] = G_EQUIPOS
         st.session_state[f"sl_f_vista_{G_EQUIPOS}"] = LINEAS
