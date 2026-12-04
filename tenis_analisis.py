@@ -176,6 +176,7 @@ CSS = fa.CSS.replace("fut_prox", "ten_prox") + f"""
 .tn-fa b{{font-weight:700;color:#0f172a}}
 .tn-tr{{grid-column:1/-1;position:relative;height:6px;border-radius:4px;background:#edf1f6}}
 .tn-tr i{{position:absolute;top:0;height:100%;border-radius:4px;background:var(--c)}}.tn-tr::after{{content:"";position:absolute;left:50%;top:-2px;width:1px;height:10px;background:#94a3b8}}
+@media (max-width:1150px){{{_F} .px.pm .px-eq{{flex-direction:column;align-items:center;gap:5px;text-align:center}}{_F} .px.pm .px-eq span{{align-items:center}}}}
 @media (max-width:560px){{{_F} .px.pm .px-eq b{{font-size:.95rem;white-space:normal;line-height:1.15}}
 .tn-tor{{max-width:104px}}}}
 """

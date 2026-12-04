@@ -1929,6 +1929,7 @@ def _historial_lineas():
 # Menú de la cartelera: una sola pieza verde (la cancha de noche) con el título, los días y las competiciones de ese día.
 # ---------------------------------------------------------------------------
 _PREFIJOS_INTER = ("uefa.", "conmebol.", "concacaf.", "afc.", "caf.", "fifa.", "campeones.")
+DIAS = ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"]   # pestañas del menú (app.py las pone en la URL)
 _GRUPOS_COMP = (("ligas", "Ligas"), ("copas", "Copas nacionales"), ("inter", "Internacionales"))
 
 _CSS_MENU = """
@@ -2083,14 +2084,17 @@ def _panel_competiciones(crudos, dia, vivo=False):
     arriba, abajo = st.container(), st.columns([k, 4 - k]) if k < 4 else [st.container()] * 2
     sitio = {"ligas": arriba, "copas": abajo[0], "inter": abajo[1]}
     elegidas, pista = set(), '<span>Elige una o varias para ver solo esos partidos</span>'
+    qp, ss = st.query_params, st.session_state
+    pedidas = [] if ss.get("fut_px_url_leida") else qp.get_all("liga")   # liga abierta con la ruedita en otra pestaña (rueda.py), o F5
+    ss["fut_px_url_leida"] = True
     for g, titulo in _GRUPOS_COMP:
         nombres = por_grupo[g]
         if not nombres:
             continue
         key = f"fut_px_comp_{g}_{dia_txt}"
-        st.session_state[key] = [x for x in (st.session_state.get(key) or []) if x in nombres]   # un partido que ya empezó puede quitar opciones
+        ss[key] = [x for x in (ss.get(key) or pedidas) if x in nombres]   # un partido que ya empezó puede quitar opciones
         lado = sitio[g].container(key=f"fut_px_cols{cols[g]}_{g}")
-        lado.markdown(f'<div class="fpm-g">{titulo}{pista}</div>', unsafe_allow_html=True)
+        lado.markdown(f'<div class="fpm-g" data-ligas="{_e("|".join(nombres))}">{titulo}{pista}</div>', unsafe_allow_html=True)
         pista = ""
         if con_md:
             v = lado.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
@@ -2099,6 +2103,10 @@ def _panel_competiciones(crudos, dia, vivo=False):
             v = lado.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
                                  format_func=lambda n: f"{n} · {info[n]['n']}")
         elegidas |= set(v or [])
+    if elegidas and set(qp.get_all("liga")) != elegidas:
+        qp["liga"] = sorted(elegidas)
+    elif not elegidas and "liga" in qp:
+        del qp["liga"]
     return elegidas
 
 
@@ -2114,7 +2122,7 @@ def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
     st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_MENU}</style>", unsafe_allow_html=True)
-    if st.session_state.get("fut_prox_dia") not in ("Hoy", "🔴 En vivo", "Mañana", "📊 Historial"):
+    if st.session_state.get("fut_prox_dia") not in DIAS:
         st.session_state.pop("fut_prox_dia", None)
     en_vivo = st.session_state.get("fut_prox_dia") == "🔴 En vivo"
     menu = st.container(key="fut_px_menu")
@@ -2127,7 +2135,7 @@ def proximos_todas():
             c_act.button(":material/refresh: Actualizar datos", on_click=_refrescar, key="f_actualizar",
                          help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
         c_dias, c_todas = st.container(key="fut_px_dias").columns([5, 1.5])
-        cuando = c_dias.radio("Día", ["Hoy", "🔴 En vivo", "Mañana", "📊 Historial"], horizontal=True, key="fut_prox_dia", label_visibility="collapsed",
+        cuando = c_dias.radio("Día", DIAS, horizontal=True, key="fut_prox_dia", label_visibility="collapsed",
                               format_func=lambda x: x.split(" ", 1)[-1])
     if cuando == "📊 Historial":
         titulo.markdown(_titulo_menu("Los pronósticos y las líneas que se fueron guardando cada día."), unsafe_allow_html=True)

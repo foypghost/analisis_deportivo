@@ -286,8 +286,8 @@ def _claves(submenus):
 _URL_LISTA = "sl_url_lista"
 
 
-def _restaurar_url(secciones, submenus):
-    """Primera ejecución de la sesión: recupera sección, grupo y vista desde la URL (así F5 no te manda a Inicio)."""
+def _restaurar_url(secciones, submenus, pestanas):
+    """Primera ejecución de la sesión: recupera sección, grupo, vista y pestaña desde la URL (así F5 no te manda a Inicio)."""
     ss, qp = st.session_state, st.query_params
     sec = qp.get("s")
     if sec in secciones:
@@ -299,25 +299,34 @@ def _restaurar_url(secciones, submenus):
             v = qp.get(f"{prefijo}_v")
             if v in vistas[g]:
                 ss[f"{prefijo}_vista_{g}"] = v
+    if sec in pestanas:
+        _, clave, opciones = pestanas[sec]
+        if qp.get("d") in opciones:
+            ss[clave] = qp["d"]
 
 
-def _guardar_url(actual, submenus):
-    """Deja en la URL solo la sección activa y, si la tiene, su grupo y vista."""
-    qp = st.query_params
+def _guardar_url(actual, submenus, pestanas):
+    """Deja en la URL solo la sección activa y, si los tiene, su grupo, vista y pestaña (la primera no se escribe)."""
+    qp, v = st.query_params, None
     nuevo = {"s": actual}
     if actual in submenus:
         prefijo, vistas = submenus[actual]
         g, v = _actual(prefijo, vistas)
         nuevo[f"{prefijo}_g"], nuevo[f"{prefijo}_v"] = g, v
+    if actual in pestanas:
+        vista, clave, opciones = pestanas[actual]
+        if v == vista and st.session_state.get(clave) in opciones[1:]:
+            nuevo["d"] = st.session_state[clave]
+    misma = {k: qp[k] for k in qp if k != "liga"} == nuevo   # las ligas elegidas (football_proximos.py) valen mientras no cambies de página
     for k in list(qp.keys()):
-        if k not in nuevo:
+        if k not in nuevo and not (misma and k == "liga"):
             del qp[k]
     for k, val in nuevo.items():
         if qp.get(k) != val:
             qp[k] = val
 
 
-def navegacion(secciones, submenus=None, saltos=None):
+def navegacion(secciones, submenus=None, saltos=None, pestanas=None):
     """Menú lateral: una fila por sección. Las que llevan subsecciones (grupos y vistas) solo se despliegan al apretarlas,
     sin salir de la página ni recargarla; lo que cambia de página es elegir una de sus opciones. Las demás se abren directo.
 
@@ -326,16 +335,17 @@ def navegacion(secciones, submenus=None, saltos=None):
                («sl_nba» → sl_nba_grupo / sl_nba_vista_<grupo>), las mismas que lee el panel de cada deporte.
     saltos:    {bandera de session_state: (prefijo, grupo, vista)}; p. ej. el botón «Analizar» de Próximos
                levanta una bandera y el menú ya marca «Líneas» en esa misma ejecución.
+    pestanas:  {nombre de sección: (vista que las tiene o None, clave del radio, [opciones])}; la elegida va en la URL (?d=).
     Devuelve la sección activa.
 
     Las claves indican el estado de cada fila (las usan el CSS y rueda.py): navoff_i / navon_i (botón, inactiva / activa)
     y navoffm_i / navonm_i (con submenú).
     """
-    submenus = submenus or {}
+    submenus, pestanas = submenus or {}, pestanas or {}
     ss = st.session_state
     claves = _claves(submenus)
     if not ss.get(_URL_LISTA):
-        _restaurar_url(secciones, submenus)
+        _restaurar_url(secciones, submenus, pestanas)
         ss[_URL_LISTA] = True
     copia = ss.setdefault(_COPIA, {})
     for k in claves:                       # si algo borró una clave, se recupera de la copia
@@ -356,5 +366,5 @@ def navegacion(secciones, submenus=None, saltos=None):
             else:
                 st.button(nombre, key=f"{estado}_{i}", on_click=_ir, args=(nombre,), **_ANCHO)
     copia.update({k: ss[k] for k in claves if k in ss})
-    _guardar_url(actual, submenus)
+    _guardar_url(actual, submenus, pestanas)
     return actual

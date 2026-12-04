@@ -20,6 +20,7 @@ from common import ZONA
 log = logging.getLogger(__name__)
 GRUPO, LINEAS, PROXIMOS = "🎾 ATP y WTA", "🎯 Líneas", "📅 Próximos"
 VISTAS_MENU = {GRUPO: [LINEAS, PROXIMOS]}
+DIAS = ["Hoy", "Mañana", "En vivo", "📊 Historial"]   # pestañas (app.py las pone en la URL)
 _MAX_TARJETAS = 24        # con más partidos en el día se elige torneo: así la página abre rápido
 _SIN_DATOS = '<div class="pr"><div class="pr-bajas">No se pudo analizar este partido ahora. Vuelve a intentarlo en unos minutos.</div></div>'
 
@@ -161,7 +162,7 @@ def proximos():
     st.markdown(f"<style>{ta.CSS}</style>", unsafe_allow_html=True)
     with st.container(key="ten_prox_panel"):
         st.subheader("📅 Próximos partidos")
-        cuando = st.radio("Día", ["Hoy", "Mañana", "En vivo", "📊 Historial"], horizontal=True, key="tn_prox_dia", label_visibility="collapsed")
+        cuando = st.radio("Día", DIAS, horizontal=True, key="tn_prox_dia", label_visibility="collapsed")
         if cuando == "📊 Historial":
             reg.panel()
         elif cuando == "En vivo":

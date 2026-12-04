@@ -13,7 +13,7 @@ Este archivo solo arma el menú y enruta a cada página:
   portada.py     portada personalizada (favoritos)         alertas.py    avisos de favoritos
   favoritos.py / favoritos_datos.py   favoritos globales y sus datos
   movimiento.py  animaciones, interacciones, sonidos y celebración de goles
-  rueda.py       clic con la ruedita en el menú: abre en pestaña nueva
+  rueda.py       clic con la ruedita en el menú, las pestañas y las ligas: abre en pestaña nueva
   avisos.py / avisos_pagina.py   avisos escritos por ti («Courtois lleva 2 atajadas»), también al celular
 """
 import streamlit as st
@@ -30,10 +30,12 @@ import efectos  # noqa: E402
 import estilos  # noqa: E402
 import fondos  # noqa: E402
 import football  # noqa: E402
+import football_proximos  # noqa: E402
 import inicio  # noqa: E402
 import marca  # noqa: E402
 import movimiento  # noqa: E402
 import nba  # noqa: E402
+import nba_hoy  # noqa: E402
 import nba_panel  # noqa: E402
 import portada  # noqa: E402
 import pulido  # noqa: E402
@@ -101,8 +103,13 @@ SUBMENUS = {NBA: ("sl_nba", nba_panel.VISTAS_MENU), FUTBOL: ("sl_f", football.GR
 SALTOS = {"nba_ir_a_lineas": ("sl_nba", nba_panel.G_EQUIPOS, nba_panel.LINEAS),
           "f_ir_a_lineas": ("sl_f", football.G_EQUIPOS, football.LINEAS),
           "tn_ir_a_lineas": ("sl_t", tenis_proximos.GRUPO, tenis_proximos.LINEAS)}
-seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS)
-rueda.activar(SECCIONES, SUBMENUS)   # clic con la ruedita: abre la sección en una pestaña nueva
+# Pestañas dentro de una página: {sección: (vista que las tiene, clave del radio, opciones)}
+PESTANAS = {VIVO: (None, "vivo_deporte", [NBA, FUTBOL]),
+            NBA: (nba_panel.PROXIMOS, "nba_prox_dia", nba_hoy.DIAS),
+            FUTBOL: (football.PROXIMOS, "fut_prox_dia", football_proximos.DIAS),
+            TENIS: (tenis_proximos.PROXIMOS, "tn_prox_dia", tenis_proximos.DIAS)}
+seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS, PESTANAS)
+rueda.activar(SECCIONES, SUBMENUS, PESTANAS)   # clic con la ruedita: abre lo apretado en una pestaña nueva
 st.sidebar.caption(SECCIONES[seccion])
 st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones

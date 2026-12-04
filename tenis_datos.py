@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+import selecciones
 import tenis_modelo as tm
 from common import ZONA, get_bytes, get_json
 
@@ -34,6 +35,8 @@ _RONDAS = {"Qualifying 1st Round": "Previa, 1.ª ronda", "Qualifying 2nd Round":
            "Quarterfinal": "Cuartos de final", "Semifinal": "Semifinal", "Final": "Final", "Bronze Medal Match": "Por el bronce",
            "Gold Medal Match": "Por el oro", "QF": "Cuartos de final", "SF": "Semifinal", "F": "Final", "RR": "Fase de grupos", "R128": "1.ª ronda",
            "R64": "R64", "R32": "R32", "R16": "Octavos", "Q1": "Previa", "Q2": "Previa", "Q3": "Previa", "Q4": "Previa", "BR": "Por el bronce"}
+_PAISES = {"USA": "EE. UU.", "Czechia": "Chequia", "Monaco": "Mónaco", "Great Britain": "Gran Bretaña", "Korea": "Corea del Sur",
+           "Türkiye": "Turquía", "Chinese Taipei": "Taiwán", "Ireland": "Irlanda"}      # los que ESPN nombra distinto que selecciones.py
 _RAROS = re.compile(r"next ?gen", re.I)      # sets a 4 games: ni entran al historial ni llevan picks
 _COLS = {"w": ("wa", "wd", "wp", "wg", "wb", "wf"), "l": ("la", "ld", "lp", "lg", "lb", "lf")}
 _VERSION = 1
@@ -46,6 +49,10 @@ def clave(nombre):
     """Nombre sin tildes ni orden: «Zhang Shuai» y «Shuai Zhang» son la misma jugadora."""
     s = unicodedata.normalize("NFKD", str(nombre)).encode("ascii", "ignore").decode().lower()
     return " ".join(sorted(re.sub(r"[-.]", " ", s).replace("'", "").split()))
+
+
+def pais(en):
+    return _PAISES.get(en) or selecciones.nombre(en)
 
 
 def ronda(r):
@@ -147,7 +154,7 @@ def _leer_marcador(js, tour):
                 mejor = ((c.get("format") or {}).get("regulation") or {}).get("periods") or 3
                 out.append({"id": str(c["id"]), "tour": tour, "fecha": c.get("date"), "hora": bool(c.get("timeValid")), "ev": str(e.get("id")),
                             "torneo": e.get("shortName") or e.get("name") or "", "grande": bool(e.get("major")),
-                            "sede": (c.get("venue") or {}).get("fullName") or "", "pista": (c.get("venue") or {}).get("court") or "", "ronda": r,
+                            "sede": ", ".join(pais(s) for s in ((c.get("venue") or {}).get("fullName") or "").split(", ")), "pista": (c.get("venue") or {}).get("court") or "", "ronda": r,
                             "mejor": 3 if r.startswith("Qual") else int(mejor), "raro": bool(_RAROS.search(e.get("name") or "")),
                             "estado": tipo.get("state"), "fin": tipo.get("name") or "", "detalle": tipo.get("shortDetail") or "",
                             "a": a, "b": b, "sets": [(int(x.get("value") or 0), int(y.get("value") or 0)) for x, y in
@@ -159,7 +166,7 @@ def _leer_marcador(js, tour):
 def _jugador_espn(x):
     a = x.get("athlete") or {}
     band = a.get("flag") or {}
-    return {"id": str(x.get("id") or ""), "nombre": a.get("displayName") or "TBD", "pais": band.get("alt") or "", "bandera": band.get("href") or "",
+    return {"id": str(x.get("id") or ""), "nombre": a.get("displayName") or "TBD", "pais": pais(band.get("alt") or ""), "bandera": band.get("href") or "",
             "siembra": (x.get("curatedRank") or {}).get("current")}
 
 

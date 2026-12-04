@@ -5950,13 +5950,16 @@ def _panel_lineas_guardadas():
             _mostrar_guardado(g, r, v, v.get("pron", ""), _html_resultado_guardado(r, logos, abr_id))
 
 
+DIAS = ["Hoy", "Mañana", "En vivo", "📊 Historial", "📁 Líneas guardadas"]   # pestañas (app.py las pone en la URL)
+
+
 def _proximos_cuerpo():
     from datetime import timedelta
 
     import ficha_equipos
 
     st.subheader("📅 Próximos partidos")
-    cuando = st.radio("Día", ["Hoy", "Mañana", "En vivo", "📊 Historial", "📁 Líneas guardadas"], horizontal=True, key="nba_prox_dia",
+    cuando = st.radio("Día", DIAS, horizontal=True, key="nba_prox_dia",
                       label_visibility="collapsed")
     if cuando == "📊 Historial":
         try:
