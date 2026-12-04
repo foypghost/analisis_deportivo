@@ -33,7 +33,8 @@ _TABLAS = {"Tiros": (("A puerta", "tp", "d2"), ("Fuera", "fuera", "d3"), ("Bloqu
            "Paradas": (_ARCO, ("Goles recibidos", "goles_rec", "")), "Goles rec.": (_ARCO, ("Paradas", "paradas", "")),
            **{s: tuple((n, _STATS[x][0], "") for x, n in _FALTAS.items() if x != s) for s in _FALTAS}}
 _TIEMPOS, _EN_TIEMPO = ("Ambos", "1.º", "2.º"), ("1.er tiempo", "2.º tiempo")
-_SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el próximo rival si juega hoy o mañana."
+_SUMAN, _CAMBIO = ("Tiros", "A puerta", "Goles", "Asist.", "G+A", "Faltas", "Tarjetas"), ("Suma su cambio", "Solo lo suyo")
+_SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el próximo rival si juega hoy o mañana. No cuenta a su cambio."
 
 _CSS = """<style>
 /* los retratos son cuadrados y con la cara más grande que las fotos de la NBA: aquí se ve entera y se desvanecen solo los hombros */
@@ -46,6 +47,8 @@ _CSS = """<style>
 .fl .tt .tt-p.tt-t{gap:2px;margin-top:.4rem;padding-top:.35rem}.fl .tt .tt-p.tt-t div{grid-template-columns:8px 1fr 1rem 1rem 1.8rem;column-gap:7px}.fl .tt .tt-p.tt-t em{text-align:right}
 .fl .tt .tt-p.tt-t .cab :is(em,b){font-size:.6rem;font-weight:700;color:rgba(255,255,255,.5)}
 .fl .tt .tt-p.tt-t [class^="d3"]+[class^="tl"]{margin-bottom:4px}
+.fl .rl{position:absolute;inset:0 0 auto;border-radius:inherit;background:repeating-linear-gradient(-45deg,rgba(255,255,255,.34) 0 3px,transparent 3px 7px)}
+.fl .fl-res-nota .rl{position:static;display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;background-color:rgba(255,255,255,.16)}
 .fl .tt .tt-q.tt-d{grid-template-columns:repeat(3,1fr);margin-top:.55rem}
 .fl .tt .tt-d small{letter-spacing:.02em}.fl .tt .tt-d .cero b{color:rgba(255,255,255,.38)}
 [class*="st-key-ff_plg"]{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 10px !important;margin:6px 0 14px}
@@ -112,6 +115,15 @@ def _descansos(team_id, d):
     previo = {r.evento: max((x for x in dias if x < r.fecha.normalize()), default=None) for r in d.itertuples() if pd.notna(r.fecha)}
     libres = {ev: (f - previo[ev]).days - 1 for ev, f in zip(d.evento, d.fecha.dt.normalize()) if previo.get(ev) is not None}
     return {ev: n for ev, n in libres.items() if n <= 14}
+
+
+def _con_cambio(s, valor, cambio, k):
+    """Lo que hizo el jugador más lo que hizo quien entró por él (None si no lo cambiaron), en el partido o solo en el tiempo `k`.
+    Así paga bet365 con «Suplente+», y solo en las estadísticas de _SUMAN."""
+    if cambio is None or s not in _SUMAN:
+        return valor
+    dato = _STATS[s][0]
+    return valor + (getattr(cambio, dato) if k < 0 else _mitades(cambio)[0].get(dato, (0, 0))[k])
 
 
 def _detalle(r, stats, equipo, descansos, rojas):
@@ -250,16 +262,21 @@ def ficha(mundo, jug):
     nombres, rivales = {s: n for s, (_, n) in _STATS.items()}, [(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()]
     deporte = {"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}"}
     simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
+    en_cancha = {(r.evento, str(r.jid)): r for r in suyo.itertuples()}
+    cambios = [en_cancha.get((r.evento, r.cambio)) for r in d.itertuples()]
+    detalles = [{**det, "cambio": c.jugador if c else ""} for det, c in zip(detalles, cambios)]
+    filas, k = {s: [(i, v, None) for i, v in enumerate(vals)] for s, vals in series.items()}, -1
     if any(d.tiempos):
         deporte["control"] = lambda: st.radio("Tiempo", _TIEMPOS, horizontal=True, key="ff_jug_tiempo")
         k = _TIEMPOS.index(st.session_state.get("ff_jug_tiempo", "Ambos")) - 1
-        filas = _un_tiempo(d, series, k) if k >= 0 else {}
-        if filas:
+        del_tiempo = _un_tiempo(d, series, k) if k >= 0 else {}
+        if del_tiempo:
+            filas = del_tiempo
             elegida = st.session_state.get(f"{clave}_stat")
             elegida = elegida if elegida in filas else next(iter(filas))
             completo = series[elegida]
             nombres = {s: f"{n}, {_EN_TIEMPO[k]}" for s, n in nombres.items()}
-            series, rivales = {s: [v for _, v, _ in f] for s, f in filas.items()}, {s: [rivales[i] for i, _, _ in f] for s, f in filas.items()}
+            rivales = {s: [rivales[i] for i, _, _ in f] for s, f in filas.items()}
             detalles = [{**detalles[i], "minutos": contexto[i]["min"],
                          "notas": {elegida: f"en el {_EN_TIEMPO[k]}, de {completo[i]:g} en todo el partido"}} for i, _, _ in filas[elegida]]
             contexto = [{**contexto[i], "min": m} for i, _, m in filas[elegida]]
@@ -269,6 +286,14 @@ def ficha(mundo, jug):
                 proximo["concede"] = {}
         elif k >= 0:
             st.info(f"{nombre} no tiene partidos con datos del {_EN_TIEMPO[k]}. Se muestra el partido completo.")
+            k = -1
+    propias = series = {s: [v for _, v, _ in f] for s, f in filas.items()}
+    if any(cambios):
+        deporte["filtro"] = lambda: st.selectbox("Si lo cambian", _CAMBIO, key="ff_jug_cambio", help=(
+            "«Suma su cambio» agrega lo que hizo quien entró en su lugar, como paga bet365 con «Suplente+». Solo vale para «Más de»."))
+        if st.session_state.get("ff_jug_cambio", _CAMBIO[0]) == _CAMBIO[0] and st.session_state.get(f"{clave}_lado") != "Menos de":
+            series = {s: [_con_cambio(s, v, cambios[i], k) for i, v, _ in f] for s, f in filas.items()}
+            deporte["propias"] = {s: propias[s] for s in _SUMAN if s in propias}
     ficha_linea.render(
         nombre=nombre, foto_url=foto or ficha_linea.SILUETA, logo_equipo=jug["logo"],
         contexto=" · ".join(x for x in (jug["equipo"], fl.posicion(jug["pos"]), fp._nombre_corto(jug["liga_n"])) if x),
@@ -278,7 +303,7 @@ def ficha(mundo, jug):
     st.session_state["ff_jug_stat"] = st.session_state.get(f"{clave}_stat")
 
     if st.toggle("🤖 Autoanálisis de todas sus estadísticas", key="ff_jug_auto"):
-        _autoanalisis(series, nombres, nombre, st.session_state.get(f"{clave}_vent", 10))
+        _autoanalisis(propias, nombres, nombre, st.session_state.get(f"{clave}_vent", 10))
     _plantel(mundo, jug)
     with st.expander("🔧 Diagnóstico de datos"):
         st.write(f"Partidos del equipo: {diag['partidos']}. Resúmenes leídos: {diag['resumenes_ok']}. Filas jugador-partido: {diag['filas']}.")

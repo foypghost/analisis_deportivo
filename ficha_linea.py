@@ -438,7 +438,9 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
 
     deporte   opcional, lo que cambia si no es la NBA (ver _NBA): los dos grupos del selector de estadística, cómo se explica la
               simulación y el nombre de la celda con todos los partidos de `historico`. También "control" (función que dibuja un control
-              más, junto a la cuota) y "tramo" (texto que separa la línea y la cuota escritas cuando ese control cambia las series).
+              más, junto a la cuota) y "tramo" (texto que separa la línea y la cuota escritas cuando ese control cambia las series);
+              "filtro" (función que dibuja un selector más en la fila de filtros) y "propias" ({estadística: valores}): lo que hizo solo el
+              jugador, cuando `series` suma también a quien entró por él (su nombre va en detalles["cambio"]).
 
     Además de las barras, la tarjeta muestra: el rango probable del porcentaje (Wilson 95 %), la tendencia en todas las
     ventanas a la vez y la escalera de líneas (qué % habría con la línea ±4).
@@ -1252,10 +1254,15 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     pocos, umbral_min = pocos_minutos(ctx_l)
     filtros = {}
     disp = [c for c, (_, ops) in _FILTROS.items() if any(f(p) is not None for p in ctx_l for _, f in ops)]
-    if disp:
+    filtro_extra = deporte.get("filtro")
+    if disp or filtro_extra:
         with cont_f:
-            for col_f, c in zip(st.columns(len(disp)), disp):
+            cols_f = st.columns(len(disp) + bool(filtro_extra))
+            for col_f, c in zip(cols_f, disp):
                 filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, f in _FILTROS[c][1] if any(f(p) is not None for p in ctx_l)], key=f"{key}_f_{c}")
+            if filtro_extra:
+                with cols_f[-1]:
+                    filtro_extra()
     mascara = filtrar_partidos(ctx_l, filtros)
     filtrado = not all(mascara)
     if filtrado:
@@ -1268,11 +1275,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         desglose = sel(desglose) if desglose else None
         if desglose is not None and not any(x is not None for x in desglose):
             desglose = None
+    suma_cambio = stat in (deporte.get("propias") or {})      # las barras suman a quien entró por él: `propias` es lo que hizo solo el jugador
+    propias = [x for x, m in zip(deporte["propias"][stat][-n0:], mascara) if m] if suma_cambio else valores
     es_dd = stat == "DD"   # doble-doble: mercado sí/no (valores 1/0). Línea fija en 0.5: «Más de» = Sí, «Menos de» = No
     lado = c2.radio("¿Hace doble-doble?" if es_dd else "Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado",
                     format_func=(lambda x: "Sí" if x == "Más de" else "No") if es_dd else (lambda x: x))
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
-    sugerida = 0.5 if es_dd else min(max(math.floor(median(valores)) + 0.5, 0.5), 399.5)
+    sugerida = 0.5 if es_dd else min(max(math.floor(median(propias)) + 0.5, 0.5), 399.5)
     wk = f"{key}_linea_{stat}{tramo}"
     if es_dd and st.session_state.get(wk, 0.5) != 0.5:   # el campo está bloqueado en 0.5 (solo se corrige si ya existía con otro valor)
         st.session_state[wk] = 0.5
@@ -1376,8 +1385,15 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             if partes_s:
                 filas.append(f'<div class="tt-x"><span>{" · ".join(partes_s)}</span></div>')
         else:
-            nota = (det.get("notas") or {}).get(stat)
-            filas.append(f'<div class="tt-v {e}"><span>Hizo {v:g} {sing if v == 1 else plur}</span>{f"<em>{_e(nota)}</em>" if nota else ""}</div>')
+            notas, hizo = [(det.get("notas") or {}).get(stat)], f"Hizo {v:g} {sing if v == 1 else plur}"
+            if suma_cambio and det.get("cambio"):
+                suyo = propias[i]
+                if v > suyo:
+                    hizo = f"Se cumplió con su cambio: {v:g}" if suyo < linea < v else f"Sumó {v:g} {sing if v == 1 else plur} con su cambio"
+                    notas = [f"{nombre} {suyo:g}, {det['cambio']} {v - suyo:g}"]
+                else:
+                    notas.append(f"Entró {det['cambio']} y no sumó")
+            filas.append(f'<div class="tt-v {e}"><span>{hizo}</span>{"".join(f"<em>{_e(x)}</em>" for x in notas if x)}</div>')
         if tabla:
             filas.append('<div class="tt-p tt-t"><div class="cab"><i></i><span></span><em>1T</em><em>2T</em><b>Total</b></div>' + "".join(
                 f'<div class="{c}{"" if x else " cero"}"><i></i><span>{_e(n_)}</span><em>{a}</em><em>{b}</em><b>{x:g}</b></div>' for n_, c, a, b, x in tabla) + "</div>")
@@ -1412,15 +1428,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         lado_tt = "tt-l" if i < min(2, n // 2) else ("tt-rt" if i >= n - min(2, n // 2) else "")
         dif = "" if es_dd else f'<i class="df">{fmt_dif(v - linea)}</i>'
         seg = desglose[i] if desglose else None
+        rayado = f'<span class="rl" style="height:{100 * (v - propias[i]) / v:.0f}%"></span>' if v > propias[i] else ""      # lo que puso su cambio
         if seg and e != "push" and v > 0:
             total = sum(x for _, x in seg)
             segs = "".join(
                 f'<span class="sg {_COLOR.get(c, c.lower())}" style="flex:{x:g}">{f"{x:g}" if x / total >= _SEG_MIN else ""}</span>'
                 for c, x in seg if x > 0)
             return (f'<div class="{clase_b} stk {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
-                    f'<span class="tot"><b>{v:g}</b>{dif}</span><div class="stkw">{segs}</div>{_tooltip(i, v, e, seg)}</div>')
+                    f'<span class="tot"><b>{v:g}</b>{dif}</span><div class="stkw">{segs}</div>{rayado}{_tooltip(i, v, e, seg)}</div>')
         return (f'<div class="{clase_b} {lado_tt}" tabindex="0" role="img" aria-label="{_e(_aria(i, v, e))}" style="{_estilo_barra(i, alturas[i])}">'
-                f'<b class="vv">{("Sí" if v else "No") if es_dd else format(v, "g")}</b>{dif}{_tooltip(i, v, e, None)}</div>')
+                f'{rayado}<b class="vv">{("Sí" if v else "No") if es_dd else format(v, "g")}</b>{dif}{_tooltip(i, v, e, None)}</div>')
 
     barras = "".join(_barra(i, v, e) for i, (v, e) in enumerate(zip(valores, estados)))
     leyenda = ('<div class="fl-leg">' + "".join(f'<span class="k {_COLOR.get(c, c.lower())}"><i></i>{c}</span>' for c in _COMPONENTES[stat])
@@ -1453,6 +1470,11 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             extra_min = f' Sin ellos: <b>{ps}%</b> ({ks} de {ns_}).'
         nota_min = (f'<div class="fl-res-nota"><span style="color:#fbbf24">●</span> {n_p} partido{"s" if n_p != 1 else ""} con pocos minutos '
                     f'(&lt; {umbral_min:.0f} min): no leas esas barras como mala racha.{extra_min}</div>')
+    n_cambio = sum(v > x for v, x in zip(valores, propias))
+    if n_cambio:
+        _, ks, ns_, ps = evaluar(propias, linea, mas)
+        nota_min += (f'<div class="fl-res-nota"><span class="rl"></span> En {n_cambio} partido{"s" if n_cambio != 1 else ""} suma también lo que hizo '
+                     f'quien entró por {_e(nombre)}. Sin eso: <b>{ps}%</b> ({ks} de {ns_}).</div>')
     nota_filtro = ""
     rot_n = f"{n} de {n0} partidos (filtrados)" if filtrado else f"últimos {n} partidos"
     if filtrado:
@@ -1679,6 +1701,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             vals = [x for x, m in zip(vals, mascara) if m]
             rv = [x for x, m in zip(rv, mascara) if m] if rv else []
         est, kk, nv, pp = evaluar(vals, ln, mas)
+        con_cambio = ", con su cambio" if s in (deporte.get("propias") or {}) and deporte["propias"][s][-len(series[s]):] != series[s] else ""
         pond_s = pct_ponderado(vals, ln, mas)   # con los valores originales (para el doble-doble, 1/0)
         dd_s = s == "DD"   # doble-doble: mercado sí/no (cada barra vale +1 / −1, sin números ni línea punteada)
         try:
@@ -1705,7 +1728,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         return historia_ig.Historia(
             nombre=nombre, stat=s, lado=lado, linea=ln, valores=vals, estados=est, pct=pp, k=kk, n_validos=nv, rivales=rv,
             foto_url=foto, logo_url=logo, sigla=sigla or "", proximo=prox_txt, proximo_logo_url=prox_logo, sim=sim_s,
-            resumen=None if dd_s else resumen_stats(vals), etiqueta=etq_ventana, escudos=escs, descansos=desc,
+            resumen=None if dd_s else resumen_stats(vals), etiqueta=etq_ventana + con_cambio, escudos=escs, descansos=desc,
             pond=pond_s, rango=tuple(rng) if rng else None, **extra_dd)
 
     def _todas():
@@ -1717,7 +1740,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             elif f"{key}_linea_{s_}{tramo}" in st.session_state:       # la línea que ya pusiste en esa estadística
                 ln = _a_medio(st.session_state[f"{key}_linea_{s_}{tramo}"])
             else:
-                ln = min(max(math.floor(median(vals)) + 0.5, 0.5), 399.5) if vals else 0.5
+                ln = min(max(math.floor(median(((deporte.get("propias") or {}).get(s_) or vals)[-len(vals):])) + 0.5, 0.5), 399.5) if vals else 0.5
             if vals:
                 out.append(_historia(s_, ln))
         return out

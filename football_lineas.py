@@ -1041,7 +1041,8 @@ def _parse_resumen(js):
             jugo = titular or bool(p.get("subbedIn")) or (s.get("appearances") or 0) > 0
             if jugo:
                 jug.append({"id": str(at["id"]), "nombre": at.get("displayName") or at.get("shortName") or "?", "pos": pos, "titular": titular, "stats": s,
-                            "tramo": _tramo(p) if hay_cambios else None})
+                            "tramo": _tramo(p) if hay_cambios else None,
+                            "cambio": ((p.get("subbedOutFor") or {}).get("athlete") or {}).get("id") if p.get("subbedOut") else None})
         out[tid] = jug
     football_tiempos.repartir(js or {}, out)
     return out
@@ -1129,7 +1130,7 @@ def _cargar_jugadores(liga, team_id):
                               "opp_abbr": e["opp_abbr"] or e["opp"][:3].upper(), "local": e["local"], "gf": e["gf"], "gc": e["gc"], "jid": p["id"], "jugador": p["nombre"],
                               "pos": p["pos"], "grupo": _grupo_pos(p["pos"]), "titular": p["titular"],
                               "minutos": None if entra is None else sale - entra, "entra": entra, "expulsado": sale if roja else None,
-                              "tiempos": football_tiempos.validos(p.get("t"), v), **v})
+                              "tiempos": football_tiempos.validos(p.get("t"), v), "cambio": str(p.get("cambio") or ""), **v})
     if not filas:
         raise RuntimeError(f"ESPN no trajo estadísticas por jugador ({len(eventos)} partidos; fallos: {'; '.join(sorted(set(fallos)))[:200] or 'sin datos'})")
     diag = {"partidos": len(eventos), "resumenes_ok": ok, "filas": len(filas), "datos_espn": sorted(nombres)[:40], "fallos": sorted(set(fallos))[:3]}
