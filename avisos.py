@@ -679,7 +679,8 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
         else:
             frase = f"Van {van}" if c["clave"] == "p" else f"{c['nombre']} lleva {van}"
             quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
-    decir = frase                         # la voz usa los nombres completos: no tiene que caber en una pantalla
+    # la voz: solo quién y cuántos lleva («VJ Edgecombe, 15 puntos»), con el nombre completo; sin equipos, marcador ni minuto
+    decir = frase if r["stat"] in MOMENTOS else f"Gol anulado. {c['nombre']}, {van}" if anulado else f"Van {van}" if c["clave"] == "p" else f"{c['nombre']}, {van}"
     breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
     for largo, breve in breves:           # en el celular el título se corta: «B. Cortés lleva 2 atajadas» cabe entero
         if len(frase) > 42 and breve:
@@ -727,7 +728,7 @@ def _para_decir(t) -> str:
 
 
 def texto_voz(a) -> str:
-    """Lo que dice la voz de un aviso: qué pasó y cómo va el partido. Sirve para los de avisos.py, alertas.py y reglas.py."""
+    """Lo que dice la voz de un aviso: qué pasó, sin equipos ni marcador. Sirve para los de avisos.py, alertas.py y reglas.py."""
     if a.get("decir"):
         partes = [a["decir"]]
     else:
@@ -740,17 +741,9 @@ def texto_voz(a) -> str:
         partes.append(grande)
         if a.get("movs"):
             partes += [m.get("texto", "") for m in a["movs"]]
-        elif lineas and not lineas[0].startswith("Lo ves porque"):
+        elif lineas and not lineas[0].startswith("Lo ves porque") and not lineas[0].startswith("Marcador"):
             partes.append(lineas[0])
-    eqs = [e for e in a.get("equipos") or [] if isinstance(e, dict)]
-    if len(eqs) == 2:
-        if all(e.get("p") is not None for e in eqs):
-            partes.append(", ".join(f'{e.get("nombre") or e.get("abrev")} {e["p"]}' for e in eqs))
-        elif not a.get("decir"):
-            partes.append(" contra ".join(str(e.get("nombre") or e.get("abrev")) for e in eqs))
-    if a.get("decir") and a.get("reloj") and a["reloj"] != "final":
-        partes.append(a["reloj"])
-    texto = ". ".join(x.strip().rstrip(".") for x in partes if x and str(x).strip())
+    texto =". ".join(x.strip().rstrip(".") for x in partes if x and str(x).strip())
     return _para_decir(texto + ".")[:260] if texto else ""
 
 

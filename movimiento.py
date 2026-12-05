@@ -179,7 +179,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 11;
+  const P = window.parent, D = P && P.document, V = 12;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -433,15 +433,37 @@ _JS = r"""
     }
     return t;
   }
+  // Con ScoreLine abierta en varias pestañas, cada una recibe el aviso: la tarjeta sale en todas, pero el sonido, la voz y la
+  // notificación solo en UNA (antes se oía una vez por pestaña). Las pestañas se turnan con un candado del navegador y apuntan en
+  // localStorage lo que ya sonó. Una pestaña donde nunca tocaste nada casi nunca puede sonar (lo frena el navegador): espera 4 s por si
+  // otra pestaña lo toma (todas leen el canal cada 2 s) y, si ninguna lo hizo, lo intenta ella.
+  function unaVez(a, fn) {
+    const act = P.navigator.userActivation, L = P.navigator.locks;
+    const tomar = forzar => {
+      if (!forzar && act && !act.hasBeenActive) { timers.push(setTimeout(() => pedir(true), 4000)); return; }
+      let d = []; try { d = JSON.parse(store.get('pl_sonados', '[]')) || []; } catch (e) { d = []; }
+      const ahora = Date.now(), txt = a.voz && !/^(ejemplo|prueba):/.test(a.id) ? 'voz:' + a.voz : '';
+      d = d.filter(x => Array.isArray(x) && ahora - x[1] < 6 * 3600e3);
+      if (d.some(x => x[0] === a.id || (txt && x[0] === txt && ahora - x[1] < 90e3))) return;     // y la misma frase, no dos veces seguidas
+      d.push([a.id, ahora]); if (txt) d.push([txt, ahora]);
+      store.set('pl_sonados', JSON.stringify(d.slice(-300)));
+      est.snd = store.get('pl_snd', '1') === '1';                    // si lo silenciaste en otra pestaña
+      fn();
+    };
+    const pedir = forzar => { if (L && L.request) L.request('pl-sonados', () => tomar(forzar)).catch(() => tomar(forzar)); else tomar(forzar); };
+    pedir(false);
+  }
   function alertas(items) {
     (items || []).forEach(a => {
       if (!a || !a.id || vistas.indexOf(a.id) !== -1) return;       // el navegador recuerda lo que ya mostró: nunca se repite
       vistas.push(a.id);
       const t = tarjeta(a); colocar(t, dur(t));
-      sonar(a.sonido || 'alerta');                                   // cada aviso puede traer su propio sonido
-      if (a.voz) timers.push(setTimeout(() => hablar(a.voz), a.sonido === 'gol' ? 1300 : 800));     // la voz, cuando termina el sonido
+      unaVez(a, () => {
+        sonar(a.sonido || 'alerta');                                 // cada aviso puede traer su propio sonido
+        if (a.voz) timers.push(setTimeout(() => hablar(a.voz), a.sonido === 'gol' ? 1300 : 800));   // la voz, cuando termina el sonido
+        notificar(a);
+      });
       if (a.confeti) confeti(P.innerWidth / 2, P.innerHeight * .4);
-      notificar(a);
     });
     store.set('pl_alertas', JSON.stringify(vistas.slice(-300)));
   }

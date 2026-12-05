@@ -145,7 +145,7 @@ def test_la_voz_dice_el_aviso_solo_si_la_eliges():
         A.usar_voz(True)
         A.difundir(A.datos()["ultimos"])
     a, = json.loads((A.CANAL / "avisos.json").read_text(encoding="utf-8"))
-    assert a["voz"] == "Atajada de Brayan Cortés. Colo Colo 0, Cobresal 0. Minuto 30."
+    assert a["voz"] == "Brayan Cortés, 1 atajada."              # solo el jugador y lo que lleva: sin equipos, marcador ni minuto
     A._datos = None                       # se reinicia el servidor: la elección se queda
     assert A.datos()["voz"]
 
@@ -160,7 +160,11 @@ def test_lo_que_dice_la_voz():
     assert A.texto_voz(lesion) == "Estado de lesión. LeBron James: Dudoso a Fuera. No jugará el próximo partido."
     partido = {"kicker": "Partido por empezar", "titulo2": "Empieza en 30 min", "lineas": ["Lo ves porque sigues a Lakers."],
                "equipos": [{"nombre": "Boston Celtics", "p": None}, {"nombre": "Los Angeles Lakers"}]}
-    assert A.texto_voz(partido) == "Partido por empezar. Empieza en 30 minutos. Boston Celtics contra Los Angeles Lakers."
+    assert A.texto_voz(partido) == "Partido por empezar. Empieza en 30 minutos."
+    hito = {"kicker": "Hito de tu jugador", "titulo2": "Ya lleva 20 puntos", "jugador": {"nombre": "VJ Edgecombe"}, "reloj": "3.er cuarto, 5:30",
+            "lineas": ["Marcador: ATL 62 – 75 PHI."], "equipos": [{"nombre": "Atlanta Hawks", "p": 62}, {"nombre": "Philadelphia 76ers", "p": 75}]}
+    assert A.texto_voz(hito) == "Hito de tu jugador. VJ Edgecombe: Ya lleva 20 puntos."
+    assert A.texto_voz({"decir": "VJ Edgecombe, 15 puntos", "reloj": "3.er cuarto, 5:30", "equipos": hito["equipos"]}) == "VJ Edgecombe, 15 puntos."
     linea = {"kicker": "Línea movida", "titulo2": "El mercado ajustó la línea", "lineas": ["Te avisamos porque cambió 1 pt."],
              "movs": [{"texto": "LAL es más favorito: su ventaja esperada pasa de 3.5 a 5 pts."}]}
     assert A.texto_voz(linea) == "Línea movida. El mercado ajustó la línea. LAL es más favorito: su ventaja esperada pasa de 3,5 a 5 puntos."
