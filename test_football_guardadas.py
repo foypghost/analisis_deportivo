@@ -248,6 +248,109 @@ def test_lineas_guardadas_muestra_los_partidos_de_a_20():
     assert tarjetas() == 20
 
 
+def _eq(i, nombre):
+    return {"espn_id": str(i) if i else None, "abbr": nombre[:3].upper(), "nombres": ["", nombre],
+            "logo": f"https://a.espncdn.com/i/teamlogos/soccer/500/{i}.png" if i else "javascript:alert(1)"}
+
+
+def _partido(pid, hora, local, visita):
+    return {"id": pid, "fecha": pd.Timestamp(f"{fp._hoy()} {hora}", tz=fp.ZONA).tz_convert("UTC").isoformat(), "estado": "pre",
+            "local": local, "visita": visita, "linea_total": None, "linea_txt": "", "cuotas": None, "gl": None, "gv": None, "reloj": "",
+            "detalle": "", "fin": None, "vivo": None}
+
+
+_LIGA = {v: k for k, v in fp._competiciones().items()}
+_CRUDOS = [(_LIGA.get("esp.1", "esp.1"), "esp.1", _partido("901", "16:00", _eq(83, "Barcelona"), _eq(243, "Sevilla"))),
+           (_LIGA.get("eng.1", "eng.1"), "eng.1", _partido("903", "12:30", _eq(359, "Arsenal"), _eq(363, "Chelsea"))),
+           (_LIGA.get("esp.copa_del_rey", "esp.copa_del_rey"), "esp.copa_del_rey",
+            _partido("905", "21:00", _eq(None, "Racing Ferrol"), _eq(83, "Barcelona")))]
+
+
+def test_equipos_del_dia_y_sus_partidos():
+    eqs = fp._equipos_del_dia(_CRUDOS)
+    assert len(eqs) == 5 and eqs["83"]["nombre"] == "Barcelona" and eqs["83"]["n"] == 2 and f"{eqs['83']['hora']:%H:%M}" == "16:00"
+    assert eqs["n:Racing Ferrol"]["logo"] == "" and eqs["359"]["logo"].endswith("/359.png")      # sin id de ESPN: su nombre; logo raro: fuera
+    assert [p["id"] for _, _, p in fp._del_equipo(_CRUDOS, "83")] == ["901", "905"]                # sus partidos de todas las competiciones
+    assert fp._del_equipo(_CRUDOS, "94") == []
+
+
+def test_los_favoritos_se_guardan_y_vuelven():
+    import tempfile
+    import types
+    from pathlib import Path
+    originales = (fp.st, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar)
+    subidos = []
+    with tempfile.TemporaryDirectory() as tmp:
+        fp.st, fp.freg._DIR = types.SimpleNamespace(session_state={}), Path(tmp)
+        fp.freg._restaurar, fp.rgh.encolar = lambda: None, lambda ruta, base: subidos.append(ruta.name)
+        try:
+            eqs = fp._equipos_del_dia(_CRUDOS)
+            assert fp.favoritos() == []
+            fp._alternar_fav(eqs["83"])
+            fp._alternar_fav(eqs["359"])
+            assert [f["nombre"] for f in fp.favoritos()] == ["Barcelona", "Arsenal"] and subidos == ["favoritos_equipos.json"] * 2
+            fp.st.session_state = {}                                   # otra sesión (o la app reiniciada): los lee del archivo
+            assert fp.favoritos() == [{"id": "83", "nombre": "Barcelona", "logo": eqs["83"]["logo"]},
+                                      {"id": "359", "nombre": "Arsenal", "logo": eqs["359"]["logo"]}]
+            fp._alternar_fav(eqs["83"])                                # tocarlo otra vez lo quita
+            fp.st.session_state = {}
+            assert [f["id"] for f in fp.favoritos()] == ["359"]
+            (Path(tmp) / "favoritos_equipos.json").write_text("{roto", encoding="utf-8")
+            fp.st.session_state = {}
+            assert fp.favoritos() == []                                # archivo dañado: sin favoritos, sin romper la página
+        finally:
+            fp.st, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar = originales
+
+
+def _pagina_proximos():
+    import football_proximos
+    football_proximos.proximos_todas()
+
+
+def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
+    import sys
+    import tempfile
+    import types
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    falso = types.SimpleNamespace(espn_sin_probar=lambda claves: [], _liga_defecto=lambda c: None, _actualizar=lambda: None)
+    originales = (sys.modules.get("football"), fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro,
+                  fp._exportar_auto, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar)
+    with tempfile.TemporaryDirectory() as tmp:
+        sys.modules["football"] = falso                                # sin el módulo real: no arranca descargas
+        fp._partidos_de_todas = lambda dia: [(n, e, {**p, "local": dict(p["local"]), "visita": dict(p["visita"])}) for n, e, p in _CRUDOS]
+        fp._lo_que_este, fp._mapas = lambda tareas, espera: ({c: None for c in tareas}, []), lambda cargadas: ({}, {}, False)
+        fp._guardar_lineas_seguro = fp._exportar_auto = lambda *a: None
+        fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar = Path(tmp), lambda: None, lambda ruta, base: None
+        try:
+            at = AppTest.from_function(_pagina_proximos, default_timeout=60)
+            at.session_state["fut_prox_dia"] = "Hoy"
+            clave = f"fut_px_equipo_{fp._hoy():%Y%m%d}"
+            titulo = lambda: next(m.value for m in at.markdown if "Próximos partidos" in m.value)               # noqa: E731
+            se_ve = lambda nombre: any(nombre in m.value for m in at.markdown)                                 # noqa: E731
+            at.run()
+            assert not at.exception and len(at.selectbox(key=clave).options) == 5 and "3 partidos" in titulo() and se_ve("Arsenal")
+            at.session_state["fut_px_abiertos"] = {"903"}              # uno abierto a mano antes de buscar
+            at.selectbox(key=clave).set_value("83").run()
+            assert not at.exception and "los 2 partidos de Barcelona" in titulo() and se_ve("Sevilla") and not se_ve("Arsenal")
+            assert at.session_state["fut_px_abiertos"] == {"901", "903", "905"}       # los suyos se abren solos
+            assert at.button(key="fut_px_fav_btn").label == "Añadir a favoritos"
+            at.button(key="fut_px_fav_btn").click().run()
+            assert at.button(key="fut_px_fav_btn").label == "Quitar de favoritos"
+            assert json.loads((Path(tmp) / "favoritos_equipos.json").read_text(encoding="utf-8"))[0]["nombre"] == "Barcelona"
+            at.button(key="fut_px_comp_limpiar").click().run()        # «Ver todas»
+            assert not at.exception and at.selectbox(key=clave).value is None and "3 partidos" in titulo()
+            assert at.session_state["fut_px_abiertos"] == {"903"}      # se cierra lo que se abrió solo; lo abierto a mano sigue
+            assert se_ve("Arsenal")
+        finally:
+            (football, fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro, fp._exportar_auto, fp.freg._DIR,
+             fp.freg._restaurar, fp.rgh.encolar) = originales
+            if football is None:
+                sys.modules.pop("football", None)
+            else:
+                sys.modules["football"] = football
+
+
 def test_el_resumen_del_celular_espera_al_ultimo_partido():
     def dia(hace_h, fin):
         hora = (pd.Timestamp.now(tz=fp.ZONA) - pd.Timedelta(hours=hace_h)).isoformat()

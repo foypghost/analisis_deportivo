@@ -17,6 +17,7 @@ Pronóstico (modelo de Poisson, el estándar para goles de fútbol; detalle y pr
 """
 import base64
 import io
+import json
 import math
 import re
 import time
@@ -1225,6 +1226,16 @@ def _fila_cartelera(p, hora, liga_n, espn, sim, abierto=False, cargando=False):
             + (f'<div class="pxr-fin">{marcas}</div>' if marcas else "") + "</div>")
 
 
+_JS_IR_PARTIDO = """<script>
+(function () {   // equipo recién elegido en el menú: la página baja hasta su partido (__ID__) en cuanto aparece
+  var W = window.parent, D = W.document, n = 0, quieto = W.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var t = setInterval(function () {
+    var f = D.querySelector(".st-key-fut_px_fila___ID__");
+    if (f || ++n > 100) { clearInterval(t); if (f) f.scrollIntoView({behavior: quieto ? "auto" : "smooth", block: "start"}); }
+  }, 100);
+})();
+</script>"""
+
 _JS_BUSCADOR = r"""
 <script>
 (function () {
@@ -1335,7 +1346,7 @@ def _resumen_html(filas, n_top=5, solo_tarjetas=False, solo_tablas=False):
         return (f'<div class="cr-dato" style="--c:{color}"><small><em>{ico}</em>{rot}</small>{cuerpo}'
                 f'<span class="sub" title="{_e(sub)}">{_e(sub)}</span></div>')
     tarjetas = [tarjeta("📅", "Partidos", "#6366f1", f'<div class="cr-num">{len(filas)}</div>',
-                        f'{len({f["liga"] for f in filas})} competiciones')]
+                        _pl(len({f["liga"] for f in filas}), "competición", "competiciones"))]
     if con:
         goles = max(con, key=lambda f: f["sim"]["total"])
         parejo = min(con, key=lambda f: abs(f["sim"]["p_l"] - f["sim"]["p_v"]))
@@ -2704,6 +2715,21 @@ _CSS_MENU = """
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p{white-space:normal;line-height:1.3 !important;font-size:.79rem !important}
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p:has(> img){text-indent:-27px;padding-left:27px !important}
 [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:#12684a !important}
+/* equipos: buscador y favoritos, arriba de las competiciones */
+.st-key-fut_px_menu .st-key-fut_px_equipos{gap:8px !important;margin-bottom:18px}
+.st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div{min-height:40px;border-radius:10px;border-color:transparent;background:#f1f7f3}
+.st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div:focus-within{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.st-key-fut_px_menu .st-key-fut_px_equipos .stButton{justify-content:flex-start}
+.st-key-fut_px_menu .st-key-fut_px_equipos .stButton button [data-testid="stIconMaterial"]{color:#f5c84c !important}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] > div{display:flex !important;flex-wrap:wrap;gap:6px !important}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button{width:auto !important;height:36px !important;min-height:36px !important;padding:0 12px 0 8px !important;
+  border:1px solid var(--m-linea) !important;border-radius:99px !important}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p{padding-right:0 !important;overflow:visible}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p > span:last-child{position:static;margin-left:8px}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button img{width:20px !important;height:20px !important;object-fit:contain;border-radius:0;
+  margin-right:7px !important}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button[aria-pressed="true"] img{box-shadow:none}
+[class*="st-key-fut_px_fila_"]{scroll-margin-top:72px}
 @media(max-width:640px){.st-key-fut_px_menu{padding:18px 14px 14px;border-radius:16px}.st-key-fut_px_menu [data-testid="stHorizontalBlock"]{gap:12px !important}
   .fpm-t h2{font-size:1.3rem}.st-key-fut_px_menu .stButton{justify-content:flex-start}
   .st-key-fut_px_menu .st-key-fut_px_dias{border-bottom:0}.st-key-fut_px_menu .st-key-fut_prox_dia,.st-key-fut_px_menu .st-key-fut_prox_dia .stRadio{width:100% !important}
@@ -2750,8 +2776,10 @@ def _grupo_comp(nombre, espn):
 
 
 def _limpiar_comp(dia_txt):
+    """«Ver todas»: suelta las competiciones y el equipo elegidos."""
     for g, _ in _GRUPOS_COMP:
         st.session_state[f"fut_px_comp_{g}_{dia_txt}"] = []
+    st.session_state[f"fut_px_equipo_{dia_txt}"] = None
 
 
 def _titulo_menu(texto):
@@ -2808,6 +2836,116 @@ def _panel_competiciones(crudos, dia, vivo=False):
     elif not elegidas and "liga" in qp:
         del qp["liga"]
     return elegidas
+
+
+# ---------------------------------------------------------------------------
+# Equipos del menú: un buscador y los favoritos. Elegir uno deja solo sus partidos, con la simulación abierta.
+# Los favoritos van en la carpeta del historial: así el respaldo en GitHub los trae de vuelta cuando Streamlit Cloud se reinicia.
+# ---------------------------------------------------------------------------
+def _ruta_favs():
+    return freg._DIR / "favoritos_equipos.json"
+
+
+def _id_eq(e):
+    """Id de ESPN del equipo (el mismo en todas sus competiciones); sin él, su nombre."""
+    return str(e.get("espn_id") or "") or f"n:{_nombre_eq(e)}"
+
+
+def _nombre_eq(e):
+    return e.get("nombre") or next((x for x in e.get("nombres") or [] if x), "") or e.get("abbr") or "?"
+
+
+def favoritos():
+    """[{id, nombre, logo}] de los equipos favoritos, en el orden en que se marcaron."""
+    ss = st.session_state
+    if "fut_favs" not in ss:
+        freg._restaurar()      # en la nube, recién reiniciada: primero lo que está guardado en GitHub
+        try:
+            d = json.loads(_ruta_favs().read_text(encoding="utf-8"))
+            ss["fut_favs"] = [x for x in d if isinstance(x, dict) and x.get("id")] if isinstance(d, list) else []
+        except FileNotFoundError:
+            ss["fut_favs"] = []
+        except Exception:  # noqa: BLE001
+            log.exception("favoritos de fútbol: no se pudo leer el archivo")
+            ss["fut_favs"] = []
+    return ss["fut_favs"]
+
+
+def _guardar_favs(favs):
+    st.session_state["fut_favs"] = favs
+    try:
+        ruta = _ruta_favs()
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ruta.with_suffix(".tmp")
+        tmp.write_text(json.dumps(favs, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(ruta)
+        rgh.encolar(ruta, freg._DIR)
+    except Exception:  # noqa: BLE001 - sin disco siguen valiendo en esta sesión
+        log.exception("favoritos de fútbol: no se pudieron guardar")
+
+
+def _alternar_fav(eq):
+    favs = favoritos()
+    otros = [f for f in favs if f["id"] != eq["id"]]
+    _guardar_favs(otros if len(otros) < len(favs) else favs + [{k: eq[k] for k in ("id", "nombre", "logo")}])
+
+
+def _fav_tocado(clave, clave_favs):
+    """Tocar un favorito es buscarlo; tocarlo otra vez lo suelta."""
+    st.session_state[clave] = st.session_state.get(clave_favs)
+
+
+def _equipos_del_dia(crudos):
+    """{id: {id, nombre, logo, n, hora}} de los equipos que juegan en `crudos` (hora: la de su primer partido)."""
+    out = {}
+    for _, _, p in crudos:
+        h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
+        for lado in ("local", "visita"):
+            e = p[lado]
+            d = out.setdefault(_id_eq(e), {"id": _id_eq(e), "nombre": _nombre_eq(e), "logo": _logo_ok(e.get("logo")) or "", "n": 0, "hora": h})
+            d["n"] += 1
+            d["hora"] = min(d["hora"], h)
+    return out
+
+
+def _del_equipo(crudos, eq):
+    return [x for x in crudos if eq in (_id_eq(x[2]["local"]), _id_eq(x[2]["visita"]))]
+
+
+def _panel_equipos(crudos, dia_txt):
+    """Buscador de equipos y favoritos, dentro del menú. Devuelve (id del equipo elegido o None, {id: equipo} de los del día y los
+    favoritos)."""
+    ss, juegan, favs = st.session_state, _equipos_del_dia(crudos), favoritos()
+    todos = {**{f["id"]: {**f, "n": 0, "hora": None} for f in favs}, **juegan}
+    clave, clave_favs = f"fut_px_equipo_{dia_txt}", f"fut_px_favs_{dia_txt}"
+    if ss.get(clave) not in todos:     # ya no está (en vivo, su partido terminó): sin elegir
+        ss[clave] = None
+    caja = st.container(key="fut_px_equipos")
+    caja.markdown('<div class="fpm-g">Equipos<span>Busca uno o toca un favorito: verás su partido con la simulación abierta</span></div>',
+                  unsafe_allow_html=True)
+    c_b, c_f = caja.columns([3, 1.4], vertical_alignment="center")
+
+    def etiqueta(i):
+        x = todos[i]
+        return f"{x['nombre']} · {x['hora']:%H:%M}" if x["hora"] is not None else f"{x['nombre']} · no juega este día"
+    elegido = c_b.selectbox("Buscar equipo", sorted(todos, key=lambda i: fl.normalizar(todos[i]["nombre"])), key=clave, index=None,
+                            format_func=etiqueta, placeholder="Buscar equipo…", label_visibility="collapsed")
+    ids_fav = [f["id"] for f in favs]
+    if elegido:
+        es_fav = elegido in ids_fav
+        c_f.button("Quitar de favoritos" if es_fav else "Añadir a favoritos", key="fut_px_fav_btn", on_click=_alternar_fav,
+                   args=(todos[elegido],), icon=":material/star:" if es_fav else ":material/star_border:", use_container_width=True)
+    if favs:
+        ss[clave_favs] = elegido if elegido in ids_fav else None
+
+        def chip(i):
+            x = todos[i]
+            logo = f"![]({x['logo']}) " if x.get("logo") else ""
+            cuando = f"{x['hora']:%H:%M}" if x["hora"] is not None else "no juega"
+            return f"{logo}{x['nombre']} :gray[{cuando}]"
+        caja.container(key="fut_px_favs").pills("Favoritos", ids_fav, selection_mode="single", key=clave_favs, format_func=chip,
+                                                on_change=_fav_tocado, args=(clave, clave_favs), label_visibility="collapsed")
+    return elegido, todos
 
 
 def _refrescar():
@@ -2892,7 +3030,9 @@ def proximos_todas():
                 titulo.markdown(_titulo_menu(f"<b>{fecha}</b>"), unsafe_allow_html=True)
                 st.warning("ESPN no respondió. Espera un momento y pulsa «Actualizar datos».")
                 return
+        dia_txt = f"{dia:%Y%m%d}" + ("v" if en_vivo else "")   # «En vivo» guarda su propia selección
         if crudos:
+            eq, equipos = _panel_equipos(crudos, dia_txt)
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
         else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
@@ -2904,8 +3044,14 @@ def proximos_todas():
             st.markdown(html, unsafe_allow_html=True)
         return
     n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
-    if sel:
-        c_todas.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(f"{dia:%Y%m%d}" + ("v" if en_vivo else ""),))
+    suyos = _del_equipo(crudos, eq) if eq else []
+    if eq or sel:
+        c_todas.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,))
+    if eq:
+        nombre = equipos[eq]["nombre"]
+        txt = (f"Viendo {'el partido' if len(suyos) == 1 else f'los {len(suyos)} partidos'} de {_e(nombre)}, de {len(crudos)}."
+               if suyos else f"{_e(nombre)} no juega {'en este momento' if en_vivo else 'este día'}.")
+    elif sel:
         txt = f"Viendo {sum(n in sel for n, _, _ in crudos)} de {_pl(len(crudos), 'partido', 'partidos')}."
     elif en_vivo:
         txt = f"{_pl(len(crudos), 'partido', 'partidos')} en juego en {n_comp}."
@@ -2915,7 +3061,22 @@ def proximos_todas():
     if en_vivo:
         txt += f" Marcadores de las {pd.Timestamp.now(tz=ZONA):%H:%M:%S}; el análisis es el de antes del partido."
     titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}"), unsafe_allow_html=True)
-    if sel:   # solo se cargan y simulan las competiciones elegidas: además de ordenar, la pantalla va más rápido
+    ss, ir_a = st.session_state, None
+    visto, abiertos = ss.get("fut_px_eq_visto"), ss.setdefault("fut_px_abiertos", set())
+    if visto and visto[:2] != (dia_txt, eq):   # se dejó ese equipo: se cierra lo que se abrió solo (la lista completa sigue liviana)
+        abiertos.difference_update(visto[2])
+        ss.pop("fut_px_eq_visto")
+    if eq:   # un equipo: solo sus partidos (de cualquier competición), y solo se cargan y simulan esos
+        crudos = suyos
+        if not crudos:
+            st.info(f"{nombre} no juega {'en este momento' if en_vivo else 'este día'}. Elige otro equipo o toca «Ver todas».")
+            return
+        if "fut_px_eq_visto" not in ss:   # recién elegido: su simulación se abre sola y la página baja hasta ella
+            nuevos = {p["id"] for _, _, p in crudos} - abiertos
+            abiertos |= nuevos
+            ss["fut_px_eq_visto"] = (dia_txt, eq, nuevos)
+            ir_a = min(crudos, key=lambda x: x[2]["fecha"])[2]["id"]
+    elif sel:   # solo se cargan y simulan las competiciones elegidas: además de ordenar, la pantalla va más rápido
         crudos = [x for x in crudos if x[0] in sel]
 
     # Datos de cada liga (solo las que tienen partidos): tabla de partidos para la simulación
@@ -3017,6 +3178,8 @@ def proximos_todas():
         return
 
     # --- vista «Contenido»: una fila por partido; el análisis completo se abre dentro de la misma tarjeta
+    if ir_a:   # antes de las filas: baja apenas aparece la del partido, sin esperar a que termine su análisis
+        movimiento.script(_JS_IR_PARTIDO.replace("__ID__", re.sub(r"\W", "", str(ir_a))))
     for f in vis:
         _fila_partido(f, picks, dia)
     if pend:
