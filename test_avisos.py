@@ -220,6 +220,37 @@ def test_corners_totales():
     assert A.describir(total, corto=True) == "El partido llega a 9 córners"
 
 
+def test_se_desactiva_desde_el_aviso_en_pantalla():
+    """«Desactivar este aviso» en la tarjeta (movimiento.py): el clic vuelve por el campo escondido de alertas.py y pone la regla en pausa;
+    «Deshacer» la vuelve a activar. Nada más: ni borrar ni tocar un aviso que no existe."""
+    import inspect
+    import types
+
+    import alertas
+    import movimiento
+    _limpio()
+    r = _regla("córners totales", partido=_partido())
+    with _en_juego(lambda: _partido()):
+        assert A.crear(r)[0]
+    a, = A.evaluar(r, _con_corners(_partido(), 2, 2), {"1": 2, "2": 1})
+    assert a["regla"] == r["id"] and a["regla_txt"] == "Cada córner en Colo Colo – Cobresal"
+    original = alertas.st
+    try:
+        for orden, activa in (("off", False), ("on", True), ("off", False)):
+            alertas.st = types.SimpleNamespace(session_state={"av_orden": f"{orden}:{r['id']}:{time.time_ns()}"})
+            alertas._orden()
+            assert A.datos()["reglas"][0]["activa"] is activa
+        for malo in ("", "off:zz", f"borrar:{r['id']}:1", "on:00000000:1"):
+            alertas.st = types.SimpleNamespace(session_state={"av_orden": malo})
+            alertas._orden()
+        assert A.datos()["reglas"][0]["activa"] is False and len(A.datos()["reglas"]) == 1
+        assert A.cambiar("00000000", True) is False
+    finally:
+        alertas.st = original
+    # la página y el script hablan del mismo campo
+    assert "'.st-key-av_orden input'" in movimiento._JS and ".st-key-av_orden {" in movimiento._CSS and 'key="av_orden"' in inspect.getsource(alertas)
+
+
 def test_cada_uno_hasta_llegar_a_un_numero():
     """«Cada córner hasta 9»: avisa cada córner y, cuando el total llega a 9, lo dice y deja de avisar."""
     e = A.entender("cada córner del partido hasta llegar a 9")

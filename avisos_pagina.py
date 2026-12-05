@@ -409,7 +409,7 @@ def _fila(r, p):
         c1, c2, c3 = st.columns([8, 1, 1], vertical_alignment="center")
         c1.markdown(_tarjeta(r, *_estado(r, p), corto=bool(p)), unsafe_allow_html=True)
         if not r.get("terminado"):
-            k = f"av_on_{r['id']}"
+            k = f"av_on_{r['id']}_{int(r['activa'])}"     # con el estado en la clave: si se pausa desde el aviso en pantalla, se ve aquí
             c2.toggle("Activo", r["activa"], key=k, label_visibility="collapsed", help="Activo o en pausa",
                       on_change=lambda rid=r["id"], k=k: avisos.cambiar(rid, st.session_state[k]))
         c3.button("", icon=":material/delete:", help="Borrar este aviso", key=f"av_x_{r['id']}", on_click=avisos.borrar, args=(r["id"],))

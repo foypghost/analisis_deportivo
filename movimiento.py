@@ -152,6 +152,12 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 .slt-m time::first-letter { text-transform: uppercase; }
 .slt-x { position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; font: 500 .85rem/1 'Inter', sans-serif; color: #4A5370; background: transparent; cursor: pointer; }
 .slt-x:hover { color: #12162E; background: #E9ECF5; } .slt-x:focus-visible, .pl-todo:focus-visible { outline: 2px solid #4338CA; outline-offset: -2px; }
+.slt-o { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-top: .6rem; font-size: .8rem; line-height: 1.3; }
+.slt-ob { padding: .32rem .7rem; border: 1px solid #D5DAE8; border-radius: 8px; font: 600 .78rem/1.2 'Inter', sans-serif; color: #4A5370; background: #fff; cursor: pointer; }
+.slt-ob:hover { color: #12162E; border-color: #AEB6CC; background: #F1F3F9; } .slt-ob:focus-visible { outline: 2px solid #4338CA; outline-offset: 1px; }
+.slt-on { font-weight: 600; color: #4A5370; }
+@media (pointer: coarse) { .slt-ob { min-height: 36px; } }
+.st-key-av_orden { display: none !important; }   /* alertas.py: por aquí vuelven a Python los clics de los avisos («Desactivar este aviso») */
 .slt.breve { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .7rem; padding: .85rem 2.6rem .85rem 1rem; font-size: .92rem; line-height: 1.35; }
 .pl-todo { pointer-events: auto; padding: .4rem .9rem; border: 0; border-radius: 999px; font: 600 .8rem 'Inter', sans-serif; color: #fff; background: #12162E; cursor: pointer; } .pl-todo[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .slt { animation: none; transition: none; } }
@@ -179,7 +185,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 12;
+  const P = window.parent, D = P && P.document, V = 13;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -392,6 +398,32 @@ _JS = r"""
     try { const n = new N(a.titulo || 'Aviso', { body: a.cuerpo || a.texto || '', tag: a.id, icon: a.icono || undefined }); n.onclick = () => { P.focus(); n.close(); }; } catch (e) {}
   }
   const dur = t => Math.min(20000, Math.max(9000, 5500 + (t.textContent || '').length * 55));   // más texto, más tiempo para leerlo
+  // Un clic en el aviso que vuelve a Python: alertas.py tiene un campo escondido en la barra lateral («av_orden»); se llena como si se
+  // escribiera y se confirma con Enter. La hora va al final para que el mismo clic dos veces también cuente.
+  function ordenar(orden) {
+    const i = D.querySelector('.st-key-av_orden input'); if (!i) return false;
+    Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set.call(i, orden + ':' + Date.now());
+    i.dispatchEvent(new P.Event('input', { bubbles: true }));
+    i.dispatchEvent(new P.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    return true;
+  }
+  // «Desactivar este aviso»: pone en pausa la regla de 🔔 Avisos que lo mandó (allí se vuelve a activar); «Deshacer» la reactiva.
+  function apagador(a) {
+    const w = mk('div', 'slt-o');
+    const pintar = (apagado, foco) => {
+      const b = mk('button', 'slt-ob', apagado ? 'Deshacer' : 'Desactivar este aviso'); b.type = 'button';
+      b.title = apagado ? 'Volver a activarlo' : 'No avisar más de «' + (a.regla_txt || 'esto') + '». Se vuelve a activar en 🔔 Avisos.';
+      b.addEventListener('click', e => {
+        e.stopPropagation(); sonar('tick');
+        if (ordenar((apagado ? 'on:' : 'off:') + a.regla)) pintar(!apagado, true);
+        else w.replaceChildren(mk('span', 'slt-on', 'No se pudo desde aquí: desactívalo en 🔔 Avisos.'));
+      });
+      w.replaceChildren(...(apagado ? [mk('span', 'slt-on', '🔕 Desactivado'), b] : [b]));
+      if (foco) b.focus();
+    };
+    pintar(false, false);
+    return w;
+  }
   function img(src, cls, alt, falla) { const i = mk('img', cls); i.alt = alt || ''; i.referrerPolicy = 'no-referrer'; i.onerror = falla || (() => i.remove()); i.src = src; return i; }
   // Los datos los arman alertas.py, reglas.py y avisos.py: jugador o equipos, titulo2 (lo que pasó), lineas, chips, movs, barras y reloj.
   function tarjeta(a) {
@@ -423,6 +455,7 @@ _JS = r"""
       w.append(m.etiqueta, mk('s', '', m.de), mk('b', '', m.a), mk('em', m.sube ? 'sube' : '', (m.sube ? '\u25B2 ' : '\u25BC ') + m.delta)); c.append(w, mk('div', 'slt-t', m.texto));
     });
     (a.lineas || []).forEach(s => c.append(mk('div', 'slt-t', s)));
+    if (a.regla) c.append(apagador(a));                                 // los de 🔔 Avisos (avisos.py)
     t.append(f, c);
     if (eqs.length === 2) {                                             // el resultado: escudo, equipo y puntos de cada lado
       const m = mk('div', 'slt-m'), [x, y] = eqs, hay = x.p !== undefined && x.p !== null && y.p !== undefined && y.p !== null;

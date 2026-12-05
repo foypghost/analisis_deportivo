@@ -524,12 +524,16 @@ def crear(r) -> tuple:
     return ok, "Aviso creado." if ok else "No se pudo guardar el aviso."
 
 
-def cambiar(rid, activa):
+def cambiar(rid, activa) -> bool:
+    """Activa o pone en pausa un aviso. False si ya no existe (se borró)."""
+    hay = False
     for r in datos()["reglas"]:
         if r["id"] == rid:
-            r["activa"] = bool(activa)
-    guardar()
-    _despertar.set()
+            r["activa"], hay = bool(activa), True
+    if hay:
+        guardar()
+        _despertar.set()
+    return hay
 
 
 def borrar(rid):
@@ -875,7 +879,8 @@ def _aviso(r, p, c, antes, autor="", anulado=False, total=None, general=None) ->
     a = {"id": f"av:{r['id']}:{p['id']}:{'p' if general else c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji,
          "titulo": _corta(f"{emoji} {frase}", 45), "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
          "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto,
-         "decir": decir}
+         "decir": decir,
+         "regla": r["id"], "regla_txt": describir(r)}      # movimiento.py: «Desactivar este aviso» en la tarjeta (alertas.py lo recibe)
     if general:
         a["general"] = True               # movimiento.py: la tarjeta lleva el emoji, no el escudo de un equipo
     if j and p["dep"] == "n" and not general:

@@ -917,6 +917,24 @@ def _mostrar_avisos():
         _enviar(nuevos)
 
 
+_RE_ORDEN = re.compile(r"(off|on):([0-9a-f]{8}):\d+")
+
+
+def _orden():
+    """Lo que pide un aviso en pantalla (movimiento.py): «off:regla:hora» lo pone en pausa («Desactivar este aviso»), «on:regla:hora» lo
+    vuelve a activar («Deshacer»). La hora hace que el mismo clic dos veces sea un cambio para Streamlit."""
+    m = _RE_ORDEN.fullmatch(st.session_state.get("av_orden") or "")
+    if m:
+        avisos.cambiar(m[2], m[1] == "on")
+
+
+@st.fragment
+def _ordenes():
+    """Campo escondido (movimiento.py lo oculta y lo llena): por aquí vuelven a Python los clics en los avisos en pantalla. Va en su propio
+    fragmento: el clic no vuelve a ejecutar la página. La lista de «🔔 Avisos» se pone al día sola (cada 20 s)."""
+    st.text_input("Orden de los avisos", key="av_orden", on_change=_orden, label_visibility="collapsed")
+
+
 def _esc(t):
     from html import escape
     return escape(str(t))
@@ -930,6 +948,7 @@ def panel():
     with st.sidebar:
         movimiento.script(_JS_CANAL.replace("__RUTA__", json.dumps(f"component/{_CANAL.name}/avisos.json")).replace("__DESDE__", str(desde)))
         _mostrar_avisos()
+        _ordenes()
     with st.sidebar.expander("🔔 Alertas de favoritos"):
         st.toggle("Partido por empezar", cfg["partido"], key="al_partido", on_change=_guardar_config)
         st.slider("Avisar con … min de anticipación", 10, 120, cfg["minutos"], step=5, key="al_minutos",
