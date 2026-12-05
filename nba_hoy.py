@@ -34,6 +34,7 @@ import nba_profundo as npf
 import nba_sim_jugadores as sj
 import respaldo_github as rgh
 from common import ZONA, normalizar
+from secciones import NBA
 
 log = logging.getLogger(__name__)
 
@@ -819,6 +820,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .mj-ls img{position:absolute;left:0;top:0;width:14px !important;height:14px !important;min-width:0 !important;max-width:14px !important;max-height:14px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
 .pr-t em .mj-ab{font-style:normal;font-size:.56rem;font-weight:800;letter-spacing:.05em;color:#64748b}
 .pr-t em .mj-p{flex:none;min-width:38px;padding:2px 0;border-radius:99px;text-align:center;font-size:.68rem;font-weight:800;font-variant-numeric:tabular-nums}
+.pr-t em .mj-pv{display:flex;flex:none;flex-direction:column;gap:6px}
+.pr-t em .mj-ver{display:flex;align-items:center;justify-content:center;min-height:26px;border:1px solid #e8c88a;border-radius:8px;background:#fff;font-size:.68rem;font-weight:700;line-height:1;color:#92400e;text-decoration:none}
+.pr-t em .mj-ver:hover{background:#92400e;border-color:#92400e;color:#fff}
+.pr-t em .mj-ver:focus-visible{outline:2px solid #92400e;outline-offset:2px}
+@media (pointer:coarse){.pr-t em .mj-ver{min-height:34px}}
 .pr-t em .mj-p.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .mj-p.alto{background:#dcfce7;color:#166534}.pr-t em .mj-p.med{background:#fef3c7;color:#92400e}
 .pr-t em .mj-v{display:block;padding:8px 0;text-align:center;font-size:.66rem;color:#94a3b8}
@@ -4239,6 +4245,13 @@ def _desplegable_mj(c, info, logos, rival_hoy) -> str:
     return out + '</span>'
 
 
+def _url_estadistica(c) -> str:
+    """Dirección de la página de estadísticas con el jugador de este pick, su estadística y su línea ya puestos."""
+    import nba_panel   # aquí dentro: nba_panel importa este módulo
+    return "?" + urllib.parse.urlencode({"s": NBA, "sl_nba_g": nba_panel.G_JUGADORES, "sl_nba_v": nba_panel.JUG_STATS,
+                            "jug": f'{c["jid"]}-{c["stat"]}-{math.ceil(c["linea"]) - 0.5}'})
+
+
 def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
@@ -4293,11 +4306,14 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
                                  equipos[1][1] if lado == "l" else equipos[0][1])
         except Exception:  # noqa: BLE001 — el menú es un extra: si falla, la fila sigue igual
             dd = ""
+        etq = _ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))
         fila = (
             f'<span class="mj-f" title="{_e(completo)}">{_cara_mj(c["nombre"], foto)}'
             f'<span class="mj-t"><span class="mj-n">{_e(c["nombre"])}</span>'
-            f'<span class="mj-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {_ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))}{"<span class=mj-cv>▾</span>" if dd else ""}</span>{corto}</span>'
-            f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
+            f'<span class="mj-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {etq}{"<span class=mj-cv>▾</span>" if dd else ""}</span>{corto}</span>'
+            f'<span class="mj-pv"><span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span>'
+            f'<a class="mj-ver" href="{_e(_url_estadistica(c))}" target="_blank" title="Abrir sus {etq}" '
+            f'aria-label="Ver los datos de {_e(c["nombre"])}: {etq}">Ver</a></span></span>')
         filas += f'<details class="mj-d"><summary>{fila}</summary>{dd}</details>' if dd else fila
     if filas and 'class="mj-d"' in filas:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
@@ -5612,6 +5628,35 @@ _CSS_VIVO = """
 .vv-sep{color:#94a3b8;font-weight:600}
 """
 
+# La fila de cada partido según el ancho que tiene (no el de la pantalla: con el menú abierto queda menos). Solo para la NBA: _CSS_PROX lo
+# comparten el fútbol y el tenis.
+_CSS_FILA = """
+F [data-testid="stMarkdownContainer"]{container-type:inline-size}
+@media (max-width:1100px){.st-key-nba_prox_dia [role="radiogroup"]{max-width:100%;overflow-x:auto}}
+@container (max-width:1180px){
+F .px:not(.pm){flex-wrap:wrap;justify-content:center}
+F .vv-est{margin-right:24px}
+F .px:not(.pm) .px-lin{flex:1 0 100%;justify-content:center;max-width:none;padding:12px 0 0;border-left:0;border-top:1px solid #e2e8f0}
+F .px:not(.pm) .px-lin>span:not(.px-k){text-align:center}
+}
+@container (max-width:660px){
+F .gm>summary{padding:0}
+F .px .px-eq:is(.loc,.vis){flex-direction:column;justify-self:stretch;gap:6px;text-align:center}
+F .px .px-eq:is(.loc,.vis) span{align-items:center}
+F .px.pm{align-items:start;gap:8px}
+F .px.pm .px-eq:is(.loc,.vis) .px-cu{margin:2px 0 0}
+F .px-cen{padding-top:2px}
+F .gm>summary::after{top:auto;right:auto;bottom:0;left:50%;margin:0 0 0 -13px}
+F .gm[open]>summary{padding-bottom:14px}
+F .gm[open]>summary::after{bottom:14px}
+F .px:not(.pm){gap:10px 8px}
+F .px:not(.pm) .px-eq{flex:1 1 0}
+F .vv-est{flex:1 0 60%;margin:0 20%;box-sizing:border-box}
+F .px:not(.pm) .px-k{flex:1 1 118px}
+F .gm>summary:has(.vv-est)::after{top:8px;right:0;bottom:auto;left:auto;margin:0}
+}
+""".replace("F ", '[class*="st-key-nba_prox_fila_"] ')
+
 
 def _proyeccion_vivo(j):
     """Puntos finales de ambos a ritmo actual, a partir del texto «5:32 - 3rd Quarter» de ESPN. None si es muy pronto o hay prórroga."""
@@ -5654,7 +5699,7 @@ def _html_vivo(j, logos, pr=None) -> str:
     return (f'<div class="px"><div class="vv-est">{"🔴 EN VIVO" if en_juego else "🏁"}<small>{det}</small></div>'
             f'{_eq_prox(L, logos, "Local", "loc")}<span class="vv-pts{" lider" if pl > pv else ""}">{pl:.0f}</span>'
             f'<span class="vv-sep">–</span><span class="vv-pts{" lider" if pv > pl else ""}">{pv:.0f}</span>'
-            f'{_eq_prox(V, logos, "Visita")}<div class="px-lin">{_linea_prox(j, pr)}{"".join(extra)}</div></div>')
+            f'{_eq_prox(V, logos, "Visita", "vis")}<div class="px-lin">{_linea_prox(j, pr)}{"".join(extra)}</div></div>')
 
 
 def _vivo_fila(gid, fecha, logos, pr, j0, cuerpo=None):
@@ -5808,6 +5853,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
                         f'<span class="lg-hzf"><span class="lg-hzg">{u((cu - 1) if ok else -1.0)}</span>'
                         f'<span class="lg-cu sm"><span class="lg-cuk">Cuota</span><span class="lg-cuv">{cu:.2f}</span></span></span></span>')
                 cls = f' {"lg-ok" if ok else "lg-no"}'
+            # vale para «mj-pv» (el % y «Ver») y para «mj-p», que es lo que traen los análisis guardados antes
             parte = parte.replace('</span><span class="mj-p', pill + '</span><span class="mj-p', 1)
             out += f'<span class="mj-f{cls}"' + parte
         html = out
@@ -6068,6 +6114,6 @@ def _proximos_cuerpo():
 
 def proximos():
     """Partidos por jugar (hoy o mañana, hora del Este) para la pestaña «Líneas». No necesita la liga."""
-    st.markdown(f"<style>{_CSS_PROX}{_CSS_VIVO}{sj.CSS}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{_CSS_PROX}{_CSS_VIVO}{_CSS_FILA}{sj.CSS}</style>", unsafe_allow_html=True)
     with st.container(key="nba_prox_panel"):
         _proximos_cuerpo()

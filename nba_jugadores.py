@@ -2186,6 +2186,22 @@ def _ficha_vacia(por_id):
                        series=series, key="fl_0", buscador=lambda: _buscador_linea(por_id, [], 0, opciones))
 
 
+def _abrir_enlace(por_id):
+    """Deja puestos el jugador, la estadística y la línea que trae la dirección (?jug=id-estadística-línea): es el botón «Ver» de
+    «Mejores picks de jugadores» (nba_hoy._url_estadistica). Se lee una vez por sesión; al cambiar de jugador se quita."""
+    ss, qp = st.session_state, st.query_params
+    m = re.fullmatch(r"(\d+)-(\w+)-(\d{1,2}\.5)", qp.get("jug", ""))
+    if not m:
+        return
+    pid, stat, linea = m.groups()
+    if not ss.get("jug_url_leida"):
+        ss["jug_url_leida"] = True
+        if pid in por_id and stat in STATS_TARJETA:
+            ss["jug_elegidos"], ss["fl_0_stat"], ss[f"fl_0_linea_{stat}"] = [pid], stat, float(linea)
+    elif ss.get("jug_elegidos") != [pid]:
+        del qp["jug"]
+
+
 def render():
     st.title("📈 Jugadores")
     st.caption("Mira las estadísticas de un jugador y agrega más para compararlos. "
@@ -2201,6 +2217,7 @@ def render():
         return
 
     por_id = {j["id"]: j for j in jugadores}
+    _abrir_enlace(por_id)
     ids = _orden_favoritos(por_id)
     # rostros y resaltado en la lista de todos los buscadores de jugadores + escudos en el selector de equipo
     h.rostros_en_buscadores(por_id, extra={_texto_equipo(a): _url_escudo_nba(a) for a in EQUIPOS_NBA})

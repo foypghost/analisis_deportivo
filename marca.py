@@ -284,6 +284,7 @@ def _claves(submenus):
 
 
 _URL_LISTA = "sl_url_lista"
+_PROPIOS = ("liga", "jug")       # los pone cada página (football_proximos.py, nba_jugadores.py) y valen mientras no cambies de página
 
 
 def _restaurar_url(secciones, submenus, pestanas):
@@ -317,9 +318,9 @@ def _guardar_url(actual, submenus, pestanas):
         vista, clave, opciones = pestanas[actual]
         if v == vista and st.session_state.get(clave) in opciones[1:]:
             nuevo["d"] = st.session_state[clave]
-    misma = {k: qp[k] for k in qp if k != "liga"} == nuevo   # las ligas elegidas (football_proximos.py) valen mientras no cambies de página
+    misma = {k: qp[k] for k in qp if k not in _PROPIOS} == nuevo
     for k in list(qp.keys()):
-        if k not in nuevo and not (misma and k == "liga"):
+        if k not in nuevo and not (misma and k in _PROPIOS):
             del qp[k]
     for k, val in nuevo.items():
         if qp.get(k) != val:
