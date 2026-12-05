@@ -2015,14 +2015,13 @@ def resumen_celular(dia_txt):
     return "\n\n".join("\n".join([titulo, *lineas]) for titulo, lineas in bloques if lineas)
 
 
-def _cierre_del_dia(dia_txt):
-    """Cuando ya empezó el último partido de hoy: cómo les fue a las líneas."""
+def _resumen_dia(dia_txt, partidos, reg):
+    """_rachas_html() sin romper la página: es un extra y, si falla, lo demás se ve igual."""
     try:
-        with st.spinner("Buscando los resultados de hoy…"):
-            html = _rachas_html(dia_txt, _con_resultados(dia_txt), freg.resolver_y_guardar(freg.cargar()))
-        st.markdown(html, unsafe_allow_html=True)
-    except Exception:  # noqa: BLE001 - es un extra: sin él la página se ve igual
-        log.exception("cartelera: no se pudo hacer el resumen del día")
+        return _rachas_html(dia_txt, partidos, reg)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo hacer el resumen de las líneas del %s", dia_txt)
+        return ""
 
 
 def _desde_snap(pid, d):
@@ -2186,7 +2185,7 @@ def _historial_lineas():
         partidos = _con_resultados(dia_txt)
         filas = [_desde_snap(pid, d) for pid, d in partidos.items() if d.get("hora") and d.get("local")]
         reg = freg.resolver_y_guardar(freg.cargar())      # lo que hizo cada jugador, en los partidos que se abrieron
-        rachas = _rachas_html(dia_txt, partidos, reg)
+        rachas = _resumen_dia(dia_txt, partidos, reg)
     if not filas:
         st.info("Ese día no tiene partidos guardados.")
         return
@@ -2488,7 +2487,9 @@ def proximos_todas():
                                          "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
     if not crudos:
         if cuando == "Hoy":
-            _cierre_del_dia(f"{dia:%Y-%m-%d}")
+            with st.spinner("Buscando los resultados de hoy…"):
+                html = _resumen_dia(f"{dia:%Y-%m-%d}", _con_resultados(f"{dia:%Y-%m-%d}"), freg.resolver_y_guardar(freg.cargar()))
+            st.markdown(html, unsafe_allow_html=True)
         return
     n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
     if sel:

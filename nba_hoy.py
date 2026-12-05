@@ -2698,8 +2698,8 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
         items = "".join(_item(d) for d in det)
         return (f'<details class="pr-hdx"><summary class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
                 f'<span class="pr-hdd">{items}</span></details>')
-    linea = f'{a["ab"]} {a["v"]:+g}' if "ab" in a else f'{"más" if a["mas"] else "menos"} de {a["v"]:g}'
-    f = "".join(fila(*t) for t in list(filas) + [(f"Cuota estimada {linea}", f'{a["cuota"]:.2f}')])
+    linea = f' {a["ab"]} {a["v"]:+g}' if "ab" in a else f' {"más" if a["mas"] else "menos"} de {a["v"]:g}' if "mas" in a else ""      # «ambos anotan» no lleva número
+    f = "".join(fila(*t) for t in list(filas) + [(f"Cuota estimada{linea}", f'{a["cuota"]:.2f}')])
     if casa:
         f = f'<span class="pr-hf cr"><i>{_e(casa[0])}</i><span>{casa[1]:.2f}</span></span>' + f
     ex = (f'<span class="pr-hh">{_e(titulo_extra)}</span><span class="pr-hfs sin">' + "".join(fila(*t) for t in extra) + "</span>"

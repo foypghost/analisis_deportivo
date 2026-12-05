@@ -139,3 +139,10 @@ def test_el_resumen_del_celular_espera_al_ultimo_partido():
         fp.freg.leer_lineas, fp.freg.dias_lineas, fp.freg.cargar, fp._con_resultados, fp._tabla_vista = originales
     assert [x is None for x in textos] == [True, True, False, False, True]
     assert textos[2] == "En racha\nMenos de 4.5 goles: 7 seguidas\n\nLas que más aciertan\nMenos de 4.5 goles: 100% (7 de 7)"
+
+def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():
+    f = _fila()
+    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 2.0, "lv": 2.56}, "m": {}}      # caso real: 4 de diciembre de 2026
+    html = fp._hacer_tabla(d)
+    assert "Pick ambos anotan" in html and "<i>Cuota estimada</i>" in html
+    assert "✓ Terminó 1–1" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [1, 1]}})
