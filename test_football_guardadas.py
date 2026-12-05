@@ -49,7 +49,7 @@ def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats
 def test_resultado_de_un_partido_terminado():
     assert _terminado([("11'", True), ("45'+2'", False), ("90'+4'", True)]) == {
         "gl": 2, "gv": 1, "min": [11, 45, 90], "p90": [2, 1], "corners": 10, "tiros": 24, "tp": 8, "faltas": 22, "tarjetas": 1, "v": 2,
-        "atajadas": 5}
+        "tarjetas_eq": [1, 0], "atajadas": 5}
     assert _terminado([("11'", True)], stats=False) == {"gl": 1, "gv": 0, "min": [11], "p90": [1, 0]}
     assert _terminado([("11'", True)], wonCorners=0, foulsCommitted=0) == _terminado([("11'", True)], stats=False)       # ESPN pone a cero lo que no tiene
     assert "tp" not in _terminado([("11'", True)], shotsOnTarget=0) and "atajadas" not in _terminado([("11'", True)], shotsOnTarget=0)
@@ -189,14 +189,21 @@ def test_el_resumen_del_celular_espera_al_ultimo_partido():
     assert textos[2] == "En racha\nMenos de 4.5 goles: 7 seguidas\n\nLas que más aciertan\nMenos de 4.5 goles: 100% (7 de 7)"
 
 
-def test_la_tabla_lleva_los_goles_de_un_equipo_en_vez_del_handicap():
+def test_la_tabla_lleva_las_tarjetas_de_un_equipo_en_vez_de_los_goles_de_un_equipo():
+    """5 dic 2026: «goles de un equipo» se cambió por «tarjetas de un equipo», la línea más pareja (67 %, entre el 66 y el 70 % en cada
+    liga). Las tablas guardadas antes con «goles de un equipo» se siguen marcando."""
     f, lineas = _fila(), []
-    html = fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {**f["sim"], "ll": 1.3, "lv": .6}, "m": {}})
-    assert "Pick goles de un equipo" in html and "hándicap" not in html.lower()
-    assert "Marcó" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [3, 1]}}, lineas=lineas)
-    x = next(x for x in lineas if x["tabla"] == "Goles de un equipo")
+    m = {"tarjetas": {"esperado": 4.5, "eq": [1.6, 2.9]}}
+    html = fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {**f["sim"], "ll": 1.3, "lv": .6}, "m": m})
+    assert "Pick tarjetas de un equipo" in html and "goles de un equipo" not in html and "hándicap" not in html.lower()
+    marcado = fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [3, 1], "tarjetas": 5, "tarjetas_eq": [2, 3]}}, lineas=lineas)
+    assert "✓ Recibió 3 tarjetas" in marcado
+    x = next(x for x in lineas if x["tabla"] == "Tarjetas de un equipo")
     assert x["p"] >= .6 and 1.37 <= x["cuota"] <= 1.55       # cuota ≈ 1.40–1.50
-    assert x["linea"].startswith("Equipo con ") and x["dice"].startswith("Se cumple si el equipo elegido ")
+    assert x["linea"] == "Equipo con menos de 3.5 tarjetas" and x["dice"].startswith("Se cumple si el equipo elegido recibe 3 tarjetas o menos")
+    assert "Pick tarjetas de un equipo" not in fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": f["sim"], "m": {}})
+    viejo = '<div class="pr-t med"><small>Pick goles de un equipo</small><b>BAR ▲ Más 1.5</b><em></em></div>'
+    assert "✓ Marcó 3 goles" in fp._marcar_lineas(viejo, {**f["p"], "fin": {"p90": [3, 1]}})
 
 
 def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():
@@ -225,7 +232,8 @@ def test_cada_recuadro_lleva_ver_que_abre_su_linea_en_lineas():
     """Botón «Ver» (5 dic 2026), como el de la NBA: abre Fútbol → Líneas con los dos equipos, el mercado, el lado y la línea del recuadro.
     En «goles de un equipo» el equipo del pick va primero. Las líneas guardadas se siguen leyendo igual con el botón."""
     f = _fila()
-    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 1.3, "lv": .6}, "m": {"corners": {"esperado": 10.2}}}
+    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 1.3, "lv": .6},
+         "m": {"corners": {"esperado": 10.2}, "tarjetas": {"esperado": 4.5, "eq": [1.6, 2.9]}}}
     con = {**d, "local": {**d["local"], "id": "barcelona"}, "visita": {**d["visita"], "id": "celta"}}
     html, sin_ids = fp._hacer_tabla(con), fp._hacer_tabla(d)
     assert "pr-ver" not in sin_ids                                  # sin el equipo en «Líneas» no hay botón
@@ -233,12 +241,12 @@ def test_cada_recuadro_lleva_ver_que_abre_su_linea_en_lineas():
     assert ver["Pick ambos anotan"] == "barcelona-celta-ambosno"
     assert re.fullmatch(r"barcelona-celta-total-(mas|menos)-\d\.5", ver.get("Pick total") or ver["Total · sin pick"])
     assert re.fullmatch(r"barcelona-celta-corners-(mas|menos)-\d{1,2}\.5", next(v for k, v in ver.items() if "córners" in k))
-    assert ver["Pick goles de un equipo"].startswith("barcelona-celta-equipo-")
-    fin = {**f["p"], "fin": {"p90": [2, 0], "corners": 9}}
+    assert ver["🟨 Pick tarjetas de un equipo"] == "celta-barcelona-tarjetaseq-menos-3.5"      # pick de la visita: CEL va de Equipo A
+    fin = {**f["p"], "fin": {"p90": [2, 0], "corners": 9, "tarjetas": 4, "tarjetas_eq": [1, 3]}}
     a, b = [], []
     fp._marcar_lineas(html, fin, lineas=a)
     fp._marcar_lineas(sin_ids, fin, lineas=b)
-    assert a == b and len(a) == 4
+    assert a == b and len(a) == 5
 
     # pick de la visita: CEL va de Equipo A
     p = {"local": {"id": "barcelona"}, "visita": {"id": "celta"}}
@@ -312,6 +320,9 @@ def test_ver_de_los_recuadros_nuevos():
         "⏱️ Tiempos", "Total de goles del 1.er tiempo", 0.5, "Más de")
     ss, _ = _abrir("celta-barcelona-dcvisita")
     assert (ss["fe_a"], ss["ff_mercado_🆚 Resultado"]) == ("celta", "Doble oportunidad visita (X2): no pierde de visita")
+    ss, _ = _abrir("celta-barcelona-tarjetaseq-menos-3.5")
+    assert (ss["ff_mercado_🟨 Disciplina"], ss["ff_l5_tarjetas_celta_barcelona"], ss["ff_lado"]) == (
+        "Tarjetas (amarillas + rojas) del equipo", 3.5, "Menos de")
 
 
 def test_cada_jugador_lleva_ver_que_abre_su_ficha():

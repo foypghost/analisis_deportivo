@@ -280,6 +280,30 @@ def prob_mas(clave, media_, x):
     return _sobre(media_, _CONTEO[clave]["disp"], x)
 
 
+def _media_col(filas, col, casa_hoy, prior):
+    """Media de `col` en los partidos de un equipo (lo reciente y la misma sede pesan más), suavizada hacia `prior`."""
+    n, sw, sk = len(filas), _CT_PRIOR, _CT_PRIOR * prior
+    for i, r in enumerate(filas):
+        a = dato(r, col)
+        if a is not None:
+            w = _CT_DECAY ** (n - 1 - i) * (SEDE if (r.get("Condicion") == "Local") == casa_hoy else 1.0)
+            sw += w
+            sk += w * a
+    return sk / sw
+
+
+def reparto(h_l, h_v, col, media_liga):
+    """Parte del total de `col` (p. ej. «Tarjetas») que es del local: lo que él suele tener cruzado con lo que suele provocar la visita en sus
+    rivales, frente a lo mismo al revés. Repartir así el total esperado deja a cada equipo con la misma dispersión que el total (prob_mas sirve).
+
+    Tarjetas de un equipo, medido con 1.500 picks de las 5 ligas con tarjetas y cuotas (2025-26), cada partido con lo que se sabía antes y
+    la regla de los picks (cuota estimada de 1.37 a 1.55, al menos 60 %): acierta el 67 % con cuota estimada 1.43, entre el 66 y el 70 % en
+    cada liga, y lo que promete (67 %) es lo que acierta. Con córners (63 %) y remates (65 %) de un equipo no llega: no se usan."""
+    a = math.sqrt(_media_col(h_l, col, True, media_liga) * _media_col(h_v, col + "Rival", False, media_liga))
+    b = math.sqrt(_media_col(h_v, col, False, media_liga) * _media_col(h_l, col + "Rival", True, media_liga))
+    return a / (a + b) if a + b > 0 else 0.5
+
+
 # En vivo: parte de cada conteo que suele caer en el primer tiempo. En el segundo hay algo más de goles y bastantes más tarjetas; los
 # córners se reparten casi parejo. Es el reparto típico de las ligas grandes (aproximado), no un dato de cada partido. De remates y faltas
 # las tablas no traen el dato por tiempo: se reparten parejo.

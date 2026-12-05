@@ -597,10 +597,10 @@ def picks_de_tabla(html, siglas) -> list:
         if "pick" not in rot or "sin pick" in rot or not m:
             continue
         stat = "tarjetas" if "tarjetas" in rot else "corners" if "córners" in rot else "goles" if "total" in rot or "goles de" in rot else None
-        eq = txt[:m.start()].strip()
-        if not stat or ("goles de" in rot and eq not in siglas):
+        eq, de_uno = txt[:m.start()].strip(), "goles de" in rot or "de un equipo" in rot      # goles o tarjetas de un solo equipo
+        if not stat or (de_uno and eq not in siglas):
             continue
-        out.append({"stat": stat, "mas": m[1].endswith("Más"), "linea": float(m[2]), "lado": siglas.index(eq) if "goles de" in rot else None})
+        out.append({"stat": stat, "mas": m[1].endswith("Más"), "linea": float(m[2]), "lado": siglas.index(eq) if de_uno else None})
     return out
 
 

@@ -1549,7 +1549,8 @@ ENLACES = {"tarjetas": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) totales
            "ganador": ("🆚 Resultado", "Gana el equipo (1X2)"),       # empate no válido: el equipo del pick va de Equipo A
            "tp": ("🎯 Tiros y córners", "Tiros a puerta totales del partido"),
            "tiros": ("🎯 Tiros y córners", "Tiros totales del partido"),
-           "faltas": ("🟨 Disciplina", "Faltas totales del partido")}
+           "faltas": ("🟨 Disciplina", "Faltas totales del partido"),
+           "tarjetaseq": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) del equipo")}      # el equipo del pick va de Equipo A
 RE_ENLACE = re.compile(r"([a-z0-9]{1,60})-([a-z0-9]{1,60})-([a-z]{1,12})(?:-(mas|menos)-(\d{1,2}\.5))?")
 
 

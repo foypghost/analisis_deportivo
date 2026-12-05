@@ -312,10 +312,13 @@ def test_lee_los_picks_de_los_recuadros():
              '<div class="pr-t med pr-cv"><small>Pick goles de un equipo</small><b><img class="pr-esc" src="https://x/y.png">CEL ▼ Menos 1.5</b>'
              '<a class="pr-ver" href="?s=x">Ver</a><em></em></div>'
              '<div class="pr-t med"><small>Pick ambos anotan</small><b>Ambos anotan: No</b><em></em></div>'
-             '<div class="pr-t med"><small>🟨 Pick tarjetas</small><b>▼ Menos 4.5</b><span class="pr-fin si">✓ Hubo 3 tarjetas</span><em></em></div>')
+             '<div class="pr-t med"><small>🟨 Pick tarjetas</small><b>▼ Menos 4.5</b><span class="pr-fin si">✓ Hubo 3 tarjetas</span><em></em></div>'
+             '<div class="pr-t med pr-cv"><small>🟨 Pick tarjetas de un equipo</small><b><img class="pr-esc" src="https://x/y.png">BAR ▲ Más 1.5</b>'
+             '<a class="pr-ver" href="?s=x">Ver</a><em></em></div>')
     assert A.picks_de_tabla(tabla, ("BAR", "CEL")) == [{"stat": "corners", "mas": True, "linea": 8.5, "lado": None},
                                                        {"stat": "goles", "mas": False, "linea": 1.5, "lado": 1},
-                                                       {"stat": "tarjetas", "mas": False, "linea": 4.5, "lado": None}]
+                                                       {"stat": "tarjetas", "mas": False, "linea": 4.5, "lado": None},
+                                                       {"stat": "tarjetas", "mas": True, "linea": 1.5, "lado": 0}]
 
 
 def test_que_mercados_tiene_el_partido():

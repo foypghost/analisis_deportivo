@@ -254,7 +254,8 @@ def test_en_juego_lee_el_marcador_de_espn():
         st = st or {"wonCorners": 3, "foulsCommitted": 9, "yellowCards": 2, "redCards": 0}
         return fp._en_juego({"details": list(det)}, {"period": periodo, "displayClock": reloj, "type": {"state": estado, "name": nombre}},
                             _lado_espn("home", 1, **st), _lado_espn("away", 0, **st))
-    assert vivo() == {"min": 67, "tiempo": 2, "cuando": "67'", "goles": [1, 0], "corners": 6, "tarjetas": 4, "tiros": None, "tp": None, "faltas": 18}
+    assert vivo() == {"min": 67, "tiempo": 2, "cuando": "67'", "goles": [1, 0], "corners": 6, "tarjetas": 4, "tarjetas_eq": [2, 2],
+                      "tiros": None, "tp": None, "faltas": 18}
     remates = vivo(wonCorners=3, foulsCommitted=9, totalShots=7, shotsOnTarget=2)
     assert (remates["tiros"], remates["tp"], remates["faltas"]) == (14, 4, 18)
     assert vivo(wonCorners=3, foulsCommitted=9, totalShots=7, shotsOnTarget=0)["tp"] is None      # a cero: ESPN no los tiene
@@ -269,8 +270,11 @@ def test_en_juego_lee_el_marcador_de_espn():
     assert {k: vivo("45'", 1, "STATUS_HALFTIME")[k] for k in ("min", "tiempo", "cuando")} == {"min": 45, "tiempo": 2, "cuando": "Descanso"}
     # la doble amarilla: la estadística de ESPN dice 1 amarilla y 1 roja; fueron 2 amarillas y la roja
     assert vivo(det=[_carta("A", "home"), _carta("A", "home", True)], wonCorners=2, foulsCommitted=5, yellowCards=1, redCards=1)["tarjetas"] == 4
+    # las de cada equipo suman lo mismo que las del partido: la doble amarilla del local son 3
+    cada = vivo(det=[_carta("A", "home"), _carta("A", "home", True), _carta("B", "away")], wonCorners=2, foulsCommitted=5, yellowCards=1)
+    assert cada["tarjetas_eq"] == [3, 1] and cada["tarjetas"] == 4
     sin = vivo(wonCorners=0, foulsCommitted=0, yellowCards=0)       # ESPN no tiene estadísticas de este partido: no son ceros
-    assert sin["corners"] is None and sin["tarjetas"] is None and sin["goles"] == [1, 0]
+    assert sin["corners"] is None and sin["tarjetas"] is None and sin["tarjetas_eq"] is None and sin["goles"] == [1, 0]
     assert vivo(det=[_carta("B", "away")], wonCorners=0, foulsCommitted=0)["tarjetas"] == 1          # pero las tarjetas de los eventos sí
     assert vivo(estado="post") is None and vivo("105'", 3) is None and vivo("") is None              # terminado, prórroga, sin reloj
     ev = {"id": 5, "date": "2026-12-05T20:00Z", "competitions": [{"status": {"period": 1, "displayClock": "12'", "type": {"state": "in"}},
@@ -309,6 +313,36 @@ def test_los_recuadros_en_vivo():
     t = tabla([1, 0])
     assert "BAR 1–0 CEL" in t and t.count("pr-vivo") >= 2
     assert "✗ Ya no se cumple" in tabla([1, 1])          # «Ambos anotan: No» con los dos ya marcando
+
+
+def test_tarjetas_de_un_equipo():
+    """Reemplaza a «goles de un equipo» (5 dic 2026): el total de tarjetas del partido, repartido según lo que recibe cada uno y lo que
+    provoca su rival en los demás. Solo sale si es pick."""
+    duro = [{**r, "Amarillas": 3, "AmarillasRival": 1} for r in _filas()]          # recibe 3 por partido y sus rivales 1
+    tranquilo = [{**r, "Amarillas": 1, "AmarillasRival": 1} for r in _filas()]      # recibe 1 y sus rivales 1
+    s = fm.reparto(duro, tranquilo, "Tarjetas", 2.2)
+    assert 0.55 < s < 0.65 and abs(fm.reparto(_filas(), _filas(), "Tarjetas", 2.2) - 0.5) < 1e-9
+    assert fm.reparto(duro, [{**r, "AmarillasRival": 3} for r in tranquilo], "Tarjetas", 2.2) > s      # su rival provoca más tarjetas
+    pr = _pr(h_l=duro, h_v=tranquilo)
+    total = fa.linea_conteo(pr, "tarjetas")["esperado"]
+    a = fa.linea_tarjetas_equipo(pr)
+    assert a["p"] >= .6 and 1.37 <= round(a["cuota"], 2) <= 1.55
+    assert min(abs(a["esperado"] - total * s), abs(a["esperado"] - total * (1 - s))) < 1e-9
+    assert a["filas"][0][0] == f'Lo cumplió {a["eq"]}' and a["filas"][1][0].startswith("Rivales de ")
+    assert fa.linea_tarjetas_equipo(_pr(h_l=_filas(n=5), h_v=_filas())) is None          # sin 8 partidos con tarjetas de cada uno
+    # el recuadro, antes y en vivo
+    p = {"local": {"espn_id": "1"}, "visita": {"espn_id": "2"}}
+    pr["marcador_sim"] = fa.marcador_simulado(pr)
+    html = fa._recuadros(p, pr)
+    assert "Pick tarjetas de un equipo" in html and "goles de un equipo" not in html and f'Tarjetas esperadas de {a["eq"]}' in html
+
+    def franja(**v):
+        vivo = {"min": 45, "tiempo": 2, "cuando": "Descanso", "goles": [0, 0], "corners": None, "tarjetas": 2, **v}
+        t = fa._recuadros({**p, "estado": "in", "vivo": vivo}, pr)
+        return t[t.index("Pick tarjetas de un equipo"):].split('<div class="pr-t')[0]
+    n = [2, 0][a["eq"] != "AAA"]
+    assert f'Descanso · {a["eq"]} {fa._van(n, "tarjeta", "tarjetas")}' in franja(tarjetas_eq=[2, 0])
+    assert "ESPN no da las tarjetas de este partido" in franja()
 
 
 def test_resultado_doble_oportunidad_o_empate_no_valido():
