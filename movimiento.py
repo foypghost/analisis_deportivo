@@ -9,6 +9,8 @@ Qué incluye
   INTERACCIÓN  ondas (ripple) al pulsar · foco de luz que sigue al mouse en tarjetas y métricas · inclinación 3D en tarjetas de
             partido · botón «subir» · panel flotante para silenciar el sonido y pasar al modo ligero
   SONIDO    sintetizado con Web Audio (cero archivos): clic, tictac suave, interruptor, confirmación y fanfarria de gol
+  VOZ       si el aviso trae «voz» (lo pone avisos.con_voz cuando eliges la voz en 🔔 Avisos), la voz en español del navegador lo lee
+            después del sonido. El botón 🔊 silencia las dos cosas.
   ALERTAS   alertas.py entrega aquí los avisos de favoritos: aviso en pantalla + sonido + notificación del sistema (sin repetir)
   EN VIVO   si cambia un marcador (.hoy-card) → destello, fanfarria, confeti y aviso. Para otros paneles marca el marcador con
             data-pl-score="" y data-pl-id="<id único del partido>" y funcionará igual.
@@ -177,7 +179,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 10;
+  const P = window.parent, D = P && P.document, V = 11;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -228,6 +230,30 @@ _JS = r"""
     const f = SND[n]; if (f) f();
   }
   on(D, 'pointerdown', () => { if (est.snd) { const c = audio(); if (c && c.state === 'suspended') c.resume(); } }, { passive: true, capture: true });
+
+  // ---------------------------------------------------------------- Voz (la del navegador o del celular, en español)
+  const S = P.speechSynthesis, Frase = P.SpeechSynthesisUtterance;
+  let voz = null, enCola = 0, vozLista = false;
+  const REGION = ['es-cl', 'es-419', 'es-mx', 'es-us', 'es-ar', 'es-co', 'es-es'];
+  function elegirVoz() {                                    // primero las voces naturales; entre ellas, las de Latinoamérica
+    if (!S) return;
+    const rango = v => { const i = REGION.indexOf(v.lang.toLowerCase().replace('_', '-')); return (/natural|neural|online/i.test(v.name) ? 0 : 10) + (i < 0 ? 7 : i); };
+    voz = S.getVoices().filter(v => /^es([-_]|$)/i.test(v.lang)).sort((a, b) => rango(a) - rango(b))[0] || null;
+  }
+  if (S) { elegirVoz(); try { on(S, 'voiceschanged', elegirVoz); } catch (e) {} }
+  function hablar(texto) {
+    if (!est.snd || !S || !Frase || !texto || enCola >= 3) return;          // más de 3 esperando: lo demás ya está en pantalla
+    const u = new Frase(String(texto).slice(0, 260));
+    u.lang = voz ? voz.lang : 'es-ES'; if (voz) u.voice = voz; u.rate = 1.03;
+    enCola++; u.onend = u.onerror = () => { enCola = Math.max(0, enCola - 1); };
+    if (S.paused) S.resume();
+    S.speak(u);
+  }
+  function callar() { if (S) S.cancel(); enCola = 0; }
+  on(D, 'pointerdown', () => {                              // el celular solo deja hablar después de un toque: se «abre» la voz en silencio
+    if (vozLista || fino || !S || !Frase) return;
+    vozLista = true; try { const u = new Frase(' '); u.volume = 0; S.speak(u); } catch (e) {}
+  }, { passive: true, capture: true });
 
   // ---------------------------------------------------------------- Clic: sonido + onda
   const CLIC = '.stButton button, [data-testid="stButtonGroup"] button, .stDownloadButton button, [data-baseweb="tab"], label[data-baseweb="radio"], [data-testid="stCheckbox"] label, [data-testid="stToggle"] label, [data-baseweb="select"]';
@@ -290,11 +316,11 @@ _JS = r"""
   bUp.title = 'Volver arriba'; bUp.setAttribute('aria-label', 'Volver arriba');
   function pintarDock() {
     bSnd.textContent = est.snd ? '🔊' : '🔇'; bSnd.classList.toggle('off', !est.snd);
-    bSnd.title = est.snd ? 'Sonido activado (clic para silenciar)' : 'Sonido silenciado (clic para activar)'; bSnd.setAttribute('aria-label', bSnd.title);
+    bSnd.title = est.snd ? 'Sonido y voz activados (clic para silenciar)' : 'Sonido y voz silenciados (clic para activar)'; bSnd.setAttribute('aria-label', bSnd.title);
     bFx.textContent = est.fx ? '✨' : '⚡'; bFx.classList.toggle('off', !est.fx);
     bFx.title = est.fx ? 'Efectos completos (clic para modo ligero)' : 'Modo ligero (clic para efectos completos)'; bFx.setAttribute('aria-label', bFx.title);
   }
-  bSnd.onclick = () => { est.snd = !est.snd; store.set('pl_snd', est.snd ? '1' : '0'); pintarDock(); if (est.snd) sonar('on'); };
+  bSnd.onclick = () => { est.snd = !est.snd; store.set('pl_snd', est.snd ? '1' : '0'); pintarDock(); if (est.snd) sonar('on'); else callar(); };
   bFx.onclick = () => { est.fx = !est.fx; store.set('pl_fx', est.fx ? '1' : '0'); aplicarFx(); soltar(); pintarDock(); sonar(est.fx ? 'on' : 'off'); };
   dock.append(bSnd, bFx, bUp); D.body.appendChild(dock); pintarDock();
 
@@ -413,6 +439,7 @@ _JS = r"""
       vistas.push(a.id);
       const t = tarjeta(a); colocar(t, dur(t));
       sonar(a.sonido || 'alerta');                                   // cada aviso puede traer su propio sonido
+      if (a.voz) timers.push(setTimeout(() => hablar(a.voz), a.sonido === 'gol' ? 1300 : 800));     // la voz, cuando termina el sonido
       if (a.confeti) confeti(P.innerWidth / 2, P.innerHeight * .4);
       notificar(a);
     });
@@ -446,8 +473,8 @@ _JS = r"""
   mo.observe(D.body, { childList: true, subtree: true });
   timers.push(setTimeout(revisar, 600));
 
-  P.__pl = { v: V, play: sonar, confetti: confeti, toast: aviso, alertas: alertas,
-    destroy() { clean.forEach(f => f()); timers.forEach(clearTimeout); mo.disconnect(); soltar();
+  P.__pl = { v: V, play: sonar, confetti: confeti, toast: aviso, alertas: alertas, hablar: hablar,
+    destroy() { clean.forEach(f => f()); timers.forEach(clearTimeout); mo.disconnect(); soltar(); callar();
       [aurora, carga, prog, dock, cont].forEach(n => n.remove()); root.classList.remove('pl-lite', 'pl-pausa'); delete P.__pl; } };
 })();
 </script>

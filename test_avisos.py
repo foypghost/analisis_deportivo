@@ -133,6 +133,39 @@ def test_llega_a_la_pagina_al_momento():
     assert (a["kicker"], a["titulo2"], a["reloj"], [x["p"] for x in a["equipos"]]) == ("Brayan Cortés", "Atajada", "30'", [0, 0])
 
 
+def test_la_voz_dice_el_aviso_solo_si_la_eliges():
+    _limpio()
+    ahora = {"p": _partido(saves=0)}
+    with _en_juego(lambda: ahora["p"]):
+        assert A.crear(_regla("cada atajada de Cortés", JUG))[0]
+        ahora["p"] = _partido(saves=1)
+        A.vuelta()
+        a, = json.loads((A.CANAL / "avisos.json").read_text(encoding="utf-8"))
+        assert "voz" not in a and A.con_voz([a]) == [a]
+        A.usar_voz(True)
+        A.difundir(A.datos()["ultimos"])
+    a, = json.loads((A.CANAL / "avisos.json").read_text(encoding="utf-8"))
+    assert a["voz"] == "Atajada de Brayan Cortés. Colo Colo 0, Cobresal 0. Minuto 30."
+    A._datos = None                       # se reinicia el servidor: la elección se queda
+    assert A.datos()["voz"]
+
+
+def test_lo_que_dice_la_voz():
+    assert A._para_decir("🩹 Dudoso → Fuera · LAL -3.5 a +2.5, 45'+2' y 12 pts") == "Dudoso a Fuera, LAL menos 3,5 a más 2,5, minuto 45 más 2 y 12 puntos"
+    assert A._para_decir("3.er cuarto, 5:32. 4.º cuarto, 0:41. 2.ª prórroga, 1:05") == "Tercer cuarto, quedan 5 minutos. Cuarto cuarto, quedan 41 segundos. Segunda prórroga, queda 1 minuto"
+    regla = {"kicker": "Regla cumplida", "titulo2": "Regla cumplida", "jugador": {"nombre": "Stephen Curry"},
+             "lineas": ["Stephen Curry superó 4.5 triples en 4 de sus últimos 5 partidos.", "Tu regla pedía 4."]}
+    assert A.texto_voz(regla) == "Regla cumplida. Stephen Curry superó 4,5 triples en 4 de sus últimos 5 partidos."
+    lesion = {"kicker": "Estado de lesión", "titulo2": "Dudoso → Fuera", "jugador": {"nombre": "LeBron James"}, "lineas": ["No jugará el próximo partido."]}
+    assert A.texto_voz(lesion) == "Estado de lesión. LeBron James: Dudoso a Fuera. No jugará el próximo partido."
+    partido = {"kicker": "Partido por empezar", "titulo2": "Empieza en 30 min", "lineas": ["Lo ves porque sigues a Lakers."],
+               "equipos": [{"nombre": "Boston Celtics", "p": None}, {"nombre": "Los Angeles Lakers"}]}
+    assert A.texto_voz(partido) == "Partido por empezar. Empieza en 30 minutos. Boston Celtics contra Los Angeles Lakers."
+    linea = {"kicker": "Línea movida", "titulo2": "El mercado ajustó la línea", "lineas": ["Te avisamos porque cambió 1 pt."],
+             "movs": [{"texto": "LAL es más favorito: su ventaja esperada pasa de 3.5 a 5 pts."}]}
+    assert A.texto_voz(linea) == "Línea movida. El mercado ajustó la línea. LAL es más favorito: su ventaja esperada pasa de 3,5 a 5 puntos."
+
+
 def test_momento_de_la_nba():
     assert [A.cuarto(4, "5:32"), A.cuarto(3, fin=True), A.cuarto(5, "2:10"), A.cuarto(6, fin=True)] == ["4.º cuarto, 5:32", "fin del 3.er cuarto", "prórroga, 2:10", "fin de la 2.ª prórroga"]
 

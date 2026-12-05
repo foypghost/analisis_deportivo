@@ -418,7 +418,8 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
     detalles  opcional, lista alineada con el final de las series (un dict por partido) con lo que aparece en el tooltip de cada
               barra: {"fecha": "2026-03-12", "rival": "Orlando Magic", "sede": "Local"/"Visita", "resultado": "Victoria 112–105",
               "gano": True/False, "minutos": 34.5, "fase": "Playoffs", "descanso": 0}. Todas las claves son opcionales.
-              También "rol": "Titular", "aviso": "Expulsado", "info": [textos sueltos], "notas": {stat: texto bajo su valor}, "datos": {stat: valor}
+              También "rol": "Titular", "aviso": "Expulsado", "info": [textos sueltos], "notas": {stat: texto bajo su valor}, "datos": {stat: valor},
+              "intentos": {stat: cuántos intentó} («Hizo 2 triples de 7 intentos»)
               (sus otros números) y, si se sabe qué hizo en cada tiempo, "tiempos": {stat: [(título, valor, detalle), ...]} y
               "tabla": {stat: [(nombre, color, 1.er tiempo, 2.º tiempo, total), ...]}, que reemplaza a "datos".
               «sede» y «descanso» (días de descanso; 0 = back-to-back) alimentan las marcas discretas bajo cada barra: punto
@@ -1203,6 +1204,19 @@ def _elegir_stat(key, grupo):
         st.session_state[f"{key}_stat_{'c' if grupo == 'b' else 'b'}"] = None
 
 
+def _nota_intentos(stat, valores, det_lista):
+    """«Intenta 7.4 triples por partido y mete el 34 %», con los partidos que traen los intentos ('' si son muy pocos)."""
+    pares = [(v, (d.get("intentos") or {}).get(stat)) for v, d in zip(valores, det_lista)]
+    pares = [(v, x) for v, x in pares if x is not None]
+    lanzados = sum(x for _v, x in pares)
+    if len(pares) < max(3, len(valores) // 2) or not lanzados:
+        return ""
+    plur = _UNIDAD.get(stat, (stat.lower(), stat.lower()))[1]
+    en = f" (en {len(pares)} de {len(valores)} partidos)" if len(pares) < len(valores) else ""
+    return (f'<div class="fl-res-nota">Intenta <b>{lanzados / len(pares):.1f}</b> {plur} por partido y mete el '
+            f'<b>{100 * sum(v for v, _x in pares) / lanzados:.0f}%</b>{en}.</div>')
+
+
 def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, buscador, escudo=None, logo_equipo=None, ventanas=(), historico=None, simulacion=None, detalles=None, partidos=None, proximo=None, deporte=_NBA):
     """Buscador (si hay), controles y tarjeta, todo dentro del contenedor."""
     if buscador:
@@ -1386,6 +1400,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 filas.append(f'<div class="tt-x"><span>{" · ".join(partes_s)}</span></div>')
         else:
             notas, hizo = [(det.get("notas") or {}).get(stat)], f"Hizo {v:g} {sing if v == 1 else plur}"
+            intentos = (det.get("intentos") or {}).get(stat)
+            if intentos is not None:
+                hizo += f" de {intentos:g} intento{'' if intentos == 1 else 's'}"
             if suma_cambio and det.get("cambio"):
                 suyo = propias[i]
                 if v > suyo:
@@ -1421,7 +1438,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {'hizo' if v else 'no hizo'} doble-doble."
         ver = {"ok": "superó la línea" if mas else "quedó bajo la línea", "push": "empate con la línea",
                "no": "no superó la línea" if mas else "no quedó bajo la línea"}[e]
-        return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {v:g} {nombre_stat.lower()}, {fmt_dif(v - linea)} frente a la línea {linea:g}; {ver}."
+        intentos = (det.get("intentos") or {}).get(stat)
+        de = f" de {intentos:g} intentos" if intentos is not None else ""
+        return f"Partido {i + 1} de {n}{f' ({cuando})' if cuando else ''}: {v:g} {nombre_stat.lower()}{de}, {fmt_dif(v - linea)} frente a la línea {linea:g}; {ver}."
 
     def _barra(i, v, e):
         clase_b = f'fl-b {"" if e == "no" else e}{" borde" if abs(v - linea) <= 0.5 + 1e-9 else ""}'
@@ -1554,6 +1573,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             f'<div class="fl-rt"><small>Mínimo</small><b>{mn:g}</b></div>'
             f'<div class="fl-rt"><small>Máximo</small><b>{mx:g}</b></div>'
             f'<div class="fl-rt" title="Desviación típica muestral"><small>Desviación</small><b>±{sd:.1f}</b></div></div>')
+        resumen += _nota_intentos(stat, valores, det_lista)
         if pp_pond is not None and (favor != (pp_pond >= 50) or abs(pp_pond - pct) >= 8):
             resumen += (f'<div class="fl-res-nota">Promedio <b>{mu:.1f}</b> {"por encima" if mu > linea else "por debajo" if mu < linea else "en"} '
                         f'de la línea {linea:g}, pero ponderando lo reciente el % es <b>{pp_pond}%</b> (simple {pct}%).</div>')

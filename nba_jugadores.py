@@ -335,8 +335,9 @@ def _descanso_por_partido(hist):
 
 
 def _detalle_partido(g, descansos=None):
-    """Lo que muestra el tooltip de cada barra: fecha, rival, resultado, minutos, fase y días de descanso."""
+    """Lo que muestra el tooltip de cada barra: fecha, rival, resultado, minutos, fase, días de descanso y triples intentados."""
     mios, rival = _marcador(g)
+    triples = _leer_tiros(g.get("3PT"))
     gano = g.get("gano_equipo")
     resultado = ""
     if mios is not None:
@@ -348,7 +349,14 @@ def _detalle_partido(g, descansos=None):
             "resultado": resultado, "gano": None if gano is None else bool(gano), "minutos": g.get("MIN"), "fase": g.get("fase"),
             "descanso": (descansos or {}).get(g.get("event") or g.get("fecha")),
             "anotacion": _anotacion(g),
+            "intentos": {"3PM": triples[1]} if triples and triples[0] <= triples[1] else {},
             "stats": {c: g.get(c) for c in _CATS_DD}}
+
+
+def nota_companeros(metidos, tiros):
+    """Debajo de sus asistencias: los tiros de sus compañeros con él en cancha. ESPN no publica los pases que acaban en un tiro
+    fallado (las «asistencias potenciales» de la NBA): esto es lo más cercano que sí está en sus datos."""
+    return f"Con él en cancha, sus compañeros tiraron {tiros} {'vez' if tiros == 1 else 'veces'} y metieron {metidos}"
 
 
 _POSICIONES = {"PG": "Base", "SG": "Escolta", "SF": "Alero", "PF": "Ala-pívot", "C": "Pívot",
@@ -375,7 +383,8 @@ def _bio_texto(pid, separador=" · "):
 # ESPN no da los minutos por cuarto, pero sí los cambios de cada partido (quién entra y quién sale, con cuarto y reloj).
 # Con los titulares y esos cambios se reconstruye cuánto estuvo en cancha cada cuarto. Si lo reconstruido no suma los
 # minutos oficiales del partido (± 1), el dato se descarta: mejor nada que minutos inventados.
-_CAMBIOS = {}   # evento -> {"tit": {ids}, "cambios": [(cuarto, segundos que faltan, id1, id2)], "n": cuartos} | None (sin datos)
+_CAMBIOS = {}   # evento -> {"tit": {ids}, "cambios": [(cuarto, segundos que faltan, id1, id2)], "n": cuartos,
+#                          "eq": {jugador: equipo}, "tiros": [(cambios hechos antes del tiro, tirador, si entró)]} | None (sin datos)
 
 
 def _reloj_seg(txt):
@@ -391,27 +400,36 @@ def _reloj_seg(txt):
 
 
 def _bajar_cambios(eid):
-    """Titulares y cambios de un partido, o None si ESPN no los trae. Sin Streamlit: corre en hilos."""
+    """Titulares, cambios y tiros de campo de un partido, o None si ESPN no los trae. Sin Streamlit: corre en hilos."""
     j = h._get_json(f"{h.BASE}/summary?event={eid}")
-    tit = set()
+    tit, de_equipo = set(), {}
     for eq in (j.get("boxscore") or {}).get("players") or []:
+        tid = str((eq.get("team") or {}).get("id"))
         for grupo in eq.get("statistics") or []:
             for a in grupo.get("athletes") or []:
+                aid = str((a.get("athlete") or {}).get("id"))
+                de_equipo[aid] = tid
                 if a.get("starter"):
-                    tit.add(str((a.get("athlete") or {}).get("id")))
-    cambios, n = [], 4
+                    tit.add(aid)
+    cambios, tiros, n = [], [], 4
     for p in j.get("plays") or []:
         per = (p.get("period") or {}).get("number")
         if isinstance(per, int):
             n = max(n, per)
         txt = p.get("text") or ""
+        if p.get("shootingPlay"):        # tiros de campo; los libres (valen 1) no cuentan
+            quien = [str((x.get("athlete") or {}).get("id")) for x in p.get("participants") or []][:1]
+            libre = p.get("pointsAttempted") == 1 or "free throw" in str((p.get("type") or {}).get("text") or "").lower()
+            if quien and not libre:
+                tiros.append((len(cambios), quien[0], bool(p.get("scoringPlay"))))
+            continue
         if "Substitution" not in str((p.get("type") or {}).get("text") or "") and " enters the game for " not in txt:
             continue
         ids = [str((x.get("athlete") or {}).get("id")) for x in p.get("participants") or []]
         seg = _reloj_seg((p.get("clock") or {}).get("displayValue"))
         if len(ids) >= 2 and isinstance(per, int) and seg is not None:
             cambios.append((per, seg, ids[0], ids[1]))
-    return {"tit": tit, "cambios": cambios, "n": n} if tit and cambios else None
+    return {"tit": tit, "cambios": cambios, "n": n, "eq": de_equipo, "tiros": tiros} if tit and cambios else None
 
 
 def _minutos_por_cuarto(datos, pid, total, entra_primero):
@@ -442,8 +460,24 @@ def _minutos_por_cuarto(datos, pid, total, entra_primero):
     return segundos
 
 
+def _tiros_companeros(datos, pid, entra_primero):
+    """(metidos, lanzados) por sus compañeros mientras él estaba en cancha, o None si el partido no trae los tiros."""
+    pid, eqs = str(pid), datos.get("eq") or {}
+    if not datos.get("tiros") or pid not in eqs:
+        return None
+    dentro, en_cancha = pid in datos["tit"], []
+    for _per, _seg, a, b in datos["cambios"]:
+        en_cancha.append(dentro)               # en_cancha[k] = si estaba en cancha después de los primeros k cambios
+        entra, sale = (a, b) if entra_primero else (b, a)
+        dentro = True if entra == pid else False if sale == pid else dentro
+    en_cancha.append(dentro)
+    suyos = [m for k, q, m in datos["tiros"] if en_cancha[k] and q != pid and eqs.get(q) == eqs[pid]]
+    return sum(suyos), len(suyos)
+
+
 def _cuartos_de_partidos(pid, juegos):
-    """Una lista por partido (en el orden de `juegos`) con sus minutos por cuarto, o None donde no se pudo."""
+    """Una lista por partido (en el orden de `juegos`): (segundos por cuarto, tiros de sus compañeros con él en cancha).
+    Los dos son None donde no se pudo. Los tiros solo se dan si los minutos cuadran: así se sabe que los cambios están bien."""
     faltan = list({g.get("event") for g in juegos if g.get("event") and g.get("event") not in _CAMBIOS})
     if faltan:
         def bajar(e):
@@ -458,13 +492,20 @@ def _cuartos_de_partidos(pid, juegos):
     salida = []
     for g in juegos:
         d, total = _CAMBIOS.get(g.get("event")), g.get("MIN")
-        r = None
+        r = t = None
         if d:
+            quien = g.get("id_jugador") or pid
             for entra_primero in (True, False):   # no se sabe cuál de los dos participantes es el que entra: gana el orden que cuadra
-                r = _minutos_por_cuarto(d, g.get("id_jugador") or pid, total, entra_primero)
+                r = _minutos_por_cuarto(d, quien, total, entra_primero)
                 if r:
+                    t = _tiros_companeros(d, quien, entra_primero)
                     break
-        salida.append(r)
+        try:
+            if t and float(g.get("AST") or 0) > t[0]:      # más asistencias que canastas de sus compañeros: el dato no cuadra
+                t = None
+        except (TypeError, ValueError):
+            t = None
+        salida.append((r, t))
     return salida
 
 
@@ -2308,8 +2349,10 @@ def render():
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
                 detalles_tt = [_detalle_partido(g, descansos) for g in ultimos]
                 with st.spinner("Cargando minutos por cuarto..."):
-                    for d_tt, c_tt in zip(detalles_tt, _cuartos_de_partidos(pid, ultimos)):
+                    for d_tt, (c_tt, t_tt) in zip(detalles_tt, _cuartos_de_partidos(pid, ultimos)):
                         d_tt["cuartos"] = c_tt
+                        if t_tt:
+                            d_tt["notas"] = {"AST": nota_companeros(*t_tt)}
                 ficha_linea.render(
                     nombre=n,
                     foto_url=f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png",

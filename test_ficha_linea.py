@@ -33,6 +33,14 @@ def test_todo_empate_o_vacio_no_divide_por_cero():
     assert fl.evaluar([], 10)[3] == 0
 
 
+def test_intentos_de_triple():
+    det = [{"intentos": {"3PM": x}} for x in (7, 5, 8, 0)]
+    assert "Intenta <b>5.0</b> triples por partido y mete el <b>30%</b>." in fl._nota_intentos("3PM", [2, 1, 3, 0], det)
+    assert fl._nota_intentos("AST", [2, 1, 3, 0], det) == ""
+    assert "(en 3 de 4 partidos)" in fl._nota_intentos("3PM", [2, 1, 3, 0], det[:3] + [{}])
+    assert fl._nota_intentos("3PM", [2, 1, 3, 0], det[:1] + [{}] * 3) == ""
+
+
 def test_url_segura():
     assert fl._url_segura("https://a.espncdn.com/x.png").startswith("https://")
     assert fl._url_segura("http://x.com/a.png") == ""

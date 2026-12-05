@@ -793,11 +793,11 @@ def revisar(cfg, ahora=None) -> list[dict]:
 
 
 # ---------------------------------------------------------------- entrega al navegador
-def _enviar(avisos):
+def _enviar(lista):
     """Pasa los avisos a movimiento.py (ya instalado en la página). Reintenta unos segundos si aún no está listo."""
-    if not avisos:
+    if not lista:
         return
-    carga = json.dumps(avisos, ensure_ascii=True).replace("</", "<\\/")
+    carga = json.dumps(avisos.con_voz(lista), ensure_ascii=True).replace("</", "<\\/")
     movimiento.script(
         "<script>(function(){var A=" + carga + ",n=0;(function t(){var p=window.parent&&window.parent.__pl;"
         "if(p&&p.alertas){p.alertas(A);return}if(n++<25)setTimeout(t,400)})()})()</script>")
@@ -966,6 +966,7 @@ def panel():
                   help="Las condiciones que creas en NBA → Jugadores → 🔔 Reglas (p. ej. «Curry supera 4.5 triples en 4 de sus últimos 5»).")
         movimiento.marco(_BOTON_NOTIF, 44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
-        st.caption("El sonido se silencia con 🔊 en el panel flotante. Las notificaciones del sistema funcionan en el navegador de escritorio.")
+        st.caption("El sonido se silencia con 🔊 en el panel flotante. En 🔔 Avisos eliges si, además del sonido, una voz te cuenta cada aviso. "
+                   "Las notificaciones del sistema funcionan en el navegador de escritorio.")
         st.session_state["al_pagina"] = True
         _vigilar()

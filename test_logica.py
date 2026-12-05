@@ -110,6 +110,34 @@ def test_estadisticas_una_sola_muestra_no_falla():
 
 
 # ------------------------------------------------------------------ nba_extra.cargar_cajas
+def test_intentos_de_triple_en_el_detalle():
+    g = {"3PT": "2-7", "FG": "6-15", "FT": "3-4", "PTS": 17, "marcador": "93-131", "gano_equipo": False}
+    assert nj._detalle_partido(g)["intentos"] == {"3PM": 7}
+    assert nj._detalle_partido({**g, "3PT": None})["intentos"] == {}
+    assert nj.nota_companeros(22, 48) == "Con él en cancha, sus compañeros tiraron 48 veces y metieron 22"
+
+
+def test_tiros_de_los_companeros_con_el_en_cancha():
+    datos = {"tit": {"A", "B", "R"}, "eq": {"A": "1", "B": "1", "C": "1", "R": "2"},
+             "cambios": [(1, 300, "D", "R"), (2, 600, "C", "A")],
+             "tiros": [(0, "B", True), (0, "A", True), (1, "R", True), (1, "B", False), (2, "B", True), (2, "C", False)]}
+    assert nj._tiros_companeros(datos, "A", True) == (1, 2)      # lo suyo, lo del rival y lo de después de salir no cuenta
+    assert nj._tiros_companeros(datos, "C", True) == (1, 1)      # C entró en el segundo cambio
+    assert nj._tiros_companeros({**datos, "tiros": []}, "A", True) is None
+
+
+def test_cuartos_y_tiros_de_los_companeros():
+    nj._CAMBIOS["e1"] = {"tit": {"A", "B"}, "eq": {"A": "1", "B": "1", "C": "1"}, "cambios": [(2, 600, "C", "B")], "n": 4,
+                         "tiros": [(0, "B", True), (0, "B", False), (1, "C", True)]}
+    try:
+        (r, t), = nj._cuartos_de_partidos("A", [{"event": "e1", "MIN": 48, "AST": 1}])
+        assert r == [720] * 4 and t == (2, 3)
+        assert nj._cuartos_de_partidos("A", [{"event": "e1", "MIN": 48, "AST": 5}])[0][1] is None     # no cuadra: mejor sin dato
+        assert nj._cuartos_de_partidos("A", [{"event": "e1", "MIN": 30, "AST": 1}])[0] == (None, None)  # los minutos no cuadran
+    finally:
+        nj._CAMBIOS.pop("e1", None)
+
+
 def test_cargar_cajas_cuenta_fallos_y_avisa_el_progreso(monkeypatch):
     def falso(i):
         if i == "3":

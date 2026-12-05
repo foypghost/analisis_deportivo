@@ -1,8 +1,10 @@
 """Pantalla «🔔 Avisos»: escribes qué quieres saber de un partido y la app te avisa cuando pasa. El motor está en avisos.py."""
+import time
 from html import escape as e
 
 import streamlit as st
 
+import alertas
 import avisos
 import football
 import football_espn
@@ -154,6 +156,36 @@ def _probar():
     st.session_state["av_prueba"] = avisos.probar_celular()
 
 
+_FORMAS = {"sonido": "🔔 Solo un sonido", "voz": "🗣️ Sonido y una voz que te lo cuenta"}
+
+
+def _ejemplo() -> dict:
+    """Un aviso como los de verdad, para oír cómo suena (con la voz, si la elegiste)."""
+    def eq(abrev, nombre, p, fav=False):
+        return {"abrev": abrev, "nombre": nombre, "url": f"https://a.espncdn.com/i/teamlogos/nba/500/{abrev.lower()}.png", "color": "", "fav": fav, "p": p}
+    return {"id": f"ejemplo:{int(time.time() * 1000)}", "ts": time.time(), "tipo": "aviso", "emoji": "🎯", "titulo": "🎯 Stephen Curry lleva 3 triples",
+            "texto": "Warriors 56-50 Lakers · 3.er cuarto, 5:32", "v": 2, "kicker": "Stephen Curry", "titulo2": "3 triples",
+            "equipos": [eq("GS", "Warriors", 56, True), eq("LAL", "Lakers", 50)], "reloj": "3.er cuarto, 5:32",
+            "lineas": ["Es un ejemplo: así te llegará cada aviso."], "sonido": "alerta", "decir": "Stephen Curry lleva 3 triples"}
+
+
+@st.fragment
+def _como_suena():
+    d = avisos.datos()
+    st.subheader("Cómo suena cada aviso")
+    with st.container(border=True):
+        forma = st.radio("Cuando llega un aviso con ScoreLine abierta", list(_FORMAS), index=1 if d.get("voz") else 0, horizontal=True,
+                         key="av_voz", format_func=_FORMAS.get, on_change=lambda: avisos.usar_voz(st.session_state["av_voz"] == "voz"))
+        if forma == "voz":
+            st.caption("Después del sonido, una voz en español dice qué pasó y cómo va el partido, por ejemplo: "
+                       "«Stephen Curry lleva 3 triples. Warriors 56, Lakers 50». Usa las voces de tu navegador o de tu celular, "
+                       "y se oye aunque estés en otra pestaña.")
+        if st.button("Probar cómo suena", key="av_oir"):
+            alertas._enviar([_ejemplo()])
+        st.caption("El botón 🔊 del panel flotante silencia el sonido y la voz. En el celular, ntfy suena con el tono del teléfono pero no lee "
+                   "el aviso: la voz solo se oye con ScoreLine abierta.")
+
+
 @st.fragment
 def _celular():
     d = avisos.datos()
@@ -183,4 +215,5 @@ def render():
     st.caption("Escribe qué quieres saber de un partido de fútbol o de la NBA y te aviso en cuanto pase.")
     _componer()
     _lista()
+    _como_suena()
     _celular()

@@ -5,7 +5,8 @@ Cómo funciona
   · buscar()    encuentra en ESPN al jugador o equipo que nombraste.
   · Un hilo del servidor lee los partidos en juego de tus avisos cada 10 s (ESPN no renueva sus datos antes) y compara con lo último que te avisó. No depende de que
     tengas la página abierta: mientras el servidor esté despierto, los avisos salen igual.
-  · Cada aviso va a la página, que lo recoge en 2 s (difundir) y lo muestra con sonido, y, si lo activas, al celular con la app gratuita ntfy.
+  · Cada aviso va a la página, que lo recoge en 2 s (difundir) y lo muestra con sonido (y, si eliges la voz, te lo cuenta en voz alta),
+    y, si lo activas, al celular con la app gratuita ntfy.
 
 Lo que nunca hace: repetir un aviso (se recuerda el último valor avisado de cada partido) ni insistir si ESPN pide parar (403/429:
 15 minutos sin pedir nada). Solo se lee el detalle de los partidos que interesan a algún aviso.
@@ -434,7 +435,7 @@ def datos() -> dict:
                 d = json.loads(_RUTA.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 d = {}
-            base = {"reglas": [], "estado": {}, "ultimos": [], "canal": "scoreline-" + secrets.token_hex(6), "celular": False}
+            base = {"reglas": [], "estado": {}, "ultimos": [], "canal": "scoreline-" + secrets.token_hex(6), "celular": False, "voz": False}
             d = {**base, **(d if isinstance(d, dict) else {})}
             if not listo:
                 return d                  # GitHub aún no responde: se enseña lo que haya, sin darlo por bueno
@@ -525,6 +526,12 @@ def borrar(rid):
 
 def usar_celular(si):
     datos()["celular"] = bool(si)
+    guardar()
+
+
+def usar_voz(si):
+    """True: además del sonido, una voz dice cada aviso (la página abierta, también en otra pestaña). False: solo el sonido."""
+    datos()["voz"] = bool(si)
     guardar()
 
 
@@ -672,6 +679,7 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
         else:
             frase = f"Van {van}" if c["clave"] == "p" else f"{c['nombre']} lleva {van}"
             quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
+    decir = frase                         # la voz usa los nombres completos: no tiene que caber en una pantalla
     breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
     for largo, breve in breves:           # en el celular el título se corta: «B. Cortés lleva 2 atajadas» cabe entero
         if len(frase) > 42 and breve:
@@ -684,10 +692,73 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
     foto = _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
     a = {"id": f"av:{r['id']}:{p['id']}:{c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji, "titulo": _corta(f"{emoji} {frase}", 45),
          "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
-         "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto}
+         "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto,
+         "decir": decir}
     if j and p["dep"] == "n":
         a["jugador"] = {"nombre": nombre, "foto": foto, "equipo": escudo(e) if e else None}
     return a
+
+
+# ================================================================ voz
+_PICTOS = re.compile("[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F\u200D]")
+
+
+def _queda(m) -> str:
+    """«cuarto, 5:32» -> «cuarto, quedan 5 minutos»; «cuarto, 0:41» -> «cuarto, quedan 41 segundos»."""
+    n, unidad = (int(m[2]), "minuto") if int(m[2]) else (int(m[3]), "segundo")
+    return f"{m[1]}, queda 1 {unidad}" if n == 1 else f"{m[1]}, quedan {n} {unidad}s"
+
+
+def _para_decir(t) -> str:
+    """El texto como lo leería una persona: sin emojis, «→» = «a», «-3.5» = «menos 3,5», «67'» = «minuto 67», «pts» = «puntos»."""
+    t = str(t).replace("→", " a ").replace("@", " contra ").replace("–", ", ").replace("—", ", ").replace("·", ",")
+    for orden, palabra in (("1.er", "primer"), ("2.º", "segundo"), ("3.er", "tercer"), ("4.º", "cuarto"), ("2.ª", "segunda"), ("3.ª", "tercera")):
+        t = t.replace(orden, palabra)
+    t = re.sub(r"(cuarto|prórroga), (\d+):(\d\d)\b", _queda, t)      # el reloj de la NBA: «5:32» sonaría como una hora
+    t = re.sub(r"\b(\d+)'\s*\+\s*(\d+)'", r"minuto \1 más \2", t)
+    t = re.sub(r"\b(\d+)'", r"minuto \1", t)
+    t = re.sub(r"(?<![\w,.])-(?=\d)", "menos ", t)
+    t = re.sub(r"(?<![\w,.])\+(?=\d)", "más ", t)
+    t = re.sub(r"(\d)\.(\d)", r"\1,\2", t)
+    for corto, largo in (("pts", "puntos"), ("pt", "punto"), ("min", "minutos"), ("vs", "contra")):
+        t = re.sub(rf"\b{corto}\b", largo, t)
+    t = re.sub(r"\s+([,.])", r"\1", re.sub(r"\s{2,}", " ", _PICTOS.sub("", t))).strip()
+    return re.sub(r"(^|[.!?] )([a-záéíóúñ])", lambda m: m.group(1) + m.group(2).upper(), t)
+
+
+def texto_voz(a) -> str:
+    """Lo que dice la voz de un aviso: qué pasó y cómo va el partido. Sirve para los de avisos.py, alertas.py y reglas.py."""
+    if a.get("decir"):
+        partes = [a["decir"]]
+    else:
+        nombre = (a.get("jugador") or {}).get("nombre") or ""
+        grande = a.get("titulo2") or a.get("titulo") or ""
+        lineas = [str(x) for x in a.get("lineas") or []]
+        partes = [a["kicker"]] if a.get("kicker") and a["kicker"] not in (grande, nombre) else []
+        if nombre and nombre not in grande and not any(nombre in x for x in lineas[:1]):
+            grande = f"{nombre}: {grande}"
+        partes.append(grande)
+        if a.get("movs"):
+            partes += [m.get("texto", "") for m in a["movs"]]
+        elif lineas and not lineas[0].startswith("Lo ves porque"):
+            partes.append(lineas[0])
+    eqs = [e for e in a.get("equipos") or [] if isinstance(e, dict)]
+    if len(eqs) == 2:
+        if all(e.get("p") is not None for e in eqs):
+            partes.append(", ".join(f'{e.get("nombre") or e.get("abrev")} {e["p"]}' for e in eqs))
+        elif not a.get("decir"):
+            partes.append(" contra ".join(str(e.get("nombre") or e.get("abrev")) for e in eqs))
+    if a.get("decir") and a.get("reloj") and a["reloj"] != "final":
+        partes.append(a["reloj"])
+    texto = ". ".join(x.strip().rstrip(".") for x in partes if x and str(x).strip())
+    return _para_decir(texto + ".")[:260] if texto else ""
+
+
+def con_voz(lista) -> list:
+    """Si elegiste la voz, cada aviso lleva lo que hay que decir (movimiento.py lo lee después del sonido). Si no, quedan igual."""
+    if not datos().get("voz"):
+        return list(lista)
+    return [{**a, "voz": texto_voz(a)} for a in lista]
 
 
 # ================================================================ celular (ntfy)
@@ -751,7 +822,7 @@ def difundir(ultimos):
     """Deja los avisos recientes en un archivo que la página lee cada 2 s: no espera a que Streamlit la vuelva a ejecutar."""
     try:
         CANAL.mkdir(parents=True, exist_ok=True)
-        (CANAL / "avisos.json").write_text(json.dumps([a for a in ultimos if time.time() - a["ts"] < 120]), encoding="utf-8")
+        (CANAL / "avisos.json").write_text(json.dumps(con_voz([a for a in ultimos if time.time() - a["ts"] < 120])), encoding="utf-8")
     except OSError:
         log.exception("avisos: no se pudo escribir el canal de la página")       # la página los recibe igual, unos segundos después
 
