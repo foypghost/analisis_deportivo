@@ -393,6 +393,44 @@ def test_los_recuadros_nuevos_y_como_se_marcan():
     assert {x["stat"] for x in avisos.picks_de_tabla(html, ("BAR", "CEL"))} <= {"tarjetas", "corners", "goles"}
 
 
+def test_boton_cuota_2():
+    """«Cuota ~1.45 | Cuota ~2» (5 dic 2026): en ~2, la línea más probable de remates a puerta, córners y faltas que paga entre 1.80 y 2.25
+    con al menos 47 %. Va en su propio bloque: no se mezcla con los recuadros de siempre ni con sus estadísticas."""
+    import football_proximos as fp
+    f = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None, "espn_id": "l"},
+         "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "fd": "Celta", "id": None, "espn_id": "v"}}
+    esperados = {"tp": 8.5, "corners": 10.5, "faltas": 22.0, "tiros": 24.0}
+
+    def preparar(esp):
+        pr = fp._completar({"lam_l": 1.5, "lam_v": 1.1})
+        pr["rl"], pr["rv"] = fa._siglas(f)
+        fa.anclar(pr, f).update(h_l=[], h_v=[], h2h=[], esperados=esp, vistas={})
+        pr["marcador_sim"] = fa.marcador_simulado(pr)
+        return pr
+
+    def la_mejor(clave, e):
+        ops = [(x, mas, q) for x in fa._CONTEOS[clave]["lineas"] for mas, q in ((True, fm.prob_mas(clave, e, x)), (False, 1 - fm.prob_mas(clave, e, x)))]
+        x, mas, _ = max((o for o in ops if 1.80 <= round(1 / (o[2] * fa._COMISION), 2) <= 2.25 and o[2] >= 0.47), key=lambda o: o[2])
+        return f'{"▲ Más" if mas else "▼ Menos"} {x:g}'
+    pr = preparar(esperados)
+    antes = fa._recuadros(f, pr)
+    html = fa._bloque_c2(f, pr)
+    assert "Cuota ~1.45" in html and "Cuota ~2" in html and html.startswith('<details class="fx-c2">')
+    recuadros = {rot: re.sub(r"<[^>]+>", "", val).strip() for rot, val in fp._RE_RECUADRO.findall(html)}
+    assert recuadros == {"🎯 Pick remates a puerta": la_mejor("tp", esperados["tp"]), "🚩 Pick córners": la_mejor("corners", esperados["corners"]),
+                         "🦵 Pick faltas": la_mejor("faltas", esperados["faltas"])}
+    datos = fp._RE_DATOS.findall(html)
+    assert len(datos) == 3 and all(1.80 <= float(c) <= 2.25 and int(p) >= 47 for p, _, c in datos)
+    assert fa._recuadros(f, pr) == antes                    # los de siempre no cambian
+    assert '<div class="pr-tiles">' not in html             # fuera de la tabla que se guarda para estadísticas y avisos
+    marcado = fp._marcar_lineas(html, {**f, "fin": {"p90": [1, 0], "tp": 9, "faltas": 25, "corners": 8}})
+    assert "Hubo 9 remates a puerta" in marcado and "Hubo 8 córners" in marcado and "Hubo 25 faltas" in marcado
+    # 10 córners esperados: la mejor del rango es menos de 9.5 con 46,6 % (se vería «47 %») a cuota 2.04, la zona que menos acertó: no entra
+    assert "Pick córners" not in fa._bloque_c2(f, preparar({"corners": 10.0}))
+    vacio = fa._bloque_c2(f, preparar({}))
+    assert "Hoy ninguna línea de remates a puerta, córners o faltas paga entre 1.80 y 2.25" in vacio and "pr-t " not in vacio
+
+
 def test_los_recuadros_nuevos_en_vivo():
     import football_proximos as fp
     f = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None, "espn_id": "l"},

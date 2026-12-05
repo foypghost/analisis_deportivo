@@ -1,7 +1,7 @@
 """Fútbol · análisis completo de cada próximo partido, con el mismo diseño que la tarjeta de la NBA (nba_hoy.py).
 
-    pronóstico → recuadros (tarjetas · córners · total · tarjetas de un equipo · ambos anotan · resultado · 1.er tiempo · remates ·
-    faltas · mejores picks de jugadores) → desplegables:
+    pronóstico → botón «Cuota ~1.45 | Cuota ~2» (_bloque_c2) → recuadros (tarjetas · córners · total · tarjetas de un equipo · ambos
+    anotan · resultado · 1.er tiempo · remates · faltas · mejores picks de jugadores) → desplegables:
     contexto del partido · jugadores en foco · bajas y regresos · emparejamientos probables · picks de jugadores ·
     simulación de jugadores y rotaciones
 
@@ -48,6 +48,13 @@ _VENTANA_J = 12                        # igual que _N_PARTIDOS_J en football_pro
 _ROTACION_N = 6                       # partidos que se miran para saber quién viene siendo titular
 _MIN_SIN = 3                          # partidos mínimos sin un jugador para sacar conclusiones
 _H2H_MIN = 3                          # cruces mínimos para que el cara a cara cambie un porcentaje
+# Picks a cuota ~2 (botón «Cuota ~2» del análisis, pedido el 5 dic 2026). Medido en 2.855 partidos de 7 ligas con cuotas (2025-26), cada uno
+# con lo que se sabía antes: la línea más probable que paga entre 1.80 y 2.25, con al menos 47 %, acierta el 55,6 % en remates a puerta,
+# el 54,1 % en córners y el 53,1 % en faltas, con cuota estimada 1.85 (cada liga, entre el 49 y el 59 %). Goles, ambos anotan, resultado y
+# tarjetas se quedaron en el 49–51 %, y con las cuotas reales de las casas devolvían de 0.87 a 0.95 por cada 1 apostado: no entran.
+# Las líneas que pagan 1.95 o más acertaron el 45–47 %: por eso se elige la más probable del rango.
+_C2_MIN, _C2_MAX, _C2_P = 1.80, 2.25, 0.47
+_C2_MERCADOS = ("tp", "corners", "faltas")
 
 
 # ---------------------------------------------------------------------------
@@ -231,6 +238,21 @@ def _elegir(pr, mercado, ops):
         return mejor
     fija = next((o for o in pagan(_CUOTA_PISO) if [_lado(o), o["v"]] == vista), None)
     if fija and fija["p"] + _HOLGURA_P >= mejor["p"] and (_llega(fija["p"]) or not _llega(mejor["p"])):
+        mejor = fija
+    vistas[mercado] = [_lado(mejor), mejor["v"]]
+    return mejor
+
+
+def _elegir_c2(pr, mercado, ops):
+    """Como _elegir, para los picks a cuota ~2: la línea más probable de las que pagan entre _C2_MIN y _C2_MAX; None si no llega al _C2_P.
+    La ya mostrada se mantiene mientras siga en el rango y no quede a más de _HOLGURA_P de la mejor."""
+    pagan = [o for o in ops if _C2_MIN <= round(o["cuota"], 2) <= _C2_MAX and o["p"] >= _C2_P]     # sin redondear, como se midió
+    mejor = max(pagan, key=lambda o: o["p"], default=None)
+    vistas = pr.get("vistas")
+    if vistas is None or not mejor:
+        return mejor
+    fija = next((o for o in pagan if [_lado(o), o["v"]] == vistas.get(mercado)), None)
+    if fija and fija["p"] + _HOLGURA_P >= mejor["p"]:
         mejor = fija
     vistas[mercado] = [_lado(mejor), mejor["v"]]
     return mejor
@@ -924,6 +946,19 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 @keyframes pr-late{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.pr-t .pr-vivo .pr-vm i{animation:none}}
 @media (max-width:1100px){.cx-grid.cfg{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}}
+/* botón «Cuota ~1.45 | Cuota ~2» (_bloque_c2): abierto, los picks a cuota ~2 ocupan el lugar de los de siempre */
+.fx-c2>summary{display:flex;width:max-content;max-width:100%;margin:2px auto 10px;padding:3px;border:1px solid #e8c88a;border-radius:99px;
+  background:#fffbeb;list-style:none;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.fx-c2>summary::-webkit-details-marker{display:none}
+.fx-c2>summary span{padding:6px 16px;border-radius:99px;font-size:.74rem;font-weight:700;color:#92400e;white-space:nowrap;transition:background .15s,color .15s}
+.fx-c2:not([open])>summary .a,.fx-c2[open]>summary .b{background:#92400e;color:#fff}
+.fx-c2:not([open])>summary:hover .b,.fx-c2[open]>summary:hover .a{background:#fef3c7}
+.fx-c2>summary:focus-visible{outline:2px solid #92400e;outline-offset:2px}
+.fx-c2[open]+.pr-tiles{display:none}
+.fx-c2-n{display:block;max-width:640px;margin:0 auto 10px;font-size:.7rem;line-height:1.45;color:#64748b;text-align:center}
+.fx-c2-v{grid-column:1/-1;padding:14px;font-size:.74rem;line-height:1.45;color:#64748b;text-align:center}
+@media (pointer:coarse){.fx-c2>summary span{padding:9px 18px}}
+@media (prefers-reduced-motion:reduce){.fx-c2>summary span{transition:none}}
 """
 
 
@@ -1210,12 +1245,15 @@ def _hist_estadisticas(h, eq, liga_espn, cols=("Tarjetas", "TarjetasRival", "Cor
     return (filas, "espn") if n_espn > con_dato else (h, "liga")
 
 
-def _linea_esperada(pr, clave, esperado):
-    """La mejor línea de tarjetas o córners cuando se esperan `esperado` en el partido."""
+def _linea_esperada(pr, clave, esperado, c2=False):
+    """La mejor línea de tarjetas o córners cuando se esperan `esperado` en el partido. Con `c2`, la del rango de cuota ~2 (None si no hay)."""
     ops = []
     for x in _CONTEOS[clave]["lineas"]:
         p = fm.prob_mas(clave, esperado, x)
         ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
+    if c2:
+        a = _elegir_c2(pr, f"c2:{clave}", ops)
+        return a and {**a, "es_pick": True, "etq": None, "esperado": esperado, "filas": []}
     a = _elegir(pr, clave, ops)
     es_pick = bool(a) and _llega(a["p"])
     a = a or _cercana(ops)
@@ -1287,8 +1325,8 @@ def linea_tarjetas_equipo(pr):
     return a
 
 
-def linea_conteo(pr, clave):
-    """La mejor línea (una sola) de tarjetas o córners del partido. None si faltan datos.
+def linea_conteo(pr, clave, c2=False):
+    """La mejor línea (una sola) de tarjetas o córners del partido. None si faltan datos (o, con `c2`, si no hay pick a cuota ~2).
 
     El total esperado sale de football_modelo (liga, equipos, guion del partido, derbi, árbitro…). De todas las líneas «más» y
     «menos» se elige la más probable cuya cuota estimada está dentro del rango de picks. El historial solo se muestra."""
@@ -1296,7 +1334,9 @@ def linea_conteo(pr, clave):
     if not d:
         return None
     c, (hists, liga, arb, esperado) = _CONTEOS[clave], d
-    a = _linea_esperada(pr, clave, esperado)
+    a = _linea_esperada(pr, clave, esperado, c2)
+    if not a:
+        return None
 
     def cumple(r):
         return (_total_de(r, c["cols"]) > a["v"]) == a["mas"]
@@ -1321,16 +1361,17 @@ def linea_conteo(pr, clave):
     return a
 
 
-def _recuadro_conteo(p, pr, clave):
-    """El recuadro de un conteo del partido. Los de _EXTRA (remates, faltas) solo salen si son pick: sin datos o sin pick no se muestran."""
+def _recuadro_conteo(p, pr, clave, c2=False):
+    """El recuadro de un conteo del partido. Los de _EXTRA (remates, faltas) y los de cuota ~2 (`c2`) solo salen si son pick: sin datos o sin
+    pick no se muestran."""
     c = _CONTEOS[clave]
     if "esperados" in pr:       # partido guardado: solo se conoce el total que se esperaba
         if clave not in pr["esperados"]:
             return ""
-        a = _linea_esperada(pr, clave, pr["esperados"][clave])
+        a = _linea_esperada(pr, clave, pr["esperados"][clave], c2)
     else:
-        a = linea_conteo(pr, clave)
-    if clave in _EXTRA and not (a and a["es_pick"]):
+        a = linea_conteo(pr, clave, c2)
+    if (clave in _EXTRA or c2) and not (a and a["es_pick"]):
         return ""
     if not a:
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
@@ -1345,6 +1386,22 @@ def _recuadro_conteo(p, pr, clave):
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
     return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, _url_lineas(p, pr, clave, a),
                  _vivo_conteo(p, clave, a))
+
+
+def _bloque_c2(p, pr):
+    """Botón «Cuota ~1.45 | Cuota ~2» sobre los recuadros. Al pasar a ~2 se ven, en lugar de los de siempre, los picks de remates a puerta,
+    córners y faltas que pagan entre _C2_MIN y _C2_MAX (los únicos que acertaron más del 53 % a esa cuota). Es HTML puro: cambia al
+    instante y va dentro del análisis guardado. Queda fuera de la tabla de recuadros (football_proximos._RE_TABLA): sus picks no se mezclan
+    con los de ~1.45 en las estadísticas ni en los avisos."""
+    tiles = "".join(_recuadro_conteo(p, pr, k, True) for k in _C2_MERCADOS)
+    if not tiles:
+        tiles = (f'<span class="fx-c2-v">Hoy ninguna línea de remates a puerta, córners o faltas paga entre {_C2_MIN:.2f} y {_C2_MAX:.2f} '
+                 f'con al menos un {_C2_P:.0%} de probabilidad (o faltan datos de esos mercados).</span>')
+    return ('<details class="fx-c2"><summary aria-label="Cambiar entre los picks a cuota 1.45 y los picks a cuota 2">'
+            '<span class="a">Cuota ~1.45</span><span class="b">Cuota ~2</span></summary>'
+            '<span class="fx-c2-n">Solo remates a puerta, córners y faltas: en 2.855 partidos pasados acertaron el 54 % con cuota estimada '
+            '~1.85, justo lo que hace falta para no perder. Los demás mercados aciertan menos a esta cuota. Tómalo solo si tu casa paga al '
+            f'menos la cuota estimada de cada recuadro.</span><div class="pr-tiles fx-c2t">{tiles}</div></details>')
 
 
 def _recuadro_resultado(p, pr, sub):
@@ -1825,4 +1882,4 @@ def pronostico_html(p, pr):
             f'<div class="pr-eq der{" gana" if gana == "v" else ""}"><span class="pr-pts">{gv}</span><span class="pr-sg"><b>{_e(rv)}</b></span></div></div>'
             f'<div class="pr-bar"><i style="width:{pl * 100:.1f}%"></i><i class="x" style="width:{px * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="fx-leg"><span>{_e(rl)} {pl:.0%}</span><span>Empate {px:.0%}</span><span>{_e(rv)} {pv:.0%}</span></div>'
-            f'<div class="pr-tiles">{_recuadros(p, pr)}</div><div class="cx cxp">{secciones}</div></div>')
+            f'{_bloque_c2(p, pr)}<div class="pr-tiles">{_recuadros(p, pr)}</div><div class="cx cxp">{secciones}</div></div>')
