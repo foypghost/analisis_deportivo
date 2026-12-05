@@ -1694,7 +1694,9 @@ def _razones_pick(c, pts_casas, casa=0.0):
 
 
 _COMISION_JUG = 1.10          # margen de la casa en las líneas de jugador más fáciles que la principal (medido con cuotas reales)
-_CUOTA_MIN_JUG = 1.36         # la casa no ofrece a un jugador líneas que paguen menos que esto (comprobado en 9 jugadores)
+# los picks de jugadores pagan al menos esto, ≈1.50 (pedido el 5 dic 2026). Antes era 1.36, lo más bajo que ofrece la casa:
+# acertaba el 65 % a 1.41; con 1.48 acierta el 61 % a 1.53 (110 partidos de 2026 con líneas reales)
+_CUOTA_MIN_JUG = 1.48
 _PESO_CASA_JUG = 0.7          # cuánto pesa lo que espera la casa de un jugador frente a lo nuestro (medido en 8.800 líneas)
 _CASA_COMPLETA = 8            # con tantos jugadores con línea, la casa ya publicó esa estadística: quien no está no se puede jugar
 
@@ -4137,6 +4139,17 @@ def _mejor_por_jugador(picks):
     return list(mejor.values())
 
 
+def _en_racha(c):
+    """¿Superó la línea del pick en al menos _MJ_RACHA de sus últimos 5 partidos? El ranking lo pide además del %."""
+    f = _forma_linea(c)
+    return bool(f) and f["n5"] >= 5 and f["h5"] >= _MJ_RACHA
+
+
+def _ranking_mj(picks):
+    """Los picks de un equipo que pueden entrar en «Mejores picks de jugadores»: en racha, uno por jugador, de más a menos %."""
+    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x)]) if c["conf"] >= _MJ_MIN]
+
+
 _ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "triples"}
 
 
@@ -4152,8 +4165,12 @@ def _orden_mj(c):
     return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
 
 
-_MJ_MAX = 3        # cuántos jugadores muestra el ranking (en 917 partidos aciertan el 66 %; un cuarto jugador bajaba la media)
-_MJ_MIN = 0.60     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
+_MJ_MAX = 3        # cuántos jugadores muestra el ranking (un cuarto jugador bajaba la media)
+_MJ_MIN = 0.58     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
+# y solo los que superaron esa línea en 4 o 5 de sus últimos 5 partidos. En 110 partidos de 2026 con líneas reales, con cuota
+# de 1.48 o más: 62.7 % de acierto (153 picks) frente a 60.6 % sin pedir racha. Las rachas más largas (5 de 5, 9 de 10) no
+# acertaron más: la casa ya sube la línea al que viene en racha.
+_MJ_RACHA = 4
 
 
 def _mapa_eventos(fe, completos) -> dict:
@@ -4256,7 +4273,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
-    Los que no llegan a _MJ_MIN no se listan."""
+    Solo entran los que llegan a _MJ_MIN y vienen en racha con su línea (_ranking_mj)."""
     logos = logos or {}
     todos, lado_de = [], {}
     for lado, (ab, tid, picks) in zip(("l", "v"), equipos):
@@ -4264,11 +4281,11 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         esc = (f'<span class="mj-ls"><img src="{_e(logo)}" alt=""></span>'
                if logo.startswith("https://") and not any(c in logo for c in "\"'()<> \\") else f'<i class="mj-ab">{_e(ab)}</i>')
         fotos = _fotos_plantel(tid) if tid else {}
-        for c in _mejor_por_jugador(picks):
+        for c in _ranking_mj(picks):
             todos.append((c, esc, fotos.get(normalizar(c["nombre"]))))
             lado_de[id(c)] = lado
     todos.sort(key=lambda x: _orden_mj(x[0]))
-    buenos = [x for x in todos if x[0]["conf"] >= _MJ_MIN][:_MJ_MAX]
+    buenos = todos[:_MJ_MAX]
     def detalle(c, lado):
         """(líneas cortas que se ven, texto completo para el tooltip): forma y racha con esta línea, cara a cara del
         jugador contra este rival y el factor de contexto que más movió el %."""
@@ -4283,7 +4300,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         rc = _forma_linea(c)
         if rc:
             tx = f'Cumplido en {rc["hits"]} de {rc["n"]}'
-            if rc["racha"] >= 3:
+            if rc["racha"] > 5:
                 tx += f' · racha de {rc["racha"]}'
             elif rc["n5"] >= 5:
                 tx += f' · {rc["h5"]} de los últimos 5'
@@ -4318,7 +4335,8 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     if filas and 'class="mj-d"' in filas:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
-        filas = f'<span class="mj-v">Ningún jugador llega al {_MJ_MIN:.0%} con las líneas de la casa</span>'
+        filas = (f'<span class="mj-v">Hoy ningún jugador llega al {_MJ_MIN:.0%} con cuota de {_CUOTA_MIN_JUG:.2f} o más y la línea '
+                 f'superada en {_MJ_RACHA} de sus últimos 5 partidos</span>')
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
@@ -4444,7 +4462,7 @@ def _html_pron(j, pr, logos=None) -> str:
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
-    tiles.append(("med", "Mejores picks de jugadores", "Por % de acierto",
+    tiles.append(("med", "Mejores picks de jugadores", "Cuota ~1.50+ y en racha",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
@@ -4710,14 +4728,13 @@ def _registro_partido(j, pr, dia) -> dict:
     mejores = []
     try:
         for eq, ab, lista in ((L, rl, pr.get("picks_l")), (V, rv, pr.get("picks_v"))):
-            for c in _mejor_por_jugador(lista):
-                if c["conf"] >= _MJ_MIN:
-                    mejores.append({"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"],
-                                    "linea": c["linea"], "conf": round(c["conf"], 3),
-                                    "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
-                                    "cuota": round(c.get("cuota_casa") or c.get("cuota_est") or 0, 2) or None,
-                                    "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
-                                    "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
+            for c in _ranking_mj(lista):
+                mejores.append({"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"],
+                                "linea": c["linea"], "conf": round(c["conf"], 3),
+                                "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
+                                "cuota": round(c.get("cuota_casa") or c.get("cuota_est") or 0, 2) or None,
+                                "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
+                                "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
         mejores.sort(key=lambda m: -m["conf"])
     except Exception:  # noqa: BLE001
         log.exception("no se pudieron preparar los mejores picks para el historial")
