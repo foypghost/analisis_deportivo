@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
+import football_espn
 from common import get_json
 
 ESPN_RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
@@ -232,6 +233,14 @@ def _leer_stats(js):
             if k:
                 d[k] = _num(s.get("value", s.get("displayValue")))
         out[str((t.get("team") or {}).get("id"))] = d
+    # las tarjetas, de las jugadas clave: la estadística del equipo no cuenta las amarillas del expulsado por doble amarilla.
+    # Si las jugadas traen menos tarjetas que la estadística, les falta alguna: queda la estadística
+    cartas = football_espn.tarjetas_de(js.get("keyEvents"))
+    caja = np.nansum([d.get(k, np.nan) for t, d in out.items() if t != "goles" for k in ("Amarillas", "Rojas")])
+    if cartas and sum(map(sum, cartas.values())) >= caja:
+        for t, d in out.items():
+            if t != "goles":
+                d["Amarillas"], d["Rojas"] = map(float, cartas.get(t, [0, 0]))
     equipos = [d for k, d in out.items() if k != "goles"]
     if not np.nansum([d.get(k, np.nan) for d in equipos for k in ("Corners", "Faltas")]):
         # ESPN publica a cero las estadísticas que no tiene: es «sin dato». Las tarjetas solo valen si hay alguna

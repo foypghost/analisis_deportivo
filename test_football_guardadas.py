@@ -34,24 +34,65 @@ def test_un_partido_guardado_se_ve_igual_que_en_la_cartelera():
     assert tarjeta(g) in fp._lineas_pagina("2026-12-05", [g])
 
 
-def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats=True, **otras):
-    """Partido terminado como lo manda ESPN. `goles` = [(minuto, es del local)]."""
+def _terminado(goles, periodo=2, nombre="STATUS_FULL_TIME", completo=True, stats=True, cartas=None, **otras):
+    """Partido terminado como lo manda ESPN. `goles` = [(minuto, es del local)]; `cartas`, sus tarjetas (si no, una amarilla del local)."""
     def lado(local):
         datos = {"wonCorners": 5, "totalShots": 12, "shotsOnTarget": 4, "foulsCommitted": 11, **otras} if stats else {}
         return {"team": {"id": str(int(local))}, "score": str(sum(x == local for _, x in goles)),
                 "statistics": [{"name": k, "displayValue": str(v)} for k, v in datos.items()]}
     detalles = [{"scoringPlay": True, "clock": {"displayValue": m}, "team": {"id": str(int(x))}} for m, x in goles]
-    detalles.append({"yellowCard": True, "clock": {"displayValue": "20'"}, "team": {"id": "1"}})
+    detalles += [{"yellowCard": True, "clock": {"displayValue": "20'"}, "team": {"id": "1"}}] if cartas is None else cartas
     return fp._final({"details": detalles}, {"period": periodo, "type": {"state": "post", "completed": completo, "name": nombre}}, lado(True), lado(False))
 
 
 def test_resultado_de_un_partido_terminado():
     assert _terminado([("11'", True), ("45'+2'", False), ("90'+4'", True)]) == {
-        "gl": 2, "gv": 1, "min": [11, 45, 90], "p90": [2, 1], "corners": 10, "tiros": 24, "tp": 8, "faltas": 22, "tarjetas": 1, "atajadas": 5}
+        "gl": 2, "gv": 1, "min": [11, 45, 90], "p90": [2, 1], "corners": 10, "tiros": 24, "tp": 8, "faltas": 22, "tarjetas": 1, "v": 2,
+        "atajadas": 5}
     assert _terminado([("11'", True)], stats=False) == {"gl": 1, "gv": 0, "min": [11], "p90": [1, 0]}
     assert _terminado([("11'", True)], wonCorners=0, foulsCommitted=0) == _terminado([("11'", True)], stats=False)       # ESPN pone a cero lo que no tiene
     assert "tp" not in _terminado([("11'", True)], shotsOnTarget=0) and "atajadas" not in _terminado([("11'", True)], shotsOnTarget=0)
     assert _terminado([], nombre="STATUS_POSTPONED", completo=False) == {"nota": "Aplazado"}
+
+
+def _carta(minuto, quien, eq, roja=False):
+    return {"clock": {"displayValue": minuto}, "team": {"id": eq}, "type": {"text": "Red Card" if roja else "Yellow Card"},
+            "yellowCard": not roja, "redCard": roja, "athletesInvolved": [{"displayName": quien}] if quien else []}
+
+
+def test_cuenta_todas_las_tarjetas_que_mostro_el_arbitro():
+    """Toulouse - PSG (4 de diciembre de 2026): decía «Hubo 4 tarjetas» y fueron 6. Mayulu vio la amarilla, la segunda amarilla y la roja,
+    pero ESPN solo anota la primera amarilla y la roja. La del cuerpo técnico (evento sin jugador) no cuenta, como en football-data."""
+    cartas = [_carta("45'+2'", "Niko Sigur", "1"), _carta("56'", "Senny Mayulu", "0"), _carta("64'", "Senny Mayulu", "0", roja=True),
+              _carta("70'", "Ismail Diallo", "1"), _carta("90'", "Lucas Beraldo", "0"), _carta("80'", "", "1")]
+    fin = _terminado([], cartas=cartas)
+    assert fin["tarjetas"] == 6 and fin["v"] == 2
+    tile = '<div class="pr-t med"><small>🟨 Pick tarjetas</small><b>▼ Menos 3.5</b><em></em></div>'
+    assert "✗ Hubo 6 tarjetas" in fp._marcar_lineas(tile, {**_fila()["p"], "fin": fin})
+    assert _terminado([], cartas=[_carta("10'", "A", "1", roja=True)])["tarjetas"] == 1       # roja directa: una tarjeta
+    assert _terminado([], cartas=[_carta("10'", "A", "1")], yellowCards=2)["tarjetas"] == 4    # a los eventos les faltan: la cifra de ESPN
+    assert "tarjetas" not in _terminado([], cartas=[])                                             # sin el detalle de ESPN no se sabe
+
+
+def test_los_resultados_guardados_que_solo_contaban_amarillas_se_corrigen():
+    viejo = {"gl": 0, "gv": 0, "p90": [0, 0], "corners": 9, "tarjetas": 4}
+    dia = {"9": {"hora": "2026-12-04T20:00:00+00:00", "fin": viejo}, "8": {"hora": "2026-12-04T20:00:00+00:00", "fin": viejo},
+           "7": {"hora": "2026-12-04T18:00:00+00:00", "fin": {"gl": 1, "gv": 0, "p90": [1, 0]}}}
+    guardado, pedidos = {}, []
+    originales = fp.freg.leer_lineas, fp.freg.guardar_lineas, fp._cartelera
+    fp.freg.leer_lineas = lambda d: json.loads(json.dumps(dia))
+    fp.freg.guardar_lineas = lambda d, ps: guardado.update(json.loads(json.dumps(ps))) or True
+    fp._cartelera = lambda dias: pedidos.append(dias) or [("Ligue 1", "fra.1", {"id": "9", "fin": {**viejo, "tarjetas": 6, "v": 2}}),
+                                                            ("Ligue 1", "fra.1", {"id": "8", "fin": {"gl": 0, "gv": 0, "p90": [0, 0]}})]
+    try:
+        todo = fp._con_resultados("2026-12-04")
+        assert todo["9"]["fin"]["tarjetas"] == 6 and set(guardado) == {"9", "8"} and len(pedidos) == 1
+        assert "tarjetas" not in todo["8"]["fin"] and todo["8"]["fin"]["corners"] == 9      # ESPN ya no trae su detalle: sin número
+        assert todo["7"] == dia["7"]
+        fp.freg.leer_lineas = lambda d: todo
+        assert fp._con_resultados("2026-12-04") == todo and len(pedidos) == 1              # ya corregidos: no se vuelve a preguntar
+    finally:
+        fp.freg.leer_lineas, fp.freg.guardar_lineas, fp._cartelera = originales
 
 
 def test_con_prorroga_las_lineas_se_miran_a_los_90_minutos():

@@ -6,7 +6,7 @@ import pandas as pd
 import football_analisis as fa
 import football_modelo as fm
 
-LIGA = {"Amarillas": 2.1, "Faltas": 12.0, "Corners": 5.0, "Tiros": 12.5, "TP": 4.4, "arbitros": {"Duro": 0.2}}
+LIGA = {"Tarjetas": 2.2, "Faltas": 12.0, "Corners": 5.0, "Tiros": 12.5, "TP": 4.4, "arbitros": {"Duro": 0.2}}
 
 
 def _filas(n=20, am=2, co=5, gf=1, gc=1):
@@ -158,6 +158,60 @@ def test_las_estadisticas_a_cero_de_espn_son_sin_dato():
             {"status": {"type": {"completed": True}}, "competitors": [lado("home", 2), lado("away", 1)]}]}]}, "europea")[0]
     malo, bueno = partido(totalShots=2, shotsOnTarget=2, wonCorners=0, foulsCommitted=0), partido(totalShots=12, wonCorners=5, foulsCommitted=9)
     assert pd.isna(malo["HS"]) and pd.isna(malo["HC"]) and malo["FTHG"] == 2 and bueno["HS"] == 12 and bueno["HC"] == 5
+
+
+def _carta(quien, eq, roja=False):
+    return {"team": {"id": eq}, "type": {"text": "Red Card" if roja else "Yellow Card"}, "yellowCard": not roja, "redCard": roja,
+            "athletesInvolved": [{"displayName": quien}] if quien else []}
+
+
+def test_tarjetas_de_los_eventos_de_espn():
+    import football_espn as fe
+    t = fe.tarjetas_de([_carta("A", "1"), _carta("A", "1", True), _carta("B", "1", True), _carta("C", "2"), _carta("", "2"),
+                        {"scoringPlay": True, "team": {"id": "2"}}])
+    assert t == {"1": [2, 2], "2": [1, 0]}        # A: doble amarilla (2 amarillas y la roja); B: roja directa; la del técnico no cuenta
+    assert fe.tarjetas_de([_carta("", "1"), _carta("", "2", True)]) == {"1": [1, 0], "2": [0, 1]}      # sin nombres: se cuentan todas
+    assert fe.tarjetas_de([{"scoringPlay": True}]) is None and fe.tarjetas_de(None) is None
+
+
+def test_las_tarjetas_del_equipo_salen_de_los_eventos():
+    """La estadística de ESPN no cuenta las amarillas del expulsado por doble amarilla (PSG: decía 1 amarilla y 1 roja; fueron 3 y 1)."""
+    import football_espn as fe
+    import football_recientes as fr
+    det = [_carta("Sigur", "home"), _carta("Mayulu", "away"), _carta("Mayulu", "away", True), _carta("Diallo", "home"), _carta("Beraldo", "away")]
+
+    def lado(casa, am, ro):
+        st = {"totalShots": 10, "wonCorners": 4, "foulsCommitted": 10, "yellowCards": am, "redCards": ro}
+        return {"homeAway": casa, "score": "1", "team": {"id": casa, "displayName": casa}, "statistics": [{"name": k, "displayValue": str(v)} for k, v in st.items()]}
+    fila = fe._partidos_de({"events": [{"id": 1, "date": "2026-12-04T20:00Z", "competitions": [
+        {"status": {"type": {"completed": True}}, "competitors": [lado("home", 2, 0), lado("away", 1, 1)], "details": det}]}]}, "europea")[0]
+    assert (fila["HY"], fila["HR"], fila["AY"], fila["AR"]) == (2, 0, 3, 1)
+    # el resumen trae las tarjetas en las jugadas clave, con el jugador en «participants» (y su «details» solo trae goles y rojas)
+    claves = [{"type": x["type"], "team": x["team"], "participants": [{"athlete": a} for a in x["athletesInvolved"]]} for x in det]
+
+    def resumen(eventos, am_local=2):
+        return {"header": {"competitions": [{"details": [{"redCard": True, "team": {"id": "away"}}]}]}, "keyEvents": eventos,
+                "boxscore": {"teams": [{"team": {"id": t}, "statistics": [{"name": "yellowCards", "value": y}, {"name": "redCards", "value": r},
+                                                                         {"name": "wonCorners", "value": 5}, {"name": "foulsCommitted", "value": 9}]}
+                                       for t, y, r in (("home", am_local, 0), ("away", 1, 1))]}}
+    st = fr._leer_stats(resumen(claves))
+    assert (st["away"]["Amarillas"], st["away"]["Rojas"], st["home"]["Amarillas"]) == (3, 1, 2)
+    st = fr._leer_stats(resumen(claves[:2], am_local=4))         # a las jugadas les faltan tarjetas: queda la estadística
+    assert (st["away"]["Amarillas"], st["home"]["Amarillas"]) == (1, 4)
+
+
+def test_el_pick_de_tarjetas_cuenta_las_rojas():
+    assert fm.dato({"Amarillas": 3, "Rojas": 1}, "Tarjetas") == 4 and fm.dato({"AmarillasRival": 2, "RojasRival": float("nan")}, "TarjetasRival") == 2
+    assert fm.dato({"Tarjetas": 5, "Amarillas": 1}, "Tarjetas") == 5 and fm.dato({}, "Tarjetas") is None
+    con_rojas = [{**r, "Rojas": 1, "RojasRival": 1} for r in _filas()]
+    assert fm.conteo_esperado("tarjetas", con_rojas, con_rojas, LIGA) > fm.conteo_esperado("tarjetas", _filas(), _filas(), LIGA)
+    t = pd.DataFrame([{**r, "Arbitro": None, "Temporada": "26/27"} for r in con_rojas] * 5)
+    assert abs(fm.promedios_conteo(t)["Tarjetas"] - 3) < 1e-9          # 2 amarillas y 1 roja por equipo
+    pr = _pr(h_l=con_rojas, h_v=con_rojas)
+    assert fa.linea_conteo(pr, "tarjetas")["esperado"] > fa.linea_conteo(_pr(), "tarjetas")["esperado"]
+    p = {"local": {"espn_id": "1"}, "visita": {"espn_id": "2"}}
+    tile = fa._recuadro_conteo(p, pr, "tarjetas")
+    assert "Tarjetas esperadas" in tile and "tarjetas o " in tile and "(amarillas y rojas)" in tile and "amarillas o" not in tile
 
 
 def test_la_copia_diaria_de_lineas_se_puede_escribir():

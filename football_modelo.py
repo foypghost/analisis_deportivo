@@ -177,13 +177,15 @@ def goles_esperados(t, nom_l, nom_v):
 # Conteos del partido: tarjetas, córners, tiros, tiros a puerta, faltas y atajadas
 # ---------------------------------------------------------------------------
 _CT_DECAY, _CT_PRIOR = 0.94, 4.0
-_LIGA_TIPICA = {"Amarillas": 2.1, "Corners": 4.9, "Faltas": 12.4, "Tiros": 12.5, "TP": 4.4}     # por equipo y partido
+_LIGA_TIPICA = {"Tarjetas": 2.2, "Corners": 4.9, "Faltas": 12.4, "Tiros": 12.5, "TP": 4.4}     # por equipo y partido
 
 # log(total esperado) = b0 + liga · log(media de la liga) + Σ historial · log(lo que hay en sus partidos / media de la liga) + contexto
 # `disp`: cuánto más varía el total que en un reparto de Poisson
+# Tarjetas = amarillas + rojas, todas las que muestra el árbitro (una doble amarilla son 3). El modelo se ajustó con las amarillas: con las
+# rojas el total sube un 5 % y varía más (temporada 25/26 de las 5 grandes ligas), de ahí b0 (+0.006) y disp (0.0082 → 0.03).
 _CONTEO = {
-    "tarjetas": {"col": "Amarillas", "b0": 0.9153, "liga": 0.8791, "hist": {"Amarillas": 0.7207, "Faltas": 0.6650}, "amm": -0.0948,
-                 "derbi": 0.1442, "avance": -0.1547, "arbitro": 0.5102, "disp": 0.0082},
+    "tarjetas": {"col": "Tarjetas", "b0": 0.9213, "liga": 0.8791, "hist": {"Tarjetas": 0.7207, "Faltas": 0.6650}, "amm": -0.0948,
+                 "derbi": 0.1442, "avance": -0.1547, "arbitro": 0.5102, "disp": 0.03},
     "corners": {"col": "Corners", "b0": 1.1788, "liga": 0.6062, "hist": {"Corners": 0.5004, "Tiros": 0.2639}, "tm": 0.1328, "amm": 0.0115,
                 "disp": 0.0146},
     "tiros": {"col": "Tiros", "b0": 1.1976, "liga": 0.7382, "hist": {"Tiros": 1.1944}, "tm": 0.1464, "amm": 0.0157, "disp": 0.0104},
@@ -195,16 +197,35 @@ _CONTEO = {
 }
 
 
+def dato(r, col):
+    """Un número de una fila de partido (None si falta). «Tarjetas» (amarillas + rojas) se arma si la fila no la trae."""
+    v = _num(r.get(col))
+    if v is None and col.startswith("Tarjetas"):
+        am = _num(r.get(col.replace("Tarjetas", "Amarillas")))
+        v = None if am is None else am + (_num(r.get(col.replace("Tarjetas", "Rojas"))) or 0.0)
+    return v
+
+
+def con_tarjetas(t):
+    """La tabla con las columnas Tarjetas y TarjetasRival (amarillas + rojas; sin el dato de rojas, las amarillas)."""
+    if "Amarillas" not in t or "Tarjetas" in t:
+        return t
+    t = t.copy()
+    for s in ("", "Rival"):
+        t["Tarjetas" + s] = t["Amarillas" + s] + (t["Rojas" + s].fillna(0) if "Rojas" + s in t else 0)
+    return t
+
+
 def promedios_conteo(t):
     """Medias actuales de la liga por equipo y partido (lo reciente pesa más) y {árbitro: cuánto se aparta en tarjetas}."""
-    d = t[t.Condicion == "Local"].sort_values("Date", kind="stable")
+    d = con_tarjetas(t[t.Condicion == "Local"].sort_values("Date", kind="stable"))
     out = {"arbitros": {}}
     for c in _LIGA_TIPICA:
         v = ((d[c] + d[c + "Rival"]) / 2).dropna().to_numpy(float)[-400:] if c in d and c + "Rival" in d else []
         if len(v) >= 40:
             out[c] = float(np.average(v, weights=0.99 ** np.arange(len(v))[::-1]))
     if "Arbitro" in d and d["Arbitro"].notna().any():
-        x = pd.DataFrame({"a": d["Arbitro"], "y": d["Amarillas"] + d["AmarillasRival"], "s": d["Temporada"]}).dropna()
+        x = pd.DataFrame({"a": d["Arbitro"], "y": d["Tarjetas"] + d["TarjetasRival"], "s": d["Temporada"]}).dropna()
         x["e"] = x.groupby("s").y.transform("mean")                      # lo que se esperaba: la media de su temporada
         for a, g in x.groupby("a"):
             g = g.tail(60)
@@ -217,7 +238,7 @@ def medias_de(filas):
     """Lo mismo que promedios_conteo, para ligas sin estos datos en la tabla: sale de los partidos de los dos equipos."""
     out = {"arbitros": {}}
     for c, tip in _LIGA_TIPICA.items():
-        v = [(a + b) / 2 for a, b in ((_num(r.get(c)), _num(r.get(c + "Rival"))) for r in filas) if a is not None and b is not None]
+        v = [(a + b) / 2 for a, b in ((dato(r, c), dato(r, c + "Rival")) for r in filas) if a is not None and b is not None]
         out[c] = (sum(v) + 20 * tip) / (len(v) + 20)
     return out
 
@@ -226,7 +247,7 @@ def _media_total(filas, col, casa_hoy, prior):
     """Media de local + visita de `col` en los partidos de un equipo (lo reciente y la misma sede pesan más)."""
     n, sw, sk = len(filas), _CT_PRIOR, _CT_PRIOR * prior
     for i, r in enumerate(filas):
-        a, b = _num(r.get(col)), _num(r.get(col + "Rival"))
+        a, b = dato(r, col), dato(r, col + "Rival")
         if a is not None and b is not None:
             w = _CT_DECAY ** (n - 1 - i) * (SEDE if (r.get("Condicion") == "Local") == casa_hoy else 1.0)
             sw += w

@@ -99,25 +99,49 @@ def _temporada(fecha, tipo):
     return f"{a}/{(a + 1) % 100:02d}"
 
 
+def tarjetas_de(jugadas):
+    """{id de equipo: [amarillas, rojas]} de los eventos de un partido, contadas como football-data: la segunda amarilla también es una
+    amarilla (ESPN solo anota la roja) y no cuentan las del cuerpo técnico (eventos sin jugador). None si no hubo ninguna tarjeta.
+    Las tarjetas del partido son amarillas + rojas: una doble amarilla suma 3 (amarilla, amarilla y roja).
+    Sirve para los `details` del marcador y para los `keyEvents` del resumen (allí el jugador viene en `participants`)."""
+    cartas = []
+    for d in jugadas or []:
+        tx = str((d.get("type") or {}).get("text") or "").lower()
+        amarilla, roja = bool(d.get("yellowCard")) or "yellow" in tx, bool(d.get("redCard")) or "red card" in tx
+        if amarilla or roja:
+            gente = list(d.get("athletesInvolved") or []) + [x.get("athlete") or {} for x in d.get("participants") or []]
+            quien = tuple(str(a["displayName"]) for a in gente if a.get("displayName"))
+            cartas.append((str((d.get("team") or {}).get("id")), quien, amarilla, roja))
+    con_jugador = any(q for _, q, _, _ in cartas)      # si ESPN no anota a nadie, se cuentan todas
+    out, amonestados = {}, set()
+    for tid, quien, amarilla, roja in cartas:
+        if con_jugador and not quien:
+            continue
+        t = out.setdefault(tid, [0, 0])
+        if roja:
+            t[1] += 1
+            t[0] += bool(amarilla or (quien and (tid, quien) in amonestados))      # roja por doble amarilla: la segunda amarilla
+        else:
+            t[0] += 1
+            amonestados.add((tid, quien))
+    return out or None
+
+
 def _detalles(comp, id_l, id_v):
     """(goles 1.er tiempo local, visita, amarillas local, visita, rojas local, visita) leídos de los eventos del partido.
     Los goles del 1.er tiempo quedan en None (NaN) si no se pueden asignar con seguridad."""
     g1 = {id_l: 0, id_v: 0}
     goles = {id_l: 0, id_v: 0}
-    am = {id_l: 0, id_v: 0}
-    ro = {id_l: 0, id_v: 0}
-    hay = False
+    hay = bool(comp.get("details"))
+    cartas = tarjetas_de(comp.get("details")) or {}
+    am = {t: (cartas.get(t) or [0, 0])[0] for t in (id_l, id_v)}
+    ro = {t: (cartas.get(t) or [0, 0])[1] for t in (id_l, id_v)}
     for d in comp.get("details") or []:
-        hay = True
         tid = str((d.get("team") or {}).get("id"))
         tx = str((d.get("type") or {}).get("text") or "").lower()
         if tid not in goles:
             continue
-        if d.get("yellowCard") or "yellow" in tx:
-            am[tid] += 1
-        if d.get("redCard") or "red card" in tx:
-            ro[tid] += 1
-        gol = bool(d.get("scoringPlay")) or ("goal" in tx and "no goal" not in tx and "disallowed" not in tx) or "penalty - scored" in tx
+        gol =bool(d.get("scoringPlay")) or ("goal" in tx and "no goal" not in tx and "disallowed" not in tx) or "penalty - scored" in tx
         if not gol or d.get("shootout"):
             continue
         goles[tid] += 1
@@ -164,11 +188,14 @@ def _partidos_de(js, tipo):
         if goles[id_l] == gl and goles[id_v] == gv:   # solo si los eventos explican el marcador completo
             fila["HTHG"], fila["HTAG"] = g1[id_l], g1[id_v]
         if am is not None:
+            # las de los eventos mandan: la estadística del equipo no cuenta las amarillas del que se fue expulsado por doble amarilla.
+            # Si los eventos traen menos tarjetas que la estadística, les falta alguna: queda la estadística
+            n = sum(am.values()) + sum(ro.values())
+            usar = n > 0 and n >= np.nansum([fila[p + c] for p in "HA" for c in "YR"])
             for p, tid in (("H", id_l), ("A", id_v)):
-                if np.isnan(fila[f"{p}Y"]):
-                    fila[f"{p}Y"] = am[tid]
-                if np.isnan(fila[f"{p}R"]):
-                    fila[f"{p}R"] = ro[tid]
+                for col, v in (("Y", am[tid]), ("R", ro[tid])):
+                    if usar or np.isnan(fila[p + col]):
+                        fila[p + col] = v
         filas.append(fila)
     return filas
 

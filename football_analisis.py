@@ -145,8 +145,7 @@ def _cuota_est(pr, fn):
 # Historial de cada equipo (liga cargada)
 # ---------------------------------------------------------------------------
 def _val(r, col):
-    v = r.get(col)
-    return None if v is None or pd.isna(v) else float(v)
+    return fm.dato(r, col)      # «Tarjetas» (amarillas + rojas) se arma si la fila no la trae
 
 
 def filas_equipo(t, nombre, n=_HIST_N):
@@ -576,7 +575,7 @@ def _reales(p, pr):
 
 
 _METRICAS = (("Tiros", "Tiros", "TirosRival", True), ("Tiros a puerta", "TP", "TPRival", True), ("Córners", "Corners", "CornersRival", True),
-             ("Faltas", "Faltas", "FaltasRival", False), ("Amarillas", "Amarillas", "AmarillasRival", False))
+             ("Faltas", "Faltas", "FaltasRival", False), ("Tarjetas", "Tarjetas", "TarjetasRival", False))
 
 
 def _prom(filas, col, n=15):
@@ -909,8 +908,9 @@ def _mejores_jugadores(p, pr):
 
 
 _CONTEOS = {   # tarjetas y córners del partido: columnas, líneas posibles y cómo se nombran
-    "tarjetas": {"cols": ("Amarillas", "AmarillasRival"), "lineas": (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), "rot": "tarjetas",
-                 "uno": "amarilla", "varios": "amarillas", "esperadas": "Amarillas esperadas", "icono": "🟨"},
+    # tarjetas: todas las que muestra el árbitro, amarillas y rojas (una doble amarilla son 3: amarilla, amarilla y roja), como en las casas
+    "tarjetas": {"cols": ("Tarjetas", "TarjetasRival"), "lineas": (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), "rot": "tarjetas",
+                 "uno": "tarjeta", "varios": "tarjetas", "esperadas": "Tarjetas esperadas", "icono": "🟨", "nota": " (amarillas y rojas)"},
     "corners": {"cols": ("Corners", "CornersRival"), "lineas": (5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5), "rot": "córners",
                 "uno": "córner", "varios": "córners", "esperadas": "Córners esperados", "icono": "🚩"},
 }
@@ -925,9 +925,9 @@ def _total_de(r, cols):
     return None if a is None or b is None else a + b
 
 
-def _hist_estadisticas(h, eq, liga_espn, cols=("Amarillas", "AmarillasRival", "Corners", "CornersRival")):
+def _hist_estadisticas(h, eq, liga_espn, cols=("Tarjetas", "TarjetasRival", "Corners", "CornersRival")):
     """Historial para tarjetas y córners. Si la liga cargada no trae esos datos (Brasil, Argentina, MLS, Liga MX… en football-data
-    solo vienen los resultados), se usan los últimos partidos del equipo en ESPN, que sí traen amarillas y córners de cada partido.
+    solo vienen los resultados), se usan los últimos partidos del equipo en ESPN, que sí traen tarjetas y córners de cada partido.
     Devuelve (filas, «espn» | «liga»)."""
     con_dato = sum(1 for r in h if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
     if con_dato >= _MIN_CONTEO or not eq.get("espn_id") or not liga_espn:
@@ -942,7 +942,7 @@ def _hist_estadisticas(h, eq, liga_espn, cols=("Amarillas", "AmarillasRival", "C
 
 
 def _linea_esperada(pr, clave, esperado):
-    """La mejor línea de amarillas o córners cuando se esperan `esperado` en el partido."""
+    """La mejor línea de tarjetas o córners cuando se esperan `esperado` en el partido."""
     ops = []
     for x in _CONTEOS[clave]["lineas"]:
         p = fm.prob_mas(clave, esperado, x)
@@ -955,7 +955,7 @@ def _linea_esperada(pr, clave, esperado):
 
 
 def linea_conteo(pr, clave):
-    """La mejor línea (una sola) de amarillas o córners del partido. None si faltan datos.
+    """La mejor línea (una sola) de tarjetas o córners del partido. None si faltan datos.
 
     El total esperado sale de football_modelo (liga, equipos, guion del partido, derbi, árbitro…). De todas las líneas «más» y
     «menos» se elige la más probable cuya cuota estimada está dentro del rango de picks. El historial solo se muestra."""
@@ -1006,7 +1006,7 @@ def _recuadro_conteo(p, pr, clave):
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
                      f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
-    expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido'
+    expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} en el partido{c.get("nota", "")}'
     es_pick = a["es_pick"]
     cuerpo = nh._sub_pick(a, [(c["esperadas"], f'{a["esperado"]:.1f}')], a["etq"] if es_pick else None, a["filas"], expl=expl, ids=_ids(pr, p),
                           logos=_logos(p))

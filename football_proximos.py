@@ -153,8 +153,9 @@ def _final(comp, estado, loc, vis):
     # ESPN publica a cero lo que no tiene: sin córners ni faltas no hay estadísticas (sus «remates» son los goles)
     if not prorroga and all(conteos["tiros"]) and any(conteos["corners"] + conteos["faltas"]):
         fin.update({k: int(sum(v)) for k, v in conteos.items() if None not in v and (k != "tp" or any(v))})
-        if detalle and jugadas:
-            fin["tarjetas"] = sum(bool(x.get("yellowCard")) for x in jugadas)
+        if detalle and jugadas:     # todas las que mostró el árbitro: amarillas (la segunda también) y rojas. `v` 2: antes eran solo las amarillas
+            caja = sum(d.get(k) or 0 for d in datos for k in ("yellowCards", "redCards"))      # la de ESPN, por si a los eventos les falta alguna
+            fin["tarjetas"], fin["v"] = int(max(sum(map(sum, (football_espn.tarjetas_de(jugadas) or {}).values())), caja)), 2
         if detalle and "tp" in fin:
             fin["atajadas"] = max(fin["tp"] - len(goles) + sum(bool(x.get("ownGoal")) for x in jugadas), 0)
     return fin
@@ -582,7 +583,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 8     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 9     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
@@ -1444,7 +1445,7 @@ def _mercados_html(filas, mas=True, n_top=5):
                 out.append((f, d["mas"] if (siempre_mas or mas) else d["menos"], f'esperado {d["esperado"]:.1f}' if "esperado" in d
                             else f'típico {d["tipico"]:.0f}' if "tipico" in d else ""))
         return out
-    for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas amarillas", "🟨", "#ca8a04"),
+    for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas (amarillas y rojas)", "🟨", "#ca8a04"),
                                       ("tp", "Remates al arco", "🎯", "#7c3aed"), ("atajadas", "Atajadas de los arqueros", "🧤", "#0f766e"),
                                       ("tiros", "Remates totales", "👟", "#db2777"), ("faltas", "Faltas", "🦵", "#b45309")):
         agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave]:g}", conteo(clave))
@@ -1954,11 +1955,16 @@ def _con_resultados(dia_txt):
     """Los partidos guardados de ese día. A los que ya terminaron les anota cómo quedaron: una consulta a ESPN por día, y solo si falta alguno."""
     todo, ahora = freg.leer_lineas(dia_txt), pd.Timestamp.now(tz="UTC")
     faltan = {pid for pid, d in todo.items() if not d.get("fin") and d.get("hora") and pd.Timestamp(d["hora"]) + pd.Timedelta(minutes=105) < ahora}
-    if not faltan:
+    # los guardados antes de contar todas las tarjetas (solo las amarillas) se vuelven a leer una vez
+    viejos = {pid for pid, d in todo.items() if "tarjetas" in (d.get("fin") or {}) and d["fin"].get("v", 1) < 2}
+    if not faltan | viejos:
         return todo
     try:
         partidos = _cartelera(tuple(f"{pd.Timestamp(dia_txt) + timedelta(days=k):%Y%m%d}" for k in (-1, 0)))
-        nuevos = {p["id"]: {"fin": p["fin"]} for _, _, p in partidos if p["id"] in faltan and p.get("fin")}
+        nuevos = {p["id"]: {"fin": p["fin"]} for _, _, p in partidos if p["id"] in faltan | viejos and p.get("fin")}
+        # ESPN trae el partido, pero ya no su detalle: sin tarjetas, mejor que un número equivocado
+        nuevos.update({pid: {"fin": {**{k: v for k, v in todo[pid]["fin"].items() if k != "tarjetas"}, "v": 2}}
+                       for pid in viejos & set(nuevos) if "tarjetas" not in nuevos[pid]["fin"]})
         if nuevos:
             freg.guardar_lineas(dia_txt, nuevos)
             todo = {pid: {**d, **nuevos.get(pid, {})} for pid, d in todo.items()}
@@ -2119,7 +2125,7 @@ def _desde_snap(pid, d):
 
 
 # ---- copia legible automática (HTML + CSV) en la carpeta de exportación ----
-_NOMBRE_MERCADO = {"corners": "córners", "tarjetas": "amarillas", "tp": "remates al arco", "tiros": "remates totales",
+_NOMBRE_MERCADO = {"corners": "córners", "tarjetas": "tarjetas", "tp": "remates al arco", "tiros": "remates totales",
                    "atajadas": "atajadas", "faltas": "faltas"}
 _EXPORTADO: dict = {}   # dia -> (firma, momento): no se reescribe si nada cambió (y como mucho cada 10 min)
 
