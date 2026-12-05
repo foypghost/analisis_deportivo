@@ -184,6 +184,7 @@ def test_si_espn_pide_parar_no_se_insiste():
     A._pausa["espn"] = 0
     assert len(llamadas) == 1
 
+
 def test_resumen_del_dia_una_sola_vez():
     _limpio()
     enviados, pedidos = [], []

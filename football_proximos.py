@@ -847,10 +847,27 @@ _CSS_CARTELERA = """
 .cr-b i{display:block;height:100%;background:var(--c,#1c8a63)}
 .cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-h.si,.pxr-fin .si,.pr-fin.si{color:#12684a}.cr-h.no,.pxr-fin .no,.pr-fin.no{color:#b42318}
-.ra .cr-r{grid-template-columns:minmax(0,1fr) auto 46px}
-.ra-n b,.ra-n small{display:block}.ra-n b{font-size:.88rem;font-weight:700;line-height:1.3;color:#0f172a}.ra-n small{font-size:.74rem;line-height:1.4;color:#64748b}
-.ra-t{display:flex;align-items:flex-end;gap:2px;height:16px}.ra-t i{width:4px;height:16px;border-radius:2px;background:#1c8a63}.ra-t .no{height:6px;background:#d0624f}
-.ra-v{text-align:right;font-size:1.05rem;font-weight:800;color:#12684a;font-variant-numeric:tabular-nums}
+/* ---- las líneas que mejor van: una sola tabla, con las mismas columnas para todas ---- */
+.ra{container-type:inline-size;margin:0 0 8px;padding:8px 18px 10px;background:#fff;border:1px solid #e1e8e4;border-radius:14px;color:#14241c;font-size:.86rem;
+  font-variant-numeric:tabular-nums}
+.ra-f{display:grid;grid-template-columns:var(--c);align-items:center;gap:0 14px;padding:8px 0;text-align:right}
+.ra-f>:first-child{text-align:left}.ra-f small{display:none}
+.ra-h{font-size:.76rem;color:#5c6c63}
+.ra-g{margin:8px -10px 0;padding:8px 10px;border-radius:8px;background:#eef5f1;font-weight:700}
+.ra details+details{border-top:1px solid #eef3f0}
+.ra summary{list-style:none;cursor:pointer;border-radius:6px}.ra summary::-webkit-details-marker{display:none}
+.ra summary::after{content:"";justify-self:center;width:7px;height:7px;border:solid #5c6c63;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.ra [open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.ra summary:hover{background:#f6faf8}.ra summary:focus-visible{outline:2px solid #1c8a63;outline-offset:2px}
+.ra-t{display:flex;align-items:flex-end;justify-content:flex-end;gap:2px;height:16px}
+.ra-t i{width:4px;height:16px;border-radius:2px;background:#1c8a63}.ra-t .no{height:6px;background:#d0624f}
+.ra-v{font-size:.98rem;font-weight:800}.ra .si{color:#12684a}.ra .no{color:#b42318}
+.ra-d{margin:2px 0 12px;padding:10px 14px;border-radius:10px;background:#f6faf8;line-height:1.45}
+.ra-p{display:grid;grid-template-columns:14px 46px minmax(0,1.5fr) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:5px 0;border-top:1px solid #e1e8e4}
+.ra-p:first-of-type{margin-top:8px}.ra-p :is(time,em){font-style:normal;color:#5c6c63}
+.ra-n{margin:0 0 24px;font-size:.8rem;line-height:1.5;color:#5c6c63}
+@container (max-width:640px){.ra-f{grid-template-columns:minmax(0,1fr) auto 50px 12px;gap:0 10px}.ra-f .x,.ra-h{display:none}.ra-f small{display:block;font-size:.74rem;font-weight:400;color:#5c6c63}
+  .ra-p{grid-template-columns:14px auto minmax(0,1fr) auto;gap:2px 8px}.ra-p time+b{grid-area:1/2/2/-1}.ra-p time{grid-area:2/2}.ra-p span{grid-area:2/3}.ra-p em{grid-area:2/4}}
 @media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}.cr-r:has(.cr-fav) .cr-b{display:none}}
 /* ---- un partido: los dos equipos enfrentados, la hora al medio y la barra de probabilidades de lado a lado ---- */
 [class*="st-key-fut_px_fila_"]{--t:#14241c;--s:#5c6c63;--l:#e1e8e4;--v:#12684a;gap:0 !important;background:#fff;border:1px solid var(--l);border-radius:14px;
@@ -1525,17 +1542,24 @@ def _analisis_html(p, html):
 
 _RE_RECUADRO = re.compile(r'<div class="pr-t [^"]*"><small>(.*?)</small><b>(.*?)</b>', re.S)
 _RE_TABLA = re.compile(r'<div class="pr-tiles">(.*?)</div><div class="cx cxp">', re.S)
+_RE_DATOS = re.compile(r'<strong>(\d+)%</strong>.*?<span class=pr-hx>([^<]*)</span>.*?<i>Cuota estimada[^<]*</i><span>([\d.]+)', re.S)
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
 def _marcar_lineas(html, p, e=None, lineas=None):
     """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, hándicap, ambos anotan y, si el partido está en el
-    registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una: (línea, si se acertó)."""
+    registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
     fin, e = p.get("fin") or {}, e or {}
 
-    def anotar(m, linea, ok, texto):
+    def anotar(m, tabla, linea, ok, texto, que, x=None):
         if lineas is not None and ok is not None:
-            lineas.append((linea, ok))
+            if x:      # un jugador: su pick trae la probabilidad
+                prob, dice, cuota = x["conf"], "", 1 / (x["conf"] * fa._COMISION_J)
+            else:
+                sigue = m.string.find('<div class="pr-t ', m.end())
+                d = _RE_DATOS.search(m.string, m.end(), sigue if sigue > 0 else len(m.string))
+                prob, dice, cuota = (int(d[1]) / 100, d[2], float(d[3])) if d else (None, "", None)
+            lineas.append({"tabla": tabla, "linea": linea, "ok": ok, "que": que, "p": prob, "dice": dice, "cuota": cuota})
         return m[0] + _marca(ok, texto, "pr-fin")
     if e.get("jug_ok"):
         hizo = {(_e(x["nombre"]), _e(fa._minimo(x))): x for x in e["picks_l"] + e["picks_v"]}
@@ -1544,8 +1568,8 @@ def _marcar_lineas(html, p, e=None, lineas=None):
             x = hizo.get((m[1], m[2]))
             if not x:
                 return m[0]
-            return anotar(m, f"Jugador con {m[2]}", x["ok"],
-                          "No jugó" if x["ok"] is None else f"Tuvo {x['real']:g}{' con su cambio' if x.get('cambio') else ''}")
+            return anotar(m, "Jugadores", f"Jugador con {m[2]}", x["ok"],
+                          "No jugó" if x["ok"] is None else f"Tuvo {x['real']:g}{' con su cambio' if x.get('cambio') else ''}", f"{m[1]}: {x['real'] or 0:g}", x)
         html = _RE_JUGADOR.sub(jugador, html)
     if not fin.get("p90"):
         return html
@@ -1555,17 +1579,18 @@ def _marcar_lineas(html, p, e=None, lineas=None):
         rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2])
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
         if "ambos anotan" in rot:
-            return anotar(m, linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}")
+            return anotar(m, "Ambos anotan", linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}", "")
         if not num:
             return m[0]
         x = float(num.group())
         if "hándicap" in rot or "favorito" in rot:
             dif = a - b if linea[:num.start()].strip() == _e(p["local"]["abbr"]) else b - a
-            return anotar(m, f"Hándicap {x:+g}", dif + x > 0, f"Terminó {a}–{b}")
+            return anotar(m, "Hándicap", f"Hándicap {x:+g}", dif + x > 0, f"Terminó {a}–{b}", f"Con {linea[:num.start()].strip()}")
         n, uno, varios = next((v for k, v in {"tarjetas": (fin.get("tarjetas"), "tarjeta", "tarjetas"), "córners": (fin.get("corners"), "córner", "córners"),
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
         mas = "Más" in linea
-        return m[0] if n is None else anotar(m, f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas, f"Hubo {_pl(n, uno, varios)}")
+        return m[0] if n is None else anotar(m, varios.capitalize(), f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas,
+                                             f"Hubo {_pl(n, uno, varios)}", _pl(n, uno, varios))
     return _RE_RECUADRO.sub(marcar, html)
 
 
@@ -1942,59 +1967,120 @@ def _con_resultados(dia_txt):
 
 @st.cache_data(max_entries=30, show_spinner=False)
 def _lineas_jugadas(dia_txt, firma, _partidos, _reg):
-    """[(hora, línea, si se acertó)] de las tablas de ese día, en orden. `firma` cambia cuando llegan resultados."""
+    """Cada línea de las tablas de ese día (lo que apunta _marcar_lineas) con su partido, en orden. `firma` cambia cuando llegan resultados."""
     out = []
     for pid, d in _partidos.items():
-        if d.get("fin") and d.get("hora") and d.get("local"):
+        marcador = (d.get("fin") or {}).get("p90")
+        if marcador and d.get("hora") and d.get("local"):
             lineas = []
             _marcar_lineas(_tabla_vista(pid, d), d, _reg.get(f"{d.get('espn')}:{pid}"), lineas)
-            out += [(d["hora"], *x) for x in lineas]
-    return sorted(out, key=lambda x: (x[0], not x[2]))      # a la misma hora, los fallos al final: ninguna racha sale más larga de lo que es
+            partido = f"{d['local']['nombre']} {marcador[0]}–{marcador[1]} {d['visita']['nombre']}"
+            out += [{**x, "dia": dia_txt, "hora": d["hora"], "partido": partido} for x in lineas]
+    return _en_orden(out)
 
 
-def _rachas(dia_txt, partidos, reg):
-    """(las 5 líneas con más aciertos seguidos, las 5 que más se aciertan) de las tablas de los 7 días que acaban en `dia_txt`. De cada una:
-    (línea, todos sus aciertos y fallos, los de ese día, aciertos seguidos)."""
-    desde, marcas = f"{pd.Timestamp(dia_txt) - timedelta(days=6):%Y-%m-%d}", {}
+def _en_orden(jugadas):
+    """De la más vieja a la más nueva. A la misma hora, los fallos al final: ninguna racha sale más larga de lo que es."""
+    return sorted(jugadas, key=lambda j: (j["hora"], not j["ok"]))
+
+
+def _semana(dia_txt, partidos, reg):
+    """{línea: cada vez que salió en una tabla} en los 7 días que acaban en `dia_txt`, de la más vieja a la más nueva."""
+    desde, lineas = f"{pd.Timestamp(dia_txt) - timedelta(days=6):%Y-%m-%d}", {}
     for d in sorted(x for x in freg.dias_lineas() if desde <= x <= dia_txt):
         ps = partidos if d == dia_txt else freg.leer_lineas(d)
         firma = sum(bool(x.get("fin")) for x in ps.values()), sum(bool(e.get("jug_ok")) for e in reg.values())
-        for _, linea, ok in _lineas_jugadas(d, firma, ps, reg):
-            marcas.setdefault(linea, []).append((ok, d == dia_txt))
-    filas = []
-    for linea, x in marcas.items():
-        oks = [ok for ok, _ in x]
-        if len(oks) >= _MIN_RACHA:
-            filas.append((linea, oks, [ok for ok, hoy in x if hoy], next((i for i, ok in enumerate(reversed(oks)) if not ok), len(oks))))
-    racha = sorted((f for f in filas if f[3] >= _MIN_RACHA), key=lambda f: (f[3], len(f[1])), reverse=True)
-    mejores = sorted(filas, key=lambda f: (sum(f[1]) + 1) / (len(f[1]) + 2), reverse=True)[:5]      # 48 de 50 entra antes que 5 de 5
-    return racha[:5], sorted(mejores, key=lambda f: (sum(f[1]) / len(f[1]), len(f[1])), reverse=True)
+        for j in _lineas_jugadas(d, firma, ps, reg):
+            lineas.setdefault(j["linea"], []).append(j)
+    return lineas
+
+
+def _aciertos_de(js):
+    return sum(j["ok"] for j in js)
+
+
+def _seguidas(js):
+    return next((i for i, j in enumerate(reversed(js)) if not j["ok"]), len(js))
+
+
+def _fiable(js):
+    """Para ordenar: el % de acierto, contando también cuántas veces salió (48 de 50 va antes que 5 de 5)."""
+    return (_aciertos_de(js) + 1) / (len(js) + 2)
+
+
+def _rachas(lineas):
+    """(las 5 líneas con más aciertos seguidos, las 5 que más se aciertan) de lo que devuelve _semana()."""
+    filas = [(linea, js) for linea, js in lineas.items() if len(js) >= _MIN_RACHA]
+    racha = sorted((f for f in filas if _seguidas(f[1]) >= _MIN_RACHA), key=lambda f: (_seguidas(f[1]), len(f[1])), reverse=True)
+    mejores = sorted(filas, key=lambda f: _fiable(f[1]), reverse=True)[:5]
+    return racha[:5], sorted(mejores, key=lambda f: (_aciertos_de(f[1]) / len(f[1]), len(f[1])), reverse=True)
 
 
 def _rachas_html(dia_txt, partidos, reg):
-    """El resumen de _rachas() para la página. "" si todavía no hay bastantes resultados."""
-    en_racha, mejores = _rachas(dia_txt, partidos, reg)
+    """Cómo les va a las líneas de cada tabla (córners, goles, hándicap…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
+    "" si todavía no hay bastantes resultados."""
+    lineas = _semana(dia_txt, partidos, reg)
+    en_racha, mejores = _rachas(lineas)
     if not mejores:
         return ""
     es_hoy = dia_txt == f"{_hoy():%Y-%m-%d}"
+    hay_dia = any(j["dia"] == dia_txt for js in lineas.values() for j in js)
+    cols = [("Últimas 10", 72), ("Seguidas", 60), *([("Hoy" if es_hoy else "Ese día", 60)] if hay_dia else []), ("7 días", 66), ("Acierto", 54), ("Cuota", 42), ("Necesita", 58)]
 
-    def tabla(titulo, rot, elegidas, valor):
-        cuerpo = ""
-        for linea, oks, hoy, racha in elegidas:
-            sub = [f"{'hoy' if es_hoy else 'ese día'} {sum(hoy)} de {len(hoy)}"] if hoy else []
-            if len(oks) > len(hoy):
-                sub.append(f"en 7 días {sum(oks)} de {len(oks)}")
-            sub = ", ".join(sub).capitalize()
-            tira = "".join(f'<i{"" if ok else " class=no"}></i>' for ok in oks[-10:])
-            cuerpo += (f'<div class="cr-r"><span class="ra-n"><b>{linea}</b><small>{sub}</small></span><span class="ra-t" aria-hidden="true">{tira}</span>'
-                       f'<b class="ra-v">{valor(oks, racha)}</b></div>')
-        return f'<div class="cr-t ra"><div class="cr-th">{titulo}<span>{rot}</span></div>{cuerpo}</div>' if cuerpo else ""
+    def media(js, clave):
+        v = [j[clave] for j in js if j[clave]]
+        return sum(v) / len(v) if v else None
+
+    def celdas(nombre, js, total=False):
+        bien, dia, cuota = _aciertos_de(js), [j for j in js if j["dia"] == dia_txt], media(js, "cuota")
+        tira = "" if total else "".join(f'<i{"" if j["ok"] else " class=no"}></i>' for j in js[-10:])
+        semana, pide = f"{bien} de {len(js)}", 1 / cuota if cuota else None
+        breve = [semana] + ([f"cuota {cuota:.2f}"] if cuota else [])
+        supera = pide and len(js) >= _MIN_RACHA and bien / len(js) >= pide      # con 1 de 1 todavía no se sabe
+        seguidas = _seguidas(js) if len({j["linea"] for j in js}) == 1 and not total else ""
+        return (f'<span>{nombre}<small>{", ".join(breve)}</small></span><span class="ra-t" aria-hidden="true">{tira}</span>'
+                f'<span class="x">{seguidas}</span>'
+                + (f'<span class="x">{f"{_aciertos_de(dia)} de {len(dia)}" if dia else "–"}</span>' if hay_dia else "")
+                + f'<span class="x">{semana}</span><span class="ra-v{" si" if supera else ""}">{bien / len(js):.0%}</span>'
+                f'<span class="x">{f"{cuota:.2f}" if cuota else "–"}</span><span class="x">{f"{pide:.0%}" if pide else "–"}</span>')
+
+    def detalle(nombre, js):
+        una, prob = len({j["linea"] for j in js}) == 1, media(js, "p")
+        dice = fa._explica("el equipo elegido", float(nombre.split()[-1])) if una and js[0]["tabla"] == "Hándicap" else js[-1]["dice"] if una else ""
+        texto = ". ".join(x for x in (dice, f"Las tablas le daban un {prob:.0%} de media" if prob else "") if x)
+        filas = ""
+        for j in reversed(js[-10:]):
+            h = pd.Timestamp(j["hora"])
+            que = ", ".join(x for x in ("" if una else j["linea"], j["que"]) if x)
+            decia = f"La tabla decía {j['p']:.0%}" if j["p"] else ""
+            filas += (f'<div class="ra-p"><b class="{"si" if j["ok"] else "no"}">{"✓" if j["ok"] else "✗"}</b><time>{h.day} {_MESES_ES[h.month - 1][:3]}</time>'
+                      f'<b>{_e(j["partido"])}</b><span>{que}</span><em>{decia}</em></div>')
+        return f'<div class="ra-d">{texto}.{filas}</div>' if texto else f'<div class="ra-d">{filas}</div>'
+
+    def fila(nombre, js):
+        return f'<details><summary class="ra-f">{celdas(nombre, js)}</summary>{detalle(nombre, js)}</details>'
+    tablas, cuerpo = {}, ""
+    for linea, js in lineas.items():
+        tablas.setdefault(js[0]["tabla"], []).append((linea, js))
+    todas = {t: _en_orden(j for _, js in ls for j in js) for t, ls in tablas.items()}
+    for t in sorted(tablas, key=lambda t: _fiable(todas[t]), reverse=True):
+        ls = sorted(tablas[t], key=lambda f: (len(f[1]) >= _MIN_RACHA, _fiable(f[1])), reverse=True)
+        n = min(4, sum(len(js) >= _MIN_RACHA for _, js in ls))
+        n = len(ls) if len(ls) - n == 1 else n      # una sola no se esconde detrás de «Otras»
+        cuerpo += f'<div class="ra-f ra-g">{celdas(t, todas[t], True)}</div>' + "".join(fila(*f) for f in ls[:n])
+        if ls[n:]:
+            cuerpo += fila(f"{'Otras ' if n else ''}{len(ls) - n} líneas", _en_orden(j for _, js in ls[n:] for j in js))
     faltan = sum(not x.get("fin") for x in partidos.values()) if es_hoy else 0
-    return ('<div class="cr-sec"><div class="cr-sec-t">Las líneas que mejor van</div><div class="cr-sec-s">'
-            + (f"{'Falta' if faltan == 1 else 'Faltan'} {_pl(faltan, 'partido', 'partidos')} por terminar: todavía puede cambiar. " if faltan else "")
-            + 'Salen de las tablas de cada partido. Una racha no asegura el próximo acierto.</div></div><div class="cr-tabs">'
-            + tabla("En racha", "Seguidas", en_racha, lambda oks, racha: racha)
-            + tabla("Las que más aciertan", "Acierto", mejores, lambda oks, racha: f"{100 * sum(oks) / len(oks):.0f}%") + "</div>")
+    mejor, js = mejores[0]
+    resumen = f"La que más acierta es {mejor.lower()} ({_aciertos_de(js)} de {len(js)})."
+    if en_racha:
+        resumen += f" La racha más larga es de {en_racha[0][0].lower()}, con {_seguidas(en_racha[0][1])} seguidas."
+    if faltan:
+        resumen += f" {'Falta' if faltan == 1 else 'Faltan'} {_pl(faltan, 'partido', 'partidos')} por terminar: todavía puede cambiar."
+    return (f'<div class="cr-sec"><div class="cr-sec-t">Las líneas que mejor van</div><div class="cr-sec-s">{resumen}</div></div>'
+            f'<div class="ra" style="--c:minmax(0,1fr) {" ".join(f"{w}px" for _, w in cols)} 12px"><div class="ra-f ra-h"><span>Línea</span>'
+            + "".join(f"<span>{c}</span>" for c, _ in cols) + f'</div>{cuerpo}</div><div class="ra-n">Toca una línea para ver de qué partidos sale. «Necesita» es el acierto que pide su '
+            'cuota estimada para no perder; en verde, las que lo superan. Una racha no asegura el próximo acierto.</div>')
 
 
 def resumen_celular(dia_txt):
@@ -2009,9 +2095,9 @@ def resumen_celular(dia_txt):
         return None
     reg = freg.cargar()
     freg.resolver({k: e for k, e in reg.items() if e.get("dia") == dia_txt})      # los jugadores de hoy; guardarlo es cosa de la página
-    en_racha, mejores = _rachas(dia_txt, partidos, reg)
-    bloques = (("En racha", [f"{f[0]}: {f[3]} seguidas" for f in en_racha]),
-               ("Las que más aciertan", [f"{f[0]}: {100 * sum(f[1]) / len(f[1]):.0f}% ({sum(f[1])} de {len(f[1])})" for f in mejores]))
+    en_racha, mejores = _rachas(_semana(dia_txt, partidos, reg))
+    bloques = (("En racha", [f"{linea}: {_seguidas(js)} seguidas" for linea, js in en_racha]),
+               ("Las que más aciertan", [f"{linea}: {_aciertos_de(js) / len(js):.0%} ({_aciertos_de(js)} de {len(js)})" for linea, js in mejores]))
     return "\n\n".join("\n".join([titulo, *lineas]) for titulo, lineas in bloques if lineas)
 
 

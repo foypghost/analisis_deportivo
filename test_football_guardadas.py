@@ -103,6 +103,7 @@ def test_marca_lo_que_hizo_cada_jugador_sumando_a_su_cambio():
     marcas = fp._marcar_lineas(html, {}, e)
     assert "✓ Tuvo 4 con su cambio" in marcas and "✗ Tuvo 0<" in marcas and ">No jugó<" in marcas
 
+
 def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
     def partido(hora, goles):
         return {"espn": "esp.1", "hora": f"2026-12-03T{hora}:00-03:00", "local": _fila()["p"]["local"], "visita": _fila()["p"]["visita"],
@@ -118,9 +119,13 @@ def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
         assert fp._rachas_html("2026-12-03", {"0": {**dia["0"], "fin": None}}, {}) == ""      # sin resultados no se dice nada
     finally:
         fp.freg.dias_lineas, fp._tabla_vista = originales
-    racha, mejores = html.split("Las que más aciertan")
-    assert "Menos de 4.5 goles" in racha and 'ra-v">5<' in racha and "Ese día 6 de 8" in racha and "Más de 9.5 córners" not in racha
-    assert mejores.index('ra-v">75%<') < mejores.index('ra-v">0%<')
+    assert "La que más acierta es menos de 4.5 goles (6 de 8)" in html and "La racha más larga es de menos de 4.5 goles, con 5 seguidas" in html
+    corners = html.index('ra-g"><span>Córners')
+    assert html.index('ra-g"><span>Goles') < corners                  # la tabla que más acierta va primero
+    goles = html[html.index('ra-f"><span>Menos de 4.5 goles'):corners]
+    assert '<span class="x">5</span>' in goles and '<span class="x">6 de 8</span>' in goles and "75%" in goles
+    assert "Barcelona 4–1 Celta" in goles and "5 goles" in goles and goles.count('"ra-p"') == 8      # de qué partidos sale
+
 
 def test_el_resumen_del_celular_espera_al_ultimo_partido():
     def dia(hace_h, fin):
@@ -139,6 +144,7 @@ def test_el_resumen_del_celular_espera_al_ultimo_partido():
         fp.freg.leer_lineas, fp.freg.dias_lineas, fp.freg.cargar, fp._con_resultados, fp._tabla_vista = originales
     assert [x is None for x in textos] == [True, True, False, False, True]
     assert textos[2] == "En racha\nMenos de 4.5 goles: 7 seguidas\n\nLas que más aciertan\nMenos de 4.5 goles: 100% (7 de 7)"
+
 
 def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():
     f = _fila()
