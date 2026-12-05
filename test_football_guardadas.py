@@ -283,12 +283,16 @@ def test_lo_elegido_en_el_buscador_se_guarda_antes_de_dibujar():
         fp.st = types.SimpleNamespace(session_state={"fut_px_buscador": {"elegido": {"id": "83", "n": 1}}})
         fp._eq_buscado("fut_px_equipo_20261205")
         assert fp.st.session_state["fut_px_equipo_20261205"] == "83"
+        assert fp.st.session_state["fut_px_ir_eq"] == {"id": "83", "desde": "fut_px_equipo_20261205"}   # y pide ir a su partido
         fp.st.session_state["fut_px_buscador"] = {"elegido": {"id": None, "n": 2}}          # la ✕ del buscador
         fp._eq_buscado("fut_px_equipo_20261205")
-        assert fp.st.session_state["fut_px_equipo_20261205"] is None
+        assert fp.st.session_state["fut_px_equipo_20261205"] is None and "fut_px_ir_eq" not in fp.st.session_state
         fp.st.session_state = {"fut_px_buscador": {"elegido": None}, "fut_px_equipo_20261205": "359"}   # sin evento: no toca nada
         fp._eq_buscado("fut_px_equipo_20261205")
-        assert fp.st.session_state["fut_px_equipo_20261205"] == "359"
+        assert fp.st.session_state["fut_px_equipo_20261205"] == "359" and "fut_px_ir_eq" not in fp.st.session_state
+        fp.st.session_state = {"k_fav": "85"}                                                  # sin componentes: el desplegable
+        fp._fav_tocado("k", "k_fav")
+        assert fp.st.session_state["k"] == "85" and fp.st.session_state["fut_px_ir_eq"]["id"] == "85"
     finally:
         fp.st = original
 
@@ -297,6 +301,81 @@ def test_el_buscador_pone_los_nombres_como_texto():
     """Los nombres vienen de ESPN: el JS del buscador nunca los mete como HTML."""
     assert "innerHTML = LUPA" in fp._BQ_JS and fp._BQ_JS.count("innerHTML") == 3      # solo el ícono de la lupa, que es nuestro
     assert "insertAdjacentHTML" not in fp._BQ_JS and "outerHTML" not in fp._BQ_JS
+
+
+def _evento_espn(eid, inicio, estado, liga, rival_id, rival, local=True):
+    """Un partido del calendario de un equipo (Barcelona) tal como lo manda ESPN."""
+    yo = {"homeAway": "home" if local else "away", "team": {"id": "83", "displayName": "Barcelona"}}
+    otro = {"homeAway": "away" if local else "home", "team": {"id": rival_id, "displayName": rival}}
+    return {"id": eid, "date": inicio.tz_convert("UTC").strftime("%Y-%m-%dT%H:%MZ"),
+            "league": {"slug": liga, "abbreviation": liga.upper(), "name": liga},
+            "competitions": [{"status": {"type": {"state": estado}}, "competitors": [yo, otro]}]}
+
+
+def test_el_calendario_de_un_favorito_dice_si_juega_ahora_y_cual_es_el_proximo():
+    import time
+    import types
+    import requests
+    hoy = date(2026, 12, 5)
+    assert [fp._dia_corto(date(2026, 12, d), hoy) for d in (5, 6, 8)] == ["Hoy", "Mañana", "Mar 8 dic"]
+    assert fp._cuando_txt(pd.Timestamp("2026-12-08 21:00", tz=fp.ZONA), hoy) == "el martes 8 de diciembre a las 21:00"
+    assert fp._cuando_txt(pd.Timestamp("2026-12-06 09:30", tz=fp.ZONA), hoy) == "mañana a las 09:30"
+    ahora = pd.Timestamp.now(tz=fp.ZONA).floor("min")
+    eventos = [_evento_espn("1", ahora - pd.Timedelta(days=4), "post", "esp.1", "243", "Sevilla"),
+               _evento_espn("3", ahora + pd.Timedelta(days=3), "pre", "uefa.champions", "382", "Manchester City", local=False),
+               _evento_espn("2", ahora - pd.Timedelta(hours=1), "in", "esp.1", "85", "Celta Vigo"),
+               {"id": "4", "date": "sin fecha", "competitions": [{}]}]                       # roto: se salta
+    pedidos, respuesta = [], {"events": eventos}
+
+    def falso(url, params=None, timeout=20, retries=2):
+        pedidos.append((url, params, retries))
+        if isinstance(respuesta, Exception):
+            raise respuesta
+        return respuesta
+    originales = fp.get_json, dict(fp._AGENDAS), list(fp._AGENDA_PAUSA)
+    fp.get_json = falso
+    fp._AGENDAS.clear()
+    fp._AGENDA_PAUSA[0] = 0.0
+    try:
+        ag = fp._agenda_fav("83")
+        assert pedidos == [(fp.ESPN_AGENDA_EQ.format(id="83"), {"fixture": "true"}, 0)]
+        assert [x["rival"] for x in ag] == ["Sevilla", "Celta Vigo", "Manchester City"]       # del más cercano al más lejano
+        assert ag[1]["liga"] == fp._nombre_corto(_LIGA["esp.1"]) and ag[1]["espn"] == "esp.1"
+        assert fp._agenda_fav("83") is ag and len(pedidos) == 1                                # guardado: no se vuelve a pedir
+        vivo, prox = fp._en_agenda(ag)
+        assert vivo["rival"] == "Celta Vigo" and prox["rival"] == "Manchester City"            # el terminado no cuenta
+        assert fp._en_agenda(ag, ahora + pd.Timedelta(hours=1.9))[0] is not None              # ESPN lo da en juego: hasta 3 h
+        assert fp._en_agenda(ag, ahora + pd.Timedelta(hours=2.1))[0] is None
+        sin_marcar = [{**ag[1], "estado": "pre"}]                                              # ESPN aún no lo marcaba: 2 h 15 min
+        assert fp._en_agenda(sin_marcar, ahora + pd.Timedelta(hours=1))[0] is not None
+        assert fp._en_agenda(sin_marcar, ahora + pd.Timedelta(hours=1.5))[0] is None
+        # en Favoritos: «En vivo», o la fecha y la hora del próximo; si juega en la pestaña abierta, su hora
+        d = fp._dato_eq("83", {"nombre": "Barcelona", "hora": None, "vivo": None, "prox": prox})
+        assert d["estado"] == "prox" and d["rival"] == "Manchester City" and d["a_las"] == f"{prox['ini']:%H:%M}"
+        assert d["cuando"] == fp._dia_corto(prox["ini"].date()) and d["detalle"].startswith("Próximo partido: ")
+        assert fp._dato_eq("83", {"nombre": "Barcelona", "hora": None, "vivo": vivo, "prox": prox})["estado"] == "vivo"
+        assert "estado" not in fp._dato_eq("83", {"nombre": "Barcelona", "hora": ahora, "vivo": vivo, "prox": prox})
+        assert fp._aviso_no_juega({"nombre": "Barcelona", "prox": prox}, False) == \
+            f"Barcelona no juega este día. Próximo partido: {fp._cuando_txt(prox['ini'])}, contra Manchester City ({prox['liga']})."
+        assert fp._aviso_no_juega({"nombre": "Barcelona"}, True) == "Barcelona no juega en este momento. Elige otro equipo o toca «Ver todas»."
+        respuesta = requests.HTTPError(response=types.SimpleNamespace(status_code=429))       # ESPN pide parar: 30 min sin preguntar
+        try:
+            fp._agenda_fav("86")
+            raise AssertionError("debía fallar")
+        except requests.HTTPError:
+            pass
+        assert fp._AGENDA_PAUSA[0] > time.time() + 1700 and len(pedidos) == 2
+        try:
+            fp._agenda_fav("94")
+            raise AssertionError("debía fallar")
+        except RuntimeError:
+            pass
+        assert len(pedidos) == 2 and fp._agenda_fav("83") is ag                                # lo ya guardado sigue sirviendo
+    finally:
+        fp.get_json = originales[0]
+        fp._AGENDAS.clear()
+        fp._AGENDAS.update(originales[1])
+        fp._AGENDA_PAUSA[:] = originales[2]
 
 
 def test_los_favoritos_se_guardan_y_vuelven():
@@ -384,6 +463,74 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
             (football, fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro, fp._exportar_auto, fp.freg._DIR,
              fp.freg._restaurar, fp.rgh.encolar) = originales
             fp._componente_buscador, fp._componente_favoritos = componente
+            if football is None:
+                sys.modules.pop("football", None)
+            else:
+                sys.modules["football"] = football
+
+
+def test_tocar_un_favorito_lleva_a_su_partido_en_vivo_o_avisa_el_proximo():
+    import sys
+    import tempfile
+    import types
+    from datetime import timedelta
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    hoy, ahora = fp._hoy(), pd.Timestamp.now(tz=fp.ZONA).floor("min")
+    manana = hoy + timedelta(days=1)
+    vivo = {**_partido("961", "00:00", _eq(4930, "Ñublense"), _eq(4931, "Huachipato")), "estado": "in", "gl": 1.0, "gv": 0.0,
+            "reloj": "67'", "detalle": "67'", "fecha": (ahora - pd.Timedelta(hours=1)).tz_convert("UTC").isoformat()}
+    celta = {**_partido("951", "20:00", _eq(85, "Celta Vigo"), _eq(2922, "Getafe")),
+             "fecha": pd.Timestamp(f"{manana} 20:00", tz=fp.ZONA).tz_convert("UTC").isoformat()}
+    prox = {"ini": pd.Timestamp(f"{hoy + timedelta(days=3)} 21:00", tz=fp.ZONA), "estado": "pre", "rival": "Sevilla", "liga": "LaLiga",
+            "espn": "esp.1"}
+
+    def copia(xs):
+        return [(n, e, {**p, "local": dict(p["local"]), "visita": dict(p["visita"])}) for n, e, p in xs]
+    falso = types.SimpleNamespace(espn_sin_probar=lambda claves: [], _liga_defecto=lambda c: None, _actualizar=lambda: None)
+    nombres = ("_partidos_de_todas", "_partidos_en_vivo", "_agenda_fav", "_lo_que_este", "_mapas", "_guardar_lineas_seguro", "_exportar_auto")
+    originales = (sys.modules.get("football"), {k: getattr(fp, k) for k in nombres}, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar)
+    with tempfile.TemporaryDirectory() as tmp:
+        sys.modules["football"] = falso                                # sin el módulo real: no arranca descargas
+        fp._partidos_de_todas = lambda dia: copia(_CRUDOS if dia == hoy else [(_LIGA.get("esp.1", "esp.1"), "esp.1", celta)] if dia == manana else [])
+        fp._partidos_en_vivo = lambda dia: copia([(_LIGA.get("chi.1", "chi.1"), "chi.1", vivo)])
+        fp._agenda_fav = lambda i: {"94": [prox]}.get(i, [])
+        fp._lo_que_este = lambda tareas, espera: ({c: fn() if isinstance(c, tuple) else None for c, fn in tareas.items()}, [])
+        fp._mapas = lambda cargadas: ({}, {}, False)
+        fp._guardar_lineas_seguro = fp._exportar_auto = lambda *a: None
+        fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar = Path(tmp), lambda: None, lambda ruta, base: None
+        (Path(tmp) / "favoritos_equipos.json").write_text(json.dumps([{"id": i, "nombre": n, "logo": ""} for i, n in (
+            ("4930", "Ñublense"), ("85", "Celta Vigo"), ("94", "Valencia"))]), encoding="utf-8")
+        fp._COMPS.clear()                                              # los componentes se registran en esta app de prueba
+        try:
+            at = AppTest.from_function(_pagina_proximos, default_timeout=60)
+            at.session_state["fut_prox_dia"] = "Hoy"
+            at.run()
+            assert not at.exception
+            titulo = lambda: next(m.value for m in at.markdown if "Próximos partidos" in m.value)               # noqa: E731
+
+            def tocar(id_eq):   # lo que deja «★ Favoritos» al tocar un equipo (ver _eq_buscado)
+                clave = fp._clave_equipo(at.session_state["fut_prox_dia"])
+                at.session_state[clave] = id_eq
+                at.session_state["fut_px_ir_eq"] = {"id": id_eq, "desde": clave}
+                at.run()
+                assert not at.exception
+                return clave
+            desde = tocar("4930")                                      # está jugando: a «En vivo», con su partido
+            assert at.session_state["fut_prox_dia"] == "🔴 En vivo" and at.session_state[desde] is None   # «Hoy» queda con todos
+            assert at.session_state[f"fut_px_equipo_{hoy:%Y%m%d}v"] == "4930" and "el partido de Ñublense" in titulo()
+            tocar("85")                                                # juega mañana: a «Mañana»
+            assert at.session_state["fut_prox_dia"] == "Mañana" and at.session_state[f"fut_px_equipo_{manana:%Y%m%d}"] == "85"
+            assert "el partido de Celta Vigo" in titulo()
+            tocar("94")                                                # no juega hoy ni mañana: se queda y avisa su próximo partido
+            assert at.session_state["fut_prox_dia"] == "Mañana" and at.session_state[f"fut_px_equipo_{manana:%Y%m%d}"] == "94"
+            assert (f"Valencia no juega este día. Próximo partido: {fp._cuando_txt(prox['ini'])}, contra Sevilla (LaLiga)."
+                    in [i.value for i in at.info])
+        finally:
+            football, funciones, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar = originales
+            for k, v in funciones.items():
+                setattr(fp, k, v)
+            fp._COMPS.clear()
             if football is None:
                 sys.modules.pop("football", None)
             else:

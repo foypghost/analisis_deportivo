@@ -1310,6 +1310,13 @@ _BQ_CSS = """
   font-variant-numeric:tabular-nums;white-space:nowrap}
 :is(.fbq .fbq-op.activa,.fbf .fbf-op:hover) .fbq-hora{background:#fff}
 :is(.fbq,.fbf) .fbq-hora.no{background:none;color:#9aaba3;font-weight:600}
+:is(.fbq,.fbf) .fbq-hora.vivo{display:inline-flex;align-items:center;gap:6px;background:#fdecea;color:#b42318}
+:is(.fbq,.fbf) .fbq-hora.vivo::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:#e5372b;animation:fbq-late 1.6s ease-in-out infinite}
+@keyframes fbq-late{50%{opacity:.3}}
+:is(.fbq,.fbf) .fbq-hora.prox{display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding:4px 8px;line-height:1.15}
+:is(.fbq,.fbf) .fbq-hora.prox small{font-size:.68rem;font-weight:600;color:#5d7a6d}
+.fbq .fbq-meta.vivo{background:rgba(229,55,43,.24)}
+@media(prefers-reduced-motion:reduce){:is(.fbq,.fbf) .fbq-hora.vivo::before{animation:none}}
 .fbq .fbq-vacio{padding:22px 14px;text-align:center;font-size:.88rem;color:#6a8077}
 @media(max-width:640px){.fbq .fbq-op{min-height:56px}.fbq .fbq-lista{max-height:min(380px,52vh)}}
 /* botón «Favoritos» */
@@ -1390,22 +1397,31 @@ function resaltado(nombre, partes) {
   return frag;
 }
 
-// Lo que muestra cada equipo en una lista: escudo, nombre (y ★ si es favorito), bandera con rival y competición, y la hora.
+// Lo que muestra cada equipo en una lista: escudo, nombre (y ★ si es favorito), bandera con rival y competición, y a la derecha la hora
+// de su partido del día. Si ese día no juega: «En vivo» (está jugando ahora) o la fecha y la hora de su próximo partido.
 function contenido(e, partes, nojuega) {
-  const txt = nodo("span", "fbq-txt"), nom = nodo("span", "fbq-nom"), sub = nodo("span", "fbq-sub");
+  const txt = nodo("span", "fbq-txt"), nom = nodo("span", "fbq-nom"), sub = nodo("span", "fbq-sub"), hay = !!(e.hora || e.estado);
   nom.appendChild(resaltado(e.nombre, partes));
   if (e.fav) { const f = nodo("span", "fbq-fav", "★"); f.title = "Favorito"; nom.appendChild(f); }
-  if (e.hora && e.bandera) {
+  if (hay && e.bandera) {
     const b = nodo("img", "fbq-ban");
     b.alt = ""; b.loading = "lazy";
     b.addEventListener("error", () => b.remove(), { once: true });
     b.src = e.bandera;
     sub.appendChild(b);
   }
-  sub.appendChild(nodo("span", null, e.hora ? [e.rival ? "vs " + e.rival : "", e.liga].filter(Boolean).join(" · ") : nojuega));
+  sub.appendChild(nodo("span", null, hay ? [e.rival ? "vs " + e.rival : "", e.liga].filter(Boolean).join(" · ") : nojuega));
   txt.append(nom, sub);
-  return [escudo(e), txt, nodo("span", "fbq-hora" + (e.hora ? "" : " no"), e.hora || "—")];
+  let lado;
+  if (e.hora) lado = nodo("span", "fbq-hora", e.hora);
+  else if (e.estado === "vivo") lado = nodo("span", "fbq-hora vivo", "En vivo");
+  else if (e.estado === "prox") { lado = nodo("span", "fbq-hora prox"); lado.append(nodo("small", null, e.cuando), nodo("span", null, e.a_las)); }
+  else lado = nodo("span", "fbq-hora no", "—");
+  return [escudo(e), txt, lado];
 }
+
+// Texto corto del equipo elegido, a la derecha del buscador cerrado.
+const resumen = (e) => e.hora || (e.estado === "vivo" ? "En vivo" : e.estado === "prox" ? e.cuando + " · " + e.a_las : "No juega");
 
 function cruz() {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -1430,8 +1446,9 @@ function crear(raiz) {
     raiz.classList.toggle("con-equipo", !!e);
     icono.textContent = "";
     if (e) icono.appendChild(escudo(e)); else icono.innerHTML = LUPA;
-    meta.textContent = e ? (e.hora || "No juega") : "";
-    meta.classList.toggle("no", !!e && !e.hora);
+    meta.textContent = e ? resumen(e) : "";
+    meta.classList.toggle("no", !!e && !e.hora && !e.estado);
+    meta.classList.toggle("vivo", !!e && !e.hora && e.estado === "vivo");
     meta.hidden = quitar.hidden = !e;
   }
 
@@ -1447,6 +1464,7 @@ function crear(raiz) {
     li.id = base + "-" + S.ops.length;
     li.setAttribute("role", "option");
     li.dataset.id = e.id;
+    if (e.detalle) li.title = e.detalle;
     li.append(...contenido(e, partes, S.nojuega));
     return li;
   }
@@ -1584,6 +1602,7 @@ function crearFavs(raiz) {
       const ir = nodo("button", "fbf-ir"), x = nodo("button", "fbf-quitar");
       ir.type = x.type = "button";
       ir.dataset.id = x.dataset.quitar = e.id;
+      if (e.detalle) ir.title = e.detalle;
       ir.append(...contenido(e, [], S.nojuega));
       x.title = "Quitar de favoritos";
       x.setAttribute("aria-label", "Quitar " + e.nombre + " de favoritos");
@@ -3315,8 +3334,8 @@ def _alternar_fav(eq):
 
 
 def _fav_tocado(clave, clave_favs):
-    """Tocar un favorito es buscarlo; tocarlo otra vez lo suelta."""
-    st.session_state[clave] = st.session_state.get(clave_favs)
+    """Tocar un favorito es buscarlo (y llevar a su partido); tocarlo otra vez lo suelta."""
+    _elegir_eq(clave, st.session_state.get(clave_favs))
 
 
 def _equipos_del_dia(crudos):
@@ -3337,6 +3356,147 @@ def _equipos_del_dia(crudos):
 
 def _del_equipo(crudos, eq):
     return [x for x in crudos if eq in (_id_eq(x[2]["local"]), _id_eq(x[2]["visita"]))]
+
+
+# --- calendario de cada favorito (ESPN, todas sus competiciones): si está jugando ahora o cuándo es su próximo partido
+ESPN_AGENDA_EQ = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/{id}/schedule"
+_AGENDAS: dict = {}       # id de ESPN -> (momento, partidos): se guarda 1 hora para todas las sesiones
+_AGENDA_PAUSA = [0.0]     # tras un 403/429 de ESPN no se piden calendarios durante 30 min
+_HORAS_PARTIDO = 2.25     # uno empezado hace menos que esto se da por en juego (3 h si ESPN ya lo daba en juego: prórroga y penales)
+
+
+def _agenda_fav(espn_id):
+    """Partidos por jugar del equipo (y el que esté jugando) en todas sus competiciones, según su calendario de ESPN: [{ini (hora local),
+    estado, rival, liga, espn}] del más cercano al más lejano. Lanza error si ESPN no responde (no se guarda: se reintenta en 2 min)."""
+    guardada = _AGENDAS.get(espn_id)
+    if guardada and time.time() - guardada[0] < 3600:
+        return guardada[1]
+    if time.time() < _AGENDA_PAUSA[0]:
+        raise RuntimeError("ESPN pidió esperar: calendarios en pausa")
+    try:
+        js = get_json(ESPN_AGENDA_EQ.format(id=espn_id), params={"fixture": "true"}, timeout=8, retries=0)
+    except Exception as e:
+        if getattr(getattr(e, "response", None), "status_code", 0) in (403, 429):
+            _AGENDA_PAUSA[0] = time.time() + 1800
+        raise
+    nombres, out = {v: k for k, v in _competiciones().items()}, []
+    for ev in js.get("events") or []:
+        comp = (ev.get("competitions") or [{}])[0]
+        cs = comp.get("competitors") or []
+        yo = next((c for c in cs if str((c.get("team") or {}).get("id")) == str(espn_id)), None)
+        rival = next((c for c in cs if c is not yo), None)
+        ini = pd.to_datetime(ev.get("date"), utc=True, errors="coerce")
+        if yo is None or rival is None or pd.isna(ini):
+            continue
+        lg, t = ev.get("league") or {}, rival.get("team") or {}
+        slug = str(lg.get("slug") or "")
+        out.append({"ini": ini.tz_convert(ZONA), "estado": str(((comp.get("status") or {}).get("type") or {}).get("state") or ""),
+                    "rival": str(t.get("displayName") or t.get("shortDisplayName") or t.get("abbreviation") or "?"),
+                    "liga": _nombre_corto(nombres[slug]) if slug in nombres else str(lg.get("abbreviation") or lg.get("name") or ""),
+                    "espn": slug})
+    out.sort(key=lambda x: x["ini"])
+    _AGENDAS[espn_id] = (time.time(), out)
+    return out
+
+
+def _en_agenda(agenda, ahora=None):
+    """(partido que está jugando o None, próximo partido o None) según el calendario del equipo."""
+    ahora = ahora if ahora is not None else pd.Timestamp.now(tz=ZONA)
+    vivo = prox = None
+    for x in agenda or []:
+        if x["estado"] == "post":      # terminado, aplazado o suspendido
+            continue
+        if x["ini"] > ahora:
+            prox = prox or x
+        elif ahora - x["ini"] <= pd.Timedelta(hours=3 if x["estado"] == "in" else _HORAS_PARTIDO):
+            vivo = vivo or x
+    return vivo, prox
+
+
+def _agendas_favs(favs, juegan, espera=2.5):
+    """{id: (en juego, próximo)} de los favoritos que no juegan en la pestaña abierta (solo los que tienen id de ESPN). Uno que no
+    llega a tiempo sale en la próxima vuelta."""
+    ids = [f["id"] for f in favs if f["id"] not in juegan and not str(f["id"]).startswith("n:")]
+    if not ids:
+        return {}
+    listos, _ = _lo_que_este({("agenda", i): partial(_agenda_fav, i) for i in ids}, espera)
+    return {c[1]: _en_agenda(v) for c, v in listos.items() if v is not None}
+
+
+def _dia_corto(d, hoy=None):
+    """«Hoy», «Mañana» o «Lun 8 dic»."""
+    hoy = hoy or _hoy()
+    if d == hoy:
+        return "Hoy"
+    if d == hoy + timedelta(days=1):
+        return "Mañana"
+    return f"{_DIAS_ES[d.weekday()][:3].capitalize()} {d.day} {_MESES_ES[d.month - 1][:3]}"
+
+
+def _cuando_txt(ini, hoy=None):
+    """«hoy a las 21:00», «mañana a las 21:00» o «el lunes 8 de diciembre a las 21:00»."""
+    hoy, d = hoy or _hoy(), ini.date()
+    dia = "hoy" if d == hoy else "mañana" if d == hoy + timedelta(days=1) else f"el {_fecha_larga(d).lower()}"
+    return f"{dia} a las {ini:%H:%M}"
+
+
+def _partido_txt(p, vivo=False):
+    contra = f"contra {p['rival']}" + (f" ({p['liga']})" if p.get("liga") else "")
+    return f"Jugando ahora {contra}" if vivo else f"Próximo partido: {_cuando_txt(p['ini'])}, {contra}"
+
+
+def _aviso_no_juega(x, en_vivo):
+    """Lo que se dice al elegir un equipo que no juega en la pestaña abierta: cuándo es su próximo partido, si se sabe."""
+    txt = f"{x['nombre']} no juega {'en este momento' if en_vivo else 'este día'}."
+    return f"{txt} {_partido_txt(x['prox'])}." if x.get("prox") else f"{txt} Elige otro equipo o toca «Ver todas»."
+
+
+def _clave_equipo(pestana, hoy=None):
+    """Clave de session_state con el equipo elegido en esa pestaña (cada día, y «En vivo», guarda el suyo)."""
+    dia = (hoy or _hoy()) + timedelta(days=1 if pestana == DIAS[2] else 0)
+    return f"fut_px_equipo_{dia:%Y%m%d}" + ("v" if pestana == DIAS[1] else "")
+
+
+def _donde_juega(id_eq, actual):
+    """Pestaña con el partido del equipo: la abierta si juega en ella; si no, «En vivo» si se está jugando, «Hoy» o «Mañana».
+    None si no juega en ninguna (o ESPN no respondió). Sale de los mismos marcadores que dibujan las pestañas (ya guardados)."""
+    hoy = _hoy()
+    for pestana in dict.fromkeys((actual, DIAS[1], DIAS[0], DIAS[2])):
+        try:
+            crudos = _partidos_en_vivo(hoy) if pestana == DIAS[1] else _partidos_de_todas(hoy + timedelta(days=int(pestana == DIAS[2])))
+        except Exception:  # noqa: BLE001
+            log.warning("favoritos: no se pudo mirar «%s»", pestana, exc_info=True)
+            continue
+        if _del_equipo(crudos, id_eq):
+            return pestana
+    return None
+
+
+def _elegir_eq(clave, id_eq):
+    """Deja elegido el equipo; si es uno (no la ✕), pide llevar a la pestaña de su partido (ver _ir_al_partido)."""
+    ss = st.session_state
+    ss[clave] = id_eq
+    if id_eq:
+        ss["fut_px_ir_eq"] = {"id": id_eq, "desde": clave}
+    else:
+        ss.pop("fut_px_ir_eq", None)
+
+
+def _ir_al_partido():
+    """Equipo recién tocado (en Favoritos o el buscador) que no juega en la pestaña abierta: se pasa a la que tiene su partido (en vivo,
+    hoy o mañana) con el equipo ya elegido. Corre antes de dibujar las pestañas; si no juega en ninguna, se queda y se avisa su próximo
+    partido."""
+    ss = st.session_state
+    ir, actual = ss.pop("fut_px_ir_eq", None), ss.get("fut_prox_dia") or DIAS[0]
+    if not isinstance(ir, dict) or not ir.get("id") or actual not in DIAS[:3] or ss.get(ir.get("desde")) != ir["id"]:
+        return
+    with st.spinner("Buscando su partido…"):
+        destino = _donde_juega(ir["id"], actual)
+    if destino and destino != actual:
+        ss[ir["desde"]] = None    # la pestaña de la que se sale vuelve a la lista completa
+        ss["fut_prox_dia"] = destino
+        ss[_clave_equipo(destino)] = ir["id"]
+        st.rerun()    # otra vuelta: así la dirección (?d=) también queda con la pestaña nueva
 
 
 _COMPS = {}
@@ -3372,7 +3532,7 @@ def _eq_buscado(clave, clave_comp="fut_px_buscador"):
     """Equipo elegido en el buscador (o en Favoritos). Corre antes de dibujar la página: así todo se dibuja ya con él."""
     v = _evento(clave_comp, "elegido")
     if v is not None:
-        st.session_state[clave] = v.get("id")
+        _elegir_eq(clave, v.get("id"))
 
 
 def _quitar_fav(id_eq):
@@ -3388,20 +3548,35 @@ def _fav_quitado(clave_comp="fut_px_favoritos"):
 
 
 def _copiar_eq(desde, hacia):
-    st.session_state[hacia] = st.session_state.get(desde)
+    _elegir_eq(hacia, st.session_state.get(desde))
 
 
 def _dato_eq(i, x):
-    """Un equipo tal como lo dibujan el buscador y Favoritos."""
-    return {"id": i, "nombre": x["nombre"], "abbr": x.get("abbr") or "", "logo": _logo_ok(x.get("logo")),
-            "hora": f"{x['hora']:%H:%M}" if x.get("hora") is not None else "", "rival": x.get("rival") or "",
-            "liga": x.get("liga") or "", "bandera": x.get("bandera") or ""}
+    """Un equipo tal como lo dibujan el buscador y Favoritos. Si no juega en la pestaña abierta: «vivo» (está jugando) o «prox» (su
+    próximo partido), con su rival y competición."""
+    d = {"id": i, "nombre": x["nombre"], "abbr": x.get("abbr") or "", "logo": _logo_ok(x.get("logo")),
+         "hora": f"{x['hora']:%H:%M}" if x.get("hora") is not None else "", "rival": x.get("rival") or "",
+         "liga": x.get("liga") or "", "bandera": x.get("bandera") or ""}
+    p = None if d["hora"] else x.get("vivo") or x.get("prox")
+    if p:
+        vivo = p is x.get("vivo")
+        d.update(estado="vivo" if vivo else "prox", rival=p["rival"], liga=p["liga"], bandera=_bandera_url(p["espn"]),
+                 detalle=_partido_txt(p, vivo) + (". Tócalo para verlo en «En vivo»." if vivo else "."))
+        if not vivo:
+            d.update(cuando=_dia_corto(p["ini"].date()), a_las=f"{p['ini']:%H:%M}")
+    return d
 
 
 def _favoritos_menu(lugar, todos, ids_fav, clave, nojuega):
     """Botón «★ Favoritos»: tocar un equipo lo elige (su partido, con la simulación abierta); la ✕ lo quita de favoritos."""
     ss, elegido = st.session_state, st.session_state.get(clave)
-    filas = sorted((_dato_eq(i, todos[i]) for i in ids_fav), key=lambda r: (not r["hora"], r["hora"], fl.normalizar(r["nombre"])))
+
+    def orden(r):   # primero los que están jugando, luego los del día por hora, los demás por la fecha de su próximo partido
+        x, est = todos[r["id"]], r.get("estado")
+        momento = x["hora"] if r["hora"] else x["prox"]["ini"] if est == "prox" else None
+        return ({"vivo": 0}.get(est, 1 if r["hora"] else 2 if est == "prox" else 3),
+                momento.isoformat() if momento is not None else "", fl.normalizar(r["nombre"]))
+    filas = sorted((_dato_eq(i, todos[i]) for i in ids_fav), key=orden)
     comp = _componente_favoritos()
     if comp is not None:
         try:
@@ -3415,7 +3590,8 @@ def _favoritos_menu(lugar, todos, ids_fav, clave, nojuega):
             nuevo = (v.get("id") if v.get("id") in todos else None) if isinstance(v, dict) else elegido
             quitar = quitar.get("id") if isinstance(quitar, dict) and quitar.get("id") in ids_fav else None
             if nuevo != elegido or quitar:   # no los guardaron las funciones del evento: se guardan y se redibuja (una sola vez)
-                ss[clave] = nuevo
+                if nuevo != elegido:
+                    _elegir_eq(clave, nuevo)
                 if quitar:
                     _quitar_fav(quitar)
                 st.rerun()
@@ -3423,9 +3599,9 @@ def _favoritos_menu(lugar, todos, ids_fav, clave, nojuega):
     clave_favs = f"{clave}_fav"
 
     def chip(i):
-        x, logo = todos[i], _logo_ok(todos[i].get("logo"))
-        cuando = f"{x['hora']:%H:%M}" if x.get("hora") is not None else "no juega"
-        return (f"![]({logo}) " if logo else "") + f"{x['nombre']} :gray[{cuando}]"
+        d = _dato_eq(i, todos[i])
+        cuando = d["hora"] or {"vivo": "en vivo", "prox": f"{d.get('cuando')} {d.get('a_las')}"}.get(d.get("estado"), "no juega")
+        return (f"![]({d['logo']}) " if d["logo"] else "") + f"{d['nombre']} :gray[{cuando}]"
     with lugar, st.popover(f"Favoritos ({len(filas)})" if filas else "Favoritos", icon=":material/star:"):
         if not filas:
             st.caption("Todavía no tienes favoritos. Busca un equipo y toca «Añadir a favoritos».")
@@ -3450,7 +3626,7 @@ def _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega):
         else:
             nuevo = (v.get("id") if v.get("id") in todos else None) if isinstance(v, dict) else elegido
             if nuevo != elegido:   # no lo guardó _eq_buscado: se guarda y se redibuja con él (una sola vez: luego ya coinciden)
-                ss[clave] = nuevo
+                _elegir_eq(clave, nuevo)
                 st.rerun()
             return
     lista = f"{clave}_lista"
@@ -3467,7 +3643,9 @@ def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este 
     """Buscador de equipos dentro del menú y el botón «★ Favoritos» (en `lugar_favs`: la fila de los días). Devuelve (id del equipo
     elegido o None, {id: equipo} de los del día y los favoritos)."""
     ss, juegan, favs = st.session_state, _equipos_del_dia(crudos), favoritos()
-    todos = {**{f["id"]: {**f, "n": 0, "hora": None} for f in favs}, **juegan}
+    agendas = _agendas_favs(favs, juegan)    # los favoritos que no juegan aquí: si están jugando ahora o cuándo vuelven a jugar
+    todos = {**{f["id"]: {**f, "n": 0, "hora": None, **dict(zip(("vivo", "prox"), agendas.get(f["id"], (None, None))))} for f in favs},
+             **juegan}
     clave = f"fut_px_equipo_{dia_txt}"
     if ss.get(clave) not in todos:     # ya no está (en vivo, su partido terminó): sin elegir
         ss[clave] = None
@@ -3489,7 +3667,7 @@ def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este 
 def _refrescar():
     """«Actualizar datos»: vuelve a pedir los partidos del día y el historial de las ligas."""
     import football as fb   # aquí dentro: football importa este módulo
-    for f in (_dia_espn, _dia_vivo, _FALLOS):
+    for f in (_dia_espn, _dia_vivo, _FALLOS, _AGENDAS):
         f.clear()
     fb._actualizar()
 
@@ -3515,6 +3693,7 @@ def proximos_todas():
     st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_MENU}</style>", unsafe_allow_html=True)
     if st.session_state.get("fut_prox_dia") not in DIAS:
         st.session_state.pop("fut_prox_dia", None)
+    _ir_al_partido()   # equipo recién tocado: a la pestaña de su partido (antes de dibujar las pestañas)
     en_vivo = st.session_state.get("fut_prox_dia") == "🔴 En vivo"
     menu = st.container(key="fut_px_menu")
     with menu:
@@ -3573,14 +3752,18 @@ def proximos_todas():
                 st.warning("ESPN no respondió. Espera un momento y pulsa «Actualizar datos».")
                 return
         dia_txt = f"{dia:%Y%m%d}" + ("v" if en_vivo else "")   # «En vivo» guarda su propia selección
-        if crudos:
+        eq = None
+        if crudos or favoritos():   # sin partidos, «★ Favoritos» sigue: lleva al partido de cada uno o avisa el próximo
             eq, equipos = _panel_equipos(crudos, dia_txt, rotulo="En juego ahora" if en_vivo else f"Juegan {cuando.lower()}",
                                          nojuega="No está jugando ahora" if en_vivo else "No juega este día", lugar_favs=acciones)
+        if crudos:
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
         else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
                                          "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
     if not crudos:
+        if eq:
+            st.info(_aviso_no_juega(equipos[eq], en_vivo))
         if cuando == "Hoy":
             with st.spinner("Buscando los resultados de hoy…"):
                 html = _resumen_dia(f"{dia:%Y-%m-%d}", _con_resultados(f"{dia:%Y-%m-%d}"), freg.resolver_y_guardar(freg.cargar()))
@@ -3612,7 +3795,7 @@ def proximos_todas():
     if eq:   # un equipo: solo sus partidos (de cualquier competición), y solo se cargan y simulan esos
         crudos = suyos
         if not crudos:
-            st.info(f"{nombre} no juega {'en este momento' if en_vivo else 'este día'}. Elige otro equipo o toca «Ver todas».")
+            st.info(_aviso_no_juega(equipos[eq], en_vivo))
             return
         if "fut_px_eq_visto" not in ss:   # recién elegido: su simulación se abre sola y la página baja hasta ella
             nuevos = {p["id"] for _, _, p in crudos} - abiertos
