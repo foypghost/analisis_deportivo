@@ -1475,6 +1475,16 @@ def _alternar_abierto(pid):
     ab.symmetric_difference_update({pid})
 
 
+def _alternar_box(pid):
+    st.session_state.setdefault("fut_px_box", set()).symmetric_difference_update({pid})
+
+
+def _box_vivo(espn, pid, liga):
+    """Box del partido en juego (va en su propio fragmento: se refresca solo cada 30 s sin redibujar la fila)."""
+    import box_vivo
+    box_vivo.futbol(espn, pid, f"fut_{pid}", liga)
+
+
 def _competiciones():
     """{nombre: código ESPN} de todas las ligas y copas de la cartelera."""
     return {**fl.ESPN_LIGA, **{k: v for k, v in EXTRA_COMPETICIONES.items() if v not in fl.ESPN_LIGA.values()}}
@@ -1745,6 +1755,15 @@ def _fila_partido(f, picks, dia):
                        on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
                        help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
                        else _ESPERA if f["cargando"] or f["sin_mapas"] else "Estos equipos no están en la lista de Líneas.")
+        box = p.get("estado") == "in" and p["id"] in st.session_state.get("fut_px_box", set())
+        if p.get("estado") == "in":
+            botones.button("Cerrar box" if box else "Box en vivo", key=f"fut_px_box_{p['id']}", on_click=_alternar_box, args=(p["id"],),
+                           use_container_width=True, help="Marcador, goles, jugadores y estadísticas del partido, al día cada 30 segundos.")
+        if box:
+            if _HAY_FRAGMENTOS:
+                st.fragment(run_every=30)(_box_vivo)(f["espn"], p["id"], f["liga"])
+            else:
+                _box_vivo(f["espn"], p["id"], f["liga"])
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
             _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
 

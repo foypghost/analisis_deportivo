@@ -467,17 +467,27 @@ def _detalle(j: dict):
         if quien and pts >= 6:
             st.info(f"🔥 Parcial en curso: {quien} suma {pts} puntos seguidos.")
 
-    t_box, t_eq, t_jug = st.tabs(["Box score", "Equipos", "Últimas jugadas"])
-    with t_box:
-        for nombre, df in _tabla_box(s).items():
-            st.markdown(f"**{nombre}**")
-            st.dataframe(df, hide_index=True, use_container_width=True)
-    with t_eq:
-        te = _tabla_equipos(s)
-        if te.empty:
-            st.caption("Sin estadísticas de equipo todavía.")
-        else:
-            st.dataframe(te, use_container_width=True)
+    import box_vivo
+    try:
+        box = box_vivo.leer_nba(s)
+    except Exception:  # noqa: BLE001 - si el formato de ESPN cambia, quedan las tablas simples de antes
+        box = None
+    if box:
+        t_box, t_jug = st.tabs(["Box score", "Últimas jugadas"])
+        with t_box:
+            box_vivo.mostrar(box, key=f"centro_{j['id']}")
+    else:
+        t_box, t_eq, t_jug = st.tabs(["Box score", "Equipos", "Últimas jugadas"])
+        with t_box:
+            for nombre, df in _tabla_box(s).items():
+                st.markdown(f"**{nombre}**")
+                st.dataframe(df, hide_index=True, use_container_width=True)
+        with t_eq:
+            te = _tabla_equipos(s)
+            if te.empty:
+                st.caption("Sin estadísticas de equipo todavía.")
+            else:
+                st.dataframe(te, use_container_width=True)
     with t_jug:
         for p in plays[-12:][::-1]:
             per = (p.get("period") or {}).get("displayValue", "")

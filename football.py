@@ -348,7 +348,7 @@ def marcador_en_vivo(liga: str) -> list[dict]:
             minuto = (d.get("clock") or {}).get("displayValue") or ""
             quien = ", ".join(a.get("displayName", "") for a in d.get("athletesInvolved", []))
             eventos.append((minuto, tx, quien, ids.get(str((d.get("team") or {}).get("id")), "")))
-        out.append({"estado": tipo.get("state", "pre"), "minuto": est.get("displayClock") or tipo.get("shortDetail") or "",
+        out.append({"id": str(e.get("id") or ""), "estado": tipo.get("state", "pre"), "minuto": est.get("displayClock") or tipo.get("shortDetail") or "",
                     "detalle": tipo.get("shortDetail") or "", "fecha": e.get("date"),
                     "local": nombre(loc), "visita": nombre(vis),
                     "gl": num(loc.get("score")), "gv": num(vis.get("score")), "eventos": eventos})
@@ -397,6 +397,12 @@ def live_panel():
     st.caption(f"{vivo} en vivo · {len(partidos)} partidos · actualizado {pd.Timestamp.now(tz=ZONA).strftime('%H:%M:%S')}")
     st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
     _avisar_marcadores(liga_n, partidos, filas)   # movimiento.py: fanfarria, confeti y aviso cuando cambia un marcador
+    con_box = [i for i, p in enumerate(partidos) if p["estado"] in ("in", "post") and p.get("id")]
+    if con_box:      # box del partido elegido: marcador, goles, jugadores y estadísticas (se refresca con el panel)
+        import box_vivo
+        i = st.selectbox("Box del partido", con_box, key="f_live_box",
+                         format_func=lambda i: f"{partidos[i]['local']} {filas[i]['Marcador']} {partidos[i]['visita']} — {filas[i]['Estado']}")
+        box_vivo.futbol(LIGAS_VIVO[liga_n], partidos[i]["id"], f"centro_{partidos[i]['id']}", liga_n)
     con_ev = [i for i, p in enumerate(partidos) if p["eventos"]]
     if con_ev:
         i = st.selectbox("Ver goles y tarjetas", con_ev, key="f_live_ev",

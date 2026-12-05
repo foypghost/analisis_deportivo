@@ -5632,6 +5632,12 @@ _CSS_VIVO = """
 # comparten el fútbol y el tenis.
 _CSS_FILA = """
 F [data-testid="stMarkdownContainer"]{container-type:inline-size}
+F [class*="st-key-nba_box_btn_"]{align-self:center;margin-top:10px !important}
+F [class*="st-key-nba_box_btn_"] [data-testid="stMarkdownContainer"]{container-type:normal}
+F [class*="st-key-nba_box_btn_"] button{padding:0 1rem !important;color:#4338ca;background:#eef2ff;border:1px solid #c7d2fe}
+F [class*="st-key-nba_box_btn_"] button:hover{color:#fff;background:#4f46e5;border-color:#4f46e5}
+F .bxv{margin-top:12px}
+[class*="st-key-nba_prox_fila_"]:has(.bxv):hover{transform:none}
 @media (max-width:1100px){.st-key-nba_prox_dia [role="radiogroup"]{max-width:100%;overflow-x:auto}}
 @container (max-width:1180px){
 F .px:not(.pm){flex-wrap:wrap;justify-content:center}
@@ -5715,6 +5721,17 @@ def _vivo_fila(gid, fecha, logos, pr, j0, cuerpo=None):
     else:
         st.markdown(f'<details class="gm"><summary>{_html_vivo(j, logos, pr)}</summary>'
                     f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
+    # box del partido (marcador, cuartos, jugadores y estadísticas): solo se pide a ESPN si está abierto, y se refresca con la fila
+    abierto = str(gid) in st.session_state.get("nba_box_abiertos", set())
+    st.button("Cerrar box" if abierto else "📋 Box en vivo", key=f"nba_box_btn_{gid}", on_click=_alternar_box, args=(str(gid),),
+              help="Marcador, cuartos, jugadores y estadísticas del partido, al día cada 30 segundos.")
+    if abierto:
+        import box_vivo
+        box_vivo.nba(gid, key=f"nba_{gid}")
+
+
+def _alternar_box(gid):
+    st.session_state.setdefault("nba_box_abiertos", set()).symmetric_difference_update({gid})
 
 
 def _panel_cuotas(juegos, pron):
