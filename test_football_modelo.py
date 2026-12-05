@@ -225,6 +225,149 @@ def test_el_pick_de_tarjetas_cuenta_las_rojas():
     assert "Tarjetas esperadas" in tile and "tarjetas o " in tile and "(amarillas y rojas)" in tile and "amarillas o" not in tile
 
 
+def test_en_vivo_lo_que_ya_paso_corrige_lo_que_falta():
+    """Chelsea - Liverpool: se esperaban 5 tarjetas y al descanso ya iban 4. «Menos de 5.5» no puede seguir con lo de antes del partido."""
+    q = [fm.parte_que_queda("tarjetas", m, t) for m, t in ((0, 1), (20, 1), (47, 1), (45, 2), (70, 2), (95, 2))]
+    assert q[0] == 1 and q == sorted(q, reverse=True) and abs(q[3] - 0.6) < 1e-9 and 0 < q[5] < 0.02      # en el 90'+5' aún queda algo
+    assert fm.parte_que_queda("tarjetas", 45, 2) > fm.parte_que_queda("corners", 45, 2)       # las tarjetas caen más en el segundo tiempo
+    assert abs(fm.prob_mas_en_vivo("tarjetas", 5.0, 0, 1.0, 5.5) - fm.prob_mas("tarjetas", 5.0, 5.5)) < 1e-9     # al empezar: lo de antes
+    descanso = fm.parte_que_queda("tarjetas", 45, 2)
+    menos = 1 - fm.prob_mas_en_vivo("tarjetas", 5.0, 4, descanso, 5.5)
+    assert menos < 0.3 < 1 - fm.prob_mas("tarjetas", 5.0, 5.5)
+    # 4 tarjetas en un tiempo dicen que el partido viene caliente: en lo que falta se esperan más que lo de antes
+    assert fm.prob_mas_en_vivo("tarjetas", 5.0, 4, descanso, 5.5) > fm.prob_mas("tarjetas", 5.0 * descanso, 1.5)
+    assert fm.prob_mas_en_vivo("tarjetas", 5.0, 6, descanso, 5.5) == 1.0                       # ya se pasó la línea
+    assert fm.prob_mas_en_vivo("corners", 10.0, 6, fm.parte_que_queda("corners", 95, 2), 9.5) < 0.01
+
+
+def _lado_espn(casa, goles, **st):
+    return {"homeAway": casa, "score": str(goles), "team": {"id": casa, "displayName": casa, "abbreviation": casa[:3].upper()},
+            "statistics": [{"name": k, "displayValue": str(v)} for k, v in st.items()]}
+
+
+def test_en_juego_lee_el_marcador_de_espn():
+    import football_proximos as fp
+
+    def vivo(reloj="67'", periodo=2, nombre="STATUS_SECOND_HALF", estado="in", det=(), **st):
+        st = st or {"wonCorners": 3, "foulsCommitted": 9, "yellowCards": 2, "redCards": 0}
+        return fp._en_juego({"details": list(det)}, {"period": periodo, "displayClock": reloj, "type": {"state": estado, "name": nombre}},
+                            _lado_espn("home", 1, **st), _lado_espn("away", 0, **st))
+    assert vivo() == {"min": 67, "tiempo": 2, "cuando": "67'", "goles": [1, 0], "corners": 6, "tarjetas": 4}
+    assert vivo("45'+2'", 1, "STATUS_FIRST_HALF")["min"] == 47
+    assert {k: vivo("45'", 1, "STATUS_HALFTIME")[k] for k in ("min", "tiempo", "cuando")} == {"min": 45, "tiempo": 2, "cuando": "Descanso"}
+    # la doble amarilla: la estadística de ESPN dice 1 amarilla y 1 roja; fueron 2 amarillas y la roja
+    assert vivo(det=[_carta("A", "home"), _carta("A", "home", True)], wonCorners=2, foulsCommitted=5, yellowCards=1, redCards=1)["tarjetas"] == 4
+    sin = vivo(wonCorners=0, foulsCommitted=0, yellowCards=0)       # ESPN no tiene estadísticas de este partido: no son ceros
+    assert sin["corners"] is None and sin["tarjetas"] is None and sin["goles"] == [1, 0]
+    assert vivo(det=[_carta("B", "away")], wonCorners=0, foulsCommitted=0)["tarjetas"] == 1          # pero las tarjetas de los eventos sí
+    assert vivo(estado="post") is None and vivo("105'", 3) is None and vivo("") is None              # terminado, prórroga, sin reloj
+    ev = {"id": 5, "date": "2026-12-05T20:00Z", "competitions": [{"status": {"period": 1, "displayClock": "12'", "type": {"state": "in"}},
+                                                                   "competitors": [_lado_espn("home", 0), _lado_espn("away", 0)]}]}
+    assert fp._leer_evento(ev)["vivo"]["cuando"] == "12'"
+
+
+def test_los_recuadros_en_vivo():
+    import football_proximos as fp
+    pr = _pr()
+    a = fa.linea_conteo(pr, "tarjetas")
+    base = {"local": {"espn_id": "1"}, "visita": {"espn_id": "2"}}
+    antes = fa._recuadro_conteo({**base, "estado": "pre"}, pr, "tarjetas")
+
+    def tile(cuando="45'", **v):
+        return fa._recuadro_conteo({**base, "estado": "in", "vivo": {"min": 45, "tiempo": 2, "cuando": cuando, "goles": [0, 0], **v}}, pr, "tarjetas")
+    t = tile("Descanso", tarjetas=1)
+    assert "pr-vivo" not in antes and "Descanso · va 1 tarjeta" in t and f'antes {a["p"]:.0%}' in t and "Ahora " in t
+    # lo que se guarda y lo que leen los avisos sigue igual: la línea y el % de antes del partido
+    assert fp._RE_RECUADRO.findall(t) == fp._RE_RECUADRO.findall(antes)
+    assert fp._RE_DATOS.search(t).groups() == fp._RE_DATOS.search(antes).groups()
+    lejos = tile(tarjetas=9)          # más que cualquier línea
+    assert ("✓ Ya se cumplió" if a["mas"] else "✗ Ya no se cumple") in lejos and "van 9 tarjetas" in lejos
+    assert "ESPN no da las tarjetas de este partido" in tile(tarjetas=None) and "Ahora" not in tile(tarjetas=None)
+    # goles: con el marcador de ahora y lo que falta
+    f = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None},
+         "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "fd": "Celta", "id": None}}
+    d = {**f, "sim": {"ll": 1.3, "lv": .6}, "m": {}}
+    sin = fp._hacer_tabla(d)
+    assert "pr-vivo" not in sin and "Ambos anotan: No" in sin
+    p = {"local": {**f["local"], "espn_id": "l"}, "visita": {**f["visita"], "espn_id": "v"}, "estado": "in"}
+
+    def tabla(goles, m=60):
+        return fa.recuadros_guardados({**p, "vivo": {"min": m, "tiempo": 2, "cuando": f"{m}'", "goles": goles, "corners": None, "tarjetas": None}},
+                                      fp._completar({"lam_l": 1.3, "lam_v": .6}), {})
+    t = tabla([1, 0])
+    assert "BAR 1–0 CEL" in t and t.count("pr-vivo") >= 2
+    assert "✗ Ya no se cumple" in tabla([1, 1])          # «Ambos anotan: No» con los dos ya marcando
+
+
+def test_el_analisis_en_vivo_se_pone_al_dia():
+    """Cada 30 s, el marcador nuevo (el mismo que pide «En vivo») con las cuotas y líneas de antes del partido; terminado, no se pide más."""
+    import types
+    from datetime import date
+    import football_proximos as fp
+    p = {"id": "9", "estado": "in", "local": {"abbr": "CHE", "fd": "Chelsea"}, "visita": {"abbr": "LIV", "fd": "Liverpool"},
+         "linea_total": 2.5, "cuotas": {"ml": {"local": 2.1}}, "vivo": {"min": 20}}
+    espn, pedidos, hoy = {"estado": "in", "vivo": {"min": 67}, "fin": None}, [], date(2026, 12, 5)
+
+    def calendarios(dias, liga="all", bajar=None):
+        pedidos.append((dias[0], liga, bajar is fp._dia_vivo))
+        return {"eng.1": [{"id": "9", "linea_total": None, "cuotas": None, "local": {"abbr": "CHE"}, **espn}]} if dias == ("20261205",) else {}
+    originales = fp._calendarios, fp.st
+    fp._calendarios, fp.st = calendarios, types.SimpleNamespace(session_state={})
+    try:
+        ahora = fp._al_dia(p, "eng.1", hoy)
+        assert ahora["vivo"] == {"min": 67} and ahora["linea_total"] == 2.5 and ahora["cuotas"] == p["cuotas"] and ahora["local"]["fd"] == "Chelsea"
+        assert pedidos == [("20261204", "all", False), ("20261205", "all", False), ("20261205", "all", True)]    # solo se refresca su día
+        espn.update(estado="post", vivo=None, fin={"p90": [2, 1]})
+        assert fp._al_dia(p, "eng.1", hoy)["fin"] == {"p90": [2, 1]}
+        n = len(pedidos)
+        assert fp._al_dia(p, "eng.1", hoy)["estado"] == "post" and len(pedidos) == n          # ya terminó: no se vuelve a pedir
+        fp._calendarios = lambda *a, **k: (_ for _ in ()).throw(OSError("sin red"))
+        assert fp._al_dia({**p, "id": "8"}, "eng.1", hoy)["vivo"] == {"min": 20}               # ESPN no responde: queda como estaba
+    finally:
+        fp._calendarios, fp.st = originales
+
+
+def test_el_analisis_en_vivo_se_calcula_una_vez():
+    """Las vueltas de cada 30 s solo redibujan: el análisis se guarda en la sesión y al cerrarlo se olvida. Terminado, cada línea con lo que pasó."""
+    import types
+    import football_proximos as fp
+    dibujos, calculos = [], []
+
+    class Caja:
+        def markdown(self, html, **k):
+            dibujos.append(html)
+
+        def warning(self, txt):
+            dibujos.append(txt)
+    f = {"p": {"id": "9"}, "liga": "Premier", "espn": "eng.1", "t": None}
+    originales = fp._al_dia, fp._abrir_analisis, fp._vista_analisis, fp.st
+    fp.st = types.SimpleNamespace(session_state={"fut_px_abiertos": {"9"}}, container=lambda key: Caja())
+    fp._al_dia = lambda p, espn, dia: {**p, "vivo": {"min": 67}}
+    fp._abrir_analisis = lambda p, *a: calculos.append(p) or {"pr": 1}
+    fp._vista_analisis = lambda p, pr: ("", f'{pr["pr"]} {p["vivo"]["min"]}')
+    try:
+        for _ in range(3):
+            fp._analisis_en_vivo(f, True, None)
+        assert len(calculos) == 1 and calculos[0]["vivo"] == {"min": 67} and dibujos == ["1 67", "1 67"]
+        fp._alternar_abierto("9")             # cerrar: se olvida
+        assert not fp.st.session_state["fut_px_pr_vivo"] and not fp.st.session_state["fut_px_abiertos"]
+        fp._abrir_analisis = lambda p, *a: calculos.append(p)     # no se pudo analizar: se avisa sin reintentar cada 30 s
+        for _ in range(2):
+            fp._analisis_en_vivo(f, True, None)
+        assert len(calculos) == 2 and dibujos[-1].startswith("No se pudo analizar")
+    finally:
+        fp._al_dia, fp._abrir_analisis, fp._vista_analisis, fp.st = originales
+    fila = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None},
+            "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "fd": "Celta", "id": None}}
+    tabla, original = fp._hacer_tabla({**fila, "sim": {"ll": 1.3, "lv": .6}, "m": {}}), fp.fa.pronostico_html
+    fp.fa.pronostico_html = lambda p, pr: tabla
+    try:
+        assert "✓ Terminó 2–0" in fp._vista_analisis({**fila, "estado": "post", "fin": {"p90": [2, 0]}}, {})[1]
+        assert "pr-fin" not in fp._vista_analisis({**fila, "estado": "in", "fin": None}, {})[1]
+    finally:
+        fp.fa.pronostico_html = original
+
+
 def test_la_copia_diaria_de_lineas_se_puede_escribir():
     import football_proximos as fp
     eq = {"nombre": "Colo Colo", "abbr": "CC", "logo": "", "id": "1"}

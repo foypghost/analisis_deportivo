@@ -162,6 +162,31 @@ def _final(comp, estado, loc, vis):
     return fin
 
 
+def _en_juego(comp, estado, loc, vis):
+    """Cómo va un partido que se está jugando, para los recuadros del análisis: {min, tiempo, cuando, goles, corners, tarjetas}. Sale del
+    mismo marcador que «En vivo» ya pide cada 30 s (ninguna consulta más). None si no se juega o va en la prórroga: las líneas son a
+    los 90 minutos. `min` cuenta el añadido (45'+2' es 47); córners y tarjetas son None si ESPN no los publica de ese partido."""
+    tipo, gl, gv = estado.get("type") or {}, _num(loc.get("score")), _num(vis.get("score"))
+    tiempo, reloj = estado.get("period") or 1, str(estado.get("displayClock") or "").strip()
+    if tipo.get("state") != "in" or tiempo > 2 or gl is None or gv is None:
+        return None
+    nums = [int(x) for x in re.findall(r"\d+", reloj)[:2]]
+    if tipo.get("name") == "STATUS_HALFTIME":
+        tiempo, minuto, cuando = 2, 45, "Descanso"
+    elif nums:
+        minuto, cuando = max(sum(nums), 45 if tiempo == 2 else 0), reloj
+    else:
+        return None
+    datos = [{x.get("name"): _num(x.get("displayValue")) for x in c.get("statistics") or []} for c in (loc, vis)]
+    # como en _final: ESPN pone ceros en lo que no tiene. Sin una falta ni un córner, no hay estadísticas de este partido
+    hay = any((d.get("wonCorners") or 0) + (d.get("foulsCommitted") or 0) for d in datos)
+    cartas = football_espn.tarjetas_de(comp.get("details") or [])
+    caja = sum(d.get(k) or 0 for d in datos for k in ("yellowCards", "redCards"))
+    return {"min": minuto, "tiempo": tiempo, "cuando": cuando, "goles": [int(gl), int(gv)],
+            "corners": int(sum(d.get("wonCorners") or 0 for d in datos)) if hay else None,
+            "tarjetas": int(max(sum(map(sum, (cartas or {}).values())), caja)) if hay or cartas else None}
+
+
 def _leer_evento(ev):
     """Un partido del marcador de ESPN con la forma que usa la app; None si le falta un equipo."""
     comp = (ev.get("competitions") or [{}])[0]
@@ -179,7 +204,7 @@ def _leer_evento(ev):
          # marcador en vivo: goles, minuto («67'», «HT»…) y texto corto del estado
          "gl": _num(loc.get("score")), "gv": _num(vis.get("score")),
          "reloj": str(st_.get("displayClock") or ""), "detalle": str(tipo.get("shortDetail") or tipo.get("detail") or ""),
-         "fin": _final(comp, st_, loc, vis)}
+         "fin": _final(comp, st_, loc, vis), "vivo": _en_juego(comp, st_, loc, vis)}
     if p["estado"] == "pre":
         _PREVIA[p["id"]] = {k: p[k] for k in ("linea_total", "linea_txt", "cuotas")}
     return p
@@ -1474,6 +1499,9 @@ def _fecha_larga(d):
 def _alternar_abierto(pid):
     ab = st.session_state.setdefault("fut_px_abiertos", set())
     ab.symmetric_difference_update({pid})
+    hechos = st.session_state.get("fut_px_pr_vivo") or {}
+    for k in [k for k in hechos if k[0] == pid]:     # el análisis en vivo guardado: al cerrar se olvida, al abrir se calcula de nuevo
+        del hechos[k]
 
 
 def _alternar_box(pid):
@@ -1634,8 +1662,8 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
         hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
 
         def mostrar(pr):
-            html = fa.pronostico_html(p, pr)
-            hueco.markdown(_analisis_html(p, html), unsafe_allow_html=True)
+            html, vista = _vista_analisis(p, pr)
+            hueco.markdown(vista, unsafe_allow_html=True)
             return html
         try:
             with _hilos(1) as ex:
@@ -1657,13 +1685,70 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
             cuerpo = None
     if not cuerpo:
         hueco.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
-        return
-    if p.get("estado") == "in":   # en vivo: se muestra el análisis de antes del partido, pero no se registra como pronóstico nuevo
-        return
+        return None
+    if p.get("estado") in ("in", "post"):   # en vivo o recién terminado: el análisis de antes del partido, sin registrarlo como nuevo
+        return pr
     try:   # queda en el historial, como en la pantalla de una sola liga
         freg.registrar(espn, liga_n, [p], {p["id"]: pr}, {p["id"]: {"cab": fa.cabecera(p, hora), "html": cuerpo}}, dia)
     except Exception:  # noqa: BLE001
         log.exception("cartelera: no se pudo registrar en el historial")
+    return pr
+
+
+def _vista_analisis(p, pr):
+    """(HTML del análisis, cómo se muestra). Con el partido en juego los recuadros llevan la franja «en vivo» (football_analisis); ya
+    terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas»."""
+    html = fa.pronostico_html(p, pr)
+    return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else html)
+
+
+_EN_JUEGO = ("estado", "gl", "gv", "reloj", "detalle", "fin", "vivo")      # lo que cambia mientras se juega
+
+
+def _al_dia(p, espn, dia):
+    """El partido `p` con el marcador de ahora. Lo de _EN_JUEGO sale del mismo marcador que pide «En vivo» (guardado 30 s: una consulta
+    para todos); lo demás (equipos, cuotas y líneas de antes del partido) queda igual, así el análisis no cambia. Si ESPN no responde,
+    `p` tal cual. Uno que ya terminó se recuerda en la sesión y no se vuelve a pedir."""
+    terminados = st.session_state.setdefault("fut_px_terminados", {})
+    if p["id"] in terminados:
+        return terminados[p["id"]]
+    liga, ahora = "all" if espn in _LIGA_ID.values() else espn, None
+    try:
+        for d in (f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0)):
+            if any(x["id"] == p["id"] for x in _calendarios((d,), liga).get(espn, [])):    # su día en ESPN (calendario guardado 10 min)
+                ahora = next((x for x in _calendarios((d,), liga, _dia_vivo).get(espn, []) if x["id"] == p["id"]), None)
+                break
+    except Exception:  # noqa: BLE001
+        log.exception("en vivo: no se pudo leer el marcador de %s", p["id"])
+    if not ahora:
+        return p
+    p = {**p, **{k: ahora.get(k) for k in _EN_JUEGO}}
+    if p["estado"] == "post":
+        terminados[p["id"]] = p
+    return p
+
+
+def _cabecera_viva(f, dia):
+    """La fila de un partido en juego con el análisis abierto, en su propio fragmento (cada 30 s): el marcador y el minuto, al día como los
+    recuadros de debajo."""
+    st.markdown(_fila_cartelera(_al_dia(f["p"], f["espn"], dia), f["hora"].strftime("%H:%M"), f["liga"], f["espn"], f["sim"], True,
+                                f["cargando"]), unsafe_allow_html=True)
+
+
+def _analisis_en_vivo(f, picks, dia):
+    """El análisis abierto de un partido en juego. Va en su propio fragmento, que se repite cada 30 s: vuelve a leer el marcador y redibuja
+    los recuadros con el minuto y lo que va. El análisis se calcula una vez y se guarda en la sesión (así cada vuelta no pide nada más a
+    ESPN); al cerrarlo se olvida (_alternar_abierto)."""
+    p, clave = _al_dia(f["p"], f["espn"], dia), (f["p"]["id"], bool(picks))
+    hechos = st.session_state.setdefault("fut_px_pr_vivo", {})
+    if clave not in hechos:     # None si no se pudo: no se reintenta cada 30 s (cerrar y abrir lo reintenta)
+        hechos[clave] = _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
+        return
+    caja = st.container(key=f"fut_prox_fila_{p['id']}")
+    if hechos[clave] is None:
+        caja.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
+    else:
+        caja.markdown(_vista_analisis(p, hechos[clave])[1], unsafe_allow_html=True)
 
 
 # Lo que tarda (historial de las ligas, lista de equipos de «Líneas») se pide por detrás: la página sale enseguida con los partidos y
@@ -1743,9 +1828,16 @@ def _fila_partido(f, picks, dia):
         st.rerun()   # «Abrir en Líneas»: aquí sí hace falta recargar todo para cambiar de pestaña
     p = f["p"]
     abierto = p["id"] in st.session_state.setdefault("fut_px_abiertos", set())
+    # análisis abierto de un partido en juego: la fila y los recuadros se redibujan solos cada 30 s con el marcador de ahora
+    en_juego = abierto and f["t"] is not None and p.get("estado") == "in" and _HAY_FRAGMENTOS
     with st.container(key=f"fut_px_fila_{p['id']}"):
         c_info, c_bot = st.columns([8, 1.3], vertical_alignment="center", gap="small")
-        c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["espn"], f["sim"], abierto, f["cargando"]), unsafe_allow_html=True)
+        if en_juego:
+            with c_info:
+                st.fragment(run_every=30)(_cabecera_viva)(f, dia)
+        else:
+            c_info.markdown(_fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["espn"], f["sim"], abierto, f["cargando"]),
+                            unsafe_allow_html=True)
         botones = c_bot.container(key=f"fut_px_bot_{p['id']}")
         botones.button("Cerrar análisis" if abierto else "Ver análisis", key=f"fut_px_ab_{p['id']}",
                        on_click=_alternar_abierto, args=(p["id"],), use_container_width=True, disabled=f["t"] is None,
@@ -1766,7 +1858,10 @@ def _fila_partido(f, picks, dia):
             else:
                 _box_vivo(f["espn"], p["id"], f["liga"])
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
-            _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
+            if en_juego:
+                st.fragment(run_every=30)(_analisis_en_vivo)(f, picks, dia)
+            else:
+                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
 
 
 @_fragmento

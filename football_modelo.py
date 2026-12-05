@@ -280,6 +280,35 @@ def prob_mas(clave, media_, x):
     return _sobre(media_, _CONTEO[clave]["disp"], x)
 
 
+# En vivo: parte de cada conteo que suele caer en el primer tiempo. En el segundo hay algo más de goles y bastantes más tarjetas; los
+# córners se reparten casi parejo. Es el reparto típico de las ligas grandes (aproximado), no un dato de cada partido.
+_PRIMER_TIEMPO = {"tarjetas": 0.40, "corners": 0.47, "goles": 0.45}
+_DURA = (47, 50)    # minutos de reloj de cada tiempo con el añadido de siempre (aprox.): el reloj sigue en el añadido (45'+2' es el 47)
+
+
+def parte_que_queda(clave, minuto, tiempo):
+    """Parte de lo que se espera del partido que falta por jugar: 1 al empezar, casi 0 al final. `minuto` con el añadido (45'+2' es 47),
+    `tiempo` 1 o 2 (en el descanso: 45 y 2). Mientras se juega queda al menos un minuto: el árbitro puede alargar el añadido."""
+    s, m = _PRIMER_TIEMPO[clave], max(float(minuto), 0.0)
+    if tiempo == 1:
+        return 1 - s + s * max(1 - m / _DURA[0], 1 / _DURA[0])
+    return (1 - s) * max(1 - (max(m, 45) - 45) / _DURA[1], 1 / _DURA[1])
+
+
+def prob_mas_en_vivo(clave, media_, n, queda, x):
+    """P(total del partido > x) con el partido en juego: ya van `n` y falta `queda` (parte_que_queda).
+
+    La media del modelo trae su incertidumbre (la `disp` de prob_mas: una gamma sobre el ritmo del partido). Lo que ya pasó la corrige:
+    4 tarjetas en el primer tiempo dicen que este partido es de más tarjetas que lo esperado. Lo que falta sale de una binomial negativa
+    con el ritmo corregido."""
+    if n > x:
+        return 1.0
+    r = 1 / _CONTEO[clave]["disp"]
+    forma = r + n
+    resto = forma / (r / media_ + 1 - queda) * queda
+    return _sobre(resto, 1 / forma, x - n) if resto > 0 else 0.0
+
+
 def _sobre(media_, disp, x):
     """P(conteo > x) con una binomial negativa: media `media_` y varianza media + disp · media²."""
     r = 1 / disp

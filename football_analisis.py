@@ -831,6 +831,19 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .pr-t>.pr-ver:hover{background:#92400e;border-color:#92400e;color:#fff}
 .pr-t>.pr-ver:focus-visible{outline:2px solid #92400e;outline-offset:2px}
 @media (pointer:coarse){.pr-t>.pr-ver{min-height:32px;padding:0 12px}}
+/* en vivo: minuto y cuántas van; debajo, la probabilidad con lo que falta frente a la de antes, o si la línea ya se decidió */
+.pr-t>.pr-vivo{display:block;margin:6px 0 4px;padding:5px 8px 6px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;line-height:1.3}
+.pr-t.pr-cv>.pr-vivo{flex:0 0 100%;order:1}
+.pr-t .pr-vivo .pr-vm{display:flex;align-items:center;justify-content:center;gap:6px;font-size:.68rem;font-weight:600;color:#475569;font-variant-numeric:tabular-nums}
+.pr-t .pr-vivo .pr-vm i{flex:none;width:7px;height:7px;border-radius:50%;background:#dc2626;animation:pr-late 1.6s ease-in-out infinite}
+.pr-t .pr-vivo .pr-vp{display:block;margin:2px 0 0;font-size:.8rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.pr-t .pr-vivo.sube .pr-vp{color:#047857}.pr-t .pr-vivo.baja .pr-vp{color:#b91c1c}
+.pr-t .pr-vivo.si{border-color:#b5dcc8}.pr-t .pr-vivo.si .pr-vp{color:#12684a}
+.pr-t .pr-vivo.no{border-color:#f3c9c4}.pr-t .pr-vivo.no .pr-vp{color:#b42318}
+.pr-t:has(>.pr-vivo.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}
+.pr-t:has(>.pr-vivo.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
+@keyframes pr-late{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.pr-t .pr-vivo .pr-vm i{animation:none}}
 @media (max-width:1100px){.cx-grid.cfg{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}}
 """
 
@@ -898,16 +911,76 @@ def _url_jugador(c, team_id):
     return "?" + urllib.parse.urlencode({"s": secciones.FUTBOL, "sl_f_g": football.G_EQUIPOS, "sl_f_v": football.JUGADOR, "fjug": fjug})
 
 
-def _tile(tono, rot, val, cuerpo, ver=None):
-    """Un recuadro. `ver` = dirección de «Líneas» con esta línea (_url_lineas): suma el botón «Ver» al lado de la línea. Va después de
-    </b> para que football_proximos._RE_RECUADRO siga leyendo el título y la línea de los recuadros guardados."""
+def _tile(tono, rot, val, cuerpo, ver=None, vivo=""):
+    """Un recuadro. `ver` = dirección de «Líneas» con esta línea (_url_lineas): suma el botón «Ver» al lado de la línea. `vivo` = la franja
+    del partido en juego (_franja_vivo). Los dos van después de </b> para que football_proximos._RE_RECUADRO siga leyendo el título y la
+    línea de los recuadros guardados."""
     if ver:
         tono = f"{tono} pr-cv".lstrip()
         boton = (f'<a class="pr-ver" href="{_e(ver)}" target="_blank" title="Ver el historial de esta línea en Líneas" '
                  f'aria-label="Ver esta línea en Líneas">Ver</a>')
     else:
         boton = ""
-    return f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b>{boton}<em>{cuerpo}</em></div>'
+    return f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b>{boton}{vivo}<em>{cuerpo}</em></div>'
+
+
+# ---------------------------------------------------------------------------
+# En vivo: cómo va cada línea con el partido en juego
+# ---------------------------------------------------------------------------
+def _vivo(p):
+    """Cómo va el partido si se está jugando (football_proximos._en_juego); None antes, después o en la prórroga."""
+    v = p.get("vivo")
+    return v if p.get("estado") == "in" and v else None
+
+
+def _franja_vivo(v, que, cumple=None, ahora=None, antes=None):
+    """La franja «en vivo» de un recuadro: el minuto y cuántas van (`que`, HTML ya escapado) y, debajo, si la línea ya se decidió
+    (`cumple` True o False) o su probabilidad con lo que falta (`ahora`) frente a la de antes del partido (`antes`).
+    Sin <strong>: football_proximos._RE_DATOS lee el primero del recuadro, que es el de antes del partido."""
+    if cumple is not None:
+        tono, txt = ("si", "✓ Ya se cumplió") if cumple else ("no", "✗ Ya no se cumple")
+    elif ahora is not None:
+        ahora = min(max(ahora, 0.01), 0.99)       # mientras se juega nada es seguro
+        tono = "sube" if ahora > antes + 0.02 else "baja" if ahora < antes - 0.02 else ""
+        txt = f"Ahora {ahora:.0%} · antes {antes:.0%}"
+    else:
+        tono, txt = "", ""
+    return (f'<span class="pr-vivo {tono}"><span class="pr-vm"><i aria-hidden="true"></i>{_e(v["cuando"])} · {que}</span>'
+            + (f'<b class="pr-vp">{txt}</b>' if txt else "") + "</span>")
+
+
+def _van(n, uno, varios):
+    return f"aún sin {varios}" if n == 0 else f"va {n} {uno}" if n == 1 else f"van {n} {varios}"
+
+
+def _vivo_conteo(p, clave, a):
+    """Franja en vivo del recuadro de tarjetas o córners. Lo que ya pasó corrige lo que se esperaba (football_modelo.prob_mas_en_vivo):
+    4 tarjetas al descanso dicen que el partido viene caliente."""
+    v, c = _vivo(p), _CONTEOS[clave]
+    if not v:
+        return ""
+    n = v.get(clave)
+    if n is None:
+        return _franja_vivo(v, f'ESPN no da {"las" if clave == "tarjetas" else "los"} {c["varios"]} de este partido')
+    que = _van(n, c["uno"], c["varios"])
+    if n > a["v"]:
+        return _franja_vivo(v, que, a["mas"])
+    sobre = fm.prob_mas_en_vivo(clave, a["esperado"], n, fm.parte_que_queda(clave, v["min"], v["tiempo"]), a["v"])
+    return _franja_vivo(v, que, ahora=sobre if a["mas"] else 1 - sobre, antes=a["p"])
+
+
+def _vivo_goles(p, pr, antes, ya, cumple):
+    """Franja en vivo de un recuadro de goles: el marcador y, si el marcador aún no la decidió (`ya` None; si no, True o False), la
+    probabilidad con los goles que se esperan en lo que falta. `cumple(i, j)`: si la línea se da con un final i–j."""
+    v = _vivo(p)
+    if not v:
+        return ""
+    gl, gv = v["goles"]
+    que = f'{_e(pr["rl"])} {gl}–{gv} {_e(pr["rv"])}'
+    if ya is not None:
+        return _franja_vivo(v, que, ya)
+    q = fm.parte_que_queda("goles", v["min"], v["tiempo"])
+    return _franja_vivo(v, que, ahora=_suma(_matriz(pr["ll"] * q, pr["lv"] * q), lambda i, j: cumple(gl + i, gv + j)), antes=antes)
 
 
 def _esc(p, pr, ab):
@@ -1077,7 +1150,8 @@ def _recuadro_conteo(p, pr, clave):
     if not es_pick:
         cuerpo += f'<span class="fx-por">Sin pick: {_SIN_PICK}</span>'
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
-    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, _url_lineas(p, pr, clave, a))
+    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, _url_lineas(p, pr, clave, a),
+                 _vivo_conteo(p, clave, a))
 
 
 def _recuadros(p, pr):
@@ -1087,23 +1161,30 @@ def _recuadros(p, pr):
         return nh._sub_pick(a, filas, a.get("etq"), a.get("filas"), expl=expl, ids=ids, logos=logos)
     # arriba: tarjetas · córners · total de goles · goles de un equipo. Debajo, a todo lo ancho, los jugadores.
     tiles = [_recuadro_conteo(p, pr, "tarjetas"), _recuadro_conteo(p, pr, "corners")]
+    gl, gv = (_vivo(p) or {}).get("goles") or (0, 0)       # en vivo, el marcador de ahora (para ver si ya se decidió la línea)
     a, motivo = pick_total(pr)
     if a:      # sin pick también se muestra la línea más probable, sin etiqueta de confianza
         lt, n = p.get("linea_total"), math.floor(a["v"]) + a["mas"]
         cuerpo = sub({**a, "etq": None if motivo else a["etq"]},
                      [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")],
                      f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"}')
+        x, mas = a["v"], a["mas"]
         tiles.append(_tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
-                           cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a)))
+                           cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a),
+                           _vivo_goles(p, pr, a["p"], mas if gl + gv > x else None, lambda i, j: (i + j > x) == mas)))
     a = pick_equipo(pr)
     if a:
+        x, mas, local = a["v"], a["mas"], a["eq"] == pr["rl"]
         tiles.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', sub(a, [], _explica(a)),
-                           _url_lineas(p, pr, "equipo", a)))
+                           _url_lineas(p, pr, "equipo", a),
+                           _vivo_goles(p, pr, a["p"], mas if (gl if local else gv) > x else None, lambda i, j: ((i if local else j) > x) == mas)))
     a = pick_ambos(pr)
     if a["es_pick"]:
+        si = a["si"]
         tiles.append(_tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
                            sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca"),
-                           _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno")))
+                           _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno"),
+                           _vivo_goles(p, pr, a["p"], si if gl and gv else None, lambda i, j: (i > 0 and j > 0) == si)))
     if "esperados" not in pr:
         tiles.append(_tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
                            _mejores_jugadores(p, pr)))
