@@ -204,8 +204,18 @@ def test_corners_totales():
     _limpio()
     visto = {}
     A.evaluar(r, _con_corners(_partido(), 2, 1), visto)
-    a, = A.evaluar(r, _con_corners(_partido(), 2, 2), visto)                  # cada uno dice de quién fue
-    assert a["titulo"] == "📐 Córner para Cobresal" and A.cuenta(r, _con_corners(_partido(), 2, 2)) == "Van 4 (2–2)"
+    a, = A.evaluar(r, _con_corners(_partido(), 2, 2), visto)
+    # el aviso es del partido (el total), no de un equipo: antes decía «Córner para Cobresal · Lleva 2» y la voz «Cobresal, 2 córners»
+    assert (a["titulo"], a["titulo2"], a["kicker"], a["lineas"], a["decir"]) == (
+        "📐 Córner · van 4 en el partido", "Van 4 córners", "En el partido", ["Col 2 – 2 Cob · córner para Cobresal"], "Córner. Van 4 en el partido")
+    assert a["general"] and not any(x["fav"] for x in a["equipos"]) and a["icono"] == ""
+    a, = A.evaluar(r, _con_corners(_partido(), 3, 3), visto)                  # los dos equipos en la misma lectura: un solo aviso
+    assert (a["titulo"], a["lineas"], a["decir"]) == ("📐 Van 6 córners en el partido", ["Col 3 – 3 Cob"], "Van 6 córners en el partido")
+    assert A.cuenta(r, _con_corners(_partido(), 2, 2)) == "Van 4 (2–2)"
+    eq = _regla("cada córner de Colo Colo", EQ, partido=_partido())             # el de un equipo sigue siendo de ese equipo
+    visto = {"1": 2}
+    a, = A.evaluar(eq, _con_corners(_partido(), 3, 3), visto)
+    assert (a["titulo"], a["lineas"]) == ("📐 Córner para Colo Colo", ["Lleva 3"]) and "general" not in a
     total = _regla("9 córners totales", partido=_partido())
     assert A.describir(total, corto=True) == "El partido llega a 9 córners"
 
@@ -223,8 +233,9 @@ def test_cada_uno_hasta_llegar_a_un_numero():
     visto = {"1": 4, "2": 3}                                                  # así lo deja crear() con el partido ya en juego
     salen = [A.evaluar(r, _con_corners(_partido(), a, b), visto) for a, b in ((5, 3), (5, 4), (6, 4))]
     assert [len(x) for x in salen] == [1, 1, 0]
-    assert salen[0][0]["lineas"] == ["Lleva 5"] and salen[1][0]["lineas"][0] == "🏁 Llegó a 9 córners: no te aviso más"
-    assert salen[1][0]["decir"] == "Cobresal, 4 córners. Llegó a 9 córners: no te aviso más"
+    assert salen[0][0]["lineas"] == ["Col 5 – 3 Cob · córner para Colo Colo"]
+    assert salen[1][0]["lineas"] == ["🏁 Llegó a 9 córners: no te aviso más", "Col 5 – 4 Cob · córner para Cobresal"]
+    assert salen[1][0]["decir"] == "Córner. Van 9 en el partido. Llegó a 9 córners: no te aviso más"
     assert A.cuenta(r, _con_corners(_partido(), 5, 3)) == "Van 8 (5–3) · hasta 9"
     assert A.cuenta(r, _con_corners(_partido(), 5, 4)) == "Van 9 (5–4) · ✓ llegó a 9"
     with _en_juego(lambda: _partido()):                                       # «cada córner» a secas es otro aviso

@@ -744,12 +744,12 @@ def evaluar(r, p, visto) -> list:
     antes_j = _antes.get((r["id"], p["id"]))
     _antes[(r["id"], p["id"])] = ahora_j
     subieron = [i for i, v in ahora_j.items() if v > (antes_j or {}).get(i, 0)]
-    out, cs = [], contadores(r, p)
-    total = None
-    if r.get("hasta"):                    # «cada córner hasta 9»: con el total ya avisado en 9, no avisa más
-        if sum(visto.get(c["clave"], 0) for c in cs) >= r["hasta"]:
-            return []
-        total = sum(c["valor"] or 0 for c in cs)
+    out, cs, tocan = [], contadores(r, p), []
+    # «cada córner del partido»: se cuenta por equipo (para saber de quién fue), pero el aviso es del partido: uno por lectura, con el total
+    general = r["alcance"] == "partido" and r.get("cada") == 1 and len(cs) == 2
+    total = sum(c["valor"] or 0 for c in cs) if general or r.get("hasta") else None
+    if r.get("hasta") and sum(visto.get(c["clave"], 0) for c in cs) >= r["hasta"]:
+        return []                         # «cada córner hasta 9»: con el total ya avisado en 9, no avisa más
     for c in cs:
         v, antes, llave = c["valor"], visto.get(c["clave"], 0), (r["id"], p["id"], c["clave"])
         if v is None:
@@ -764,8 +764,12 @@ def evaluar(r, p, visto) -> list:
         if _toca(r, antes, v):
             visto[c["clave"]] = v
             autores = [i for i in subieron if p["jug"][i]["eid"] == c["eid"]]
-            out.append(_aviso(r, p, c, antes, autor=autores[0] if not c["pid"] and len(autores) == 1 else "", total=total))
-    return out
+            tocan.append((c, antes, autores[0] if not c["pid"] and len(autores) == 1 else ""))
+    if general and tocan:                 # aunque hayan sumado los dos equipos en la misma lectura, sale un solo aviso
+        sube = sum(c["valor"] - antes for c, antes, _a in tocan)
+        c, antes, autor = tocan[-1]
+        return out + [_aviso(r, p, c, antes, autor=autor if len(tocan) == 1 else "", total=total, general=(sube, cs))]
+    return out + [_aviso(r, p, c, antes, autor=autor, total=total) for c, antes, autor in tocan]
 
 
 def estado_hasta(r, total) -> str:
@@ -817,13 +821,15 @@ def _corta(t, n):
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
-def _aviso(r, p, c, antes, autor="", anulado=False, total=None) -> dict:
-    """El aviso listo para el celular (titulo, texto) y para la página (el resto lo dibuja movimiento.py)."""
+def _aviso(r, p, c, antes, autor="", anulado=False, total=None, general=None) -> dict:
+    """El aviso listo para el celular (titulo, texto) y para la página (el resto lo dibuja movimiento.py). `general` = (cuántos subieron,
+    contadores por equipo) en «cada córner del partido»: el aviso es del partido, con el total, y no de un equipo."""
     n, pid = c["valor"], c["pid"] or autor
     j = p["jug"].get(pid)
     nombre = j["nombre"] if j else c["nombre"]
     sub = []                              # cuántos van, si el titular no lo dice ya
     quien, grande, pie = "", "", []       # cómo se reparte la frase en la tarjeta de la página: «Curry» / «15 puntos»
+    decir = ""
     if r["stat"] in MOMENTOS:
         emoji, frase = MOMENTOS[r["stat"]][0], MOMENTOS[r["stat"]][1] if r["stat"] == "descanso" else f"{MOMENTOS[r['stat']][1]} el partido"
     else:
@@ -834,6 +840,15 @@ def _aviso(r, p, c, antes, autor="", anulado=False, total=None) -> dict:
         if anulado:
             emoji, frase = "❌", f"Gol anulado: {c['nombre']} queda con {n}"
             quien, grande, pie = c["nombre"], "Gol anulado", [f"Queda con {n}"]
+        elif general:                     # «Córner · van 7 en el partido» / «RAC 3 – 4 DEP · córner para Deportivo»
+            sube, cs = general
+            n, uno = total, sing[0].upper() + sing[1:]
+            en_total = f"{total} {sing if total == 1 else plur}"
+            frase = f"{uno} · van {total} en el partido" if sube == 1 else f"Van {en_total} en el partido"
+            quien, grande = "En el partido", f"Van {en_total}"
+            ab = [x["abrev"] or x["nombre"][:3].upper() for x in p["equipos"]]
+            sub = [f"{ab[0]} {cs[0]['valor'] or 0} – {cs[1]['valor'] or 0} {ab[1]}" + (f" · {sing} {prep} {nombre}" if sube == 1 else "")]
+            decir = f"{uno}. Van {total} en el partido" if sube == 1 else f"Van {en_total} en el partido"
         elif r.get("cada") == 1 and n - antes == 1:
             frase = f"{sing[0].upper()}{sing[1:]} {prep} {nombre}"
             sub = [f"{van} del equipo" if autor else f"Lleva {n}"]
@@ -842,7 +857,7 @@ def _aviso(r, p, c, antes, autor="", anulado=False, total=None) -> dict:
             frase = f"Van {van}" if c["clave"] == "p" else f"{c['nombre']} lleva {van}"
             quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
     # la voz: solo quién y cuántos lleva («VJ Edgecombe, 15 puntos»), con el nombre completo; sin equipos, marcador ni minuto
-    decir = frase if r["stat"] in MOMENTOS else f"Gol anulado. {c['nombre']}, {van}" if anulado else f"Van {van}" if c["clave"] == "p" else f"{c['nombre']}, {van}"
+    decir = decir or (frase if r["stat"] in MOMENTOS else f"Gol anulado. {c['nombre']}, {van}" if anulado else f"Van {van}" if c["clave"] == "p" else f"{c['nombre']}, {van}")
     nota = "" if anulado or r["stat"] in MOMENTOS else estado_pick(r, n) or estado_hasta(r, total)
     if nota:                              # un pick del análisis (cómo va la apuesta) o el fin de «hasta N»: en la tarjeta, el celular y la voz
         sub, pie = [nota] + sub, [nota] + pie if pie else []
@@ -853,15 +868,17 @@ def _aviso(r, p, c, antes, autor="", anulado=False, total=None) -> dict:
             frase = frase.replace(largo, breve)
     minuto = p["minuto"] if p["estado"] == "in" else "final"
     texto = _corta(" · ".join(sub + [_marcador(p)] + ([minuto] if minuto else [])), 110)
-    e = next((x for x in p["equipos"] if x["id"] == (j["eid"] if j else c["eid"])), None)
+    e = None if general else next((x for x in p["equipos"] if x["id"] == (j["eid"] if j else c["eid"])), None)
     escudo = lambda x: {"abrev": x["abrev"] or x["nombre"][:3].upper(), "nombre": x["nombre"], "url": x["logo"], "color": x.get("color") or "",  # noqa: E731
                         "fav": bool(e) and x["id"] == e["id"], "p": None if x["marcador"] is None else int(x["marcador"])}
-    foto = _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
-    a = {"id": f"av:{r['id']}:{p['id']}:{c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji, "titulo": _corta(f"{emoji} {frase}", 45),
-         "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
+    foto = "" if general else _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
+    a = {"id": f"av:{r['id']}:{p['id']}:{'p' if general else c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji,
+         "titulo": _corta(f"{emoji} {frase}", 45), "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
          "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto,
          "decir": decir}
-    if j and p["dep"] == "n":
+    if general:
+        a["general"] = True               # movimiento.py: la tarjeta lleva el emoji, no el escudo de un equipo
+    if j and p["dep"] == "n" and not general:
         a["jugador"] = {"nombre": nombre, "foto": foto, "equipo": escudo(e) if e else None}
     return a
 

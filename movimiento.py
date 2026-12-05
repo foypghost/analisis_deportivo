@@ -395,7 +395,7 @@ _JS = r"""
   function img(src, cls, alt, falla) { const i = mk('img', cls); i.alt = alt || ''; i.referrerPolicy = 'no-referrer'; i.onerror = falla || (() => i.remove()); i.src = src; return i; }
   // Los datos los arman alertas.py, reglas.py y avisos.py: jugador o equipos, titulo2 (lo que pasó), lineas, chips, movs, barras y reloj.
   function tarjeta(a) {
-    const eqs = a.equipos || [], j = a.jugador, eq = (j && j.equipo) || eqs.find(e => e.fav) || eqs[0] || {};
+    const eqs = a.equipos || [], j = a.jugador, eq = (j && j.equipo) || eqs.find(e => e.fav) || (a.general ? {} : eqs[0]) || {};   // general: del partido, con su emoji
     const t = mk('div', 'slt'), f = mk('div', 'slt-f'), c = mk('div', 'slt-c');
     t.setAttribute('role', 'status'); if (eq.color) t.style.setProperty('--eq', eq.color);
     const emoji = () => f.replaceChildren(mk('span', 'slt-emo', a.emoji || '\uD83D\uDD14'));
