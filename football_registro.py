@@ -771,17 +771,81 @@ def _tarjeta_corta(e, L, V):
 
 
 def _banda_resultado(e, L, V):
-    """Franja sobre la tarjeta: resultado final y qué acertó el modelo (o «pendiente»)."""
+    """Franja sobre la tarjeta: resultado final y qué acertó el modelo (o «pendiente»). Sus estilos (_CSS_BANDA) los pone panel_historial()."""
     f, res = e.get("final"), e.get("res") or {}
-    css = f"<style>{_CSS_BANDA}</style>"
     if not f:
         txt = f"🚫 Anulado: {e['anulado']}" if e.get("anulado") else "⏳ Pendiente: cuando termine el partido aquí aparece el resultado y si acertó"
-        return css + f'<div class="hr-b pend"><span class="hr-m"><small>Resultado</small></span><span>{txt}</span></div>'
+        return f'<div class="hr-b pend"><span class="hr-m"><small>Resultado</small></span><span>{txt}</span></div>'
     nombres = {"1x2": "Ganador", "total": "Total de goles", "btts": "Ambos anotan", "marcador": "Marcador exacto"}
     chips = "".join(f'<span class="{"si" if r.get("ok") else "no"}">{"✅" if r.get("ok") else "❌"} {nombres.get(k, k)}</span>'
                     for k, r in res.items() if k in nombres and r.get("ok") is not None)
-    return (css + f'<div class="hr-b fin"><span class="hr-m"><small>Final</small>{_esc(str(L))} <b>{f["gl"]:g} – {f["gv"]:g}</b> {_esc(str(V))}</span>'
+    return (f'<div class="hr-b fin"><span class="hr-m"><small>Final</small>{_esc(str(L))} <b>{f["gl"]:g} – {f["gv"]:g}</b> {_esc(str(V))}</span>'
             f'<span class="hr-ok">{chips}</span></div>')
+
+
+_fragmento = getattr(st, "fragment", None) or (lambda f: f)
+
+
+def _expansor(titulo, clave):
+    """Expansor que solo arma lo de dentro al abrirlo (`.open`, Streamlit 1.5x en adelante); en los viejos, uno normal (`.open` es None)."""
+    try:
+        return st.expander(titulo, key=clave, on_change="rerun")
+    except TypeError:
+        return st.expander(titulo)
+
+
+def _titulo_partido(e):
+    L, V, f = e["local"].get("nombre"), e["visita"].get("nombre"), e.get("final")
+    if f:
+        ok = (e.get("res") or {}).get("1x2", {}).get("ok")
+        icono = "➖" if ok is None else "✅" if ok else "❌"
+        return f"{icono} {L} {f['gl']:g}–{f['gv']:g} {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
+    if e.get("anulado"):
+        return f"🚫 {L} vs {V} · {_hora_local(e)} · {e['anulado']}"
+    return f"⏳ {L} vs {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
+
+
+@_fragmento
+def _partido_guardado(e):
+    """Un partido de «Pronósticos por partido». Su tarjeta (unos 60 KB) solo se arma al abrirlo: antes iban las 20 enteras dentro de los
+    expansores cerrados en cada clic. En un fragmento: abrirlo, cerrarlo o ver sus tablas solo vuelve a dibujar este partido."""
+    caja = _expansor(_titulo_partido(e), f"fut_hist_exp_{e['liga_espn']}_{e['id']}")
+    if getattr(caja, "open", None) is False:      # cerrado: nada que armar (None = Streamlit viejo, se arma como antes)
+        return
+    L, V, f = e["local"].get("nombre"), e["visita"].get("nombre"), e.get("final")
+    with caja:
+        v = _leer_vista(f"{e['liga_espn']}:{e['id']}")
+        st.markdown(_banda_resultado(e, L, V), unsafe_allow_html=True)
+        if e.get("tarde"):
+            st.caption("⏱ Guardado con el partido ya empezado o terminado: el pronóstico se calculó entonces y pudo ver datos del propio partido.")
+        if v and v.get("html"):
+            import football_proximos as fp   # aquí dentro: football_proximos importa este módulo
+            # la MISMA tarjeta de simulación de «Próximos», tal como se vio antes del partido (mismos estilos)
+            with st.container(key=f"fut_prox_fila_h_{re.sub(r'[^0-9A-Za-z_]', '_', str(e['liga_espn']))}_{e['id']}"):
+                st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{v.get("cab", "")}</summary>'
+                            f'<div class="gm-b">{fp.marcador_de([e])(e, v["html"])}</div></details></div>', unsafe_allow_html=True)
+        else:
+            corta = _tarjeta_corta(e, L, V)
+            if corta:
+                st.markdown(corta, unsafe_allow_html=True)
+            st.caption("La tarjeta completa (picks de tarjetas, córners, total y jugadores) se guarda al apretar «Ver análisis» del "
+                       "partido antes de que empiece.")
+        if st.toggle("Ver detalle en tablas", key=f"fut_hist_tab_{e['liga_espn']}_{e['id']}"):
+            if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
+                extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
+                st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
+            t = _tabla_partido(e)
+            if not t.empty:
+                st.dataframe(t, hide_index=True, use_container_width=True)
+            tp = _tabla_picks(e)
+            if not tp.empty:
+                st.markdown("**Picks de jugadores**")
+                st.dataframe(tp, hide_index=True, use_container_width=True)
+                if f and e.get("jug_error"):
+                    st.caption("ESPN no trajo las alineaciones de este partido: los picks de jugadores quedaron sin resultado.")
+            elif not e.get("con_picks"):
+                st.caption("Este partido se vio con «Datos de jugadores» apagado: no hay picks guardados.")
+        st.caption(f"{e.get('liga', '')} · guardado por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
 
 
 def panel_historial():
@@ -831,52 +895,11 @@ def panel_historial():
     else:
         st.info("Aún no hay partidos terminados. Cuando acaben, aquí aparecerán los aciertos.")
 
+    st.markdown(f"<style>{_CSS_BANDA}</style>", unsafe_allow_html=True)      # los estilos de la franja de cada partido, una sola vez
     st.markdown("##### Partidos")
     tope = st.slider("Partidos a mostrar", 5, 100, 20, 5, key="fut_hist_n") if len(entradas) > 10 else len(entradas)
-    import football_proximos as fp   # aquí dentro: football_proximos importa este módulo
-    marcar = fp.marcador_de(entradas[:tope])
     for e in entradas[:tope]:
-        L, V, f = e["local"].get("nombre"), e["visita"].get("nombre"), e.get("final")
-        if f:
-            ok = (e.get("res") or {}).get("1x2", {}).get("ok")
-            icono = "➖" if ok is None else "✅" if ok else "❌"
-            titulo = f"{icono} {L} {f['gl']:g}–{f['gv']:g} {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
-        elif e.get("anulado"):
-            titulo = f"🚫 {L} vs {V} · {_hora_local(e)} · {e['anulado']}"
-        else:
-            titulo = f"⏳ {L} vs {V} · {_hora_local(e)}" + (" · ⏱ guardado tarde" if e.get("tarde") else "")
-        with st.expander(titulo):
-            v = _leer_vista(f"{e['liga_espn']}:{e['id']}")
-            st.markdown(_banda_resultado(e, L, V), unsafe_allow_html=True)
-            if e.get("tarde"):
-                st.caption("⏱ Guardado con el partido ya empezado o terminado: el pronóstico se calculó entonces y pudo ver datos del propio partido.")
-            if v and v.get("html"):
-                # la MISMA tarjeta de simulación de «Próximos», tal como se vio antes del partido (mismos estilos)
-                with st.container(key=f"fut_prox_fila_h_{re.sub(r'[^0-9A-Za-z_]', '_', str(e['liga_espn']))}_{e['id']}"):
-                    st.markdown(f'<div class="cr-ana"><details class="gm" open><summary>{v.get("cab", "")}</summary>'
-                                f'<div class="gm-b">{marcar(e, v["html"])}</div></details></div>', unsafe_allow_html=True)
-            else:
-                corta = _tarjeta_corta(e, L, V)
-                if corta:
-                    st.markdown(corta, unsafe_allow_html=True)
-                st.caption("La tarjeta completa (picks de tarjetas, córners, total y jugadores) se guarda al apretar «Ver análisis» del "
-                           "partido antes de que empiece.")
-            if st.toggle("Ver detalle en tablas", key=f"fut_hist_tab_{e['liga_espn']}_{e['id']}"):
-                if all(e.get(k) is not None for k in ("p_l", "p_x", "p_v")):
-                    extra = f" · goles esperados {e['ll']:.2f}–{e['lv']:.2f}" if e.get("ll") is not None and e.get("lv") is not None else ""
-                    st.markdown(f"**Modelo:** {L} {e['p_l']:.0%} · Empate {e['p_x']:.0%} · {V} {e['p_v']:.0%}{extra}")
-                t = _tabla_partido(e)
-                if not t.empty:
-                    st.dataframe(t, hide_index=True, use_container_width=True)
-                tp = _tabla_picks(e)
-                if not tp.empty:
-                    st.markdown("**Picks de jugadores**")
-                    st.dataframe(tp, hide_index=True, use_container_width=True)
-                    if f and e.get("jug_error"):
-                        st.caption("ESPN no trajo las alineaciones de este partido: los picks de jugadores quedaron sin resultado.")
-                elif not e.get("con_picks"):
-                    st.caption("Este partido se vio con «Datos de jugadores» apagado: no hay picks guardados.")
-            st.caption(f"{e.get('liga', '')} · guardado por última vez {datetime.fromtimestamp(e.get('visto', 0)):%d/%m %H:%M}")
+        _partido_guardado(e)
     if len(entradas) > tope:
         st.caption(f"Hay {len(entradas) - tope} partidos más; sube el control «Partidos a mostrar».")
     with st.expander("♻️ Restaurar una copia (JSON)"):

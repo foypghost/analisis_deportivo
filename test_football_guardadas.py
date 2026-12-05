@@ -198,6 +198,56 @@ def test_dice_en_que_ligas_se_acierta_mas():
         fp._jugadas, fp._rachas_html = originales
 
 
+def _pagina_pronosticos():
+    import football_registro
+    football_registro.panel_historial()
+
+
+def test_pronosticos_por_partido_arma_solo_la_tarjeta_que_se_abre():
+    """Antes iban las 20 tarjetas (unos 60 KB cada una) dentro de los expansores cerrados, en cada clic."""
+    from streamlit.testing.v1 import AppTest
+    reg = {f"esp.1:{i}": {"id": str(i), "liga_espn": "esp.1", "liga": "LaLiga", "fecha": f"2026-12-0{i + 1}T20:00:00+00:00",
+                          "local": {"nombre": f"Local {i}"}, "visita": {"nombre": f"Visita {i}"}, "visto": 0} for i in range(3)}
+    leidas, originales = [], (fp.freg.cargar, fp.freg.resolver_y_guardar, fp.freg._leer_vista)
+    fp.freg.cargar, fp.freg.resolver_y_guardar = lambda: reg, lambda r, forzar=False: r
+    fp.freg._leer_vista = lambda clave: leidas.append(clave) or {"cab": "", "html": "<p>La tarjeta guardada</p>"}
+    try:
+        at = AppTest.from_function(_pagina_pronosticos, default_timeout=60)
+        at.run()
+        assert not at.exception and leidas == [] and "Local 2" in at.expander[0].label        # cerrados: no se lee ninguna tarjeta
+        assert any(m.value.startswith("<style>") and ".hr-b{" in m.value for m in at.markdown)   # la franja, con sus estilos aparte
+        at.session_state["fut_hist_exp_esp.1_1"] = True
+        at.run()
+        assert not at.exception and leidas == ["esp.1:1"] and any("La tarjeta guardada" in m.value for m in at.markdown)
+    finally:
+        fp.freg.cargar, fp.freg.resolver_y_guardar, fp.freg._leer_vista = originales
+
+
+def _pagina_lineas():
+    import streamlit as st
+    import football_proximos
+    football_proximos._lista_guardada(st.session_state["vis_prueba"], {})
+
+
+def test_lineas_guardadas_muestra_los_partidos_de_a_20():
+    from streamlit.testing.v1 import AppTest
+    base = _fila()
+    vis = [fp._desde_snap(str(i), {"liga": base["liga"], "espn": base["espn"], "hora": f"2026-12-05T{10 + i // 6}:{i % 6}0:00-03:00",
+                                    "local": base["p"]["local"], "visita": base["p"]["visita"], "sim": base["sim"]}) for i in range(45)]
+    at = AppTest.from_function(_pagina_lineas, default_timeout=60)
+    at.session_state["vis_prueba"] = vis
+    tarjetas = lambda: sum(m.value.startswith('<div class="pxr">') for m in at.markdown)      # noqa: E731
+    at.run()
+    assert not at.exception and tarjetas() == 20 and at.button(key="fut_hist_lin_mas").label == "Ver 20 partidos más (van 20 de 45)"
+    at.button(key="fut_hist_lin_mas").click().run()
+    assert tarjetas() == 40 and at.button(key="fut_hist_lin_mas").label == "Ver 5 partidos más (van 40 de 45)"
+    at.button(key="fut_hist_lin_mas").click().run()
+    assert tarjetas() == 45 and not any(b.key == "fut_hist_lin_mas" for b in at.button)
+    at.session_state["vis_prueba"] = vis[::-1]                                  # otro orden (u otro filtro): de nuevo los primeros
+    at.run()
+    assert tarjetas() == 20
+
+
 def test_el_resumen_del_celular_espera_al_ultimo_partido():
     def dia(hace_h, fin):
         hora = (pd.Timestamp.now(tz=fp.ZONA) - pd.Timedelta(hours=hace_h)).isoformat()

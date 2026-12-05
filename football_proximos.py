@@ -2593,15 +2593,36 @@ def _historial_lineas():
         n, (g, t25, amb) = len(oks), map(sum, zip(*oks))
         st.markdown(f'<div class="cr-sec"><div class="cr-sec-t">Acertó {g + t25 + amb} de {3 * n} pronósticos</div><div class="cr-sec-s">En {_pl(n, "partido terminado", "partidos terminados")}: '
                     f'ganador {g}, más o menos de 2.5 goles {t25}, ambos anotan {amb}.</div></div>', unsafe_allow_html=True)
-    vis = _buscar_y_ordenar(filas)
-    con_analisis = {f["p"]["id"] for f in vis if freg._ruta_vista(f"{f['espn']}:{f['p']['id']}").exists()}
+    _lista_guardada(_buscar_y_ordenar(filas), reg)
+    st.caption("Cada partido queda como se vio por última vez antes de empezar. Los picks de jugadores y «Ver análisis» salen en los que "
+               "abriste antes de que empezaran.")
+
+
+_POR_PAGINA = 20      # partidos de «Líneas guardadas» por tanda: con 130 partidos la página mandaba casi 1 MB en cada clic
+
+
+def _ver_mas(firma):
+    n = st.session_state.get("fut_hist_lin_n")
+    st.session_state["fut_hist_lin_n"] = (firma, (n[1] if n and n[0] == firma else _POR_PAGINA) + _POR_PAGINA)
+
+
+@_fragmento
+def _lista_guardada(vis, reg):
+    """Los partidos de «Líneas guardadas», de _POR_PAGINA en _POR_PAGINA. En un fragmento: «Ver análisis» y «Ver más» solo vuelven a
+    dibujar la lista. Con otro día, otras competiciones, otro equipo u otro orden se empieza de nuevo por los primeros."""
+    firma = hash(tuple(f["p"]["id"] for f in vis))
+    n = st.session_state.get("fut_hist_lin_n")
+    n = n[1] if n and n[0] == firma else _POR_PAGINA
+    ver = vis[:n]
+    con_analisis = {f["p"]["id"] for f in ver if freg._ruta_vista(f"{f['espn']}:{f['p']['id']}").exists()}
     if con_analisis:   # las tarjetas sin botón dejan su hueco: así todas quedan alineadas
         st.markdown('<style>@media(min-width:641px){[class*="st-key-fut_px_fila_"]:not(:has(button)) [data-testid="stMarkdown"]{padding-right:150px}}</style>',
                     unsafe_allow_html=True)
-    for f in vis:
+    for f in ver:
         _fila_guardada(f, f["p"]["id"] in con_analisis, reg.get(f"{f['espn']}:{f['p']['id']}"))
-    st.caption("Cada partido queda como se vio por última vez antes de empezar. Los picks de jugadores y «Ver análisis» salen en los que "
-               "abriste antes de que empezaran.")
+    if len(vis) > n:
+        st.button(f"Ver {min(_POR_PAGINA, len(vis) - n)} partidos más (van {n} de {len(vis)})", key="fut_hist_lin_mas", on_click=_ver_mas,
+                  args=(firma,), icon=":material/expand_more:", use_container_width=True)
 
 
 # ---------------------------------------------------------------------------
