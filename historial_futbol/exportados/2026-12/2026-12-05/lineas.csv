@@ -88,9 +88,9 @@
 13:15;Serie B (Italia);Padova;Vicenza;1-1;37;27;36;2,57;47;52;68;76;50;64;49;67;54;70
 13:35;Premier League (Inglaterra);Man United;Coventry;3-1;59;21;20;3,25;63;60;78;85;57;48;70;82;67;32
 13:45;Premier Liga (Rusia);Akhmat Grozny;Lokomotiv Moscow;2-2;41;27;32;2,53;46;51;66;74;;;;;;
-14:00;Serie A (Italia);Frosinone;Inter;;20;18;62;3,94;75;70;84;90;67;44;86;92;80;31
-14:00;Eliteserien (Noruega);Valerenga;Rosenborg;;25;20;55;3,77;73;70;83;89;;;;;;
-14:15;FA Cup (Inglaterra);Dover Athletic;Leicester;;8;13;78;3,63;70;53;80;87;61;48;67;70;61;36
+14:00;Serie A (Italia);Frosinone;Inter;4-4;20;18;62;3,94;75;70;84;90;67;44;86;92;80;31
+14:00;Eliteserien (Noruega);Valerenga;Rosenborg;3-3;25;20;55;3,77;73;70;83;89;;;;;;
+14:15;FA Cup (Inglaterra);Dover Athletic;Leicester;0-5;8;13;78;3,63;70;53;80;87;61;48;67;70;61;36
 14:30;Premier League (Inglaterra);Nott'm Forest;Brighton;;31;26;43;2,6;48;52;70;78;47;59;49;61;53;48
 14:30;La Liga (España);Villarreal;Sociedad;;51;22;28;3,46;67;66;80;86;63;64;72;76;68;34
 14:30;Bundesliga (Alemania);Ein Frankfurt;Werder Bremen;;46;22;32;3,45;67;67;79;86;60;51;74;82;71;24
@@ -101,11 +101,11 @@
 15:30;Serie B (Italia);Juve Stabia;Benevento;;30;26;44;2,6;48;52;69;77;49;58;47;60;51;64
 15:30;Bundesliga (Austria);Rapid Vienna;LASK;;;;;;;;;;;;;;;
 16:00;Eredivisie (Países Bajos);AZ Alkmaar;PSV Eindhoven;;34;22;44;3,61;70;70;80;87;57;46;73;75;69;26
-16:00;LigaPro (Ecuador);Manta F.C.;Mushuc Runa;;26;21;53;3,42;66;65;78;85;53;73;60;60;57;63
+16:00;LigaPro (Ecuador);Manta F.C.;Mushuc Runa;;22;21;57;3,38;66;63;78;85;53;73;60;60;57;63
 16:30;2. Bundesliga (Alemania);Hannover;Hertha;;30;23;47;3,12;60;62;75;82;60;63;64;78;64;39
-16:30;División Profesional (Bolivia);Real Oruro;Real Tomayapo;;49;22;29;3,42;66;66;78;85;48;80;74;85;73;60
+16:30;División Profesional (Bolivia);Real Oruro;Real Tomayapo;;54;21;26;3,54;69;67;78;85;48;80;74;85;73;60
 16:30;División Profesional (Bolivia);Universitario de Vinto;Oriente Petrolero;;50;22;28;3,38;66;65;78;85;54;79;70;79;68;52
-16:45;Serie A (Italia);Napoli;Lecce;;68;18;14;3,25;63;55;75;82;54;38;62;70;62;21
+16:45;Serie A (Italia);Napoli;Lecce;;70;18;12;3,16;61;52;75;82;54;38;62;70;62;21
 16:45;Ligue 1 (Francia);Monaco;Angers;;75;16;9;3,18;62;48;77;84;52;36;66;69;64;31
 16:45;Ligue 1 (Francia);Lens;Le Havre;;71;17;12;3,3;64;53;78;85;56;45;71;74;68;60
 16:45;Ligue 1 (Francia);Paris FC;Le Mans;;65;20;15;3,0;58;52;74;82;45;56;57;57;58;49
@@ -117,13 +117,13 @@
 17:00;Segunda División (España);Tenerife;Eldense;;44;28;28;2,3;40;46;64;72;42;81;31;33;40;68
 17:00;FA Cup (Inglaterra);Barrow;Kidderminster Harriers;;51;25;25;2,71;51;53;70;78;50;64;45;52;48;64
 17:30;Primeira Liga (Portugal);Sp Braga;Arouca;;61;22;16;2,64;49;47;68;76;42;67;38;38;42;38
-18:00;Primera División (Paraguay);2 de Mayo;Nacional Asunción;;36;27;38;2,52;46;51;67;75;47;64;42;52;49;32
-18:00;Primera División (Paraguay);Sportivo Ameliano;Libertad;;30;25;46;2,82;54;56;72;79;51;59;56;67;59;28
+18:00;Primera División (Paraguay);2 de Mayo;Nacional Asunción;;35;27;38;2,5;46;51;67;75;47;64;42;52;49;32
+18:00;Primera División (Paraguay);Sportivo Ameliano;Libertad;;30;25;46;2,84;54;57;72;79;51;59;56;67;59;28
 18:00;Primera División (Chile);Deportes Limache;Deportes Concepcion;;43;24;33;3,11;60;62;75;83;53;71;63;71;62;27
-18:00;Primera División (Chile);Huachipato;Ñublense;;30;25;45;2,72;51;55;70;78;47;71;52;63;56;24
+18:00;Primera División (Chile);Huachipato;Ñublense;;31;25;43;2,72;51;55;70;78;47;71;52;63;56;24
 18:00;Primera División (Chile);La Serena;Audax Italiano;;55;23;22;2,9;55;55;73;80;56;72;57;69;59;28
-18:00;Primera División (Chile);Palestino;Everton CD;;41;23;36;3,29;64;65;77;84;59;77;67;75;65;35
-18:00;Liga Nacional (Guatemala);Xelajú MC;CD Guastatoya;;68;20;12;2,7;51;44;70;78;;;;;;
+18:00;Primera División (Chile);Palestino;Everton CD;;43;23;34;3,3;64;65;77;84;59;77;67;75;65;35
+18:00;Liga Nacional (Guatemala);Xelajú MC;CD Guastatoya;;68;20;12;2,72;51;44;70;78;;;;;;
 18:30;LigaPro (Ecuador);Aucas;Universidad Católica (Quito);;43;27;30;2,48;45;50;67;75;43;56;37;40;43;35
 18:30;LigaPro (Ecuador);Liga de Quito;Independiente del Valle;;40;26;34;2,62;49;53;69;77;50;55;48;63;53;32
 19:00;Liga FUTVE (Venezuela);Deportivo Táchira;Carabobo;;45;26;29;2,54;47;51;68;76;46;72;51;70;58;68
