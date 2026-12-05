@@ -187,6 +187,81 @@ def test_aviso_de_un_solo_partido_termina_con_el():
         assert not r["activa"] and A.como_va(r)[0] == "fin"
 
 
+def _con_corners(p, local, visita):
+    for e, n in zip(p["equipos"], (local, visita)):
+        e["st"]["wonCorners"] = float(n)
+    return p
+
+
+def test_corners_totales():
+    """«córners totales» no dejaba crear el aviso (buscaba un equipo llamado «totales»): son los de los dos equipos del partido."""
+    e = A.entender("córners totales")
+    assert ([(p["stat"], p.get("cada")) for p in e["partes"]], e["sujeto"], e["rol"]) == ([("corners", 1)], "", "partido")
+    e = A.entender("más de 8.5 córners totales del Chelsea")
+    assert (e["partes"], e["sujeto"], e["rol"]) == ([{"stat": "corners", "marcas": [9]}], "chelsea", "partido")
+    r = _regla("córners totales", partido=_partido())
+    assert (r["alcance"], A.describir(r), A.describir(r, corto=True)) == ("partido", "Cada córner en Colo Colo – Cobresal", "Cada córner del partido")
+    _limpio()
+    visto = {}
+    A.evaluar(r, _con_corners(_partido(), 2, 1), visto)
+    a, = A.evaluar(r, _con_corners(_partido(), 2, 2), visto)                  # cada uno dice de quién fue
+    assert a["titulo"] == "📐 Córner para Cobresal" and A.cuenta(r, _con_corners(_partido(), 2, 2)) == "Van 4 (2–2)"
+    total = _regla("9 córners totales", partido=_partido())
+    assert A.describir(total, corto=True) == "El partido llega a 9 córners"
+
+
+def test_la_voz_solo_lee_los_avisos_de_esta_seccion():
+    _limpio()
+    A.usar_voz(True)
+    aviso = {"id": "av:1", "tipo": "aviso", "decir": "Brayan Cortés, 1 atajada"}
+    otros = [{"id": "les:1", "tipo": "lesion", "kicker": "Estado de lesión", "titulo2": "Dudoso → Fuera"},
+             {"id": "regla:1", "tipo": "regla", "kicker": "Regla cumplida", "titulo2": "Regla cumplida"}]
+    con = A.con_voz([aviso] + otros)
+    assert con[0]["voz"] == "Brayan Cortés, 1 atajada." and con[1:] == otros
+
+
+def test_vigila_los_picks_del_analisis():
+    """Un pick del análisis: avisa a falta de 1 y al pasar la línea, diciendo si se ganó o se perdió."""
+    _limpio()
+    p = _partido()
+    mas, _ = A.regla_pick({"stat": "corners", "mas": True, "linea": 8.5, "lado": None}, p)
+    assert (mas["marcas"], mas["alcance"], A.describir(mas, corto=True)) == ([8, 9], "partido", "Pick Más 8.5 córners")
+    visto = {}
+    salen = [A.evaluar(mas, _con_corners(_partido(), a, b), visto) for a, b in ((4, 3), (5, 3), (5, 4))]
+    assert [len(x) for x in salen] == [0, 1, 1]
+    assert salen[1][0]["lineas"][0] == "⏳ Pick Más 8.5 córners: falta 1" and salen[2][0]["lineas"][0] == "✓ Pick Más 8.5 córners: cumplido"
+    assert salen[2][0]["decir"] == "Van 9 córners. Pick Más 8.5 córners: cumplido"
+    assert A.cuenta(mas, _con_corners(_partido(), 4, 3)) == "Van 7 (4–3) · faltan 2"
+    menos, _ = A.regla_pick({"stat": "tarjetas", "mas": False, "linea": 1.5, "lado": 0}, p)
+    assert (menos["alcance"], menos["eid"], A.describir(menos, corto=True)) == ("equipo", "1", "Pick Menos 1.5 tarjetas de Colo Colo")
+    visto = {}
+    salen = [A.evaluar(menos, _partido(amarillas=n), visto) for n in (0, 1, 2)]
+    assert [x[0]["lineas"][0] for x in salen[1:]] == ["⚠️ Pick Menos 1.5 tarjetas: al límite", "✗ Pick Menos 1.5 tarjetas: perdido"]
+    assert A.cuenta(menos, _partido(amarillas=0)) == "Lleva 0 · margen de 1"
+    with _en_juego(lambda: _partido()):                                       # la pantalla lo marca «ya lo vigilas» y no lo ofrece otra vez
+        assert not A.repetido(menos) and A.crear(menos)[0] and A.repetido(menos) and not A.repetido(mas)
+        assert A.crear(menos) == (False, "Ya tienes un aviso igual.")
+
+
+def test_lee_los_picks_de_los_recuadros():
+    tabla = ('<div class="pr-t med"><small>🚩 Pick córners</small><b>▲ Más 8.5</b><em></em></div>'
+             '<div class="pr-t "><small>Total · sin pick</small><b>▼ Menos 2.5</b><em></em></div>'
+             '<div class="pr-t med pr-cv"><small>Pick goles de un equipo</small><b><img class="pr-esc" src="https://x/y.png">CEL ▼ Menos 1.5</b>'
+             '<a class="pr-ver" href="?s=x">Ver</a><em></em></div>'
+             '<div class="pr-t med"><small>Pick ambos anotan</small><b>Ambos anotan: No</b><em></em></div>'
+             '<div class="pr-t med"><small>🟨 Pick tarjetas</small><b>▼ Menos 4.5</b><span class="pr-fin si">✓ Hubo 3 tarjetas</span><em></em></div>')
+    assert A.picks_de_tabla(tabla, ("BAR", "CEL")) == [{"stat": "corners", "mas": True, "linea": 8.5, "lado": None},
+                                                       {"stat": "goles", "mas": False, "linea": 1.5, "lado": 1},
+                                                       {"stat": "tarjetas", "mas": False, "linea": 4.5, "lado": None}]
+
+
+def test_que_mercados_tiene_el_partido():
+    p = _con_corners(_partido(amarillas=1), 3, 2)
+    m = {x["stat"]: x["valores"] for x in A.mercados(p)}
+    assert list(m) == list(A.MERCADOS["f"]) and m["corners"] == [3, 2] and m["tarjetas"] == [1, None]
+    assert m["faltas"] == [None, None]          # ESPN no lo publica en este partido: la pantalla no lo ofrece
+
+
 class _Respuesta:
     def __init__(self, codigo):
         self.status_code = codigo

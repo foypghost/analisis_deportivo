@@ -121,7 +121,7 @@ _RE_NUM = re.compile(r"(?:(mas de|\+)\s*)?\b(\d+(?:[.,]\d+)?|" + "|".join(_NUMER
 _RE_LIMITE = re.compile(r"\b(minutos?|(?:primer|segundo|1er|2do) tiempo|(?:primer|segundo|tercer|ultimo) cuarto|menos de)\b")
 _ROLES = {"arquero": "arquero", "arqueros": "arquero", "portero": "arquero", "porteros": "arquero", "guardameta": "arquero", "golero": "arquero",
           "jugador": "jugador", "jugadores": "jugador", "alguien": "jugador", "partido": "partido", "partidos": "partido", "juego": "partido",
-          "ambos": "partido", "equipos": "partido"}
+          "ambos": "partido", "equipos": "partido", "total": "partido", "totales": "partido"}      # «córners totales» = los de los dos equipos
 _VACIAS = set("""a al algun alguna algun alcance alcanza avisa avisame avisar aviso cada como con cualquier cuando de del e el en entre es esta este
  general ha haga hace hacen hagan hay haya hizo la las le les lleva llevan lleve lleven llega llegan llegue lleguen lo logre los mas me mete meta muestren
  notifica notificame notificar o otra otro para pongan por que quiero reciba recibe reciben realice realiza saca saque saquen se si sobre su sus suma sume
@@ -483,6 +483,14 @@ def armar(texto, parte, cand=None, partido=None, rol="") -> tuple:
     return r, ""
 
 
+_IGUAL = ("dep", "stat", "alcance", "pid", "eid", "evento", "cada", "marcas")
+
+
+def repetido(r) -> bool:
+    """¿Ya hay un aviso que vigila exactamente lo mismo?"""
+    return any(all(x.get(k) == r.get(k) for k in _IGUAL) for x in datos()["reglas"])
+
+
 def crear(r) -> tuple:
     """Guarda una regla de armar(). (ok, mensaje)."""
     d, dep = datos(), r["dep"]
@@ -490,8 +498,7 @@ def crear(r) -> tuple:
         return False, "Todavía no se pudo leer lo guardado en GitHub. Prueba otra vez en medio minuto."
     if len(d["reglas"]) >= MAX_REGLAS:
         return False, f"Ya tienes {MAX_REGLAS} avisos. Borra alguno para crear otro."
-    igual = ("dep", "stat", "alcance", "pid", "eid", "evento", "cada", "marcas")
-    if any(all(x.get(k) == r.get(k) for k in igual) for x in d["reglas"]):
+    if repetido(r):
         return False, "Ya tienes un aviso igual."
     # si el partido ya está en juego, lo que ya pasó no se avisa: se cuenta desde ahora
     for p in [x for x in _tablero_seguro(dep) if x["estado"] == "in" and interesa(r, x)][:1]:
@@ -535,22 +542,97 @@ def usar_voz(si):
     guardar()
 
 
+# ================================================================ con un toque: mercados de un partido y picks del análisis
+# lo que ofrece la pantalla al elegir un partido, en este orden (lo demás se pide escribiendo)
+MERCADOS = {"f": ("corners", "tarjetas", "goles", "arco", "remates", "atajadas", "faltas", "offsides"),
+            "n": ("puntos", "triples", "rebotes", "asistencias", "robos", "tapones", "perdidas", "faltas")}
+
+
+def foto_partido(dep, evento, vence=20) -> dict:
+    """El partido ahora mismo (leer()), sin pedirlo de nuevo a ESPN si se leyó hace menos de `vence` segundos."""
+    with _cerrojo:
+        hit = _memoria.get(("s", evento))
+    if hit and time.time() - hit[0] < vence:
+        return hit[1]
+    p = leer(dep, evento)
+    with _cerrojo:
+        _memoria[("s", evento)] = (time.time(), p)
+    _fotos[evento] = p
+    return p
+
+
+def mercados(p) -> list:
+    """Lo que se puede vigilar en un partido (una lectura de leer()): [{stat, valores: [local, visita]}]. Un valor None = ESPN no lo publica
+    en ese partido (o aún no empieza)."""
+    return [{"stat": k, "valores": [c["valor"] for c in contadores({"dep": p["dep"], "stat": k, "alcance": "partido", "cada": 1, "eid": "", "rol": ""}, p)]}
+            for k in MERCADOS[p["dep"]]]
+
+
+_RE_PICK = re.compile(r"(▲ Más|▼ Menos) (\d+(?:\.\d+)?)$")
+
+
+def picks_de_tabla(html, siglas) -> list:
+    """Los picks de los recuadros del análisis de fútbol (football_analisis): [{stat, mas, linea, lado}]. lado = 0 (local), 1 (visita) o
+    None (el partido). `siglas` = (local, visita) como salen en los recuadros. «Ambos anotan» y los jugadores no se cuentan: no son un número."""
+    import html as h
+    import football_proximos as fp       # aquí dentro: carga todo el análisis de fútbol
+    out = []
+    for rot, val in fp._RE_RECUADRO.findall(html or ""):
+        rot = rot.lower()
+        txt = h.unescape(re.sub(r"<[^>]+>", "", val)).strip()
+        m = _RE_PICK.search(txt)
+        if "pick" not in rot or "sin pick" in rot or not m:
+            continue
+        stat = "tarjetas" if "tarjetas" in rot else "corners" if "córners" in rot else "goles" if "total" in rot or "goles de" in rot else None
+        eq = txt[:m.start()].strip()
+        if not stat or ("goles de" in rot and eq not in siglas):
+            continue
+        out.append({"stat": stat, "mas": m[1].endswith("Más"), "linea": float(m[2]), "lado": siglas.index(eq) if "goles de" in rot else None})
+    return out
+
+
+def picks_guardados(p) -> list:
+    """Los picks del análisis de Fútbol → Próximos para este partido (de las líneas que guarda la cartelera; no pide nada a internet). [] si
+    no hay: la cartelera no lo mostró o no es de fútbol."""
+    if p["dep"] != "f":
+        return []
+    try:
+        import football_proximos as fp
+        import football_registro as freg
+        dia = pd.Timestamp(p["inicio"], unit="s", tz="UTC").tz_convert(ZONA)
+        for f in (dia, dia - pd.Timedelta(days=1)):       # la cartelera de anoche puede traer el partido de pasada la medianoche
+            d = freg.leer_lineas(f"{f:%Y-%m-%d}").get(p["id"])
+            if d:
+                rl, rv = ((d.get(x) or {}).get("abbr") or "" for x in ("local", "visita"))
+                return picks_de_tabla(fp._tabla_vista(p["id"], d), (rl, rv + " (V)" if rl == rv else rv))
+    except Exception:  # noqa: BLE001 - sin picks, la pantalla sigue igual
+        log.exception("avisos: no se pudieron leer los picks del partido %s", p.get("id"))
+    return []
+
+
 def _y(xs):
     xs = [str(x) for x in xs]
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
 
 
-def describir(r) -> str:
-    """La regla en una frase: «Cada remate de Arturo Vidal», «Thibaut Courtois llega a 1 y 2 atajadas»."""
+def describir(r, corto=False) -> str:
+    """La regla en una frase: «Cada remate de Arturo Vidal», «Thibaut Courtois llega a 1 y 2 atajadas». `corto`: sin el partido (la lista de
+    avisos lo pone encima, una sola vez por partido): «Cada córner del partido», «Pick Más 8.5 córners»."""
     quien = {"jugador": r["nombre"], "equipo": r["nombre"], "partido": r["nombre"] and f"el partido de {r['nombre']}"}.get(r["alcance"], "")
     if r["alcance"] == "cualquiera":
         quien = ("un arquero" if r["rol"] == "arquero" else "un jugador") + (f" de {r['nombre']}" if r["nombre"] else "")
     if r["stat"] in MOMENTOS:
-        return f"{MOMENTOS[r['stat']][2]} el partido" + (f" de {r['nombre']}" if r["nombre"] else f" {r['duelo']}")
+        return f"{MOMENTOS[r['stat']][2]} el partido" + ("" if corto else f" de {r['nombre']}" if r["nombre"] else f" {r['duelo']}")
     _e, sing, plur, prep, *_r = STATS[r["dep"]][r["stat"]]
-    sufijo = f" en {r['duelo']}" if r["duelo"] else ""
+    sufijo = f" en {r['duelo']}" if r["duelo"] and not corto else ""
+    if r.get("pick"):
+        return f"Pick {r['pick']['txt']} {plur}" + (f" de {r['nombre']}" if r["alcance"] == "equipo" else "") + sufijo
+    if corto and r["alcance"] == "partido":
+        quien = "el partido"
     if r.get("cada"):
         que = f"Cada {sing}" if r["cada"] == 1 else f"Cada {r['cada']} {plur}"
+        if corto and r["alcance"] == "partido":
+            return f"{que} del partido"
         return f"{que} {prep} {quien}{sufijo}" if quien and r["alcance"] != "partido" else f"{que} en {quien or r['duelo']}"
     quien = quien or r["duelo"]
     return f"{quien[0].upper()}{quien[1:]} llega a {_y(r['marcas'])} {sing if r['marcas'] == [1] else plur}" + (sufijo if r["nombre"] or r["alcance"] == "cualquiera" else "")
@@ -594,22 +676,47 @@ def contadores(r, p) -> list:
     return [{"clave": "p", "nombre": nombre, "eid": r["eid"], "pid": "", "valor": None if all(v is None for v in totales) else sum(v or 0 for v in totales)}]
 
 
+def partido_de(r):
+    """El partido de hoy (aún sin terminar) que vigila el aviso, con lo último que se leyó de él si ya empezó; None si no hay."""
+    p = next((p for p in _tablero_seguro(r["dep"]) if p["estado"] != "post" and interesa(r, p)), None)
+    foto = _fotos.get(p["id"]) if p else None
+    return {**p, **foto} if foto and foto["estado"] != "pre" else p
+
+
+def cuenta(r, p) -> str:
+    """Cuánto lleva lo que vigila el aviso en el partido `p` (con lo leído de ESPN): «Van 5 (3–2)», «Lleva 2», «Sin datos de ESPN»; "" si
+    aún no hay lectura o es un momento del partido."""
+    if r["stat"] in MOMENTOS or "jug" not in p:
+        return ""
+    cs = [c["valor"] for c in contadores({**r, "cada": 1} if r["alcance"] == "partido" else r, p)]   # del partido: por equipo, «(4–3)»
+    vals = [v for v in cs if v is not None]
+    if not vals:
+        return "Sin datos de ESPN"
+    n = sum(vals) if r["alcance"] == "partido" else max(vals)
+    txt = (f"Van {n} ({cs[0] or 0}–{cs[1] or 0})" if len(cs) == 2 else f"Van {n}") if r["alcance"] == "partido" else f"Lleva {n}"
+    pk = r.get("pick")
+    if pk:                                # cómo va la apuesta: «faltan 3», «margen 2», «cumplido», «perdido»
+        falta = math.floor(pk["linea"]) + 1 - n
+        if pk["mas"]:
+            txt += " · ✓ cumplido" if falta <= 0 else f" · {'falta' if falta == 1 else 'faltan'} {falta}"
+        else:
+            txt += " · ✗ perdido" if falta <= 0 else " · al límite" if falta == 1 else f" · margen de {falta - 1}"
+    return txt
+
+
 def como_va(r) -> tuple:
     """(estado, texto) del aviso ahora mismo: vivo, hoy, espera, pausa o fin."""
     if r.get("terminado"):
         return "fin", "Partido terminado"
     if not r["activa"]:
         return "pausa", "En pausa"
-    p = next((p for p in _tablero_seguro(r["dep"]) if p["estado"] != "post" and interesa(r, p)), None)
+    p = partido_de(r)
     if not p:
         return "espera", "Hoy no juega" if r["eids"] else "Partido terminado"
     if p["estado"] == "pre":
         return "hoy", f"{hora(p['inicio'])} · " + " – ".join(e["nombre"] for e in p["equipos"])
-    foto = _fotos.get(p["id"])
-    p = foto if foto and foto["estado"] != "pre" else p
-    vals = [c["valor"] for c in contadores(r, p) if c["valor"] is not None] if "jug" in p and r["stat"] not in MOMENTOS else []
-    van = "" if r["stat"] in MOMENTOS or "jug" not in p else f" · va {max(vals)}" if vals else " · sin datos de ESPN"
-    return "vivo", " · ".join(x for x in (p["minuto"], _marcador(p)) if x) + van
+    van = cuenta(r, p)
+    return "vivo", " · ".join(x for x in (p["minuto"], _marcador(p), van[:1].lower() + van[1:]) if x)
 
 
 def _toca(r, antes, ahora):
@@ -642,6 +749,36 @@ def evaluar(r, p, visto) -> list:
             autores = [i for i in subieron if p["jug"][i]["eid"] == c["eid"]]
             out.append(_aviso(r, p, c, antes, autor=autores[0] if not c["pid"] and len(autores) == 1 else ""))
     return out
+
+
+def estado_pick(r, n) -> str:
+    """Cómo va el pick del análisis que vigila la regla, con `n` en el marcador: «⏳ Pick Más 8.5 córners: falta 1», «✓ …: cumplido»,
+    «⚠️ Pick Menos 4.5 tarjetas: al límite», «✗ …: perdido». "" si la regla no es de un pick o `n` no dice nada de él."""
+    pk = r.get("pick")
+    if not pk:
+        return ""
+    que = f"Pick {pk['txt']} {STATS[r['dep']][r['stat']][2]}"
+    if n > pk["linea"]:
+        return f"✓ {que}: cumplido" if pk["mas"] else f"✗ {que}: perdido"
+    if n == math.floor(pk["linea"]):
+        return f"⏳ {que}: falta 1" if pk["mas"] else f"⚠️ {que}: al límite"
+    return ""
+
+
+def regla_pick(pk, partido) -> tuple:
+    """(regla, "") que vigila un pick de picks_guardados() en ese partido: avisa a falta de 1 y al pasar la línea (ganado si es «Más»,
+    perdido si es «Menos»). (None, motivo) si no se puede."""
+    n = math.floor(pk["linea"])
+    parte = {"stat": pk["stat"], "marcas": [x for x in (n, n + 1) if x > 0]}
+    cand = None
+    if pk["lado"] is not None:
+        e = partido["equipos"][pk["lado"]]
+        cand = {"tipo": "equipo", "id": e["id"], "nombre": e["nombre"], "dep": partido["dep"], "eid": e["id"], "eids": [e["id"]], "equipo": "", "foto": e["logo"]}
+    txt = f"{'Más' if pk['mas'] else 'Menos'} {pk['linea']:g}"
+    r, motivo = armar(f"Pick {txt}", parte, cand, partido, "" if cand else "partido")
+    if r:
+        r["pick"] = {"mas": pk["mas"], "linea": pk["linea"], "txt": txt}
+    return r, motivo
 
 
 def _marcador(p):
@@ -681,6 +818,10 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
             quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
     # la voz: solo quién y cuántos lleva («VJ Edgecombe, 15 puntos»), con el nombre completo; sin equipos, marcador ni minuto
     decir = frase if r["stat"] in MOMENTOS else f"Gol anulado. {c['nombre']}, {van}" if anulado else f"Van {van}" if c["clave"] == "p" else f"{c['nombre']}, {van}"
+    nota = "" if anulado or r["stat"] in MOMENTOS else estado_pick(r, n)
+    if nota:                              # un pick del análisis: cómo va la apuesta, en la tarjeta, el celular y la voz
+        sub, pie = [nota] + sub, [nota] + pie if pie else []
+        decir += ". " + nota.split(" ", 1)[1]
     breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
     for largo, breve in breves:           # en el celular el título se corta: «B. Cortés lleva 2 atajadas» cabe entero
         if len(frase) > 42 and breve:
@@ -748,10 +889,11 @@ def texto_voz(a) -> str:
 
 
 def con_voz(lista) -> list:
-    """Si elegiste la voz, cada aviso lleva lo que hay que decir (movimiento.py lo lee después del sonido). Si no, quedan igual."""
+    """Si elegiste la voz, cada aviso de 🔔 Avisos lleva lo que hay que decir (movimiento.py lo lee después del sonido). Los demás
+    (lesiones, líneas, reglas de la NBA…) y todos si no elegiste la voz quedan igual: solo suenan."""
     if not datos().get("voz"):
         return list(lista)
-    return [{**a, "voz": texto_voz(a)} for a in lista]
+    return [{**a, "voz": texto_voz(a)} if a.get("tipo") == "aviso" else a for a in lista]
 
 
 # ================================================================ celular (ntfy)

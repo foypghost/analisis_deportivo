@@ -966,7 +966,7 @@ def panel():
                   help="Las condiciones que creas en NBA → Jugadores → 🔔 Reglas (p. ej. «Curry supera 4.5 triples en 4 de sus últimos 5»).")
         movimiento.marco(_BOTON_NOTIF, 44)
         st.button("Probar un aviso", on_click=_probar, use_container_width=True, key="al_probar")
-        st.caption("El sonido se silencia con 🔊 en el panel flotante. En 🔔 Avisos eliges si, además del sonido, una voz te cuenta cada aviso. "
+        st.caption("El sonido se silencia con 🔊 en el panel flotante. Estas alertas suenan sin voz: la voz solo lee los avisos que creas en 🔔 Avisos. "
                    "Las notificaciones del sistema funcionan en el navegador de escritorio.")
         st.session_state["al_pagina"] = True
         _vigilar()
