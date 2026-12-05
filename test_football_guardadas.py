@@ -68,6 +68,7 @@ def test_marca_las_lineas_del_analisis_guardado():
     assert marca("Pick total", "▲ Más 2.5") == "✓" and marca("🚩 Pick córners", "▼ Menos 9.5") == "✗"
     assert marca("Pick hándicap", "<img src='x'>CEL +0.5") == "✗" and marca("Pick hándicap", "<img src='x'>BAR -0.5") == "✓"
     assert marca("Pick ambos anotan", "Ambos anotan: Sí") == "✓"
+    assert marca("Pick goles de un equipo", "<img src='x'>BAR ▲ Más 1.5") == "✓" and marca("Pick goles de un equipo", "CEL ▼ Menos 0.5") == "✗"
     assert marca("🟨 Pick tarjetas", "▲ Más 3.5") == marca("Mejores picks de jugadores", "Por % de acierto") == ""      # sin dato no se marca
 
 
@@ -144,6 +145,15 @@ def test_el_resumen_del_celular_espera_al_ultimo_partido():
         fp.freg.leer_lineas, fp.freg.dias_lineas, fp.freg.cargar, fp._con_resultados, fp._tabla_vista = originales
     assert [x is None for x in textos] == [True, True, False, False, True]
     assert textos[2] == "En racha\nMenos de 4.5 goles: 7 seguidas\n\nLas que más aciertan\nMenos de 4.5 goles: 100% (7 de 7)"
+
+
+def test_la_tabla_lleva_los_goles_de_un_equipo_en_vez_del_handicap():
+    f, lineas = _fila(), []
+    html = fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": f["sim"], "m": {}})
+    assert "Pick goles de un equipo" in html and "hándicap" not in html.lower()
+    assert "Marcó" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [3, 1]}}, lineas=lineas)
+    x = next(x for x in lineas if x["tabla"] == "Goles de un equipo")
+    assert x["p"] >= .8 and x["cuota"] >= 1.05 and x["linea"].startswith("Equipo con ") and x["dice"].startswith("Se cumple si el equipo elegido ")
 
 
 def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():

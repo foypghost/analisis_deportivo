@@ -11,6 +11,9 @@ Goles (total, hándicap, ganador)
     ganador (1,015 → 1,000). Las cuotas de las casas siguen siendo lo más fino (0,598), por eso, cuando ESPN las publica, pesan
     el 85 % (ver football_analisis._PESO_MERCADO).
 
+  · El total se acerca a lo normal de la liga (ver goles_esperados). Medido en 10.200 partidos sin cuotas: «Menos de 3.5» prometía el 82 % y
+    acertaba el 79 %; ahora las líneas de goles aciertan lo que prometen.
+
 Conteos (tarjetas, córners, tiros, tiros a puerta, faltas y atajadas del partido)
   · Cada total se calcula con la media de la liga, lo que suele haber en los partidos de los dos equipos, si el partido es parejo o
     desigual, los goles que se esperan, si es un derbi, cuánto va de temporada y el árbitro (solo donde se publica antes: Inglaterra y
@@ -31,6 +34,7 @@ import pandas as pd
 
 DECAY, SEDE, PRIOR_N, N_HIST = 0.92, 1.3, 3.0, 20
 _MIN_PARTIDOS = 5
+_GOLES_TIPICO = 2.9          # goles de un partido cualquiera, para goles_esperados()
 
 # log(goles esperados / media de la liga) = b0 + Σ coef · log(dato del equipo / media de la liga)
 _COEF_TIROS = {"b0": -0.085, "g_for": 0.422, "g_ag": 0.231, "tp_for": 0.211, "tp_ag": 0.230, "sh_for": 0.741, "sh_ag": 0.623,
@@ -143,7 +147,10 @@ def _con_dato(filas, col):
 
 
 def goles_esperados(t, nom_l, nom_v):
-    """(goles esperados local, visita, ¿usó tiros?) con los últimos 20 partidos de cada uno. None si falta historial."""
+    """(goles esperados local, visita, ¿usó tiros?) con los últimos 20 partidos de cada uno. None si falta historial.
+
+    El total de los equipos por sí solo exagera (tras una racha de goleadas se marca menos de lo que dice, y al revés): solo cuenta la mitad. El
+    resto es lo normal en su liga (40 %) y en cualquiera (10 %). La diferencia entre los dos equipos no exagera y no se toca."""
     liga = promedios_liga(t)
     if not liga or not nom_l or not nom_v:
         return None
@@ -162,7 +169,8 @@ def goles_esperados(t, nom_l, nom_v):
                      sh_ag=_lr(media(ho, "TirosRival", not casa, liga["Tiros"]), liga["Tiros"]))
         coef = _COEF_TIROS if tiros else _COEF_GOLES
         lam.append(g * math.exp(coef["b0"] + sum(coef[k] * x[k] for k in coef if k != "b0")))
-    return lam[0], lam[1], tiros
+    ajuste = (0.4 * liga["Goles"] + 0.1 * _GOLES_TIPICO - 0.5 * sum(lam)) / 2
+    return max(lam[0] + ajuste, 0.15), max(lam[1] + ajuste, 0.15), tiros
 
 
 # ---------------------------------------------------------------------------

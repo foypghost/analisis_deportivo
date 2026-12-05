@@ -56,17 +56,15 @@ log = logging.getLogger(__name__)
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
 _MIN_TITULAR = 5         # mínimo de partidos de titular en la ventana
 _FRAC_TITULAR = 0.5      # y haber sido titular en al menos esta fracción de los partidos del equipo
-_CONF_MIN = 0.77         # confianza mínima para mostrar un pick
-_CONF_MAX = 0.85         # con más que esto la casa paga menos de 1.08 (medido con las cuotas de DraftKings): no vale la pena
+_CONF_MIN = 0.80         # confianza mínima para mostrar un pick
+_CONF_MAX = 0.87         # con más que esto la casa paga menos de 1.04 (medido con las cuotas de DraftKings): no vale la pena
 _PICKS_EQUIPO = 5
 
 # (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor). Goles, asistencias y tarjetas de un jugador nunca llegan
-# al 75 %: no dan picks.
+# al 75 %: no dan picks. Las faltas (hechas y recibidas) tampoco: acertaban 4 puntos menos de lo que prometían.
 _STATS_PICK = [
     ("tiros", "tiros", (0.5, 1.5, 2.5, 3.5)),
     ("tp", "tiros a puerta", (0.5, 1.5)),
-    ("faltas", "faltas", (0.5, 1.5, 2.5)),
-    ("faltas_rec", "faltas recibidas", (0.5, 1.5, 2.5)),
     ("paradas", "paradas", (0.5, 1.5, 2.5, 3.5, 4.5)),
 ]
 
@@ -395,7 +393,7 @@ def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False, once=
     """(picks, notas). Para cada jugador habitual de titular y cada estadística, la línea «Más de X.5» más alta con al menos _CONF_MIN de
     probabilidad según football_modelo (su media, su puesto, el rival, los goles esperados y la sede).
 
-    Con la alineación oficial (`once`) solo cuentan sus titulares: aciertan el 83 %, y los que empiezan en el banco, el 56 %. Sin ella se pide
+    Con la alineación oficial (`once`) solo cuentan sus titulares: aciertan el 85 %, y los que empiezan en el banco, el 56 %. Sin ella se pide
     que saliera de titular en el último partido: así los que luego no juegan bajan del 12 al 7 %."""
     d = df[df.propio]
     eventos = sorted(d.evento.unique(), key=lambda e: d[d.evento == e].fecha.max())
@@ -1547,18 +1545,18 @@ _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.
 
 
 def _marcar_lineas(html, p, e=None, lineas=None):
-    """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, hándicap, ambos anotan y, si el partido está en el
-    registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
+    """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, goles de un equipo, ambos anotan (y hándicap, en los de
+    antes del 5 de diciembre de 2026) y, si el partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
     fin, e = p.get("fin") or {}, e or {}
 
-    def anotar(m, tabla, linea, ok, texto, que, x=None):
+    def anotar(m, tabla, linea, ok, texto, que, x=None, eq=""):
         if lineas is not None and ok is not None:
             if x:      # un jugador: su pick trae la probabilidad
                 prob, dice, cuota = x["conf"], "", 1 / (x["conf"] * fa._COMISION_J)
             else:
                 sigue = m.string.find('<div class="pr-t ', m.end())
                 d = _RE_DATOS.search(m.string, m.end(), sigue if sigue > 0 else len(m.string))
-                prob, dice, cuota = (int(d[1]) / 100, d[2], float(d[3])) if d else (None, "", None)
+                prob, dice, cuota = (int(d[1]) / 100, d[2].replace(f"si {eq} ", "si el equipo elegido "), float(d[3])) if d else (None, "", None)
             lineas.append({"tabla": tabla, "linea": linea, "ok": ok, "que": que, "p": prob, "dice": dice, "cuota": cuota})
         return m[0] + _marca(ok, texto, "pr-fin")
     if e.get("jug_ok"):
@@ -1583,12 +1581,16 @@ def _marcar_lineas(html, p, e=None, lineas=None):
         if not num:
             return m[0]
         x = float(num.group())
+        mas = "Más" in linea
+        eq = re.split("[▲▼]", linea[:num.start()])[0].strip()
+        suyos, otros = (a, b) if eq == _e(p["local"]["abbr"]) else (b, a)
         if "hándicap" in rot or "favorito" in rot:
-            dif = a - b if linea[:num.start()].strip() == _e(p["local"]["abbr"]) else b - a
-            return anotar(m, "Hándicap", f"Hándicap {x:+g}", dif + x > 0, f"Terminó {a}–{b}", f"Con {linea[:num.start()].strip()}")
+            return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
+        if "goles de" in rot:
+            return anotar(m, "Goles de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
+                          f"Marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
         n, uno, varios = next((v for k, v in {"tarjetas": (fin.get("tarjetas"), "tarjeta", "tarjetas"), "córners": (fin.get("corners"), "córner", "córners"),
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
-        mas = "Más" in linea
         return m[0] if n is None else anotar(m, varios.capitalize(), f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas,
                                              f"Hubo {_pl(n, uno, varios)}", _pl(n, uno, varios))
     return _RE_RECUADRO.sub(marcar, html)
@@ -2017,7 +2019,7 @@ def _rachas(lineas):
 
 
 def _rachas_html(dia_txt, partidos, reg):
-    """Cómo les va a las líneas de cada tabla (córners, goles, hándicap…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
+    """Cómo les va a las líneas de cada tabla (córners, goles, jugadores…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
     "" si todavía no hay bastantes resultados."""
     lineas = _semana(dia_txt, partidos, reg)
     en_racha, mejores = _rachas(lineas)
@@ -2046,7 +2048,7 @@ def _rachas_html(dia_txt, partidos, reg):
 
     def detalle(nombre, js):
         una, prob = len({j["linea"] for j in js}) == 1, media(js, "p")
-        dice = fa._explica("el equipo elegido", float(nombre.split()[-1])) if una and js[0]["tabla"] == "Hándicap" else js[-1]["dice"] if una else ""
+        dice = js[-1]["dice"] if una else ""
         texto = ". ".join(x for x in (dice, f"Las tablas le daban un {prob:.0%} de media" if prob else "") if x)
         filas = ""
         for j in reversed(js[-10:]):

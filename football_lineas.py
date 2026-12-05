@@ -190,6 +190,7 @@ ALIAS = {
     "derby": "derby county", "preston": "preston north end", "sheffield weds": "sheffield wednesday", "oxford": "oxford united",
     "luton": "luton town", "ath madrid": "atletico madrid", "ath bilbao": "athletic club", "betis": "real betis",
     "sociedad": "real sociedad", "vallecano": "rayo vallecano", "espanol": "espanyol", "celta": "celta vigo",
+    "la coruna": "deportivo la coruna",
     "mgladbach": "borussia monchengladbach", "ein frankfurt": "eintracht frankfurt", "leverkusen": "bayer leverkusen",
     "dortmund": "borussia dortmund", "fc koln": "koln", "hertha": "hertha berlin", "hoffenheim": "tsg hoffenheim",
     "wolfsburg": "vfl wolfsburg", "bochum": "vfl bochum", "stuttgart": "vfb stuttgart", "freiburg": "sc freiburg",

@@ -28,6 +28,14 @@ def test_probabilidades_coherentes():
     assert abs(fm.prob_mas("faltas", 24.0, 0.5) - 1) < 1e-6
 
 
+def test_los_goles_esperados_no_exageran():
+    def total(goles):      # A y B, con partidos de muchos goles en una liga de 2.5
+        filas = [{"Equipo": e, "Date": pd.Timestamp("2026-08-01") + pd.Timedelta(days=i), "GF": g, "GC": g, "Condicion": "Local" if i % 2 else "Visita"}
+                 for e, g in (("A", goles), ("B", goles), *[(f"E{k}", 1.25) for k in range(18)]) for i in range(20)]
+        return sum(fm.goles_esperados(pd.DataFrame(filas), "A", "B")[:2])
+    assert 1.5 < total(0.5) < total(1.25) < total(2.5) < 4.5      # en sus partidos hay 1, 2.5 y 5 goles
+
+
 def test_el_contexto_mueve_las_tarjetas():
     def n(**k):
         return fm.conteo_esperado("tarjetas", _filas(), _filas(), LIGA, k.pop("margen", 0.5), 2.6, **k)
@@ -41,19 +49,39 @@ def test_los_picks_cumplen_el_minimo():
     for ll, lv in ((1.3, 1.2), (2.4, 0.7), (0.8, 1.9)):
         pr = _pr(ll, lv)
         picks = [fa.linea_conteo(pr, k) for k in fa._CONTEOS]
-        picks = [a for a in picks if a["es_pick"]] + [a for a in (fa.picks_partido(pr, "AAA", "BBB")[0],) if a]
+        picks = [a for a in picks if a["es_pick"]] + [a for a in (fa.pick_equipo(pr),) if a]
         a, motivo = fa.pick_total(pr)
         picks += [] if motivo else [a]
         assert picks
         for a in picks:
-            assert fa._llega(a["p"]) and round(a["cuota"], 2) >= fa._CUOTA_MIN
+            assert fa._llega(a["p"]) and round(a["cuota"], 2) >= fa._CUOTA_PISO
 
 
-def test_sin_pick_se_muestra_la_linea_mas_probable():
-    """Toulouse - PSG: ponía «Menos de 3.5» con 52 %, la línea de las casas."""
+def test_nunca_se_ofrece_una_linea_de_goles_por_debajo_del_80():
+    """Antes, sin ninguna que pagara 1.12, se mostraba la más probable con un 75 %. Ahora, una más fácil."""
     for total in (2.2, 2.6, 3.0, 3.4, 3.8, 4.5):
-        a, motivo = fa.pick_total(_pr(total / 2 + .3, total / 2 - .3))
-        assert a["p"] > 0.70 and bool(motivo) != fa._llega(a["p"])
+        pr = _pr(total / 2 + .3, total / 2 - .3)
+        a, motivo = fa.pick_total(pr)
+        assert not motivo and fa._llega(a["p"]) and fa._llega(fa.pick_equipo(pr)["p"])
+
+
+def test_al_bajar_del_80_la_linea_se_hace_mas_facil_sin_cambiar_de_lado():
+    def ops(p):      # «Más de 7.5» con probabilidad p, y la misma un escalón más fácil; al otro lado, una que paga más
+        return [{"mas": mas, "v": v, "p": q, "cuota": 1 / (q * 1.05)} for mas, v, q in ((True, 7.5, p), (True, 6.5, .90), (False, 12.5, .86))]
+    vistas = {}
+    assert [fa._elegir({"vistas": vistas}, "corners", ops(p))["v"] for p in (.81, .80, .78, .81)] == [7.5, 7.5, 6.5, 6.5]      # y no vuelve atrás
+    assert fa._elegir({}, "corners", ops(.78))["v"] == 12.5
+
+
+def test_goles_de_un_equipo():
+    pr = _pr(2.2, 0.7)
+    a = fa.pick_equipo(pr)
+    esperada = fa._p_equipo(pr["m"], a["v"], a["eq"] == "AAA")
+    assert abs(a["p"] - (esperada if a["mas"] else 1 - esperada)) < 1e-9
+    assert abs(fa._p_equipo(pr["m"], 0.5, False) - (1 - fa.math.exp(-0.7))) < 1e-3
+    assert fa._explica({"eq": "AAA", "v": 1.5, "mas": True}) == "Se cumple si AAA marca 2 goles o más"
+    assert fa._explica({"eq": "AAA", "v": 1.5, "mas": False}) == "Se cumple si AAA marca 1 gol o menos"
+    assert fa._explica({"eq": "AAA", "v": 0.5, "mas": False}) == "Se cumple si AAA no marca"
 
 
 def test_la_linea_mostrada_no_salta_por_centimos():
@@ -74,7 +102,7 @@ def test_la_linea_mostrada_no_salta_por_centimos():
 
 def test_el_historial_no_cambia_el_porcentaje():
     a, b = _pr(1.3, 1.2), _pr(1.3, 1.2, h_l=_filas(gf=5), h_v=_filas(gf=5))
-    assert fa.picks_partido(a, "AAA", "BBB")[0]["p"] == fa.picks_partido(b, "AAA", "BBB")[0]["p"]
+    assert fa.pick_equipo(a)["p"] == fa.pick_equipo(b)["p"]
 
 
 def test_arbitro_en_la_tarjeta():
@@ -95,7 +123,7 @@ def test_jugadores():
 def test_con_la_alineacion_oficial_solo_cuentan_los_titulares():
     import football_proximos as fp
     df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": j != "c" or i < 9, "grupo": "Delantero",
-                        "tiros": 2, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
+                        "tiros": 2 + i % 2, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
 
     def quienes(**k):
         return {c["k"] for c in fp._picks_equipo(df, [{"jid": "b", "Jugador": "b", "Estado": "Out"}], {}, **k)[0]}
