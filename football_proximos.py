@@ -918,6 +918,38 @@ _CSS_CARTELERA = """
 @container (max-width:640px){.ra-f{grid-template-columns:minmax(0,1fr) auto 50px 12px;gap:0 10px}.ra-f .x,.ra-h{display:none}.ra-f small{display:block;font-size:.74rem;font-weight:400;color:#5c6c63}
   .ra-p{grid-template-columns:14px auto minmax(0,1fr) auto;gap:2px 8px}.ra-p time+b{grid-area:1/2/2/-1}.ra-p time{grid-area:2/2}.ra-p span{grid-area:2/3}.ra-p em{grid-area:2/4}}
 @media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}.cr-r:has(.cr-fav) .cr-b{display:none}}
+/* ---- las ligas que más aciertan: un podio en filas sueltas, cada liga con su barra y la raya de lo que pide su cuota ---- */
+.lg{container-type:inline-size;display:grid;gap:6px;margin:0 0 10px;font-family:'Inter',system-ui,sans-serif;color:#14241c;font-variant-numeric:tabular-nums}
+.lg-r{background:#fff;border:1px solid #e1e8e4;border-radius:14px;transition:border-color .16s,box-shadow .16s}
+.lg-r:hover{border-color:#b3cdbf}.lg-r[open]{border-color:#7fb39a;box-shadow:0 14px 30px -24px rgba(13,58,43,.6)}
+.lg-r summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:28px minmax(190px,1.6fr) minmax(90px,1fr) 56px 66px 10px;
+  align-items:center;gap:0 14px;padding:11px 16px;border-radius:14px}
+.lg-r summary::-webkit-details-marker{display:none}.lg-r summary:focus-visible{outline:2px solid #1c8a63;outline-offset:2px}
+.lg-r summary::after{content:"";width:7px;height:7px;border:solid #5c6c63;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.lg-r[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.lg-n{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#f1f5f3;color:#5c6c63;font-size:.78rem;font-weight:800}
+.lg-r.top .lg-n{background:#12684a;color:#fff}
+.lg-l{display:flex;align-items:center;gap:10px;min-width:0}
+.lg-l img,.lg-sb{flex:none;width:26px;height:18px;border-radius:3px;object-fit:cover;box-shadow:0 0 0 1px rgba(20,36,28,.12)}
+.lg-sb{display:block;background:#e1e8e4}
+.lg-l>span{display:flex;flex-direction:column;min-width:0}
+.lg-l b{font-size:.92rem;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-l small{font-size:.74rem;color:#5c6c63;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-bar{position:relative;height:10px;border-radius:99px;background:#eef3f0}
+.lg-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:#1c8a63}.lg-bar i.no{background:#d0624f}
+.lg-bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:#14241c;opacity:.6}
+.lg-p{text-align:right;font-size:1.25rem;font-weight:800;letter-spacing:-.02em}
+.lg-u{justify-self:end;padding:3px 8px;border-radius:99px;background:#f1f5f3;color:#5c6c63;font-size:.74rem;font-weight:800;white-space:nowrap}
+.lg-u.si{background:#e3f2ea;color:#12684a}.lg-u.no{background:#fbe9e6;color:#b42318}
+.lg-d{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 14px 58px}
+.lg-dt{flex-basis:100%;margin-bottom:2px;font-size:.74rem;color:#5c6c63}
+.lg-m{display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border:1px solid #e1e8e4;border-radius:99px;font-size:.78rem}
+.lg-m b{font-weight:800;color:#5c6c63}.lg-m.si{border-color:#b9dac9;background:#f2f9f5}.lg-m.si b{color:#12684a}
+.lg-pocas{padding:4px 4px 0;font-size:.78rem;line-height:1.5;color:#5c6c63}
+@container (max-width:600px){.lg-r summary{grid-template:"n l u" auto "n b p" auto/26px minmax(0,1fr) auto;gap:6px 10px;padding:10px 12px}
+  .lg-r summary::after{display:none}.lg-n{grid-area:n;align-self:start}.lg-l{grid-area:l}.lg-bar{grid-area:b}.lg-p{grid-area:p;font-size:1.05rem}.lg-u{grid-area:u}
+  .lg-d{padding:0 12px 12px}}
+@media (prefers-reduced-motion:reduce){.lg-r{transition:none}}
 /* ---- un partido: los dos equipos enfrentados, la hora al medio y la barra de probabilidades de lado a lado ---- */
 [class*="st-key-fut_px_fila_"]{--t:#14241c;--s:#5c6c63;--l:#e1e8e4;--v:#12684a;gap:0 !important;background:#fff;border:1px solid var(--l);border-radius:14px;
   padding:18px 20px 18px 24px;transition:border-color .16s,box-shadow .16s}
@@ -1625,7 +1657,8 @@ def _marcar_lineas(html, p, e=None, lineas=None):
                 sigue = m.string.find('<div class="pr-t ', m.end())
                 d = _RE_DATOS.search(m.string, m.end(), sigue if sigue > 0 else len(m.string))
                 prob, dice, cuota = (int(d[1]) / 100, d[2].replace(f"si {eq} ", "si el equipo elegido "), float(d[3])) if d else (None, "", None)
-            lineas.append({"tabla": tabla, "linea": linea, "ok": ok, "que": que, "p": prob, "dice": dice, "cuota": cuota})
+            lineas.append({"tabla": tabla, "linea": linea, "ok": ok, "que": que, "p": prob, "dice": dice, "cuota": cuota,
+                           "pick": "sin pick" not in m[1].lower()})      # los recuadros «· sin pick» también se apuntan
         return m[0] + _marca(ok, texto, "pr-fin")
     if e.get("jug_ok"):
         hizo = {(_e(x["nombre"]), _e(fa._minimo(x))): x for x in e["picks_l"] + e["picks_v"]}
@@ -2141,9 +2174,10 @@ def _con_resultados(dia_txt):
     return todo
 
 
-@st.cache_data(max_entries=30, show_spinner=False)
+@st.cache_data(max_entries=60, show_spinner=False)     # 30 días de «Las ligas que más aciertan» más los de otro día elegido
 def _lineas_jugadas(dia_txt, firma, _partidos, _reg):
-    """Cada línea de las tablas de ese día (lo que apunta _marcar_lineas) con su partido, en orden. `firma` cambia cuando llegan resultados."""
+    """Cada línea de las tablas de ese día (lo que apunta _marcar_lineas) con su partido y su liga, en orden. `firma` cambia cuando llegan
+    resultados."""
     out = []
     for pid, d in _partidos.items():
         marcador = (d.get("fin") or {}).get("p90")
@@ -2151,7 +2185,8 @@ def _lineas_jugadas(dia_txt, firma, _partidos, _reg):
             lineas = []
             _marcar_lineas(_tabla_vista(pid, d), d, _reg.get(f"{d.get('espn')}:{pid}"), lineas)
             partido = f"{d['local']['nombre']} {marcador[0]}–{marcador[1]} {d['visita']['nombre']}"
-            out += [{**x, "dia": dia_txt, "hora": d["hora"], "partido": partido} for x in lineas]
+            out += [{**x, "dia": dia_txt, "hora": d["hora"], "partido": partido, "liga": d.get("liga") or "", "espn": d.get("espn") or ""}
+                    for x in lineas]
     return _en_orden(out)
 
 
@@ -2160,14 +2195,22 @@ def _en_orden(jugadas):
     return sorted(jugadas, key=lambda j: (j["hora"], not j["ok"]))
 
 
-def _semana(dia_txt, partidos, reg):
-    """{línea: cada vez que salió en una tabla} en los 7 días que acaban en `dia_txt`, de la más vieja a la más nueva."""
-    desde, lineas = f"{pd.Timestamp(dia_txt) - timedelta(days=6):%Y-%m-%d}", {}
+def _jugadas(dia_txt, partidos, reg, dias=7):
+    """Las líneas de las tablas de los `dias` días que acaban en `dia_txt`, de la más vieja a la más nueva. Los días anteriores salen de lo
+    guardado: no se pide nada a ESPN."""
+    desde, out = f"{pd.Timestamp(dia_txt) - timedelta(days=dias - 1):%Y-%m-%d}", []
     for d in sorted(x for x in freg.dias_lineas() if desde <= x <= dia_txt):
         ps = partidos if d == dia_txt else freg.leer_lineas(d)
         firma = sum(bool(x.get("fin")) for x in ps.values()), sum(bool(e.get("jug_ok")) for e in reg.values())
-        for j in _lineas_jugadas(d, firma, ps, reg):
-            lineas.setdefault(j["linea"], []).append(j)
+        out += _lineas_jugadas(d, firma, ps, reg)
+    return out
+
+
+def _semana(dia_txt, partidos, reg):
+    """{línea: cada vez que salió en una tabla} en los 7 días que acaban en `dia_txt`, de la más vieja a la más nueva."""
+    lineas = {}
+    for j in _jugadas(dia_txt, partidos, reg):
+        lineas.setdefault(j["linea"], []).append(j)
     return lineas
 
 
@@ -2259,6 +2302,90 @@ def _rachas_html(dia_txt, partidos, reg):
             'cuota estimada para no perder; en verde, las que lo superan. Una racha no asegura el próximo acierto.</div>')
 
 
+_DIAS_LIGAS = 30      # «Las ligas que más aciertan»: picks de los últimos 30 días
+_MIN_LIGA = 10        # con menos picks una liga no entra en el orden (2 de 2 no dice nada): va al final, aparte
+
+
+def _tasa(js):
+    return _aciertos_de(js) / len(js)
+
+
+def _por_tasa(grupos):
+    """[(nombre, picks)] del que más acierta al que menos; empatados, el de más picks primero."""
+    return sorted(grupos.items(), key=lambda x: (_tasa(x[1]), len(x[1])), reverse=True)
+
+
+def _pide(js):
+    """El acierto que pide la cuota media de esos picks para no perder (1 / cuota media). None si ninguno trae cuota."""
+    cuotas = [j["cuota"] for j in js if j.get("cuota")]
+    return len(cuotas) / sum(cuotas) if cuotas else None
+
+
+def _supera(js):
+    return _pide(js) is not None and _tasa(js) >= _pide(js)
+
+
+def _ganancia(js):
+    """Unidades ganadas apostando 1 a cada pick, con su cuota estimada (los que no la traen no cuentan)."""
+    return sum((j["cuota"] - 1) if j["ok"] else -1 for j in js if j.get("cuota"))
+
+
+def _fila_liga(i, liga, js):
+    """Una liga de «Las ligas que más aciertan»: puesto, bandera, barra con la raya de lo que pide su cuota, % y ganancia; al tocarla, sus mercados."""
+    iso, pais = _PAIS_ISO.get(str(js[0].get("espn") or "").split(".")[0]), re.search(r"\(([^)]*)\)", liga)
+    bandera = f'<img src="https://flagcdn.com/w40/{iso}.png" alt="">' if iso else '<i class="lg-sb"></i>'
+    pide, u, tasa = _pide(js), round(_ganancia(js), 1) + 0.0, _tasa(js)      # + 0.0: sin «−0.0»
+    mercados = {}
+    for j in js:
+        mercados.setdefault(j["tabla"], []).append(j)
+    pastillas = "".join(f'<span class="lg-m{" si" if _supera(ms) else ""}">{_e(t)}<b>{_aciertos_de(ms)} de {len(ms)}</b></span>'
+                        for t, ms in _por_tasa(mercados))
+    raya = f'<u style="left:{pide * 100:.1f}%" title="Hace falta un {pide:.0%} para no perder"></u>' if pide else ""
+    falta, ganado = f", hace falta {pide:.0%}" if pide else "", f"{u:+.1f}".replace("-", "−")
+    return (f'<details class="lg-r{" top" if i < 3 else ""}"><summary>'
+            f'<span class="lg-n">{i + 1}</span>'
+            f'<span class="lg-l">{bandera}<span><b>{_e(_nombre_corto(liga))}</b>'
+            f'<small>{_e(pais[1]) + ", " if pais else ""}{_aciertos_de(js)} de {_pl(len(js), "pick", "picks")}</small></span></span>'
+            f'<span class="lg-bar" role="img" aria-label="{tasa:.0%} de acierto{falta}">'
+            f'<i class="{"si" if _supera(js) else "no"}" style="width:{tasa * 100:.1f}%"></i>{raya}</span>'
+            f'<span class="lg-p">{tasa:.0%}</span>'
+            f'<span class="lg-u {"si" if u > 0 else "no" if u < 0 else ""}">{ganado} u</span></summary>'
+            f'<div class="lg-d"><span class="lg-dt">Por mercado, del que más acierta al que menos</span>{pastillas}</div></details>')
+
+
+def _ligas_html_de(jugadas, dias=_DIAS_LIGAS):
+    """«Las ligas que más aciertan»: cada liga con sus picks (los de los recuadros y los de jugadores, no los «sin pick»), de la que más acierta
+    a la que menos. Las de menos de _MIN_LIGA picks van aparte, al final. "" si no hay picks con resultado."""
+    por = {}
+    for j in jugadas:
+        if j.get("pick", True) and j.get("liga"):
+            por.setdefault(j["liga"], []).append(j)
+    if not por:
+        return ""
+    orden = [x for x in _por_tasa(por) if len(x[1]) >= _MIN_LIGA]
+    pocas = sorted((x for x in por.items() if len(x[1]) < _MIN_LIGA), key=lambda x: (-len(x[1]), x[0]))
+    cuerpo = "".join(_fila_liga(i, liga, js) for i, (liga, js) in enumerate(orden))
+    if pocas:
+        cuerpo += (f'<div class="lg-pocas"><b>Con menos de {_MIN_LIGA} picks todavía:</b> '
+                   + ", ".join(f"{_e(_nombre_corto(liga))} ({_aciertos_de(js)} de {len(js)})" for liga, js in pocas) + "</div>")
+    if orden:
+        (l1, j1), (l2, j2) = orden[0], orden[-1]
+        resumen = f"En los últimos {dias} días, la que más acierta es {_nombre_corto(l1)}: {_aciertos_de(j1)} de {len(j1)} ({_tasa(j1):.0%})."
+        if len(orden) > 1:
+            resumen += f" La que menos, {_nombre_corto(l2)}: {_aciertos_de(j2)} de {len(j2)} ({_tasa(j2):.0%})."
+    else:
+        resumen = f"Ninguna liga llega todavía a {_MIN_LIGA} picks con resultado en los últimos {dias} días."
+    return (f'<div class="cr-sec"><div class="cr-sec-t">Las ligas que más aciertan</div><div class="cr-sec-s">{_e(resumen)}</div></div>'
+            f'<div class="lg">{cuerpo}</div><div class="ra-n">Cuenta los picks de los recuadros y de los jugadores, no las líneas «sin pick». '
+            'La raya en cada barra es el acierto que pide la cuota estimada para no perder: en verde, las ligas que lo superan. «u» es lo que '
+            'se habría ganado apostando 1 a cada pick con esa cuota. Toca una liga para ver en qué mercados acierta más.</div>')
+
+
+def _ligas_html(dia_txt, partidos, reg):
+    """_ligas_html_de() con los picks de los _DIAS_LIGAS días que acaban en `dia_txt`."""
+    return _ligas_html_de(_jugadas(dia_txt, partidos, reg, _DIAS_LIGAS))
+
+
 def resumen_celular(dia_txt):
     """El resumen de _rachas() en texto, para mandarlo cuando terminó el último partido guardado de ese día (lo llama avisos.py, sin página
     abierta). None si todavía no toca; "" si no hay bastantes resultados."""
@@ -2278,12 +2405,14 @@ def resumen_celular(dia_txt):
 
 
 def _resumen_dia(dia_txt, partidos, reg):
-    """_rachas_html() sin romper la página: es un extra y, si falla, lo demás se ve igual."""
-    try:
-        return _rachas_html(dia_txt, partidos, reg)
-    except Exception:  # noqa: BLE001
-        log.exception("no se pudo hacer el resumen de las líneas del %s", dia_txt)
-        return ""
+    """_rachas_html() y _ligas_html() sin romper la página: son un extra y, si fallan, lo demás se ve igual."""
+    out = ""
+    for fn in (_rachas_html, _ligas_html):
+        try:
+            out += fn(dia_txt, partidos, reg)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo hacer el resumen del %s (%s)", dia_txt, fn.__name__)
+    return out
 
 
 def _desde_snap(pid, d):

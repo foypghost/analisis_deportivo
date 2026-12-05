@@ -170,6 +170,34 @@ def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
     assert "Barcelona 4–1 Celta" in goles and "5 goles" in goles and goles.count('"ra-p"') == 8      # de qué partidos sale
 
 
+def test_dice_en_que_ligas_se_acierta_mas():
+    def picks(liga, espn, bien, mal, tabla="Goles", pick=True):
+        uno = {"liga": liga, "espn": espn, "tabla": tabla, "linea": "x", "cuota": 1.5, "pick": pick}
+        return [{**uno, "ok": True}] * bien + [{**uno, "ok": False}] * mal
+    premier, liga = "Premier League (Inglaterra)", "LaLiga (España)"
+    jugadas = (picks(premier, "eng.1", 4, 2) + picks(premier, "eng.1", 8, 2, "Córners") + picks(liga, "esp.1", 6, 6)
+               + picks(liga, "esp.1", 10, 0, pick=False)                    # «sin pick»: no cuentan
+               + picks("Serie A (Italia)", "ita.1", 7, 3) + picks("Ligue 1 (Francia)", "fra.1", 3, 0) + picks("", "", 5, 0))
+    html = fp._ligas_html_de(jugadas)
+    assert html.index("<b>Premier League</b>") < html.index("<b>Serie A</b>") < html.index("<b>LaLiga</b>")     # 75 %, 70 %, 50 %
+    assert "la que más acierta es Premier League: 12 de 16 (75%)" in html and "La que menos, LaLiga: 6 de 12 (50%)" in html
+    assert "Inglaterra, 12 de 16 picks" in html and "flagcdn.com/w40/gb-eng.png" in html
+    assert "+2.0 u" in html and "−3.0 u" in html                         # 12 × 0.5 − 4 y 6 × 0.5 − 6, a cuota 1.5
+    premier_html = html[:html.index("<b>Serie A</b>")]
+    assert premier_html.index("Córners<b>8 de 10") < premier_html.index("Goles<b>4 de 6")      # sus mercados, del que más acierta
+    assert 'class="si" style="width:75.0%"' in premier_html and 'left:66.7%' in premier_html     # supera lo que pide la cuota 1.5
+    assert html.count('class="lg-r') == 3 and "Ligue 1 (3 de 3)" in html                          # con menos de 10, aparte
+    assert fp._ligas_html_de(picks(liga, "esp.1", 10, 0, pick=False)) == ""
+
+    pedidos, originales = [], (fp._jugadas, fp._rachas_html)
+    fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append(dias) or jugadas
+    fp._rachas_html = lambda *a: 1 / 0                                     # si falla un resumen, el otro se ve igual
+    try:
+        assert fp._resumen_dia("2026-12-05", {}, {}) == html and pedidos == [30]
+    finally:
+        fp._jugadas, fp._rachas_html = originales
+
+
 def test_el_resumen_del_celular_espera_al_ultimo_partido():
     def dia(hace_h, fin):
         hora = (pd.Timestamp.now(tz=fp.ZONA) - pd.Timedelta(hours=hace_h)).isoformat()
