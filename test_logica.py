@@ -138,6 +138,40 @@ def test_cuartos_y_tiros_de_los_companeros():
         nj._CAMBIOS.pop("e1", None)
 
 
+def test_lo_de_cada_cuarto_sale_de_la_jugada_a_jugada(monkeypatch):
+    def jugada(per, tipo, texto, ids, **k):
+        return {"period": {"number": per}, "type": {"text": tipo}, "text": texto, "clock": {"displayValue": "6:00"},
+                "participants": [{"athlete": {"id": i}} for i in ids], **k}
+    tiro = {"shootingPlay": True, "scoringPlay": True}
+    jugadas = [jugada(1, "Jump Shot", "A makes 26-foot three point jumper (B assists)", ["A", "B"], scoreValue=3, pointsAttempted=3, **tiro),
+               jugada(1, "Free Throw - 1 of 1", "A makes free throw 1 of 1", ["A"], scoreValue=1, pointsAttempted=1, **tiro),
+               jugada(2, "Layup Shot", "R blocks A 's layup", ["A", "R"], shootingPlay=True, pointsAttempted=2),
+               jugada(2, "Defensive Rebound", "B defensive rebound", ["B"]),
+               jugada(2, "Defensive Rebound", "Celtics defensive team rebound", []),
+               jugada(3, "Bad Pass\nTurnover", "R bad pass turnover (A steals)", ["R", "A"]),
+               jugada(4, "Substitution", "C enters the game for B", ["C", "B"])]
+    caja = {"boxscore": {"players": [{"team": {"id": "1"}, "statistics": [{"athletes": [
+        {"athlete": {"id": "A"}, "starter": True}, {"athlete": {"id": "B"}, "starter": True}]}]}]}, "plays": jugadas}
+    monkeypatch.setattr(nj.h, "_get_json", lambda url: caja)
+    d = nj._bajar_cambios("e1")
+    assert d["q"]["A"] == {"PTS": {1: 4}, "3PM": {1: 1}, "STL": {3: 1}}
+    assert d["q"]["B"] == {"AST": {1: 1}, "REB": {2: 1}} and d["q"]["R"] == {"BLK": {2: 1}}
+    g = {"PTS": 4, "3PM": 1, "STL": 1, "REB": 0, "AST": 2, "BLK": None}
+    por = nj._por_cuarto(d, "A", g)
+    assert por == {"PTS": [4, 0, 0, 0], "3PM": [1, 0, 0, 0], "STL": [0, 0, 1, 0], "REB": [0, 0, 0, 0]}   # AST no cuadra (2 ≠ 0)
+    assert nj._por_cuarto({**d, "q": {}}, "A", {"PTS": 4}) == {} and nj._por_cuarto(None, "A", g) == {}
+    assert nj._por_cuarto({k: v for k, v in d.items() if k != "q"}, "A", g) == {}      # datos de antes, sin lo de cada cuarto
+
+
+def test_tiempos_del_tooltip_con_minutos_y_combinadas():
+    t = nj._tiempos_nba({"PTS": [4, 0, 6, 2, 3], "REB": [1, 2, 0, 0, 1], "AST": [0, 1, 0, 0, 0]}, [346, 531, 0, 571, 120])
+    assert t["PTS"] == [("C1", 4, "5:46"), ("C2", 0, "8:51"), ("C3", 6, "no jugó"), ("C4", 2, "9:31"), ("TP1", 3, "2:00")]
+    assert [x[1] for x in t["P+R+A"]] == [5, 3, 6, 2, 4] and [x[1] for x in t["PTS+REB"]] == [5, 2, 6, 2, 4]
+    assert "DD" not in t and "3PM" not in t
+    assert nj._tiempos_nba({"PTS": [1, 2, 3, 4]}, None)["PTS"][0] == ("C1", 1, "")      # sin minutos: solo lo que hizo
+    assert nj._tiempos_nba({}, [720] * 4) == {}
+
+
 def test_cargar_cajas_cuenta_fallos_y_avisa_el_progreso(monkeypatch):
     def falso(i):
         if i == "3":

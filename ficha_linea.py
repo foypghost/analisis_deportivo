@@ -849,6 +849,8 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .tt .tt-q span { display: grid; justify-items: center; padding: .2rem 0 .25rem; border-radius: 8px; background: rgba(255, 255, 255, .07); line-height: 1.15; }
 .__C__ .tt .tt-q small { font-size: .56rem; font-weight: 800; letter-spacing: .08em; color: rgba(255, 255, 255, .5); }
 .__C__ .tt .tt-q b { font-size: .8rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.__C__ .tt .tt-q .cero b { opacity: .4; }
+.__C__ .tt .tt-m b { font-size: .95rem; }
 .__C__ .tt .tt-p { display: grid; gap: 5px; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid rgba(255, 255, 255, .12); font-size: .72rem; }
 .__C__ .tt .tt-p div { display: grid; grid-template-columns: 8px 1fr auto 3.6rem; align-items: center; column-gap: 8px; }
 .__C__ .tt .tt-p span { font-weight: 700; color: rgba(255, 255, 255, .85); }
@@ -1381,11 +1383,11 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if extra:
             filas.append(f'<div class="tt-x">{"".join(extra)}</div>')
         tiempos, tabla = ((det.get(k) or {}).get(stat) for k in ("tiempos", "tabla"))
-        if tiempos:
+        if tiempos:   # lo que hizo en cada tiempo o cuarto; debajo, lo que jugó en él (en la NBA ya trae los minutos de cada cuarto)
             filas.append('<div class="tt-q tt-m">' + "".join(
-                f"<span><small>{_e(t)}</small><b>{x:g}</b><small>{_e(d)}</small></span>" for t, x, d in tiempos) + "</div>")
+                f'<span{"" if x else " class=cero"}><small>{_e(t)}</small><b>{x:g}</b><small>{_e(d)}</small></span>' for t, x, d in tiempos) + "</div>")
         cuartos = det.get("cuartos")
-        if cuartos:   # tiempo jugado en cada cuarto, en min:seg (el dato viene en segundos) (C1…C4 y, si hubo, TP1, TP2…)
+        if cuartos and not tiempos:   # tiempo jugado en cada cuarto, en min:seg (el dato viene en segundos) (C1…C4 y, si hubo, TP1, TP2…)
             etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(len(cuartos))]
             filas.append('<div class="tt-q">' + "".join(
                 f'<span><small>{t}</small><b>{int(c) // 60}:{int(c) % 60:02d}</b></span>' for t, c in zip(etq, cuartos)) + "</div>")

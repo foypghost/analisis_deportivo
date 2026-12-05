@@ -384,7 +384,8 @@ def _bio_texto(pid, separador=" · "):
 # Con los titulares y esos cambios se reconstruye cuánto estuvo en cancha cada cuarto. Si lo reconstruido no suma los
 # minutos oficiales del partido (± 1), el dato se descarta: mejor nada que minutos inventados.
 _CAMBIOS = {}   # evento -> {"tit": {ids}, "cambios": [(cuarto, segundos que faltan, id1, id2)], "n": cuartos,
-#                          "eq": {jugador: equipo}, "tiros": [(cambios hechos antes del tiro, tirador, si entró)]} | None (sin datos)
+#                          "eq": {jugador: equipo}, "tiros": [(cambios hechos antes del tiro, tirador, si entró)],
+#                          "q": {jugador: {estadística: {cuarto: cuánto}}}} | None (sin datos)
 
 
 def _reloj_seg(txt):
@@ -400,7 +401,7 @@ def _reloj_seg(txt):
 
 
 def _bajar_cambios(eid):
-    """Titulares, cambios y tiros de campo de un partido, o None si ESPN no los trae. Sin Streamlit: corre en hilos."""
+    """Titulares, cambios, tiros de campo y lo de cada jugador en cada cuarto, o None si ESPN no los trae. Sin Streamlit: corre en hilos."""
     j = h._get_json(f"{h.BASE}/summary?event={eid}")
     tit, de_equipo = set(), {}
     for eq in (j.get("boxscore") or {}).get("players") or []:
@@ -411,12 +412,31 @@ def _bajar_cambios(eid):
                 de_equipo[aid] = tid
                 if a.get("starter"):
                     tit.add(aid)
-    cambios, tiros, n = [], [], 4
+    cambios, tiros, n, cuarto = [], [], 4, {}
+
+    def sumar(aid, stat, per, k=1):
+        fila = cuarto.setdefault(aid, {}).setdefault(stat, {})
+        fila[per] = fila.get(per, 0) + k
+
     for p in j.get("plays") or []:
         per = (p.get("period") or {}).get("number")
         if isinstance(per, int):
             n = max(n, per)
         txt = p.get("text") or ""
+        ids = [str((x.get("athlete") or {}).get("id")) for x in p.get("participants") or []]
+        if isinstance(per, int) and ids:      # lo de cada jugador en cada cuarto (el primer participante es quien tira, rebotea o pierde)
+            if p.get("shootingPlay") and p.get("scoringPlay"):
+                sumar(ids[0], "PTS", per, int(p.get("scoreValue") or 0))
+                if p.get("scoreValue") == 3:
+                    sumar(ids[0], "3PM", per)
+                if len(ids) > 1 and "assist" in txt:
+                    sumar(ids[1], "AST", per)
+            elif p.get("shootingPlay") and len(ids) > 1 and " blocks " in txt:
+                sumar(ids[1], "BLK", per)
+            elif "Rebound" in str((p.get("type") or {}).get("text") or ""):
+                sumar(ids[0], "REB", per)
+            elif len(ids) > 1 and "steals" in txt:
+                sumar(ids[1], "STL", per)
         if p.get("shootingPlay"):        # tiros de campo; los libres (valen 1) no cuentan
             quien = [str((x.get("athlete") or {}).get("id")) for x in p.get("participants") or []][:1]
             libre = p.get("pointsAttempted") == 1 or "free throw" in str((p.get("type") or {}).get("text") or "").lower()
@@ -429,7 +449,7 @@ def _bajar_cambios(eid):
         seg = _reloj_seg((p.get("clock") or {}).get("displayValue"))
         if len(ids) >= 2 and isinstance(per, int) and seg is not None:
             cambios.append((per, seg, ids[0], ids[1]))
-    return {"tit": tit, "cambios": cambios, "n": n, "eq": de_equipo, "tiros": tiros} if tit and cambios else None
+    return {"tit": tit, "cambios": cambios, "n": n, "eq": de_equipo, "tiros": tiros, "q": cuarto} if tit and cambios else None
 
 
 def _minutos_por_cuarto(datos, pid, total, entra_primero):
@@ -507,6 +527,41 @@ def _cuartos_de_partidos(pid, juegos):
             t = None
         salida.append((r, t))
     return salida
+
+
+_EN_CUARTOS = ("PTS", "REB", "AST", "3PM", "STL", "BLK")
+
+
+def _por_cuarto(datos, pid, g):
+    """{estadística: [lo que hizo en cada cuarto]} sacado de la jugada a jugada. Solo las que suman lo mismo que el partido `g`:
+    si no cuadra, mejor sin dato. {} si ESPN no narró el partido."""
+    if not datos or "q" not in datos:
+        return {}
+    suyo, res = datos["q"].get(str(pid)) or {}, {}
+    for c in _EN_CUARTOS:
+        try:
+            total = float(g.get(c))
+        except (TypeError, ValueError):
+            continue
+        fila = [(suyo.get(c) or {}).get(k, 0) for k in range(1, datos["n"] + 1)]
+        if abs(sum(fila) - total) < 1e-9:
+            res[c] = fila
+    return res
+
+
+def _tiempos_nba(por_cuarto, segundos):
+    """Para el tooltip: {estadística: [(«C1», lo que hizo en ese cuarto, minutos que jugó en él), ...]}. Las combinadas suman sus
+    partes (solo si están todas). Sin los minutos de cada cuarto, ese texto queda vacío."""
+    if not por_cuarto:
+        return {}
+    n = len(next(iter(por_cuarto.values())))
+    etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(n)]
+    jugo = [""] * n if not segundos or len(segundos) != n else ["no jugó" if s == 0 else f"{s // 60}:{s % 60:02d}" for s in segundos]
+    filas = dict(por_cuarto)
+    for c, partes in _COMBINADAS_FR.items():
+        if c != "DD" and all(p in por_cuarto for p in partes):
+            filas[c] = [sum(por_cuarto[p][k] for p in partes) for k in range(n)]
+    return {c: list(zip(etq, f, jugo)) for c, f in filas.items()}
 
 
 def _leer_tiros(texto):
@@ -2348,9 +2403,10 @@ def render():
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
                 detalles_tt = [_detalle_partido(g, descansos) for g in ultimos]
-                with st.spinner("Cargando minutos por cuarto..."):
-                    for d_tt, (c_tt, t_tt) in zip(detalles_tt, _cuartos_de_partidos(pid, ultimos)):
+                with st.spinner("Cargando lo de cada cuarto..."):
+                    for g_tt, d_tt, (c_tt, t_tt) in zip(ultimos, detalles_tt, _cuartos_de_partidos(pid, ultimos)):
                         d_tt["cuartos"] = c_tt
+                        d_tt["tiempos"] = _tiempos_nba(_por_cuarto(_CAMBIOS.get(g_tt.get("event")), g_tt.get("id_jugador") or pid, g_tt), c_tt)
                         if t_tt:
                             d_tt["notas"] = {"AST": nota_companeros(*t_tt)}
                 ficha_linea.render(
