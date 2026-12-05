@@ -1209,6 +1209,32 @@ def _jugadores_mundo():
     return out
 
 
+# Botón «Ver» de los picks de jugadores de Próximos (football_analisis._url_jugador): ?fjug=jugador-equipo-dato-línea (dato = columna de
+# football_jugador._STATS, p. ej. «tiros»; el equipo puede faltar)
+RE_JUGADOR = re.compile(r"(\d{1,12})-(\d{0,12})-([a-z_]{1,12})-(\d{1,2}\.5)")
+
+
+def _abrir_jugador(mundo, stats):
+    """Deja abierto el jugador con la estadística y la línea que trae la dirección (?fjug=…), en «Más de», el partido completo y solo lo
+    suyo (como cuenta el pick). `stats` = {dato: nombre en la ficha}. Se lee una vez por sesión; al cambiar de jugador se quita."""
+    ss, qp = st.session_state, st.query_params
+    m = RE_JUGADOR.fullmatch(qp.get("fjug") or "")
+    if not m or m[3] not in stats:
+        return
+    jid, tid, dato, linea = m.groups()
+    if ss.get("fut_jug_url_leida"):
+        if (ss.get("ff_jug_sel") or (None,))[0] != jid:
+            del qp["fjug"]
+        return
+    ss["fut_jug_url_leida"] = True
+    j = next((j for j in mundo if j["jid"] == jid and j["team_id"] == tid), None) or next((j for j in mundo if j["jid"] == jid), None)
+    if j is None:
+        return
+    stat, clave = stats[dato], f"ff_j{jid}"
+    ss.update({"ff_jug_sel": (j["jid"], j["team_id"]), "ff_jug_stat": stat, f"{clave}_stat": stat, f"{clave}_linea_{stat}": float(linea),
+               f"{clave}_lado": "Más de", "ff_jug_tiempo": "Ambos", "ff_jug_cambio": "Solo lo suyo"})
+
+
 def _seccion_jugador():
     try:
         with st.spinner("Cargando las plantillas de todas las ligas (la primera vez tarda un poco)..."):
@@ -1218,6 +1244,7 @@ def _seccion_jugador():
         return
     import football_buscador   # aquí dentro para no crear una importación circular
     import football_jugador
+    _abrir_jugador(mundo, {dato: nombre for nombre, (dato, _) in football_jugador._STATS.items()})
     jug = football_buscador.buscador(mundo)
     if jug is not None:
         football_jugador.ficha(mundo, jug)
@@ -1508,6 +1535,44 @@ def _buscadores(todos, actual):
     return por_id
 
 
+# Botón «Ver» de los recuadros de picks de Próximos (football_analisis._url_lineas): ?lin=equipoA-equipoB-mercado[-mas|menos-línea]
+ENLACES = {"tarjetas": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) totales del partido"),
+           "corners": ("🎯 Tiros y córners", "Córners totales del partido"),
+           "total": ("⚽ Goles", "Total de goles del partido (más/menos)"),
+           "equipo": ("⚽ Goles", "Goles del equipo (más/menos)"),
+           "ambossi": ("⚽ Goles", "Ambos anotan: Sí"),
+           "ambosno": ("⚽ Goles", "Ambos anotan: No")}
+RE_ENLACE = re.compile(r"([a-z0-9]{1,60})-([a-z0-9]{1,60})-([a-z]{1,12})(?:-(mas|menos)-(\d{1,2}\.5))?")
+
+
+def _abrir_enlace(por_id):
+    """Deja puestos los dos equipos, el mercado, la línea y el lado que trae la dirección (?lin=…): es el botón «Ver» de los recuadros
+    de picks de Próximos. Se lee una vez por sesión, antes de dibujar los selectores; al cambiar de equipos se quita de la dirección."""
+    ss, qp = st.session_state, st.query_params
+    m = RE_ENLACE.fullmatch(qp.get("lin") or "")
+    if not m or m[3] not in ENLACES:
+        return
+    ida, idb, que, lado, linea = m.groups()
+    if ss.get("fut_lin_url_leida"):
+        if (ss.get("fe_a"), ss.get("fe_b")) != (ida, idb):
+            del qp["lin"]
+        return
+    ss["fut_lin_url_leida"] = True
+    if ida == idb or ida not in por_id or idb not in por_id or por_id[ida]["_nacional"] != por_id[idb]["_nacional"]:
+        return
+    ss["fe_a"], ss["fe_b"] = ida, idb
+    ss["ff_ventana"] = 20   # los recuadros cuentan los últimos 20 partidos de cada equipo (football_analisis._HIST_N)
+    grupo, mercado = ENLACES[que]
+    nacional = por_id[ida]["_nacional"]
+    if nacional and grupo not in GRUPOS_SELECCIONES:   # las selecciones no traen tarjetas ni córners: solo se ponen los equipos
+        return
+    ss["ff_grupo_mercado_sel" if nacional else "ff_grupo_mercado"] = grupo
+    ss[f"ff_mercado_{grupo}"] = mercado
+    if linea and MERCADOS[mercado].tipo not in ("ganador", "handicap"):
+        ss[f"ff_l5_{MERCADOS[mercado].clave}_{ida}_{idb}"] = float(linea)
+        ss["ff_lado"] = "Más de" if lado == "mas" else "Menos de"
+
+
 def render(liga, comparativa, jugador=False):
     """`liga` = la Liga cargada por football.py. `comparativa` = football._comparativa (tabla de promedios A vs B).
     `jugador=True` muestra la pantalla de un jugador en vez de la de equipos (ver render_jugador)."""
@@ -1533,6 +1598,7 @@ def render(liga, comparativa, jugador=False):
     abbr = {e["nombre"]: e["abbr"] for e in todos}
     diag.marca("Lista de equipos (todas las ligas y selecciones)")
     st.markdown(_css_escudos([]), unsafe_allow_html=True)   # estilos base de las tarjetas
+    _abrir_enlace({e["id"]: e for e in todos})
     por_id = _buscadores(todos, actual)
     diag.marca("Buscadores de equipos")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]

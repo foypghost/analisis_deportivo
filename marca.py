@@ -284,7 +284,7 @@ def _claves(submenus):
 
 
 _URL_LISTA = "sl_url_lista"
-_PROPIOS = ("liga", "jug")       # los pone cada página (football_proximos.py, nba_jugadores.py) y valen mientras no cambies de página
+_PROPIOS = ("liga", "jug", "lin", "fjug")   # los pone cada página (football_proximos.py, nba_jugadores.py, football_lineas.py) y valen mientras no cambies de página
 
 
 def _restaurar_url(secciones, submenus, pestanas):

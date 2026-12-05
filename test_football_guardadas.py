@@ -1,5 +1,6 @@
 """Fútbol · «Líneas guardadas»: lo guardado se ve igual que en la cartelera."""
 import json
+import re
 from datetime import date
 
 import pandas as pd
@@ -206,3 +207,126 @@ def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():
     assert "✓ Terminó 2–0" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [2, 0]}})
     sin = fp._hacer_tabla({**d, "sim": {"ll": 2.0, "lv": 2.56}})      # «Sí» al 75 %: paga 1.27, fuera del rango, ya no es pick
     assert "Pick ambos anotan" not in sin
+
+
+def _enlaces(html):
+    """{título del recuadro: lo que lleva su botón «Ver» en ?lin=} de una tabla de recuadros."""
+    import html as h
+    import urllib.parse
+    out = {}
+    for rot, url in re.findall(r'<small>([^<]*)</small><b>(?:(?!</b>).)*</b><a class="pr-ver" href="([^"]+)"', html):
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(h.unescape(url)).query))
+        assert (q["s"], q["sl_f_g"], q["sl_f_v"]) == ("⚽ Fútbol", "🛡️ Equipos", "🎯 Líneas")
+        out[rot] = q["lin"]
+    return out
+
+
+def test_cada_recuadro_lleva_ver_que_abre_su_linea_en_lineas():
+    """Botón «Ver» (5 dic 2026), como el de la NBA: abre Fútbol → Líneas con los dos equipos, el mercado, el lado y la línea del recuadro.
+    En «goles de un equipo» el equipo del pick va primero. Las líneas guardadas se siguen leyendo igual con el botón."""
+    f = _fila()
+    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 1.3, "lv": .6}, "m": {"corners": {"esperado": 10.2}}}
+    con = {**d, "local": {**d["local"], "id": "barcelona"}, "visita": {**d["visita"], "id": "celta"}}
+    html, sin_ids = fp._hacer_tabla(con), fp._hacer_tabla(d)
+    assert "pr-ver" not in sin_ids                                  # sin el equipo en «Líneas» no hay botón
+    ver = _enlaces(html)
+    assert ver["Pick ambos anotan"] == "barcelona-celta-ambosno"
+    assert re.fullmatch(r"barcelona-celta-total-(mas|menos)-\d\.5", ver.get("Pick total") or ver["Total · sin pick"])
+    assert re.fullmatch(r"barcelona-celta-corners-(mas|menos)-\d{1,2}\.5", next(v for k, v in ver.items() if "córners" in k))
+    assert ver["Pick goles de un equipo"].startswith("barcelona-celta-equipo-")
+    fin = {**f["p"], "fin": {"p90": [2, 0], "corners": 9}}
+    a, b = [], []
+    fp._marcar_lineas(html, fin, lineas=a)
+    fp._marcar_lineas(sin_ids, fin, lineas=b)
+    assert a == b and len(a) == 4
+
+    # pick de la visita: CEL va de Equipo A
+    p = {"local": {"id": "barcelona"}, "visita": {"id": "celta"}}
+    pr = {"rl": "BAR", "rv": "CEL"}
+    url = fp.fa._url_lineas(p, pr, "equipo", {"eq": "CEL", "mas": False, "v": 2.5})
+    assert url and "lin=celta-barcelona-equipo-menos-2.5" in url
+    assert "lin=barcelona-celta-tarjetas-menos-4.5" in fp.fa._url_lineas(p, pr, "tarjetas", {"mas": False, "v": 4.5})
+    assert fp.fa._url_lineas({"local": {"id": "barcelona"}, "visita": {}}, pr, "total", {"mas": True, "v": 2.5}) is None
+
+
+def _abrir(lin, ss=None, por_id=None):
+    """football_lineas._abrir_enlace con una sesión y una dirección de mentira. Devuelve (session_state, query_params)."""
+    import types
+    import football_lineas as fl
+    ss = {} if ss is None else ss
+    qp = {"lin": lin}
+    por_id = por_id or {"barcelona": {"_nacional": False}, "celta": {"_nacional": False}, "espana": {"_nacional": True}, "francia": {"_nacional": True}}
+    original, fl.st = fl.st, types.SimpleNamespace(session_state=ss, query_params=qp)
+    try:
+        fl._abrir_enlace(por_id)
+    finally:
+        fl.st = original
+    return ss, qp
+
+
+def test_lineas_abre_lo_que_trae_el_boton_ver():
+    ss, qp = _abrir("barcelona-celta-tarjetas-menos-4.5")
+    assert (ss["fe_a"], ss["fe_b"], ss["ff_grupo_mercado"]) == ("barcelona", "celta", "🟨 Disciplina")
+    assert ss["ff_mercado_🟨 Disciplina"] == "Tarjetas (amarillas + rojas) totales del partido"
+    assert ss["ff_l5_tarjetas_tot_barcelona_celta"] == 4.5 and ss["ff_lado"] == "Menos de"
+    assert ss["ff_ventana"] == 20      # los mismos partidos que cuenta el recuadro
+    ss, _ = _abrir("celta-barcelona-equipo-mas-1.5")
+    assert (ss["fe_a"], ss["ff_mercado_⚽ Goles"], ss["ff_l5_pf_celta_barcelona"], ss["ff_lado"]) == (
+        "celta", "Goles del equipo (más/menos)", 1.5, "Más de")
+    ss, _ = _abrir("barcelona-celta-ambossi")
+    assert ss["ff_mercado_⚽ Goles"] == "Ambos anotan: Sí" and "ff_lado" not in ss
+    ss, _ = _abrir("espana-francia-corners-mas-8.5")              # las selecciones no traen córners: solo se ponen los equipos
+    assert (ss["fe_a"], ss["fe_b"]) == ("espana", "francia") and not any(k.startswith(("ff_grupo", "ff_mercado", "ff_l5", "ff_lado")) for k in ss)
+    ss, _ = _abrir("espana-francia-total-mas-2.5")
+    assert ss["ff_grupo_mercado_sel"] == "⚽ Goles" and ss["ff_l5_total_espana_francia"] == 2.5
+    for malo in ("barcelona-celta-tarjetas-menos-4", "barcelona-celta-handicap-mas-1.5", "barcelona-noexiste-total-mas-2.5",
+                 "barcelona-espana-total-mas-2.5", "<script>-celta-total-mas-2.5"):
+        assert not any(k.startswith(("fe_", "ff_")) for k in _abrir(malo)[0])
+    # se lee una sola vez; al cambiar de equipos se quita de la dirección
+    ss, qp = _abrir("barcelona-celta-total-mas-2.5", {"fut_lin_url_leida": True, "fe_a": "barcelona", "fe_b": "celta", "ff_lado": "Menos de"})
+    assert qp and ss["ff_lado"] == "Menos de"
+    assert not _abrir("barcelona-celta-total-mas-2.5", {"fut_lin_url_leida": True, "fe_a": "celta", "fe_b": None})[1]
+
+
+def test_cada_jugador_lleva_ver_que_abre_su_ficha():
+    """«Ver» en «Mejores picks de jugadores» (5 dic 2026): abre Fútbol → Jugador con él, su estadística y la línea del pick."""
+    import html as h
+    import urllib.parse
+    picks = [{"nombre": "Lamine Yamal", "k": "123", "stat": "tiros", "texto": "tiros", "linea": 1.5, "conf": .7, "riesgo": False, "hit": "9/12"},
+             {"nombre": "Joan García", "k": "456", "stat": "paradas", "texto": "paradas", "linea": 2.5, "conf": .64, "riesgo": False, "hit": "8/12"}]
+    p = {"local": {"espn_id": "83", "logo": ""}, "visita": {"espn_id": "85", "logo": ""}}
+    pr = {"rl": "BAR", "rv": "CEL", "picks_l": picks, "picks_v": [], "fotos": {}}
+    html = fp.fa._mejores_jugadores(p, pr)
+    urls = [dict(urllib.parse.parse_qsl(urllib.parse.urlparse(h.unescape(u)).query)) for u in re.findall(r'class="mj-ver" href="([^"]+)"', html)]
+    assert [(u["s"], u["sl_f_v"], u["fjug"]) for u in urls] == [("⚽ Fútbol", "🧍 Jugador", "123-83-tiros-1.5"), ("⚽ Fútbol", "🧍 Jugador", "456-83-paradas-2.5")]
+    assert [m[0] for m in fp._RE_JUGADOR.findall(html)] == ["Lamine Yamal", "Joan García"]      # las líneas guardadas se siguen leyendo
+    assert "fjug=123--tiros-1.5" in fp.fa._url_jugador(picks[0], "l")                               # sin el id de ESPN del equipo
+    assert fp.fa._url_jugador({**picks[0], "k": "x1"}, "83") is None
+
+
+def _abrir_jug(fjug, ss=None):
+    import types
+    import football_jugador as fj
+    import football_lineas as fl
+    ss = {} if ss is None else ss
+    qp = {"fjug": fjug}
+    mundo = [{"jid": "123", "team_id": "99"}, {"jid": "123", "team_id": "83"}, {"jid": "7", "team_id": "83"}]
+    original, fl.st = fl.st, types.SimpleNamespace(session_state=ss, query_params=qp)
+    try:
+        fl._abrir_jugador(mundo, {dato: nombre for nombre, (dato, _) in fj._STATS.items()})
+    finally:
+        fl.st = original
+    return ss, qp
+
+
+def test_jugador_abre_lo_que_trae_el_boton_ver():
+    ss, qp = _abrir_jug("123-83-tiros-1.5")
+    assert ss["ff_jug_sel"] == ("123", "83") and ss["ff_j123_stat"] == ss["ff_jug_stat"] == "Tiros"
+    assert (ss["ff_j123_linea_Tiros"], ss["ff_j123_lado"], ss["ff_jug_tiempo"], ss["ff_jug_cambio"]) == (1.5, "Más de", "Ambos", "Solo lo suyo")
+    assert _abrir_jug("123--paradas-2.5")[0]["ff_jug_sel"] == ("123", "99")          # sin equipo: el primero con ese id
+    assert _abrir_jug("123-83-tp-0.5")[0]["ff_j123_stat"] == "A puerta"
+    for malo in ("123-83-tiros-1", "123-83-noexiste-1.5", "999-83-tiros-1.5", "x-83-tiros-1.5"):
+        assert "ff_jug_sel" not in _abrir_jug(malo)[0]
+    ss, qp = _abrir_jug("123-83-tiros-1.5", {"fut_jug_url_leida": True, "ff_jug_sel": ("123", "83")})
+    assert qp and "ff_j123_stat" not in ss                                                 # se lee una sola vez
+    assert not _abrir_jug("123-83-tiros-1.5", {"fut_jug_url_leida": True, "ff_jug_sel": ("7", "83")})[1]   # cambió de jugador

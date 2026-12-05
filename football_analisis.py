@@ -8,6 +8,7 @@ Lo usa football_proximos.py. El estilo y las piezas visuales salen de nba_hoy.py
 Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dato no existe, la tarjeta lo dice: no se inventa.
 """
 import math
+import urllib.parse
 from html import escape as _e
 from itertools import chain
 
@@ -18,6 +19,7 @@ import football_modelo as fm
 import football_recientes as fr
 import nba_cuotas
 import nba_hoy as nh
+import secciones
 from common import ZONA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
@@ -821,6 +823,14 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-tr .cf-pt{position:absolute;top:1px;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;outline:2px solid #fff}
 .pr-t.fx-jug{grid-column:1/-1}.pr-t.fx-jug em .mj-c{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:4px 28px}
 .pr-t.fx-jug em .mj-f{align-items:flex-start;border-bottom:0}
+/* botón «Ver» al lado de la línea: abre «Líneas» con esa línea (si no cabe, baja debajo); el resultado y el detalle van debajo */
+.pr-t.pr-cv{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;justify-content:center;column-gap:8px}
+.pr-t.pr-cv>small,.pr-t.pr-cv>em,.pr-t.pr-cv>.pr-fin{flex:0 0 100%}
+.pr-t.pr-cv>.pr-fin{order:1}.pr-t.pr-cv>em{order:2}
+.pr-t>.pr-ver{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:24px;padding:0 10px;border:1px solid #e8c88a;border-radius:8px;background:#fff;font-size:.66rem;font-weight:700;line-height:1;color:#92400e;text-decoration:none}
+.pr-t>.pr-ver:hover{background:#92400e;border-color:#92400e;color:#fff}
+.pr-t>.pr-ver:focus-visible{outline:2px solid #92400e;outline-offset:2px}
+@media (pointer:coarse){.pr-t>.pr-ver{min-height:32px;padding:0 12px}}
 @media (max-width:1100px){.cx-grid.cfg{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}}
 """
 
@@ -862,8 +872,42 @@ def _explica(a):
     return f'Se cumple si {a["eq"]} ' + (f'marca {_n_goles(n)} o {"más" if a["mas"] else "menos"}' if n else "no marca")
 
 
-def _tile(tono, rot, val, cuerpo):
-    return f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{cuerpo}</em></div>'
+def _url_lineas(p, pr, que, a=None):
+    """Dirección de «Líneas» con los dos equipos, el mercado `que` (una clave de football_lineas.ENLACES), el lado y la línea de este
+    recuadro ya puestos. En «goles de un equipo» el equipo del pick va primero (Equipo A). None si algún equipo no está en «Líneas»."""
+    import football   # aquí dentro: football importa football_proximos, que importa este módulo
+    ids = [str(p["local"].get("id") or ""), str(p["visita"].get("id") or "")]
+    if que == "equipo" and a and a.get("eq") == pr.get("rv"):
+        ids.reverse()
+    partes = ids + [que]
+    if a and "v" in a and "mas" in a:
+        partes += ["mas" if a["mas"] else "menos", f'{min(math.floor(a["v"]) + 0.5, 99.5):.1f}']
+    lin = "-".join(partes)
+    if que not in fl.ENLACES or not fl.RE_ENLACE.fullmatch(lin):
+        return None
+    return "?" + urllib.parse.urlencode({"s": secciones.FUTBOL, "sl_f_g": football.G_EQUIPOS, "sl_f_v": football.LINEAS, "lin": lin})
+
+
+def _url_jugador(c, team_id):
+    """Dirección de «Jugador» con este jugador, su estadística y la línea del pick ya puestas (None si el dato no sirve para la dirección)."""
+    import football   # aquí dentro: football importa football_proximos, que importa este módulo
+    tid = str(team_id or "")
+    fjug = f'{c.get("k")}-{tid if tid.isdigit() else ""}-{c.get("stat")}-{min(math.floor(c["linea"]) + 0.5, 99.5):.1f}'
+    if not fl.RE_JUGADOR.fullmatch(fjug):
+        return None
+    return "?" + urllib.parse.urlencode({"s": secciones.FUTBOL, "sl_f_g": football.G_EQUIPOS, "sl_f_v": football.JUGADOR, "fjug": fjug})
+
+
+def _tile(tono, rot, val, cuerpo, ver=None):
+    """Un recuadro. `ver` = dirección de «Líneas» con esta línea (_url_lineas): suma el botón «Ver» al lado de la línea. Va después de
+    </b> para que football_proximos._RE_RECUADRO siga leyendo el título y la línea de los recuadros guardados."""
+    if ver:
+        tono = f"{tono} pr-cv".lstrip()
+        boton = (f'<a class="pr-ver" href="{_e(ver)}" target="_blank" title="Ver el historial de esta línea en Líneas" '
+                 f'aria-label="Ver esta línea en Líneas">Ver</a>')
+    else:
+        boton = ""
+    return f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b>{boton}<em>{cuerpo}</em></div>'
 
 
 def _esc(p, pr, ab):
@@ -896,6 +940,7 @@ def _mejores_jugadores(p, pr):
     todos.sort(key=lambda x: (-round(x[0]["conf"], 2), -x[0].get("racha", 0)))
     filas = ""
     for c, ab in todos[:_MJ_MAX]:
+        ver = _url_jugador(c, _ids(pr, p)[ab])
         url = str(_logos(p).get(_ids(pr, p)[ab], ""))
         esc = (f'<span class="mj-ls"><img src="{_e(url)}" alt=""></span>' if url.startswith("https://") else f'<i class="mj-ab">{_e(ab)}</i>')
         k, n = c["hit"].split("/")
@@ -909,9 +954,12 @@ def _mejores_jugadores(p, pr):
             lineas.append(f'{c["rival"][0]} de {c["rival"][1]} ante este rival')
         css = "display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px"
         extra = "".join(f'<span class="mj-x" style="{css}">{_e(x)}</span>' for x in lineas)
+        pct = f'<span class="mj-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span>'
+        if ver:   # como en la NBA: el % y debajo «Ver», que abre su ficha con esta estadística y esta línea
+            pct = (f'<span class="mj-pv">{pct}<a class="mj-ver" href="{_e(ver)}" target="_blank" title="Abrir su ficha con esta línea" '
+                   f'aria-label="Ver los datos de {_e(c["nombre"])}: {_e(_minimo(c))}">Ver</a></span>')
         filas += (f'<span class="mj-f">{nh._cara_mj(c["nombre"], _foto(pr, c["k"]))}<span class="mj-t">'
-                  f'<span class="mj-n">{_e(c["nombre"])}</span><span class="mj-s">{esc}{_e(_minimo(c))}</span>{extra}</span>'
-                  f'<span class="mj-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span></span>')
+                  f'<span class="mj-n">{_e(c["nombre"])}</span><span class="mj-s">{esc}{_e(_minimo(c))}</span>{extra}</span>{pct}</span>')
     if not filas:
         if pr.get("en_camino"):
             motivo = "Cargando los jugadores…"
@@ -1029,7 +1077,7 @@ def _recuadro_conteo(p, pr, clave):
     if not es_pick:
         cuerpo += f'<span class="fx-por">Sin pick: {_SIN_PICK}</span>'
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
-    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo)
+    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, _url_lineas(p, pr, clave, a))
 
 
 def _recuadros(p, pr):
@@ -1046,14 +1094,16 @@ def _recuadros(p, pr):
                      [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")],
                      f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"}')
         tiles.append(_tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
-                           cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else "")))
+                           cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a)))
     a = pick_equipo(pr)
     if a:
-        tiles.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', sub(a, [], _explica(a))))
+        tiles.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', sub(a, [], _explica(a)),
+                           _url_lineas(p, pr, "equipo", a)))
     a = pick_ambos(pr)
     if a["es_pick"]:
         tiles.append(_tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
-                           sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca")))
+                           sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca"),
+                           _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno")))
     if "esperados" not in pr:
         tiles.append(_tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
                            _mejores_jugadores(p, pr)))
