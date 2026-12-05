@@ -210,6 +210,27 @@ def test_corners_totales():
     assert A.describir(total, corto=True) == "El partido llega a 9 córners"
 
 
+def test_cada_uno_hasta_llegar_a_un_numero():
+    """«Cada córner hasta 9»: avisa cada córner y, cuando el total llega a 9, lo dice y deja de avisar."""
+    e = A.entender("cada córner del partido hasta llegar a 9")
+    assert (e["partes"], e["sujeto"], e["rol"]) == ([{"stat": "corners", "cada": 1, "hasta": 9}], "", "partido")
+    assert A.entender("córners totales hasta 10")["partes"] == [{"stat": "corners", "cada": 1, "hasta": 10}]
+    assert A.entender("cada 2 remates de Vidal hasta 6")["partes"] == [{"stat": "remates", "cada": 2, "hasta": 6}]
+    r, _m = A.armar("córners", {"stat": "corners", "cada": 1, "hasta": 9}, None, _partido(), "partido")
+    assert A.describir(r, corto=True) == "Cada córner del partido, hasta llegar a 9"
+    assert A.describir(r) == "Cada córner en Colo Colo – Cobresal, hasta llegar a 9"
+    _limpio()
+    visto = {"1": 4, "2": 3}                                                  # así lo deja crear() con el partido ya en juego
+    salen = [A.evaluar(r, _con_corners(_partido(), a, b), visto) for a, b in ((5, 3), (5, 4), (6, 4))]
+    assert [len(x) for x in salen] == [1, 1, 0]
+    assert salen[0][0]["lineas"] == ["Lleva 5"] and salen[1][0]["lineas"][0] == "🏁 Llegó a 9 córners: no te aviso más"
+    assert salen[1][0]["decir"] == "Cobresal, 4 córners. Llegó a 9 córners: no te aviso más"
+    assert A.cuenta(r, _con_corners(_partido(), 5, 3)) == "Van 8 (5–3) · hasta 9"
+    assert A.cuenta(r, _con_corners(_partido(), 5, 4)) == "Van 9 (5–4) · ✓ llegó a 9"
+    with _en_juego(lambda: _partido()):                                       # «cada córner» a secas es otro aviso
+        assert A.crear(r)[0] and not A.repetido(A.armar("córners", {"stat": "corners", "cada": 1}, None, _partido(), "partido")[0])
+
+
 def test_la_voz_solo_lee_los_avisos_de_esta_seccion():
     _limpio()
     A.usar_voz(True)

@@ -1,4 +1,5 @@
 """Pantalla «🔔 Avisos»: eliges un partido y tocas lo que quieres vigilar (o lo escribes), y la app te avisa cuando pasa. El motor está en avisos.py."""
+import re
 import time
 from html import escape as e
 
@@ -8,6 +9,7 @@ import alertas
 import avisos
 import football
 import football_espn
+from common import normalizar
 
 _CSS = """<style>
 .av-fila { display: flex; align-items: center; gap: .85rem; min-width: 0; padding: .1rem 0 1rem; }
@@ -36,6 +38,18 @@ _CSS = """<style>
 [class*="st-key-av_r_"] .av-img { width: 38px; height: 38px; } [class*="st-key-av_r_"] .av-img.eq { background-size: 28px; }
 [class*="st-key-av_r_"] .av-emo { font-size: 1.15rem; }
 [class*="st-key-av_r_"] .av-tx b { font-size: .95rem; }
+/* la lista de partidos de «Con un toque»: una fila por partido, con los escudos en chico */
+[data-testid="stMain"] .st-key-av_q_lista div[role="radiogroup"], .st-key-av_q_lista div[role="radiogroup"] {
+  display: flex; flex-direction: column; flex-wrap: nowrap; gap: 0; width: 100%; padding: 0; background: transparent; border: 0; }
+.st-key-av_q_lista, .st-key-av_q_lista [data-testid="stRadio"], .st-key-av_q_lista div[role="radiogroup"] > div { width: 100% !important; max-width: 100%; }
+.st-key-av_q_lista div[role="radiogroup"] > div + div { border-top: 1px solid var(--pl-linea, #EEF2F7); }
+.st-key-av_q_lista div[role="radiogroup"] label { display: flex; width: 100%; margin: 0; padding: .55rem .65rem; border: 0; border-radius: 10px;
+  cursor: pointer; font-variant-numeric: tabular-nums; }
+.st-key-av_q_lista div[role="radiogroup"] label:hover { background: #EEF0FF; }
+.st-key-av_q_lista div[role="radiogroup"] label:focus-within { outline: 2px solid #6366F1; outline-offset: -2px; }
+.st-key-av_q_lista label > div > div:not([data-testid="stMarkdownContainer"]) { display: none; }     /* sin el círculo: se toca la fila entera */
+.st-key-av_q_lista img { margin: 0 .15rem; vertical-align: -.2em; }
+.st-key-av_q_lista strong { padding: 0 .35rem; border-radius: 6px; background: #EEF0FF; color: var(--pl-ink, #0F172A); }
 /* los picks del análisis que se pueden vigilar */
 .av-pk { display: flex; gap: .6rem; align-items: baseline; padding: .35rem 0; border-top: 1px dashed #E2E8F0; font-size: .9rem; color: #334155; }
 .av-pk:first-of-type { border-top: 0; } .av-pk b { color: var(--pl-ink, #0F172A); } .av-pk span { color: #64748B; font-size: .84rem; }
@@ -53,7 +67,7 @@ _CSS = """<style>
 @media (prefers-reduced-motion: reduce) { .av-est.vivo i, .av-pa .ya.vivo i { animation: none; } }
 </style>"""
 
-_EJEMPLOS = ("**Ejemplos:** «córners totales» · «Courtois lleva 1 atajada, 2 atajadas» · «cada remate de Arturo Vidal» · «tarjetas de River» · "
+_EJEMPLOS = ("**Ejemplos:** «córners totales» · «cada córner hasta 9» · «Courtois lleva 1 atajada, 2 atajadas» · «cada remate de Arturo Vidal» · «tarjetas de River» · "
              "«más de 8.5 córners totales del Chelsea» · «un arquero lleva 3 atajadas» · «Curry 20 puntos» · «cuando empiece el partido de la U»")
 
 
@@ -124,6 +138,63 @@ def _fijas(clave, elegido, etiquetas: dict) -> dict:
 
 
 # ---------------------------------------------------------------- crear: con un toque
+def _md(t) -> str:
+    """Un texto tal cual dentro de una etiqueta con Markdown (los nombres traen «1.», «-», paréntesis…)."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|~<>])", r"\\\1", str(t))
+
+
+def _escudo_md(eq) -> str:
+    u = _url(eq.get("logo"))
+    return f"![]({u})" if u else ""
+
+
+def _opcion_partido(p) -> str:
+    """Una fila de la lista de partidos, con los escudos en chico: «⚽ 🔴 45'+3' · [escudo] Al Fayha 0–1 Al Fateh [escudo]»."""
+    a, b = p["equipos"]
+    medio = "vs"
+    if p["estado"] == "in":
+        cuando = f"🔴 {p['minuto'] or 'En vivo'}"
+        if a["marcador"] is not None and b["marcador"] is not None:
+            medio = f"**{a['marcador']:.0f}–{b['marcador']:.0f}**"
+    else:
+        cuando = avisos.hora(p["inicio"])
+    return f"{'⚽' if p['dep'] == 'f' else '🏀'} {_md(cuando)} · {_escudo_md(a)} {_md(a['nombre'])}  {medio}  {_md(b['nombre'])} {_escudo_md(b)}"
+
+
+def _elegir_partido():
+    st.session_state["av_q_pid"] = st.session_state.get("av_q_lista")
+
+
+def _cambiar_partido():
+    for k in ("av_q_pid", "av_q_lista"):
+        st.session_state.pop(k, None)
+
+
+def _partido_elegido(juegos):
+    """El partido de «Con un toque»: una lista con buscador y los escudos en chico. Al tocar uno, la lista se cierra y el partido queda
+    arriba con su marcador (y un botón para cambiarlo)."""
+    ss = st.session_state
+    por = {p["id"]: p for p in juegos}
+    if ss.get("av_q_pid") in por:
+        return por[ss["av_q_pid"]]
+    if not juegos:
+        st.caption("No quedan partidos hoy.")
+        return None
+    q = st.text_input("Buscar un equipo", key="av_q_buscar", placeholder="🔎 Busca un equipo", label_visibility="collapsed")
+    t = normalizar(q)
+    vistos = [p for p in juegos if t in normalizar(" ".join(e["nombre"] for e in p["equipos"]))]
+    if not vistos:
+        st.caption(f"Ningún partido de hoy con «{q}».")
+        return None
+    vivos = sum(p["estado"] == "in" for p in vistos)
+    st.caption(" · ".join(x for x in (f"🔴 {vivos} en vivo" if vivos else "", f"{len(vistos) - vivos} más tarde" if len(vistos) > vivos else "") if x)
+               + ". Toca uno para ver qué se puede vigilar y cómo va cada cosa.")
+    with st.container(height=min(340, 46 * len(vistos) + 14), border=False):
+        st.radio("Partido", [p["id"] for p in vistos], index=None, key="av_q_lista", format_func=lambda i: _opcion_partido(por[i]),
+                 on_change=_elegir_partido, label_visibility="collapsed")
+    return None
+
+
 def _rapido():
     """Eliges un partido y aparece lo que se puede vigilar, con cómo va en vivo; tocas uno y listo. Si la cartelera de fútbol guardó los picks
     del análisis de ese partido, un botón los vigila todos: avisa a falta de 1 y cuando se ganan o se pierden."""
@@ -133,21 +204,18 @@ def _rapido():
         st.warning("ESPN no respondió. Prueba otra vez en unos segundos.")
         return
     juegos.sort(key=lambda p: (p["estado"] != "in", p["inicio"]))
-    por = {p["id"]: p for p in juegos}
-    nombres = _fijas("av_q_p_txt", st.session_state.get("av_q_p"), {i: ("⚽ " if p["dep"] == "f" else "🏀 ") + _hora_partido(p) for i, p in por.items()})
-    pid = st.selectbox("Partido", list(por), index=None, key="av_q_p", format_func=nombres.get,
-                       placeholder="Elige un partido en vivo o de hoy (escribe para buscar)" if juegos else "No quedan partidos hoy",
-                       label_visibility="collapsed")
-    p = por.get(pid)
+    p = _partido_elegido(juegos)
     if not p:
-        st.caption("Al elegirlo verás qué se puede vigilar en ese partido y cómo va cada cosa, y los picks del análisis si los tiene.")
         return
-    dep = p["dep"]
+    pid, dep = p["id"], p["dep"]
     try:
         foto = avisos.foto_partido(dep, pid)
     except Exception:  # noqa: BLE001
         foto = None
     vivo = bool(foto) and foto["estado"] != "pre"
+    c1, c2 = st.columns([5, 1], vertical_alignment="center")
+    c1.markdown(_cabecera({**p, **foto} if vivo else p), unsafe_allow_html=True)
+    c2.button("Cambiar", key="av_q_cambiar", on_click=_cambiar_partido, help="Elegir otro partido", use_container_width=True)
     merc = avisos.mercados(foto) if foto else [{"stat": k, "valores": [None, None]} for k in avisos.MERCADOS[dep]]
     hay = [m for m in merc if not vivo or any(v is not None for v in m["valores"])]
     valores = {m["stat"]: m["valores"] for m in merc}
@@ -172,14 +240,23 @@ def _rapido():
         c1, c2 = st.columns(2)
         quien = c1.radio("¿De quién?", [None, 0, 1], key=f"av_q_q_{pid}",
                          format_func=lambda i: "Los dos (total del partido)" if i is None else equipos[i]["nombre"])
-        cuando = c2.radio("¿Cuándo te aviso?", ["cada", "marca"], key="av_q_c", format_func={"cada": f"Cada {sing}", "marca": "Al llegar a un número"}.get)
+        cuando = c2.radio("¿Cuándo te aviso?", ["cada", "hasta", "marca"], key="av_q_c",
+                          format_func={"cada": f"Cada {sing}", "hasta": f"Cada {sing} hasta un número", "marca": "Solo al llegar a un número"}.get)
         a, b = valores[stat]
-        actual = (a or 0) + (b or 0) if quien is None else (valores[stat][quien] or 0)
+        actual = int((a or 0) + (b or 0) if quien is None else (valores[stat][quien] or 0))
         parte = {"stat": stat, "cada": 1}
         if cuando == "marca":
-            n = c2.number_input("Al llegar a", 1, 999, int(actual) + 1, 1, key=f"av_q_n_{pid}_{stat}_{quien}",
+            n = c2.number_input("Al llegar a", 1, 999, actual + 1, 1, key=f"av_q_n_{pid}_{stat}_{quien}",
                                 help="Para una línea «Más de 8.5» pon 9: te aviso en cuanto llegue.")
             parte = {"stat": stat, "marcas": [int(n)]}
+        elif cuando == "hasta":
+            n = c2.number_input("Hasta llegar a", 1, 999, actual + 3, 1, key=f"av_q_h_{pid}_{stat}_{quien}",
+                                help=f"Te aviso cada {sing} y, cuando el total llegue a este número, dejo de avisar.")
+            parte = {"stat": stat, "cada": 1, "hasta": int(n)}
+        if cuando != "cada" and vivo and n <= actual:
+            st.warning(f"Ya van {actual} {_plural(dep, stat)}: elige un número mayor.")
+            _picks(p)
+            return
         cand = None
         if quien is not None:
             eq = equipos[quien]

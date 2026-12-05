@@ -119,6 +119,7 @@ _NUMEROS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7,
             "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "primer": 1, "primera": 1, "primero": 1, "segunda": 2, "tercera": 3}
 _RE_NUM = re.compile(r"(?:(mas de|\+)\s*)?\b(\d+(?:[.,]\d+)?|" + "|".join(_NUMEROS) + r")\b")
 _RE_LIMITE = re.compile(r"\b(minutos?|(?:primer|segundo|1er|2do) tiempo|(?:primer|segundo|tercer|ultimo) cuarto|menos de)\b")
+_RE_HASTA = re.compile(r"\bhasta(?:\s+(?:llegar|que\s+(?:llegue|lleguen|vaya|vayan))\s+a)?\s+(?:los\s+|las\s+)?" + _RE_NUM.pattern)   # «cada córner hasta 9»
 _ROLES = {"arquero": "arquero", "arqueros": "arquero", "portero": "arquero", "porteros": "arquero", "guardameta": "arquero", "golero": "arquero",
           "jugador": "jugador", "jugadores": "jugador", "alguien": "jugador", "partido": "partido", "partidos": "partido", "juego": "partido",
           "ambos": "partido", "equipos": "partido", "total": "partido", "totales": "partido"}      # «córners totales» = los de los dos equipos
@@ -140,7 +141,8 @@ def _numero(m):
 
 
 def entender(texto) -> dict:
-    """{partes: [{stat, cada | marcas}], sujeto, rol, error}. `cada` = avisar cada tantas; `marcas` = avisar al llegar a esos números."""
+    """{partes: [{stat, cada | marcas, hasta?}], sujeto, rol, error}. `cada` = avisar cada tantas; `marcas` = avisar al llegar a esos números;
+    `hasta` = con `cada`, dejar de avisar cuando el total llegue a ese número."""
     texto = " ".join(str(texto).split())
     # sin tildes y en minúsculas, letra por letra: así cada posición es la misma que en el texto original
     t = "".join((normalizar(c) or (c if c in ".,+" else " ")) if c != " " else " " for c in texto)
@@ -161,6 +163,11 @@ def entender(texto) -> dict:
         if halladas:
             break
     halladas.sort()
+    hasta = None                          # «cada córner hasta 9»: avisa cada uno y deja de avisar al llegar a 9
+    mh = _RE_HASTA.search(libre)
+    if mh:
+        hasta = _numero(mh)
+        libre = libre[:mh.start()] + " " * (mh.end() - mh.start()) + libre[mh.end():]
     partes, orden = {}, []
     nums = []
     for m in _RE_NUM.finditer(libre):
@@ -201,7 +208,9 @@ def entender(texto) -> dict:
     sal = []
     for k in orden:
         ns = sorted(set(partes[k]))
-        if cada and ns:
+        if hasta:
+            sal.append({"stat": k, "cada": ns[0] if cada and ns else 1, "hasta": hasta})
+        elif cada and ns:
             sal.append({"stat": k, "cada": ns[0]})
         else:
             sal.append({"stat": k, "marcas": ns} if ns else {"stat": k, "cada": 1})
@@ -479,11 +488,11 @@ def armar(texto, parte, cand=None, partido=None, rol="") -> tuple:
          "foto": cand["foto"] if cand else "", "equipo": cand["equipo"] if cand else "",
          "evento": partido["id"] if partido else "", "duelo": " – ".join(e["nombre"] for e in partido["equipos"]) if partido else "",
          "hora": partido["inicio"] if partido else 0}
-    r.update({k: parte[k] for k in ("cada", "marcas") if k in parte})
+    r.update({k: parte[k] for k in ("cada", "marcas", "hasta") if k in parte})
     return r, ""
 
 
-_IGUAL = ("dep", "stat", "alcance", "pid", "eid", "evento", "cada", "marcas")
+_IGUAL = ("dep", "stat", "alcance", "pid", "eid", "evento", "cada", "marcas", "hasta")
 
 
 def repetido(r) -> bool:
@@ -631,9 +640,10 @@ def describir(r, corto=False) -> str:
         quien = "el partido"
     if r.get("cada"):
         que = f"Cada {sing}" if r["cada"] == 1 else f"Cada {r['cada']} {plur}"
+        tope = f", hasta llegar a {r['hasta']}" if r.get("hasta") else ""
         if corto and r["alcance"] == "partido":
-            return f"{que} del partido"
-        return f"{que} {prep} {quien}{sufijo}" if quien and r["alcance"] != "partido" else f"{que} en {quien or r['duelo']}"
+            return f"{que} del partido{tope}"
+        return (f"{que} {prep} {quien}{sufijo}" if quien and r["alcance"] != "partido" else f"{que} en {quien or r['duelo']}") + tope
     quien = quien or r["duelo"]
     return f"{quien[0].upper()}{quien[1:]} llega a {_y(r['marcas'])} {sing if r['marcas'] == [1] else plur}" + (sufijo if r["nombre"] or r["alcance"] == "cualquiera" else "")
 
@@ -694,6 +704,8 @@ def cuenta(r, p) -> str:
         return "Sin datos de ESPN"
     n = sum(vals) if r["alcance"] == "partido" else max(vals)
     txt = (f"Van {n} ({cs[0] or 0}–{cs[1] or 0})" if len(cs) == 2 else f"Van {n}") if r["alcance"] == "partido" else f"Lleva {n}"
+    if r.get("hasta"):                    # «cada córner hasta 9»: cuánto falta para dejar de avisar
+        txt += f" · ✓ llegó a {r['hasta']}" if n >= r["hasta"] else f" · hasta {r['hasta']}"
     pk = r.get("pick")
     if pk:                                # cómo va la apuesta: «faltan 3», «margen 2», «cumplido», «perdido»
         falta = math.floor(pk["linea"]) + 1 - n
@@ -732,8 +744,13 @@ def evaluar(r, p, visto) -> list:
     antes_j = _antes.get((r["id"], p["id"]))
     _antes[(r["id"], p["id"])] = ahora_j
     subieron = [i for i, v in ahora_j.items() if v > (antes_j or {}).get(i, 0)]
-    out = []
-    for c in contadores(r, p):
+    out, cs = [], contadores(r, p)
+    total = None
+    if r.get("hasta"):                    # «cada córner hasta 9»: con el total ya avisado en 9, no avisa más
+        if sum(visto.get(c["clave"], 0) for c in cs) >= r["hasta"]:
+            return []
+        total = sum(c["valor"] or 0 for c in cs)
+    for c in cs:
         v, antes, llave = c["valor"], visto.get(c["clave"], 0), (r["id"], p["id"], c["clave"])
         if v is None:
             continue
@@ -747,8 +764,16 @@ def evaluar(r, p, visto) -> list:
         if _toca(r, antes, v):
             visto[c["clave"]] = v
             autores = [i for i in subieron if p["jug"][i]["eid"] == c["eid"]]
-            out.append(_aviso(r, p, c, antes, autor=autores[0] if not c["pid"] and len(autores) == 1 else ""))
+            out.append(_aviso(r, p, c, antes, autor=autores[0] if not c["pid"] and len(autores) == 1 else "", total=total))
     return out
+
+
+def estado_hasta(r, total) -> str:
+    """«🏁 Llegó a 9 córners: no te aviso más» cuando un aviso «cada … hasta N» llega a su número; "" si no."""
+    if not r.get("hasta") or total is None or total < r["hasta"]:
+        return ""
+    _e, sing, plur, *_r = STATS[r["dep"]][r["stat"]]
+    return f"🏁 Llegó a {r['hasta']} {sing if r['hasta'] == 1 else plur}: no te aviso más"
 
 
 def estado_pick(r, n) -> str:
@@ -792,7 +817,7 @@ def _corta(t, n):
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
-def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
+def _aviso(r, p, c, antes, autor="", anulado=False, total=None) -> dict:
     """El aviso listo para el celular (titulo, texto) y para la página (el resto lo dibuja movimiento.py)."""
     n, pid = c["valor"], c["pid"] or autor
     j = p["jug"].get(pid)
@@ -818,8 +843,8 @@ def _aviso(r, p, c, antes, autor="", anulado=False) -> dict:
             quien, grande = ("", frase) if c["clave"] == "p" else (c["nombre"], van)
     # la voz: solo quién y cuántos lleva («VJ Edgecombe, 15 puntos»), con el nombre completo; sin equipos, marcador ni minuto
     decir = frase if r["stat"] in MOMENTOS else f"Gol anulado. {c['nombre']}, {van}" if anulado else f"Van {van}" if c["clave"] == "p" else f"{c['nombre']}, {van}"
-    nota = "" if anulado or r["stat"] in MOMENTOS else estado_pick(r, n)
-    if nota:                              # un pick del análisis: cómo va la apuesta, en la tarjeta, el celular y la voz
+    nota = "" if anulado or r["stat"] in MOMENTOS else estado_pick(r, n) or estado_hasta(r, total)
+    if nota:                              # un pick del análisis (cómo va la apuesta) o el fin de «hasta N»: en la tarjeta, el celular y la voz
         sub, pie = [nota] + sub, [nota] + pie if pie else []
         decir += ". " + nota.split(" ", 1)[1]
     breves = [(nombre, j["corto"] if j else "")] + [(x["nombre"], x["abrev"]) for x in p["equipos"]]
