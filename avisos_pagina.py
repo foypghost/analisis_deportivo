@@ -173,6 +173,7 @@ def _celular():
             st.success("Enviado. Debería sonar en tu celular en unos segundos.")
         elif res or avisos.envio["error"]:
             st.warning(f"No llegó: {res or avisos.envio['error']}.")
+        st.caption("Cuando termina el último partido de fútbol del día, también te llega qué líneas van en racha y cuáles aciertan más.")
         st.caption("Entra a ScoreLine al menos una vez al día: si pasa 12 horas sin visitas, Streamlit la duerme y deja de vigilar los partidos.")
 
 

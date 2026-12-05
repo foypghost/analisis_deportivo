@@ -183,3 +183,28 @@ def test_si_espn_pide_parar_no_se_insiste():
                 pass
     A._pausa["espn"] = 0
     assert len(llamadas) == 1
+
+def test_resumen_del_dia_una_sola_vez():
+    _limpio()
+    enviados, pedidos = [], []
+    hoy = f"{A.pd.Timestamp.now(tz=A.ZONA):%Y-%m-%d}"
+    listo = {"texto": None}
+    falso = type("fp", (), {"resumen_celular": staticmethod(lambda dia: pedidos.append(dia) or (listo["texto"] if dia == hoy else None)),
+                            "_fecha_larga": staticmethod(lambda f: "Viernes 4 de diciembre")})
+
+    def ronda():
+        A._cierre["t"] = 0
+        A.cerrar_dia()
+        A.vuelta()
+    with patch.dict("sys.modules", football_proximos=falso), patch.object(A.requests, "post", lambda url, json, timeout: enviados.append(json) or _Respuesta(200)):
+        ronda()
+        assert not pedidos                              # sin el celular activado no se busca nada
+        A.usar_celular(True)
+        ronda()
+        assert len(pedidos) == 2 and not enviados       # aún queda algún partido
+        listo["texto"] = "En racha\nMás de 1.5 goles: 8 seguidas"
+        ronda()
+        A._datos = None                                 # se reinicia el servidor: no se repite
+        ronda()
+        A.cerrar_dia()                                  # antes de 15 minutos no se vuelve a mirar
+    assert [(x["title"], x["message"]) for x in enviados] == [("⚽ Líneas del viernes 4 de diciembre", listo["texto"])]

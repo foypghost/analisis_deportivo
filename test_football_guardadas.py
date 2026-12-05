@@ -102,3 +102,40 @@ def test_marca_lo_que_hizo_cada_jugador_sumando_a_su_cambio():
     html = "".join(f'<span class="mj-n">{x["nombre"]}</span><span class="mj-s"><i class="mj-ab">BAR</i>{fp.fa._minimo(x)}</span>' for x in e["picks_l"])
     marcas = fp._marcar_lineas(html, {}, e)
     assert "✓ Tuvo 4 con su cambio" in marcas and "✗ Tuvo 0<" in marcas and ">No jugó<" in marcas
+
+def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
+    def partido(hora, goles):
+        return {"espn": "esp.1", "hora": f"2026-12-03T{hora}:00-03:00", "local": _fila()["p"]["local"], "visita": _fila()["p"]["visita"],
+                "fin": {"p90": goles, "corners": 9}}
+    tabla = ('<div class="pr-t med"><small>Pick total</small><b>▼ Menos 4.5</b><em></em></div>'
+             '<div class="pr-t med"><small>🚩 córners · sin pick</small><b>▲ Más 9.5</b><em></em></div>')
+    # a las 18:00 hubo un fallo y un acierto a la vez: la racha empieza después, aunque el acierto esté guardado detrás
+    dia = {str(i): partido(h, g) for i, (h, g) in enumerate([("17:00", [4, 1]), ("18:00", [5, 0]), ("18:00", [1, 0]), *[(f"{19 + k}:00", [1, 1]) for k in range(5)]])}
+    originales = fp.freg.dias_lineas, fp._tabla_vista
+    fp.freg.dias_lineas, fp._tabla_vista = lambda: ["2026-12-04", "2026-12-03"], lambda pid, d: tabla
+    try:
+        html = fp._rachas_html("2026-12-03", dia, {})
+        assert fp._rachas_html("2026-12-03", {"0": {**dia["0"], "fin": None}}, {}) == ""      # sin resultados no se dice nada
+    finally:
+        fp.freg.dias_lineas, fp._tabla_vista = originales
+    racha, mejores = html.split("Las que más aciertan")
+    assert "Menos de 4.5 goles" in racha and 'ra-v">5<' in racha and "Ese día 6 de 8" in racha and "Más de 9.5 córners" not in racha
+    assert mejores.index('ra-v">75%<') < mejores.index('ra-v">0%<')
+
+def test_el_resumen_del_celular_espera_al_ultimo_partido():
+    def dia(hace_h, fin):
+        hora = (pd.Timestamp.now(tz=fp.ZONA) - pd.Timedelta(hours=hace_h)).isoformat()
+        return {str(i): {"espn": "esp.1", "hora": hora, "local": _fila()["p"]["local"], "visita": _fila()["p"]["visita"],
+                         "fin": {"p90": [1, 0]} if i < 6 or fin else None} for i in range(7)}
+    tabla = '<div class="pr-t med"><small>Pick total</small><b>▼ Menos 4.5</b><em></em></div>'
+    originales = fp.freg.leer_lineas, fp.freg.dias_lineas, fp.freg.cargar, fp._con_resultados, fp._tabla_vista
+    fp.freg.dias_lineas, fp.freg.cargar, fp._tabla_vista = lambda: ["2026-11-20"], dict, lambda pid, d: tabla
+    textos = []
+    try:
+        for hace_h, fin in ((1, True), (2, False), (2, True), (4, False), (13, True)):      # en juego · falta uno · todos · ESPN no trae uno · ya es tarde
+            fp.freg.leer_lineas = fp._con_resultados = lambda d, ps=dia(hace_h, fin): ps
+            textos.append(fp.resumen_celular("2026-11-20"))
+    finally:
+        fp.freg.leer_lineas, fp.freg.dias_lineas, fp.freg.cargar, fp._con_resultados, fp._tabla_vista = originales
+    assert [x is None for x in textos] == [True, True, False, False, True]
+    assert textos[2] == "En racha\nMenos de 4.5 goles: 7 seguidas\n\nLas que más aciertan\nMenos de 4.5 goles: 100% (7 de 7)"

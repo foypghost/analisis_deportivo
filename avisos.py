@@ -40,6 +40,7 @@ _NUBE = rgh.Respaldo("avisos")
 MAX_REGLAS = 40
 CADA_VIVO, CADA_TABLERO = 10, 120        # segundos entre dos lecturas: partido en juego · lista de partidos del día
 PAUSA_ESPN, PAUSA_NTFY = 900, 3600
+CADA_CIERRE = 900                        # cada cuánto se mira si ya terminó el último partido de fútbol del día
 ET = "America/New_York"                  # ESPN agrupa los partidos por día en hora del este
 
 _API = "https://site.api.espn.com/apis/site/v2/sports/"
@@ -764,6 +765,8 @@ def vuelta() -> float:
     ahora = time.time()
     if not reglas or ahora < _pausa["espn"]:
         _seguidos.clear()
+        if _cola:
+            _enviar_cola()
         return CADA_TABLERO
     proximo = ahora + CADA_TABLERO
     for dep in sorted({r["dep"] for r in reglas}):
@@ -821,9 +824,33 @@ def vuelta() -> float:
     return 60 if sin_empezar else max(5, min(CADA_TABLERO, proximo - time.time()))
 
 
+_cierre = {"t": 0.0}                      # cuándo toca volver a mirar si terminó el día
+
+
+def cerrar_dia():
+    """Cuando termina el último partido de fútbol del día, manda al celular las líneas que mejor van. Una sola vez por día."""
+    d = datos()
+    if _datos is None or not d["celular"] or time.time() < max(_cierre["t"], _pausa["espn"]):
+        return
+    _cierre["t"] = time.time() + CADA_CIERRE
+    import football_proximos              # aquí dentro: carga todo el análisis de fútbol
+    hoy = pd.Timestamp.now(tz=ZONA)
+    for f in (hoy - pd.Timedelta(days=1), hoy):       # los partidos de la noche terminan pasada la medianoche
+        dia = f"{f:%Y-%m-%d}"
+        texto = football_proximos.resumen_celular(dia) if dia > d.get("resumen", "") else None
+        if texto is None:
+            continue
+        with _cerrojo:
+            d["resumen"] = dia
+        guardar()
+        if texto:
+            _cola.append({"ts": time.time(), "titulo": f"⚽ Líneas del {football_proximos._fecha_larga(f).lower()}", "texto": texto, "icono": ""})
+
+
 def _trabajar(parar):
     while not parar.is_set():
         try:
+            cerrar_dia()
             espera = vuelta()
         except Exception as e:  # noqa: BLE001 - un fallo de red no detiene la vigilancia
             log.warning("avisos: %s: %s", type(e).__name__, e)

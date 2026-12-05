@@ -847,6 +847,10 @@ _CSS_CARTELERA = """
 .cr-b i{display:block;height:100%;background:var(--c,#1c8a63)}
 .cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-h.si,.pxr-fin .si,.pr-fin.si{color:#12684a}.cr-h.no,.pxr-fin .no,.pr-fin.no{color:#b42318}
+.ra .cr-r{grid-template-columns:minmax(0,1fr) auto 46px}
+.ra-n b,.ra-n small{display:block}.ra-n b{font-size:.88rem;font-weight:700;line-height:1.3;color:#0f172a}.ra-n small{font-size:.74rem;line-height:1.4;color:#64748b}
+.ra-t{display:flex;align-items:flex-end;gap:2px;height:16px}.ra-t i{width:4px;height:16px;border-radius:2px;background:#1c8a63}.ra-t .no{height:6px;background:#d0624f}
+.ra-v{text-align:right;font-size:1.05rem;font-weight:800;color:#12684a;font-variant-numeric:tabular-nums}
 @media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}.cr-r:has(.cr-fav) .cr-b{display:none}}
 /* ---- un partido: los dos equipos enfrentados, la hora al medio y la barra de probabilidades de lado a lado ---- */
 [class*="st-key-fut_px_fila_"]{--t:#14241c;--s:#5c6c63;--l:#e1e8e4;--v:#12684a;gap:0 !important;background:#fff;border:1px solid var(--l);border-radius:14px;
@@ -1524,10 +1528,15 @@ _RE_TABLA = re.compile(r'<div class="pr-tiles">(.*?)</div><div class="cx cxp">',
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-def _marcar_lineas(html, p, e=None):
+def _marcar_lineas(html, p, e=None, lineas=None):
     """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, hándicap, ambos anotan y, si el partido está en el
-    registro (`e`), cada jugador."""
+    registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una: (línea, si se acertó)."""
     fin, e = p.get("fin") or {}, e or {}
+
+    def anotar(m, linea, ok, texto):
+        if lineas is not None and ok is not None:
+            lineas.append((linea, ok))
+        return m[0] + _marca(ok, texto, "pr-fin")
     if e.get("jug_ok"):
         hizo = {(_e(x["nombre"]), _e(fa._minimo(x))): x for x in e["picks_l"] + e["picks_v"]}
 
@@ -1535,7 +1544,8 @@ def _marcar_lineas(html, p, e=None):
             x = hizo.get((m[1], m[2]))
             if not x:
                 return m[0]
-            return m[0] + _marca(x["ok"], "No jugó" if x["ok"] is None else f"Tuvo {x['real']:g}{' con su cambio' if x.get('cambio') else ''}", "pr-fin")
+            return anotar(m, f"Jugador con {m[2]}", x["ok"],
+                          "No jugó" if x["ok"] is None else f"Tuvo {x['real']:g}{' con su cambio' if x.get('cambio') else ''}")
         html = _RE_JUGADOR.sub(jugador, html)
     if not fin.get("p90"):
         return html
@@ -1545,16 +1555,17 @@ def _marcar_lineas(html, p, e=None):
         rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2])
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
         if "ambos anotan" in rot:
-            return m[0] + _marca((a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}", "pr-fin")
+            return anotar(m, linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}")
         if not num:
             return m[0]
         x = float(num.group())
         if "hándicap" in rot or "favorito" in rot:
             dif = a - b if linea[:num.start()].strip() == _e(p["local"]["abbr"]) else b - a
-            return m[0] + _marca(dif + x > 0, f"Terminó {a}–{b}", "pr-fin")
+            return anotar(m, f"Hándicap {x:+g}", dif + x > 0, f"Terminó {a}–{b}")
         n, uno, varios = next((v for k, v in {"tarjetas": (fin.get("tarjetas"), "tarjeta", "tarjetas"), "córners": (fin.get("corners"), "córner", "córners"),
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
-        return m[0] if n is None else m[0] + _marca((n > x) == ("Más" in linea), f"Hubo {_pl(n, uno, varios)}", "pr-fin")
+        mas = "Más" in linea
+        return m[0] if n is None else anotar(m, f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas, f"Hubo {_pl(n, uno, varios)}")
     return _RE_RECUADRO.sub(marcar, html)
 
 
@@ -1724,12 +1735,9 @@ def _fila_guardada(f, con_analisis, e=None):
             c_bot.container(key=f"fut_px_bot_{p['id']}").button(
                 "Cerrar análisis" if abierto else "Ver análisis", key=f"fut_px_ab_h{p['id']}", on_click=_alternar_abierto,
                 args=(f"h{p['id']}",), use_container_width=True)
-            html = (freg._leer_vista(f"{f['espn']}:{p['id']}") or {}).get("html", "")
-            if not abierto:
-                html = (_RE_TABLA.search(html) or ("", ""))[1]
         else:
             st.markdown(tarjeta, unsafe_allow_html=True)
-            html = _tabla_guardada(f["snap"])
+        html = (freg._leer_vista(f"{f['espn']}:{p['id']}") or {}).get("html", "") if abierto else _tabla_vista(p["id"], f["snap"])
         if html:
             html = _marcar_lineas(html, p, e)
             with st.container(key=f"fut_prox_fila_{p['id']}"):      # con esta clave toma los estilos del análisis
@@ -1848,6 +1856,7 @@ def _seccion_mercados(filas, dia=None, guardadas=False):
 # «Más mercados», para volver a verlos tal cual cualquier día después.
 # ---------------------------------------------------------------------------
 _SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv", "lam_l", "lam_v")
+_MIN_RACHA = 5             # veces que tiene que haber salido una línea para compararla con las demás
 _FIRMA_LINEAS: dict = {}   # dia -> firma de lo último guardado (si no cambió nada, no se vuelve a escribir el archivo)
 
 
@@ -1868,6 +1877,12 @@ def _hacer_tabla(d):
 def _tabla_guardada(d):
     """La tabla tal como quedó antes del partido; en los días guardados antes de que existiera se hace ahora, con los números de entonces."""
     return zlib.decompress(base64.b85decode(d["tabla"])).decode() if d.get("tabla") else _hacer_tabla(d)
+
+
+def _tabla_vista(pid, d):
+    """La tabla que se vio de ese partido: la de su análisis si se abrió antes de empezar; si no, la guardada."""
+    vista = freg._leer_vista(f"{d.get('espn')}:{pid}")
+    return (_RE_TABLA.search(vista.get("html", "")) or ("", ""))[1] if vista else _tabla_guardada(d)
 
 
 def _guardar_lineas_dia(dia, filas):
@@ -1923,6 +1938,91 @@ def _con_resultados(dia_txt):
     except Exception:  # noqa: BLE001 - sin resultados se ven igual que antes del partido
         log.exception("líneas guardadas: no se pudieron leer los resultados del %s", dia_txt)
     return todo
+
+
+@st.cache_data(max_entries=30, show_spinner=False)
+def _lineas_jugadas(dia_txt, firma, _partidos, _reg):
+    """[(hora, línea, si se acertó)] de las tablas de ese día, en orden. `firma` cambia cuando llegan resultados."""
+    out = []
+    for pid, d in _partidos.items():
+        if d.get("fin") and d.get("hora") and d.get("local"):
+            lineas = []
+            _marcar_lineas(_tabla_vista(pid, d), d, _reg.get(f"{d.get('espn')}:{pid}"), lineas)
+            out += [(d["hora"], *x) for x in lineas]
+    return sorted(out, key=lambda x: (x[0], not x[2]))      # a la misma hora, los fallos al final: ninguna racha sale más larga de lo que es
+
+
+def _rachas(dia_txt, partidos, reg):
+    """(las 5 líneas con más aciertos seguidos, las 5 que más se aciertan) de las tablas de los 7 días que acaban en `dia_txt`. De cada una:
+    (línea, todos sus aciertos y fallos, los de ese día, aciertos seguidos)."""
+    desde, marcas = f"{pd.Timestamp(dia_txt) - timedelta(days=6):%Y-%m-%d}", {}
+    for d in sorted(x for x in freg.dias_lineas() if desde <= x <= dia_txt):
+        ps = partidos if d == dia_txt else freg.leer_lineas(d)
+        firma = sum(bool(x.get("fin")) for x in ps.values()), sum(bool(e.get("jug_ok")) for e in reg.values())
+        for _, linea, ok in _lineas_jugadas(d, firma, ps, reg):
+            marcas.setdefault(linea, []).append((ok, d == dia_txt))
+    filas = []
+    for linea, x in marcas.items():
+        oks = [ok for ok, _ in x]
+        if len(oks) >= _MIN_RACHA:
+            filas.append((linea, oks, [ok for ok, hoy in x if hoy], next((i for i, ok in enumerate(reversed(oks)) if not ok), len(oks))))
+    racha = sorted((f for f in filas if f[3] >= _MIN_RACHA), key=lambda f: (f[3], len(f[1])), reverse=True)
+    mejores = sorted(filas, key=lambda f: (sum(f[1]) + 1) / (len(f[1]) + 2), reverse=True)[:5]      # 48 de 50 entra antes que 5 de 5
+    return racha[:5], sorted(mejores, key=lambda f: (sum(f[1]) / len(f[1]), len(f[1])), reverse=True)
+
+
+def _rachas_html(dia_txt, partidos, reg):
+    """El resumen de _rachas() para la página. "" si todavía no hay bastantes resultados."""
+    en_racha, mejores = _rachas(dia_txt, partidos, reg)
+    if not mejores:
+        return ""
+    es_hoy = dia_txt == f"{_hoy():%Y-%m-%d}"
+
+    def tabla(titulo, rot, elegidas, valor):
+        cuerpo = ""
+        for linea, oks, hoy, racha in elegidas:
+            sub = [f"{'hoy' if es_hoy else 'ese día'} {sum(hoy)} de {len(hoy)}"] if hoy else []
+            if len(oks) > len(hoy):
+                sub.append(f"en 7 días {sum(oks)} de {len(oks)}")
+            sub = ", ".join(sub).capitalize()
+            tira = "".join(f'<i{"" if ok else " class=no"}></i>' for ok in oks[-10:])
+            cuerpo += (f'<div class="cr-r"><span class="ra-n"><b>{linea}</b><small>{sub}</small></span><span class="ra-t" aria-hidden="true">{tira}</span>'
+                       f'<b class="ra-v">{valor(oks, racha)}</b></div>')
+        return f'<div class="cr-t ra"><div class="cr-th">{titulo}<span>{rot}</span></div>{cuerpo}</div>' if cuerpo else ""
+    faltan = sum(not x.get("fin") for x in partidos.values()) if es_hoy else 0
+    return ('<div class="cr-sec"><div class="cr-sec-t">Las líneas que mejor van</div><div class="cr-sec-s">'
+            + (f"{'Falta' if faltan == 1 else 'Faltan'} {_pl(faltan, 'partido', 'partidos')} por terminar: todavía puede cambiar. " if faltan else "")
+            + 'Salen de las tablas de cada partido. Una racha no asegura el próximo acierto.</div></div><div class="cr-tabs">'
+            + tabla("En racha", "Seguidas", en_racha, lambda oks, racha: racha)
+            + tabla("Las que más aciertan", "Acierto", mejores, lambda oks, racha: f"{100 * sum(oks) / len(oks):.0f}%") + "</div>")
+
+
+def resumen_celular(dia_txt):
+    """El resumen de _rachas() en texto, para mandarlo cuando terminó el último partido guardado de ese día (lo llama avisos.py, sin página
+    abierta). None si todavía no toca; "" si no hay bastantes resultados."""
+    horas = [pd.Timestamp(d["hora"]) for d in freg.leer_lineas(dia_txt).values() if d.get("hora")]
+    pasado = pd.Timestamp.now(tz="UTC") - max(horas) if horas else pd.Timedelta(0)
+    if not pd.Timedelta(minutes=105) < pasado < pd.Timedelta(hours=12):
+        return None
+    partidos = _con_resultados(dia_txt)
+    if pasado < pd.Timedelta(hours=3) and any(not d.get("fin") for d in partidos.values()):      # después ya no se espera: ESPN no trae alguno
+        return None
+    reg = freg.cargar()
+    freg.resolver({k: e for k, e in reg.items() if e.get("dia") == dia_txt})      # los jugadores de hoy; guardarlo es cosa de la página
+    en_racha, mejores = _rachas(dia_txt, partidos, reg)
+    bloques = (("En racha", [f"{f[0]}: {f[3]} seguidas" for f in en_racha]),
+               ("Las que más aciertan", [f"{f[0]}: {100 * sum(f[1]) / len(f[1]):.0f}% ({sum(f[1])} de {len(f[1])})" for f in mejores]))
+    return "\n\n".join("\n".join([titulo, *lineas]) for titulo, lineas in bloques if lineas)
+
+
+def _cierre_del_dia(dia_txt):
+    """Cuando ya empezó el último partido de hoy: cómo les fue a las líneas."""
+    try:
+        with st.spinner("Buscando los resultados de hoy…"):
+            html = _rachas_html(dia_txt, _con_resultados(dia_txt), freg.resolver_y_guardar(freg.cargar()))
+        st.markdown(html, unsafe_allow_html=True)
+    except Exception:  # noqa: BLE001 - es un extra: sin él la página se ve igual
+        log.exception("cartelera: no se pudo hacer el resumen del día")
 
 
 def _desde_snap(pid, d):
@@ -2083,8 +2183,10 @@ def _historial_lineas():
     c_d, c_c = st.columns([2, 3], vertical_alignment="bottom")
     dia_txt = c_d.selectbox("Día", dias, format_func=fecha, key="fut_hist_lin_dia")
     with st.spinner("Buscando los resultados…"):
-        filas = [_desde_snap(pid, d) for pid, d in _con_resultados(dia_txt).items() if d.get("hora") and d.get("local")]
+        partidos = _con_resultados(dia_txt)
+        filas = [_desde_snap(pid, d) for pid, d in partidos.items() if d.get("hora") and d.get("local")]
         reg = freg.resolver_y_guardar(freg.cargar())      # lo que hizo cada jugador, en los partidos que se abrieron
+        rachas = _rachas_html(dia_txt, partidos, reg)
     if not filas:
         st.info("Ese día no tiene partidos guardados.")
         return
@@ -2092,7 +2194,7 @@ def _historial_lineas():
     sel = c_c.multiselect("Competiciones", ligas, key=f"fut_hist_lin_comp_{dia_txt}", placeholder="Todas las competiciones")
     if sel:
         filas = [f for f in filas if f["liga"] in sel]
-    st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
+    st.markdown(rachas + _resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
     _seccion_lineas(filas)
     if any(f["m"] for f in filas):
         _seccion_mercados(filas, guardadas=True)
@@ -2379,11 +2481,15 @@ def proximos_todas():
                 titulo.markdown(_titulo_menu(f"<b>{fecha}</b>"), unsafe_allow_html=True)
                 st.warning("ESPN no respondió. Espera un momento y pulsa «Actualizar datos».")
                 return
-        if not crudos:
+        if crudos:
+            sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
+        else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
                                          "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
-            return
-        sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
+    if not crudos:
+        if cuando == "Hoy":
+            _cierre_del_dia(f"{dia:%Y-%m-%d}")
+        return
     n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
     if sel:
         c_todas.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(f"{dia:%Y%m%d}" + ("v" if en_vivo else ""),))
