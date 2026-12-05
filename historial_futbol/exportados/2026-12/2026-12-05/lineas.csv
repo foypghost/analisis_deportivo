@@ -23,11 +23,11 @@
 10:00;Segunda División (España);Real Sociedad II;Leganes;2-0;;;;;;;;;;;;;;
 10:00;Ligue 2 (Francia);Dunkerque;Red Star;3-2;39;25;36;2,86;55;58;73;80;49;63;56;56;57;81
 10:00;Süper Lig (Turquía);Amed SFK;Alanyaspor;1-1;;;;;;;;;;;;;;
-10:30;Premiership (Sudáfrica);Golden Arrows;Kruger United;;47;27;26;2,43;44;48;64;72;46;54;39;52;48;61
-10:30;Premiership (Sudáfrica);Milford FC;Kaizer Chiefs;;25;29;45;2,09;35;41;61;69;35;50;25;24;34;59
+10:30;Premiership (Sudáfrica);Golden Arrows;Kruger United;3-0;47;27;26;2,43;44;48;64;72;46;54;39;52;48;61
+10:30;Premiership (Sudáfrica);Milford FC;Kaizer Chiefs;1-2;25;29;45;2,09;35;41;61;69;35;50;25;24;34;59
 11:00;Serie A (Italia);Monza;Como;;16;19;65;3,27;63;57;77;84;53;36;66;73;64;16
-11:00;Serie B (Italia);Cesena;Carrarese;;40;27;33;2,52;46;51;68;76;52;60;46;67;52;63
-11:00;Serie B (Italia);Mantova;Ascoli;;52;23;24;2,89;55;56;73;81;50;65;57;69;59;73
+11:00;Serie B (Italia);Cesena;Carrarese;0-2;40;27;33;2,52;46;51;68;76;52;60;46;67;52;63
+11:00;Serie B (Italia);Mantova;Ascoli;2-2;52;23;24;2,89;55;56;73;81;50;65;57;69;59;73
 11:00;Serie B (Italia);Modena;Arezzo;;71;18;11;2,84;54;44;72;79;48;57;51;64;53;67
 11:00;Super League (India);Inter Kashi;Mohun Bagan Super Giant;;9;16;75;3,15;61;47;76;83;61;52;62;74;61;16
 11:30;Bundesliga (Alemania);Union Berlin;Hamburg;;41;25;34;2,8;53;57;71;79;52;63;56;69;60;44
@@ -97,13 +97,13 @@
 14:30;Premiership (Escocia);St Mirren;Hearts;;20;21;59;3,08;59;57;78;84;57;61;66;72;63;66
 14:30;Segunda División (España);Andorra;Oviedo;;50;24;26;2,77;52;55;70;78;50;82;54;63;59;70
 14:45;Eredivisie (Países Bajos);Sparta Rotterdam;Nijmegen;;33;22;45;3,62;70;70;79;86;58;52;70;76;67;34
-15:00;Primeira Liga (Portugal);Santa Clara;Porto;;15;22;63;2,64;49;45;69;77;47;65;43;48;47;63
+15:00;Primeira Liga (Portugal);Santa Clara;Porto;;15;22;63;2,6;48;45;69;77;47;65;43;48;47;63
 15:30;Serie B (Italia);Juve Stabia;Benevento;;29;26;45;2,6;48;52;69;77;49;58;47;60;51;64
 15:30;Bundesliga (Austria);Rapid Vienna;LASK;;;;;;;;;;;;;;;
 16:00;Eredivisie (Países Bajos);AZ Alkmaar;PSV Eindhoven;;35;22;43;3,61;70;70;80;87;57;46;73;75;69;26
 16:00;LigaPro (Ecuador);Manta F.C.;Mushuc Runa;;40;23;37;3,29;64;65;78;85;53;73;60;60;57;63
 16:30;2. Bundesliga (Alemania);Hannover;Hertha;;29;23;47;3,09;60;61;75;82;60;63;64;78;64;39
-16:30;División Profesional (Bolivia);Real Oruro;Real Tomayapo;;50;22;29;3,48;68;67;78;85;48;80;74;85;73;60
+16:30;División Profesional (Bolivia);Real Oruro;Real Tomayapo;;46;22;32;3,46;67;67;78;85;48;80;74;85;73;60
 16:30;División Profesional (Bolivia);Universitario de Vinto;Oriente Petrolero;;50;22;28;3,38;66;65;78;85;54;79;70;79;68;52
 16:45;Serie A (Italia);Napoli;Lecce;;69;18;13;3,31;64;55;75;82;54;38;62;70;62;21
 16:45;Ligue 1 (Francia);Monaco;Angers;;75;16;9;3,12;60;47;77;84;52;36;66;69;64;31
@@ -130,7 +130,7 @@
 21:00;Primera A (Colombia);Atlético Bucaramanga;Millonarios;;39;27;34;2,44;44;50;66;74;39;83;43;51;50;59
 21:00;Primera A (Colombia);Deportivo Cali;América de Cali;;41;29;29;2,15;36;43;61;70;42;86;35;47;46;42
 21:00;Primera División (El Salvador);Internacional Santa Tecla;Luis Ángel Firpo;;43;26;31;2,63;49;53;69;77;;;;;;
-21:30;MLS (EE.UU.);New England Revolution;Columbus Crew;;38;25;37;2,8;53;57;74;81;;;;;;
+21:30;MLS (EE.UU.);New England Revolution;Columbus Crew;;38;25;36;2,77;52;56;74;81;;;;;;
 22:00;Liga Nacional (Honduras);FC Motagua;UPNFM;;52;25;23;2,57;47;50;68;76;;;;;;
 23:00;Primera División (El Salvador);CD FAS;Isidro Metapán;;52;25;23;2,6;48;50;68;76;;;;;;
 23:00;A-League (Australia);Wellington Phoenix;Adelaide United FC;;49;23;28;3,22;63;63;76;83;57;50;64;71;63;18
