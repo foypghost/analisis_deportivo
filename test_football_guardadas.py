@@ -270,8 +270,33 @@ def test_equipos_del_dia_y_sus_partidos():
     eqs = fp._equipos_del_dia(_CRUDOS)
     assert len(eqs) == 5 and eqs["83"]["nombre"] == "Barcelona" and eqs["83"]["n"] == 2 and f"{eqs['83']['hora']:%H:%M}" == "16:00"
     assert eqs["n:Racing Ferrol"]["logo"] == "" and eqs["359"]["logo"].endswith("/359.png")      # sin id de ESPN: su nombre; logo raro: fuera
+    assert eqs["83"]["rival"] == "Sevilla" and eqs["83"]["liga"] == fp._nombre_corto(_CRUDOS[0][0])   # lo que dice el buscador: su primer partido
+    assert eqs["83"]["bandera"] == "https://flagcdn.com/w40/es.png" and eqs["359"]["abbr"] == "ARS"
     assert [p["id"] for _, _, p in fp._del_equipo(_CRUDOS, "83")] == ["901", "905"]                # sus partidos de todas las competiciones
     assert fp._del_equipo(_CRUDOS, "94") == []
+
+
+def test_lo_elegido_en_el_buscador_se_guarda_antes_de_dibujar():
+    import types
+    original = fp.st
+    try:
+        fp.st = types.SimpleNamespace(session_state={"fut_px_buscador": {"elegido": {"id": "83", "n": 1}}})
+        fp._eq_buscado("fut_px_equipo_20261205")
+        assert fp.st.session_state["fut_px_equipo_20261205"] == "83"
+        fp.st.session_state["fut_px_buscador"] = {"elegido": {"id": None, "n": 2}}          # la ✕ del buscador
+        fp._eq_buscado("fut_px_equipo_20261205")
+        assert fp.st.session_state["fut_px_equipo_20261205"] is None
+        fp.st.session_state = {"fut_px_buscador": {"elegido": None}, "fut_px_equipo_20261205": "359"}   # sin evento: no toca nada
+        fp._eq_buscado("fut_px_equipo_20261205")
+        assert fp.st.session_state["fut_px_equipo_20261205"] == "359"
+    finally:
+        fp.st = original
+
+
+def test_el_buscador_pone_los_nombres_como_texto():
+    """Los nombres vienen de ESPN: el JS del buscador nunca los mete como HTML."""
+    assert "innerHTML = LUPA" in fp._BQ_JS and fp._BQ_JS.count("innerHTML") == 3      # solo el ícono de la lupa, que es nuestro
+    assert "insertAdjacentHTML" not in fp._BQ_JS and "outerHTML" not in fp._BQ_JS
 
 
 def test_los_favoritos_se_guardan_y_vuelven():
@@ -316,6 +341,7 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
     falso = types.SimpleNamespace(espn_sin_probar=lambda claves: [], _liga_defecto=lambda c: None, _actualizar=lambda: None)
     originales = (sys.modules.get("football"), fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro,
                   fp._exportar_auto, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar)
+    componente = fp._componente_buscador
     with tempfile.TemporaryDirectory() as tmp:
         sys.modules["football"] = falso                                # sin el módulo real: no arranca descargas
         fp._partidos_de_todas = lambda dia: [(n, e, {**p, "local": dict(p["local"]), "visita": dict(p["visita"])}) for n, e, p in _CRUDOS]
@@ -329,9 +355,10 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
             titulo = lambda: next(m.value for m in at.markdown if "Próximos partidos" in m.value)               # noqa: E731
             se_ve = lambda nombre: any(nombre in m.value for m in at.markdown)                                 # noqa: E731
             at.run()
-            assert not at.exception and len(at.selectbox(key=clave).options) == 5 and "3 partidos" in titulo() and se_ve("Arsenal")
+            assert not at.exception and "3 partidos" in titulo() and se_ve("Arsenal") and at.session_state[clave] is None
             at.session_state["fut_px_abiertos"] = {"903"}              # uno abierto a mano antes de buscar
-            at.selectbox(key=clave).set_value("83").run()
+            at.session_state[clave] = "83"                             # lo que deja el buscador al elegir
+            at.run()
             assert not at.exception and "los 2 partidos de Barcelona" in titulo() and se_ve("Sevilla") and not se_ve("Arsenal")
             assert at.session_state["fut_px_abiertos"] == {"901", "903", "905"}       # los suyos se abren solos
             assert at.button(key="fut_px_fav_btn").label == "Añadir a favoritos"
@@ -339,12 +366,18 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
             assert at.button(key="fut_px_fav_btn").label == "Quitar de favoritos"
             assert json.loads((Path(tmp) / "favoritos_equipos.json").read_text(encoding="utf-8"))[0]["nombre"] == "Barcelona"
             at.button(key="fut_px_comp_limpiar").click().run()        # «Ver todas»
-            assert not at.exception and at.selectbox(key=clave).value is None and "3 partidos" in titulo()
+            assert not at.exception and at.session_state[clave] is None and "3 partidos" in titulo()
             assert at.session_state["fut_px_abiertos"] == {"903"}      # se cierra lo que se abrió solo; lo abierto a mano sigue
             assert se_ve("Arsenal")
+            fp._componente_buscador = lambda: None                     # Streamlit sin componentes v2: queda la lista simple
+            at.run()
+            assert not at.exception and at.selectbox(key=f"{clave}_lista").value is None
+            at.selectbox(key=f"{clave}_lista").set_value("359").run()
+            assert not at.exception and at.session_state[clave] == "359" and "el partido de Arsenal" in titulo()
         finally:
             (football, fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro, fp._exportar_auto, fp.freg._DIR,
              fp.freg._restaurar, fp.rgh.encolar) = originales
+            fp._componente_buscador = componente
             if football is None:
                 sys.modules.pop("football", None)
             else:

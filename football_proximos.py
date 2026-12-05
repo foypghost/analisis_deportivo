@@ -1226,6 +1226,289 @@ def _fila_cartelera(p, hora, liga_n, espn, sim, abierto=False, cargando=False):
             + (f'<div class="pxr-fin">{marcas}</div>' if marcas else "") + "</div>")
 
 
+# Buscador de equipos del menú: componente propio sin iframe (st.components.v2), así la lista flota sobre la página con los escudos.
+# Los nombres y escudos vienen de ESPN: el JS los pone siempre como texto o como src de una imagen, nunca como HTML.
+_BQ_HTML = """<div class="fbq">
+  <div class="fbq-caja">
+    <span class="fbq-icono" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span>
+    <input class="fbq-entrada" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Buscar equipo"
+           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <span class="fbq-meta" hidden></span>
+    <button class="fbq-quitar" type="button" aria-label="Quitar equipo" title="Quitar equipo" hidden><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+  </div>
+  <div class="fbq-panel" hidden><ul class="fbq-lista" role="listbox" aria-label="Equipos"></ul></div>
+</div>"""
+
+_BQ_CSS = """
+.fbq{position:relative;scroll-margin-top:72px;font-size:1rem;line-height:1.3}
+.fbq [hidden]{display:none !important}
+.fbq .fbq-caja{display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 12px;border-radius:12px;cursor:text;
+  background:rgba(241,247,243,.08);border:1px solid rgba(241,247,243,.2);transition:background-color .15s,border-color .15s,box-shadow .15s}
+.fbq .fbq-caja:hover{border-color:rgba(241,247,243,.38)}
+.fbq.abierto .fbq-caja{background:#fff;border-color:#fff;box-shadow:0 0 0 3px rgba(241,247,243,.2)}
+.fbq .fbq-icono{flex:none;display:grid;place-items:center;width:28px;height:28px;color:#a3c4b4}
+.fbq.abierto .fbq-icono{color:#5d7a6d}
+.fbq .fbq-icono svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.fbq .fbq-entrada{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;background:transparent;box-shadow:none;
+  font:inherit;font-size:.95rem;font-weight:500;color:#f1f7f3;caret-color:#0f7a4f;text-overflow:ellipsis}
+.fbq .fbq-entrada::placeholder{color:rgba(241,247,243,.66);opacity:1}
+.fbq.con-equipo .fbq-entrada{font-weight:700;color:#fff}
+.fbq.abierto .fbq-entrada{font-weight:500;color:#10241b}
+.fbq.abierto .fbq-entrada::placeholder{color:#7b8f86}
+.fbq .fbq-meta{flex:none;padding:3px 8px;border-radius:7px;background:rgba(241,247,243,.13);color:#f1f7f3;font-size:.78rem;font-weight:700;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.fbq .fbq-meta.no{background:none;color:#a3c4b4;font-weight:600}
+.fbq .fbq-quitar{flex:none;display:grid;place-items:center;width:30px;height:30px;min-height:0;margin:0;padding:0;border:0;border-radius:8px;
+  background:transparent;box-shadow:none;color:#a3c4b4;cursor:pointer}
+.fbq .fbq-quitar:hover{background:rgba(241,247,243,.13);color:#fff}
+.fbq .fbq-quitar:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.fbq .fbq-quitar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.fbq .fbq-panel{position:absolute;z-index:1000;left:0;right:0;top:calc(100% + 6px);overflow:hidden;border-radius:14px;background:#fff;
+  box-shadow:0 22px 50px -18px rgba(2,26,17,.6),0 0 0 1px rgba(13,58,43,.1);animation:fbq-entra .14s ease-out}
+@keyframes fbq-entra{from{opacity:0;transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.fbq .fbq-panel{animation:none}.fbq .fbq-caja{transition:none}}
+.fbq .fbq-lista{max-height:min(380px,58vh);margin:0;padding:6px;overflow-y:auto;overscroll-behavior:contain;list-style:none}
+.fbq .fbq-lista li{margin:0;list-style:none}
+.fbq .fbq-lista::-webkit-scrollbar{width:10px}
+.fbq .fbq-lista::-webkit-scrollbar-thumb{border:3px solid #fff;border-radius:10px;background:#cbd9d1}
+.fbq .fbq-grupo{display:flex;justify-content:space-between;align-items:baseline;padding:10px 10px 6px;font-size:.74rem;font-weight:700;color:#5d7a6d}
+.fbq .fbq-grupo:not(:first-child){margin-top:4px;border-top:1px solid #edf2ef}
+.fbq .fbq-n{font-weight:600;color:#9aaba3;font-variant-numeric:tabular-nums}
+.fbq .fbq-op{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;column-gap:12px;min-height:54px;padding:7px 10px;
+  border-radius:10px;cursor:pointer;color:#10241b}
+.fbq .fbq-op.activa{background:#eef5f1}
+.fbq .fbq-esc{display:grid;place-items:center;width:34px;height:34px;overflow:hidden}
+.fbq .fbq-esc img{display:block;width:30px;height:30px;max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;object-fit:contain;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+.fbq .fbq-esc.sin{border-radius:50%;background:#e4eee8;color:#2f6a50;font-size:.62rem;font-weight:800;letter-spacing:.02em}
+.fbq .fbq-icono .fbq-esc{width:26px;height:26px}
+.fbq .fbq-icono .fbq-esc img{width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.fbq .fbq-icono .fbq-esc.sin{background:rgba(241,247,243,.16);color:#fff;font-size:.56rem}
+.fbq .fbq-txt{display:flex;flex-direction:column;min-width:0}
+.fbq .fbq-nom{display:block;font-size:.93rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbq .fbq-op.elegida .fbq-nom{color:#0f7a4f}
+.fbq .fbq-nom mark{padding:0;background:none;color:#0f7a4f;font-weight:800}
+.fbq .fbq-fav{margin-left:6px;color:#e2a811;font-size:.8em}
+.fbq .fbq-sub{display:flex;align-items:center;gap:6px;min-width:0;margin-top:2px;font-size:.76rem;color:#6a8077;white-space:nowrap}
+.fbq .fbq-sub span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fbq .fbq-ban{flex:none;display:block;width:16px;height:11px;max-width:none;margin:0;border-radius:2px;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.fbq .fbq-hora{justify-self:end;padding:4px 8px;border-radius:7px;background:#f0f5f2;color:#10241b;font-size:.8rem;font-weight:700;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.fbq .fbq-op.activa .fbq-hora{background:#fff}
+.fbq .fbq-hora.no{background:none;color:#9aaba3;font-weight:600}
+.fbq .fbq-vacio{padding:22px 14px;text-align:center;font-size:.88rem;color:#6a8077}
+@media(max-width:640px){.fbq .fbq-op{min-height:56px}.fbq .fbq-lista{max-height:min(380px,52vh)}}
+"""
+
+_BQ_JS = r"""
+const norm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const nodo = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+const quieto = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let serie = 0;
+
+// Escudo del equipo; si no tiene o la imagen falla, un círculo con sus siglas (nunca un ícono roto).
+function escudo(e) {
+  const caja = nodo("span", "fbq-esc");
+  const siglas = () => { caja.textContent = (e.abbr || e.nombre || "?").slice(0, 3).toUpperCase(); caja.classList.add("sin"); };
+  if (e.logo) {
+    const img = nodo("img");
+    img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+    img.addEventListener("error", siglas, { once: true });
+    img.src = e.logo;
+    caja.appendChild(img);
+  } else siglas();
+  return caja;
+}
+
+// Cada palabra escrita debe ser el comienzo de una palabra del equipo (o estar dentro del nombre). Menor = mejor.
+function puntaje(e, partes) {
+  const pal = norm(e.nombre).split(" "), abbr = norm(e.abbr), junto = pal.join("");
+  let t = 0;
+  for (const p of partes) {
+    if (abbr && abbr === p) t += 0;
+    else if (pal.some((w) => w.startsWith(p))) t += 1;
+    else if (p.length >= 3 && junto.includes(p)) t += 3;   // con 1 o 2 letras, solo comienzos de palabra
+    else return -1;
+  }
+  return t + (pal[0].startsWith(partes[0]) ? 0 : 0.5);
+}
+
+function resaltado(nombre, partes) {
+  const frag = document.createDocumentFragment();
+  String(nombre).split(/(\s+)/).forEach((w) => {
+    const n = norm(w).replace(/ /g, "");
+    const p = n && partes.filter((x) => n.startsWith(x)).sort((a, b) => b.length - a.length)[0];
+    if (p) frag.append(nodo("mark", null, w.slice(0, p.length)), w.slice(p.length));
+    else frag.append(w);
+  });
+  return frag;
+}
+
+function crear(raiz) {
+  const S = { equipos: [], elegido: null, abierto: false, activa: -1, ops: [], enviar: null, rotulo: "", nojuega: "" };
+  const q = (c) => raiz.querySelector(c);
+  const caja = q(".fbq-caja"), icono = q(".fbq-icono"), entrada = q(".fbq-entrada"), meta = q(".fbq-meta"),
+        quitar = q(".fbq-quitar"), panel = q(".fbq-panel"), lista = q(".fbq-lista");
+  const base = "fbq" + (++serie) + Math.random().toString(36).slice(2, 7), LUPA = icono.innerHTML;
+  lista.id = base + "-lista";
+  entrada.setAttribute("aria-controls", lista.id);
+  const equipo = (id) => S.equipos.find((e) => e.id === id);
+
+  function mostrar() {   // cerrado: el equipo elegido con su escudo y su hora, o el campo vacío
+    const e = S.elegido ? equipo(S.elegido) : null;
+    entrada.value = e ? e.nombre : "";
+    raiz.classList.toggle("con-equipo", !!e);
+    icono.textContent = "";
+    if (e) icono.appendChild(escudo(e)); else icono.innerHTML = LUPA;
+    meta.textContent = e ? (e.hora || "No juega") : "";
+    meta.classList.toggle("no", !!e && !e.hora);
+    meta.hidden = quitar.hidden = !e;
+  }
+
+  function marcar(mover) {
+    S.ops.forEach((li, i) => { li.classList.toggle("activa", i === S.activa); li.setAttribute("aria-selected", i === S.activa ? "true" : "false"); });
+    const li = S.ops[S.activa];
+    if (li) { entrada.setAttribute("aria-activedescendant", li.id); if (mover) li.scrollIntoView({ block: "nearest" }); }
+    else entrada.removeAttribute("aria-activedescendant");
+  }
+
+  function fila(e, partes) {
+    const li = nodo("li", "fbq-op" + (e.id === S.elegido ? " elegida" : ""));
+    li.id = base + "-" + S.ops.length;
+    li.setAttribute("role", "option");
+    li.dataset.id = e.id;
+    const txt = nodo("span", "fbq-txt"), nom = nodo("span", "fbq-nom"), sub = nodo("span", "fbq-sub");
+    nom.appendChild(resaltado(e.nombre, partes));
+    if (e.fav) { const f = nodo("span", "fbq-fav", "★"); f.title = "Favorito"; nom.appendChild(f); }
+    if (e.hora && e.bandera) {
+      const b = nodo("img", "fbq-ban");
+      b.alt = ""; b.loading = "lazy";
+      b.addEventListener("error", () => b.remove(), { once: true });
+      b.src = e.bandera;
+      sub.appendChild(b);
+    }
+    sub.appendChild(nodo("span", null, e.hora ? [e.rival ? "vs " + e.rival : "", e.liga].filter(Boolean).join(" · ") : S.nojuega));
+    txt.append(nom, sub);
+    li.append(escudo(e), txt, nodo("span", "fbq-hora" + (e.hora ? "" : " no"), e.hora || "—"));
+    return li;
+  }
+
+  function pintar() {
+    const partes = norm(entrada.value).split(" ").filter(Boolean);
+    let grupos;
+    if (!partes.length) {
+      grupos = [["Favoritos", S.equipos.filter((e) => e.fav)], [S.rotulo, S.equipos.filter((e) => e.hora)]];
+    } else {
+      const r = S.equipos.map((e) => [e, puntaje(e, partes)]).filter((x) => x[1] >= 0)
+        .sort((a, b) => a[1] - b[1] || a[0].nombre.localeCompare(b[0].nombre, "es")).map((x) => x[0]);
+      grupos = [[r.length === 1 ? "1 equipo" : r.length + " equipos", r]];
+    }
+    lista.textContent = "";
+    S.ops = [];
+    grupos.forEach(([titulo, eqs]) => {
+      if (!eqs.length) return;
+      const g = nodo("li", "fbq-grupo");
+      g.setAttribute("role", "presentation");
+      g.append(nodo("span", null, titulo), nodo("span", "fbq-n", partes.length ? "" : String(eqs.length)));
+      lista.appendChild(g);
+      eqs.forEach((e) => { const li = fila(e, partes); S.ops.push(li); lista.appendChild(li); });
+    });
+    if (!S.ops.length) {
+      const v = nodo("li", "fbq-vacio", partes.length ? "Ningún equipo coincide con «" + entrada.value.trim() + "»." : "No hay equipos para mostrar.");
+      v.setAttribute("role", "presentation");
+      lista.appendChild(v);
+    }
+    S.activa = partes.length && S.ops.length ? 0 : -1;
+    lista.scrollTop = 0;
+    marcar(false);
+  }
+
+  function abrir() {
+    if (S.abierto) return;
+    S.abierto = true;
+    raiz.classList.add("abierto");
+    entrada.setAttribute("aria-expanded", "true");
+    entrada.value = "";
+    icono.innerHTML = LUPA;
+    meta.hidden = quitar.hidden = true;
+    pintar();
+    panel.hidden = false;
+    if (window.matchMedia("(max-width: 640px)").matches)   // en el celular sube el buscador: la lista queda a la vista sobre el teclado
+      setTimeout(() => { if (S.abierto) raiz.scrollIntoView({ block: "start", behavior: quieto() ? "auto" : "smooth" }); }, 280);
+  }
+
+  function cerrar() {
+    if (!S.abierto) return;
+    S.abierto = false;
+    raiz.classList.remove("abierto");
+    entrada.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    lista.textContent = "";
+    S.ops = [];
+    S.activa = -1;
+    entrada.removeAttribute("aria-activedescendant");
+    mostrar();
+  }
+
+  function elegir(id) {
+    S.elegido = id;
+    cerrar();
+    mostrar();
+    entrada.blur();
+    if (S.enviar) S.enviar("elegido", { id: id, n: Date.now() });
+  }
+
+  entrada.addEventListener("focus", abrir);
+  entrada.addEventListener("blur", cerrar);
+  entrada.addEventListener("input", () => { if (!S.abierto) abrir(); pintar(); });
+  entrada.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (!S.abierto) abrir();
+      if (!S.ops.length) return;
+      const d = ev.key === "ArrowDown" ? 1 : -1;
+      S.activa = S.activa < 0 ? (d > 0 ? 0 : S.ops.length - 1) : (S.activa + d + S.ops.length) % S.ops.length;
+      marcar(true);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const li = S.ops[S.activa];
+      if (li) elegir(li.dataset.id);
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      entrada.blur();
+    }
+  });
+  // los clics dentro del buscador no le quitan el foco al campo (si no, la lista se cerraría antes de elegir)
+  caja.addEventListener("mousedown", (ev) => { if (ev.target !== entrada && !ev.target.closest(".fbq-quitar")) { ev.preventDefault(); entrada.focus(); } });
+  quitar.addEventListener("mousedown", (ev) => ev.preventDefault());
+  quitar.addEventListener("click", () => elegir(null));
+  lista.addEventListener("mousedown", (ev) => ev.preventDefault());
+  lista.addEventListener("click", (ev) => { const li = ev.target.closest(".fbq-op"); if (li) elegir(li.dataset.id); });
+  lista.addEventListener("mousemove", (ev) => {
+    const i = S.ops.indexOf(ev.target.closest(".fbq-op"));
+    if (i >= 0 && i !== S.activa) { S.activa = i; marcar(false); }
+  });
+
+  S.actualizar = (data, enviar) => {   // cada vez que la página se vuelve a dibujar llegan los equipos y el elegido
+    S.enviar = enviar;
+    S.equipos = Array.isArray(data.equipos) ? data.equipos : [];
+    S.elegido = data.elegido == null ? null : String(data.elegido);
+    S.rotulo = data.rotulo || "Equipos";
+    S.nojuega = data.nojuega || "No juega este día";
+    entrada.placeholder = data.placeholder || "Buscar equipo…";
+    if (S.abierto) pintar(); else mostrar();
+  };
+  return S;
+}
+
+export default function (c) {   // Streamlit la llama al montar y con cada dato nuevo: el buscador se arma una sola vez
+  const raiz = c.parentElement && c.parentElement.querySelector(".fbq");
+  if (!raiz) return;
+  if (!raiz.__fbq) raiz.__fbq = crear(raiz);
+  raiz.__fbq.actualizar(c.data || {}, c.setTriggerValue);
+}
+"""
+
 _JS_IR_PARTIDO = """<script>
 (function () {   // equipo recién elegido en el menú: la página baja hasta su partido (__ID__) en cuanto aparece
   var W = window.parent, D = W.document, n = 0, quieto = W.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1244,7 +1527,7 @@ _JS_BUSCADOR = r"""
   W.__pxBuscador = true;
   var norm = function (t) { return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); };
   var MAX = 3;                           // sugerencias visibles
-  var enEquipo = function (el) { return el && el.closest && el.closest('[class*="st-key-fut_px_eq"]'); };
+  var enEquipo = function (el) { return el && el.closest && el.closest(".st-key-fut_px_eq1"); };   // solo el de la lista (no el del menú)
 
   // 1) con cada letra se filtran las filas de partidos (sin esperar a Enter)
   D.addEventListener("input", function (e) {
@@ -2717,6 +3000,7 @@ _CSS_MENU = """
 [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:#12684a !important}
 /* equipos: buscador y favoritos, arriba de las competiciones */
 .st-key-fut_px_menu .st-key-fut_px_equipos{gap:8px !important;margin-bottom:18px}
+.st-key-fut_px_menu:has(.fbq.abierto){overflow:visible}   /* la lista del buscador puede salir por debajo del menú */
 .st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div{min-height:40px;border-radius:10px;border-color:transparent;background:#f1f7f3}
 .st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div:focus-within{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
 .st-key-fut_px_menu .st-key-fut_px_equipos .stButton{justify-content:flex-start}
@@ -2724,10 +3008,10 @@ _CSS_MENU = """
 .st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] > div{display:flex !important;flex-wrap:wrap;gap:6px !important}
 .st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button{width:auto !important;height:36px !important;min-height:36px !important;padding:0 12px 0 8px !important;
   border:1px solid var(--m-linea) !important;border-radius:99px !important}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p{padding-right:0 !important;overflow:visible}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p{display:flex !important;align-items:center;padding-right:0 !important;overflow:visible}
 .st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p > span:last-child{position:static;margin-left:8px}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button img{width:20px !important;height:20px !important;object-fit:contain;border-radius:0;
-  margin-right:7px !important}
+.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button img{flex:none;width:20px !important;height:20px !important;object-fit:contain;border-radius:0;
+  margin:0 7px 0 0 !important;vertical-align:middle}
 .st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button[aria-pressed="true"] img{box-shadow:none}
 [class*="st-key-fut_px_fila_"]{scroll-margin-top:72px}
 @media(max-width:640px){.st-key-fut_px_menu{padding:18px 14px 14px;border-radius:16px}.st-key-fut_px_menu [data-testid="stHorizontalBlock"]{gap:12px !important}
@@ -2754,12 +3038,17 @@ _ICONO_CONF = {"conmebol": ":material/public:", "concacaf": ":material/public:",
                "fifa": ":material/language:"}
 
 
+def _bandera_url(espn):
+    iso = _PAIS_ISO.get(str(espn or "").split(".")[0])
+    return f"https://flagcdn.com/w40/{iso}.png" if iso else ""
+
+
 def _bandera_md(espn):
     """Markdown de la bandera (imagen pequeña) o del icono de la competición; '' si no se conoce."""
     pref = str(espn or "").split(".")[0]
     iso = _PAIS_ISO.get(pref)
     if iso:
-        return f"![{iso}](https://flagcdn.com/w40/{iso}.png) "
+        return f"![{iso}]({_bandera_url(espn)}) "
     return (_ICONO_CONF.get(pref, "") + " ") if pref in _ICONO_CONF else ""
 
 
@@ -2896,15 +3185,18 @@ def _fav_tocado(clave, clave_favs):
 
 
 def _equipos_del_dia(crudos):
-    """{id: {id, nombre, logo, n, hora}} de los equipos que juegan en `crudos` (hora: la de su primer partido)."""
+    """{id: {id, nombre, abbr, logo, n, hora, rival, liga, bandera}} de los equipos que juegan en `crudos` (hora, rival y competición:
+    los de su primer partido)."""
     out = {}
-    for _, _, p in crudos:
+    for liga, espn, p in crudos:
         h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
-        for lado in ("local", "visita"):
+        for lado, otro in (("local", "visita"), ("visita", "local")):
             e = p[lado]
-            d = out.setdefault(_id_eq(e), {"id": _id_eq(e), "nombre": _nombre_eq(e), "logo": _logo_ok(e.get("logo")) or "", "n": 0, "hora": h})
+            d = out.setdefault(_id_eq(e), {"id": _id_eq(e), "nombre": _nombre_eq(e), "abbr": e.get("abbr") or "",
+                                           "logo": _logo_ok(e.get("logo")) or "", "n": 0, "hora": None})
             d["n"] += 1
-            d["hora"] = min(d["hora"], h)
+            if d["hora"] is None or h < d["hora"]:
+                d.update(hora=h, rival=_nombre_eq(p[otro]), liga=_nombre_corto(liga), bandera=_bandera_url(espn))
     return out
 
 
@@ -2912,7 +3204,65 @@ def _del_equipo(crudos, eq):
     return [x for x in crudos if eq in (_id_eq(x[2]["local"]), _id_eq(x[2]["visita"]))]
 
 
-def _panel_equipos(crudos, dia_txt):
+_COMP_BUSCADOR = None
+
+
+def _componente_buscador():
+    """El buscador con escudos, registrado una sola vez. None si esta versión de Streamlit no tiene componentes v2."""
+    global _COMP_BUSCADOR
+    if _COMP_BUSCADOR is None:
+        try:
+            from streamlit.components.v2 import component
+            _COMP_BUSCADOR = component("fut_buscador_equipos", html=_BQ_HTML, css=_BQ_CSS, js=_BQ_JS, isolate_styles=False)
+        except Exception:  # noqa: BLE001
+            log.exception("buscador de equipos: no se pudo registrar el componente")
+            _COMP_BUSCADOR = False
+    return _COMP_BUSCADOR or None
+
+
+def _eq_buscado(clave):
+    """Equipo elegido en el buscador. Corre antes de dibujar la página: así el buscador ya se dibuja con él."""
+    v = (st.session_state.get("fut_px_buscador") or {}).get("elegido")
+    if isinstance(v, dict):
+        st.session_state[clave] = v.get("id")
+
+
+def _copiar_eq(desde, hacia):
+    st.session_state[hacia] = st.session_state.get(desde)
+
+
+def _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega):
+    """Dibuja el buscador; lo elegido queda en st.session_state[clave]."""
+    ss, elegido = st.session_state, st.session_state.get(clave)
+    orden = sorted(todos, key=lambda i: fl.normalizar(todos[i]["nombre"]))
+    comp = _componente_buscador()
+    if comp is not None:
+        datos = {"equipos": [{"id": i, "nombre": todos[i]["nombre"], "abbr": todos[i].get("abbr") or "", "logo": _logo_ok(todos[i].get("logo")),
+                              "hora": f"{todos[i]['hora']:%H:%M}" if todos[i].get("hora") is not None else "",
+                              "rival": todos[i].get("rival") or "", "liga": todos[i].get("liga") or "",
+                              "bandera": todos[i].get("bandera") or "", "fav": i in ids_fav} for i in orden],
+                 "elegido": elegido, "rotulo": rotulo, "nojuega": nojuega, "placeholder": "Buscar equipo…"}
+        try:
+            v = comp(key="fut_px_buscador", data=datos, on_elegido_change=partial(_eq_buscado, clave)).get("elegido")
+        except Exception:  # noqa: BLE001 - sin el componente queda la lista simple de Streamlit
+            log.warning("buscador de equipos: el componente no se pudo dibujar; se usa la lista simple", exc_info=True)
+        else:
+            nuevo = (v.get("id") if v.get("id") in todos else None) if isinstance(v, dict) else elegido
+            if nuevo != elegido:   # no lo guardó _eq_buscado: se guarda y se redibuja con él (una sola vez: luego ya coinciden)
+                ss[clave] = nuevo
+                st.rerun()
+            return
+    lista = f"{clave}_lista"
+    ss[lista] = elegido
+
+    def etiqueta(i):
+        x = todos[i]
+        return f"{x['nombre']} · {x['hora']:%H:%M}" if x.get("hora") is not None else f"{x['nombre']} · {nojuega.lower()}"
+    st.selectbox("Buscar equipo", orden, key=lista, index=None, format_func=etiqueta, placeholder="Buscar equipo…",
+                 label_visibility="collapsed", on_change=_copiar_eq, args=(lista, clave))
+
+
+def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este día"):
     """Buscador de equipos y favoritos, dentro del menú. Devuelve (id del equipo elegido o None, {id: equipo} de los del día y los
     favoritos)."""
     ss, juegan, favs = st.session_state, _equipos_del_dia(crudos), favoritos()
@@ -2924,13 +3274,10 @@ def _panel_equipos(crudos, dia_txt):
     caja.markdown('<div class="fpm-g">Equipos<span>Busca uno o toca un favorito: verás su partido con la simulación abierta</span></div>',
                   unsafe_allow_html=True)
     c_b, c_f = caja.columns([3, 1.4], vertical_alignment="center")
-
-    def etiqueta(i):
-        x = todos[i]
-        return f"{x['nombre']} · {x['hora']:%H:%M}" if x["hora"] is not None else f"{x['nombre']} · no juega este día"
-    elegido = c_b.selectbox("Buscar equipo", sorted(todos, key=lambda i: fl.normalizar(todos[i]["nombre"])), key=clave, index=None,
-                            format_func=etiqueta, placeholder="Buscar equipo…", label_visibility="collapsed")
     ids_fav = [f["id"] for f in favs]
+    with c_b:
+        _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega)
+    elegido = ss.get(clave)
     if elegido:
         es_fav = elegido in ids_fav
         c_f.button("Quitar de favoritos" if es_fav else "Añadir a favoritos", key="fut_px_fav_btn", on_click=_alternar_fav,
@@ -3032,7 +3379,8 @@ def proximos_todas():
                 return
         dia_txt = f"{dia:%Y%m%d}" + ("v" if en_vivo else "")   # «En vivo» guarda su propia selección
         if crudos:
-            eq, equipos = _panel_equipos(crudos, dia_txt)
+            eq, equipos = _panel_equipos(crudos, dia_txt, rotulo="En juego ahora" if en_vivo else f"Juegan {cuando.lower()}",
+                                         nojuega="No está jugando ahora" if en_vivo else "No juega este día")
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
         else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
