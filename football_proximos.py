@@ -163,9 +163,10 @@ def _final(comp, estado, loc, vis):
 
 
 def _en_juego(comp, estado, loc, vis):
-    """Cómo va un partido que se está jugando, para los recuadros del análisis: {min, tiempo, cuando, goles, corners, tarjetas}. Sale del
-    mismo marcador que «En vivo» ya pide cada 30 s (ninguna consulta más). None si no se juega o va en la prórroga: las líneas son a
-    los 90 minutos. `min` cuenta el añadido (45'+2' es 47); córners y tarjetas son None si ESPN no los publica de ese partido."""
+    """Cómo va un partido que se está jugando, para los recuadros del análisis: {min, tiempo, cuando, goles, corners, tarjetas, tiros, tp,
+    faltas y, desde el descanso, goles_1t}. Sale del mismo marcador que «En vivo» ya pide cada 30 s (ninguna consulta más). None si no se
+    juega o va en la prórroga: las líneas son a los 90 minutos. `min` cuenta el añadido (45'+2' es 47); los conteos son None (y goles_1t
+    no está) si ESPN no los publica de ese partido."""
     tipo, gl, gv = estado.get("type") or {}, _num(loc.get("score")), _num(vis.get("score"))
     tiempo, reloj = estado.get("period") or 1, str(estado.get("displayClock") or "").strip()
     if tipo.get("state") != "in" or tiempo > 2 or gl is None or gv is None:
@@ -180,11 +181,23 @@ def _en_juego(comp, estado, loc, vis):
     datos = [{x.get("name"): _num(x.get("displayValue")) for x in c.get("statistics") or []} for c in (loc, vis)]
     # como en _final: ESPN pone ceros en lo que no tiene. Sin una falta ni un córner, no hay estadísticas de este partido
     hay = any((d.get("wonCorners") or 0) + (d.get("foulsCommitted") or 0) for d in datos)
-    cartas = football_espn.tarjetas_de(comp.get("details") or [])
+    jugadas = comp.get("details") or []
+    cartas = football_espn.tarjetas_de(jugadas)
     caja = sum(d.get(k) or 0 for d in datos for k in ("yellowCards", "redCards"))
-    return {"min": minuto, "tiempo": tiempo, "cuando": cuando, "goles": [int(gl), int(gv)],
-            "corners": int(sum(d.get("wonCorners") or 0 for d in datos)) if hay else None,
-            "tarjetas": int(max(sum(map(sum, (cartas or {}).values())), caja)) if hay or cartas else None}
+    out = {"min": minuto, "tiempo": tiempo, "cuando": cuando, "goles": [int(gl), int(gv)],
+           "corners": int(sum(d.get("wonCorners") or 0 for d in datos)) if hay else None,
+           "tarjetas": int(max(sum(map(sum, (cartas or {}).values())), caja)) if hay or cartas else None}
+    for k in ("tiros", "tp", "faltas"):
+        v = [d.get(_CONTEO_ESPN[k]) for d in datos]
+        out[k] = int(sum(v)) if hay and None not in v and (k != "tp" or any(v)) else None
+    # marcador del descanso (para la línea del 1.er tiempo): en el descanso es el de ahora; en el 2.º, el de los goles hasta el 45'+
+    marcados = [(int(m.group()), str((x.get("team") or {}).get("id")) == str((loc.get("team") or {}).get("id"))) for x in jugadas
+                if x.get("scoringPlay") for m in [re.match(r"\d+", str((x.get("clock") or {}).get("displayValue")))] if m]
+    if cuando == "Descanso":
+        out["goles_1t"] = [int(gl), int(gv)]
+    elif tiempo == 2 and len(marcados) == gl + gv:      # solo si ESPN trae todos los goles de este partido
+        out["goles_1t"] = [sum(m <= 45 and local == lado for m, local in marcados) for lado in (True, False)]
+    return out
 
 
 def _leer_evento(ev):
@@ -1585,8 +1598,9 @@ _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.
 
 
 def _marcar_lineas(html, p, e=None, lineas=None):
-    """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, goles de un equipo, ambos anotan (y hándicap, en los de
-    antes del 5 de diciembre de 2026) y, si el partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
+    """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, goles de un equipo, ambos anotan, doble oportunidad,
+    empate no válido, 1.er tiempo, remates, remates a puerta, faltas (y hándicap, en los de antes del 5 de diciembre de 2026) y, si el
+    partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
     fin, e = p.get("fin") or {}, e or {}
 
     def anotar(m, tabla, linea, ok, texto, que, x=None, eq=""):
@@ -1614,22 +1628,42 @@ def _marcar_lineas(html, p, e=None, lineas=None):
     a, b = fin["p90"]
 
     def marcar(m):
-        rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2])
+        rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2]).strip()
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
+        local_ab = _e(p["local"]["abbr"])
         if "ambos anotan" in rot:
             return anotar(m, "Ambos anotan", linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}", "")
+        if "doble oportunidad" in rot:
+            if not linea.endswith(" o empate"):
+                return anotar(m, "Doble oportunidad", "Sin empate (12)", a != b, f"Terminó {a}–{b}", "")
+            eq = linea[:-len(" o empate")].strip()
+            loc = eq == local_ab
+            return anotar(m, "Doble oportunidad", "Local o empate (1X)" if loc else "Visita o empate (X2)", a >= b if loc else b >= a,
+                          f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
+        if "empate no válido" in rot:      # empate: se devuelve lo apostado, ni acierto ni fallo
+            eq = linea.rsplit(" gana", 1)[0].strip()
+            loc = eq == local_ab
+            return anotar(m, "Empate no válido", "Gana el local" if loc else "Gana la visita", None if a == b else (a > b) == loc,
+                          f"Terminó {a}–{b}" + (": se devuelve" if a == b else ""), f"Con {eq}", eq=eq)
         if not num:
             return m[0]
         x = float(num.group())
         mas = "Más" in linea
         eq = re.split("[▲▼]", linea[:num.start()])[0].strip()
-        suyos, otros = (a, b) if eq == _e(p["local"]["abbr"]) else (b, a)
+        suyos, otros = (a, b) if eq == local_ab else (b, a)
         if "hándicap" in rot or "favorito" in rot:
             return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
         if "goles de" in rot:
             return anotar(m, "Goles de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
                           f"Marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
+        if "1.er tiempo" in rot:
+            n = sum(x_ <= 45 for x_ in fin["min"]) if "min" in fin else None       # minutos de los goles: 45'+2' cuenta como 45
+            return m[0] if n is None else anotar(m, "Goles del 1.er tiempo", f"{'Más' if mas else 'Menos'} de {x:g} goles al descanso",
+                                                 (n > x) == mas, f"Al descanso, {_pl(n, 'gol', 'goles')}", _pl(n, "gol", "goles"))
+        # «remates a puerta» antes que «remates»: el primero que aparezca en el título manda
         n, uno, varios = next((v for k, v in {"tarjetas": (fin.get("tarjetas"), "tarjeta", "tarjetas"), "córners": (fin.get("corners"), "córner", "córners"),
+                                              "a puerta": (fin.get("tp"), "remate a puerta", "remates a puerta"),
+                                              "remates": (fin.get("tiros"), "remate", "remates"), "faltas": (fin.get("faltas"), "falta", "faltas"),
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
         return m[0] if n is None else anotar(m, varios.capitalize(), f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas,
                                              f"Hubo {_pl(n, uno, varios)}", _pl(n, uno, varios))
@@ -2014,7 +2048,7 @@ def _hacer_tabla(d):
         return ""
     p = {"local": {**d["local"], "espn_id": "l"}, "visita": {**d["visita"], "espn_id": "v"}, "cuotas": d.get("cuotas"), "linea_total": d.get("linea")}
     return fa.recuadros_guardados(p, _completar({"lam_l": s.get("lam_l", s["ll"]), "lam_v": s.get("lam_v", s["lv"])}),
-                                  {k: m[k]["esperado"] for k in ("tarjetas", "corners") if "esperado" in m.get(k, {})})
+                                  {k: m[k]["esperado"] for k in ("tarjetas", "corners", *fa._EXTRA) if "esperado" in m.get(k, {})})
 
 
 def _tabla_guardada(d):

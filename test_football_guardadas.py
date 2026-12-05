@@ -288,6 +288,32 @@ def test_lineas_abre_lo_que_trae_el_boton_ver():
     assert not _abrir("barcelona-celta-total-mas-2.5", {"fut_lin_url_leida": True, "fe_a": "celta", "fe_b": None})[1]
 
 
+def test_ver_de_los_recuadros_nuevos():
+    """Resultado, 1.er tiempo, remates y faltas (5 dic 2026) también llevan «Ver». En X2 y en el empate no válido de la visita, la visita
+    va de Equipo A (sus récords de no perder de visita y de ganar)."""
+    f = _fila()
+    eqs = {"local": {**f["p"]["local"], "id": "barcelona"}, "visita": {**f["p"]["visita"], "id": "celta"}}
+    m = {"tp": {"esperado": 9.0}, "tiros": {"esperado": 24.0}, "faltas": {"esperado": 22.0}}
+    ver = _enlaces(fp._hacer_tabla({**eqs, "sim": {"ll": 1.5, "lv": 1.1}, "m": m}))
+    assert {k: ver.get(k) for k in ("Pick empate no válido", "Pick goles 1.er tiempo", "🎯 Pick remates a puerta", "👟 Pick remates", "🦵 Pick faltas")} == {
+        "Pick empate no válido": "barcelona-celta-ganador", "Pick goles 1.er tiempo": "barcelona-celta-primertiempo-mas-0.5",
+        "🎯 Pick remates a puerta": "barcelona-celta-tp-mas-7.5", "👟 Pick remates": "barcelona-celta-tiros-menos-26.5",
+        "🦵 Pick faltas": "barcelona-celta-faltas-mas-19.5"}
+
+    def resultado(ll, lv):
+        return _enlaces(fp._hacer_tabla({**eqs, "sim": {"ll": ll, "lv": lv}, "m": {}})).get("Pick doble oportunidad") or \
+            _enlaces(fp._hacer_tabla({**eqs, "sim": {"ll": ll, "lv": lv}, "m": {}})).get("Pick empate no válido")
+    assert [resultado(1.1, 1.0), resultado(1.0, 1.1), resultado(0.9, 0.8), resultado(1.1, 1.5)] == [
+        "barcelona-celta-dclocal", "celta-barcelona-dcvisita", "barcelona-celta-sinempate", "celta-barcelona-ganador"]
+    # cada enlace abre un mercado que existe en «Líneas», dentro de su grupo
+    assert all(mercado in fp.fa.fl.MERCADOS_F[grupo] for grupo, mercado in fp.fa.fl.ENLACES.values())
+    ss, _ = _abrir("barcelona-celta-primertiempo-mas-0.5")
+    assert (ss["ff_grupo_mercado"], ss["ff_mercado_⏱️ Tiempos"], ss["ff_l5_t1_barcelona_celta"], ss["ff_lado"]) == (
+        "⏱️ Tiempos", "Total de goles del 1.er tiempo", 0.5, "Más de")
+    ss, _ = _abrir("celta-barcelona-dcvisita")
+    assert (ss["fe_a"], ss["ff_mercado_🆚 Resultado"]) == ("celta", "Doble oportunidad visita (X2): no pierde de visita")
+
+
 def test_cada_jugador_lleva_ver_que_abre_su_ficha():
     """«Ver» en «Mejores picks de jugadores» (5 dic 2026): abre Fútbol → Jugador con él, su estadística y la línea del pick."""
     import html as h

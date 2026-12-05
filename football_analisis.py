@@ -136,11 +136,12 @@ def anclar(pr, p):
     pr.update(total_mercado=tm, margen_mercado=mm, ll=ll, lv=lv, total=ll + lv, margen=ll - lv, m=_matriz(ll, lv))
     pr["p_l"], pr["p_x"], pr["p_v"] = _uno_x_dos(pr["m"])
     pr["btts"] = _suma(pr["m"], lambda i, j: i > 0 and j > 0)
-    pr["m_casas"] = None
+    pr["m_casas"] = pr["l_casas"] = None
     if tm is not None or mm is not None:
         t_ = tm if tm is not None else pr["total_modelo"]
         s_ = mm if mm is not None else pr["ll_modelo"] - pr["lv_modelo"]
-        pr["m_casas"] = _matriz(max((t_ + s_) / 2, 0.15), max((t_ - s_) / 2, 0.15))
+        pr["l_casas"] = (max((t_ + s_) / 2, 0.15), max((t_ - s_) / 2, 0.15))      # goles que esperan las casas de cada uno
+        pr["m_casas"] = _matriz(*pr["l_casas"])
     return pr
 
 
@@ -329,6 +330,83 @@ def pick_ambos(pr):
     cuota = _cuota_est(pr, lambda m: _suma(m, lambda i, j: (i > 0 and j > 0) == si))
     return {"si": si, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p),
             "es_pick": _llega(p) and _CUOTA_MIN <= round(cuota, 2) <= _CUOTA_MAX}
+
+
+# Resultado: doble oportunidad (1X, X2, 12) o empate no válido (gana el elegido; si empatan se devuelve lo apostado), en un solo recuadro.
+# Medido con 2.750 partidos de 7 ligas con cuotas (2025-26), cada uno con lo que se sabía antes: acierta el 68 % con cuota estimada 1.44
+# (0,6 picks por partido; los empates del «no válido» no cuentan). Con las cuotas reales de las casas pagaba 1.39 de media.
+_RESULTADOS = ("1X", "X2", "12", "L", "V")      # L y V: empate no válido con el local o con la visita
+
+
+def _p_resultados(m):
+    pl, px, pv = _uno_x_dos(m)
+    sin_empate = max(pl + pv, 1e-9)
+    return {"1X": pl + px, "X2": px + pv, "12": pl + pv, "L": pl / sin_empate, "V": pv / sin_empate}
+
+
+def _gana(r):
+    return r["GF"] > r["GC"]
+
+
+def _pierde(r):
+    return r["GF"] < r["GC"]
+
+
+def _sin_empates(filas):
+    return [r for r in filas if r["GF"] != r["GC"]]
+
+
+def pick_resultado(pr):
+    """Doble oportunidad o empate no válido: el más probable de los que pagan entre _CUOTA_MIN y _CUOTA_MAX. None si ninguno llega al
+    mínimo. {k: "1X" | "X2" | "12" | "L" | "V", eq: sigla del equipo elegido ("" en 12), p, cuota, filas, etq}."""
+    p, c = _p_resultados(pr["m"]), _p_resultados(pr["m_casas"] or pr["m"])
+    a = _elegir(pr, "resultado", [{"mas": k, "v": 0, "p": p[k], "cuota": 1 / (max(c[k], 0.01) * _COMISION)} for k in _RESULTADOS])
+    if not a or not _llega(a["p"]):
+        return None
+    k, rl, rv = a["mas"], pr["rl"], pr["rv"]
+    local = k in ("1X", "L", "12")
+    eq, otro = ("", "") if k == "12" else (rl, rv) if local else (rv, rl)
+    mios, suyos = (pr["h_l"], pr["h_v"]) if local else (pr["h_v"], pr["h_l"])
+    if k == "12":
+        def con_ganador(r):
+            return r["GF"] != r["GC"]
+        filas = _fila_hist(f"Partidos de {rl} con ganador", pr["h_l"], con_ganador) + _fila_hist(f"Partidos de {rv} con ganador", pr["h_v"], con_ganador)
+        h2h, cumple = pr["h2h"], con_ganador
+    elif k in ("1X", "X2"):
+        filas = (_fila_hist(f"No perdió {eq}", mios, lambda r: not _pierde(r)) + _fila_hist(f"No ganó {otro}", suyos, lambda r: not _gana(r)))
+        h2h, cumple = pr["h2h"], (lambda r: not _pierde(r)) if local else (lambda r: not _gana(r))      # el cara a cara es del local
+    else:
+        filas = (_fila_hist(f"Ganó {eq} (sin contar empates)", _sin_empates(mios), _gana)
+                 + _fila_hist(f"Perdió {otro} (sin contar empates)", _sin_empates(suyos), _pierde))
+        h2h, cumple = _sin_empates(pr["h2h"]), _gana if local else _pierde
+    if h2h:
+        filas.append(("Cara a cara", f"{sum(map(cumple, h2h))} de {len(h2h)}"))
+    return {"k": k, "eq": eq, "p": a["p"], "cuota": a["cuota"], "filas": filas, "etq": _etiqueta(a["p"])}
+
+
+def pick_primer_tiempo(pr):
+    """La mejor línea de goles del 1.er tiempo; None si ninguna paga dentro del rango con el mínimo de probabilidad. Los goles esperados
+    del partido, con la parte que suele caer antes del descanso (football_modelo._PRIMER_TIEMPO). Medido igual que el resultado: acierta
+    el 66 % con cuota estimada 1.45 (0,5 picks por partido)."""
+    s, lc = fm._PRIMER_TIEMPO["goles"], pr.get("l_casas")
+    q = {"m": _matriz(pr["ll"] * s, pr["lv"] * s), "m_casas": _matriz(lc[0] * s, lc[1] * s) if lc else None, "vistas": pr.get("vistas")}
+    a = _elegir(q, "1t", _opciones(q, (0.5, 1.5, 2.5), _p_mas))
+    if not a or not _llega(a["p"]):
+        return None
+
+    def goles(r):
+        return _val(r, "GF1T") + _val(r, "GC1T")
+
+    def cumple(r):
+        return (goles(r) > a["v"]) == a["mas"]
+    con, filas = [[r for r in h if _val(r, "GF1T") is not None and _val(r, "GC1T") is not None] for h in (pr["h_l"], pr["h_v"], pr["h2h"])], []
+    for ab, h in zip((pr["rl"], pr["rv"]), con[:2]):
+        if h:
+            filas.append((f"En partidos de {ab}", f"{sum(map(cumple, h))} de {len(h)}",
+                          _detalle([r for r in h if not cumple(r)], lambda r: f'{_val(r, "GF1T"):.0f}-{_val(r, "GC1T"):.0f} al descanso')))
+    if con[2]:
+        filas.append(("Cara a cara", f"{sum(map(cumple, con[2]))} de {len(con[2])}"))
+    return {**a, "filas": filas, "etq": _etiqueta(a["p"]), "esperado": (pr["ll"] + pr["lv"]) * s}
 
 
 # ---------------------------------------------------------------------------
@@ -887,10 +965,13 @@ def _explica(a):
 
 def _url_lineas(p, pr, que, a=None):
     """Dirección de «Líneas» con los dos equipos, el mercado `que` (una clave de football_lineas.ENLACES), el lado y la línea de este
-    recuadro ya puestos. En «goles de un equipo» el equipo del pick va primero (Equipo A). None si algún equipo no está en «Líneas»."""
+    recuadro ya puestos. En «goles de un equipo», «ganador» (empate no válido) y «X2» el equipo del pick va primero (Equipo A). None si
+    algún equipo no está en «Líneas»."""
     import football   # aquí dentro: football importa football_proximos, que importa este módulo
     ids = [str(p["local"].get("id") or ""), str(p["visita"].get("id") or "")]
-    if que == "equipo" and a and a.get("eq") == pr.get("rv"):
+    if que in ("equipo", "ganador") and a and a.get("eq") == pr.get("rv"):
+        ids.reverse()
+    elif que == "dcvisita":
         ids.reverse()
     partes = ids + [que]
     if a and "v" in a and "mas" in a:
@@ -954,14 +1035,14 @@ def _van(n, uno, varios):
 
 
 def _vivo_conteo(p, clave, a):
-    """Franja en vivo del recuadro de tarjetas o córners. Lo que ya pasó corrige lo que se esperaba (football_modelo.prob_mas_en_vivo):
-    4 tarjetas al descanso dicen que el partido viene caliente."""
+    """Franja en vivo del recuadro de un conteo (tarjetas, córners, remates…). Lo que ya pasó corrige lo que se esperaba
+    (football_modelo.prob_mas_en_vivo): 4 tarjetas al descanso dicen que el partido viene caliente."""
     v, c = _vivo(p), _CONTEOS[clave]
     if not v:
         return ""
     n = v.get(clave)
     if n is None:
-        return _franja_vivo(v, f'ESPN no da {"las" if clave == "tarjetas" else "los"} {c["varios"]} de este partido')
+        return _franja_vivo(v, f'ESPN no da {c["art"]} {c["varios"]} de este partido')
     que = _van(n, c["uno"], c["varios"])
     if n > a["v"]:
         return _franja_vivo(v, que, a["mas"])
@@ -969,9 +1050,10 @@ def _vivo_conteo(p, clave, a):
     return _franja_vivo(v, que, ahora=sobre if a["mas"] else 1 - sobre, antes=a["p"])
 
 
-def _vivo_goles(p, pr, antes, ya, cumple):
+def _vivo_goles(p, pr, antes, ya, cumple, nulo=None):
     """Franja en vivo de un recuadro de goles: el marcador y, si el marcador aún no la decidió (`ya` None; si no, True o False), la
-    probabilidad con los goles que se esperan en lo que falta. `cumple(i, j)`: si la línea se da con un final i–j."""
+    probabilidad con los goles que se esperan en lo que falta. `cumple(i, j)`: si la línea se da con un final i–j. `nulo(i, j)`: con ese
+    final se devuelve lo apostado (empate no válido), así que la probabilidad se cuenta sin esos finales, como antes del partido."""
     v = _vivo(p)
     if not v:
         return ""
@@ -980,7 +1062,31 @@ def _vivo_goles(p, pr, antes, ya, cumple):
     if ya is not None:
         return _franja_vivo(v, que, ya)
     q = fm.parte_que_queda("goles", v["min"], v["tiempo"])
-    return _franja_vivo(v, que, ahora=_suma(_matriz(pr["ll"] * q, pr["lv"] * q), lambda i, j: cumple(gl + i, gv + j)), antes=antes)
+    m = _matriz(pr["ll"] * q, pr["lv"] * q)
+    ahora = _suma(m, lambda i, j: cumple(gl + i, gv + j))
+    if nulo:
+        ahora /= max(1 - _suma(m, lambda i, j: nulo(gl + i, gv + j)), 1e-9)
+    return _franja_vivo(v, que, ahora=ahora, antes=antes)
+
+
+def _vivo_1t(p, pr, a):
+    """Franja en vivo del recuadro del 1.er tiempo: en el 1.º, el marcador y lo que falta hasta el descanso; después, si se cumplió con el
+    marcador del descanso (football_proximos._en_juego lo da en `goles_1t`)."""
+    v = _vivo(p)
+    if not v:
+        return ""
+    gl, gv = v["goles"]
+    que = f'{_e(pr["rl"])} {gl}–{gv} {_e(pr["rv"])}'
+    if v["tiempo"] == 1:
+        if gl + gv > a["v"]:
+            return _franja_vivo(v, que, a["mas"])
+        q = fm._PRIMER_TIEMPO["goles"] * max(1 - v["min"] / fm._DURA[0], 1 / fm._DURA[0])     # parte del partido que falta hasta el descanso
+        m = _matriz(pr["ll"] * q, pr["lv"] * q)
+        return _franja_vivo(v, que, ahora=_suma(m, lambda i, j: (gl + gv + i + j > a["v"]) == a["mas"]), antes=a["p"])
+    g1 = v.get("goles_1t")
+    if g1 is None:
+        return _franja_vivo(v, f"{que} · ESPN no da el marcador del descanso")
+    return _franja_vivo(v, f"{que} · al descanso {g1[0]}–{g1[1]}", (sum(g1) > a["v"]) == a["mas"])
 
 
 def _esc(p, pr, ab):
@@ -1044,13 +1150,23 @@ def _mejores_jugadores(p, pr):
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
-_CONTEOS = {   # tarjetas y córners del partido: columnas, líneas posibles y cómo se nombran
+_CONTEOS = {   # conteos del partido: columnas, líneas posibles y cómo se nombran
     # tarjetas: todas las que muestra el árbitro, amarillas y rojas (una doble amarilla son 3: amarilla, amarilla y roja), como en las casas
     "tarjetas": {"cols": ("Tarjetas", "TarjetasRival"), "lineas": (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), "rot": "tarjetas",
-                 "uno": "tarjeta", "varios": "tarjetas", "esperadas": "Tarjetas esperadas", "icono": "🟨", "nota": " (amarillas y rojas)"},
+                 "uno": "tarjeta", "varios": "tarjetas", "art": "las", "esperadas": "Tarjetas esperadas", "icono": "🟨", "nota": " (amarillas y rojas)"},
     "corners": {"cols": ("Corners", "CornersRival"), "lineas": (5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5), "rot": "córners",
-                "uno": "córner", "varios": "córners", "esperadas": "Córners esperados", "icono": "🚩"},
+                "uno": "córner", "varios": "córners", "art": "los", "esperadas": "Córners esperados", "icono": "🚩"},
+    # Estos tres solo se muestran cuando son pick (_EXTRA). Medidos con 2.750 partidos de 7 ligas con cuotas (2025-26), cada uno con lo que
+    # se sabía antes y la misma regla (cuota estimada de 1.37 a 1.55, al menos 60 %): faltas 69 %, remates a puerta 68 % y remates 67,5 %,
+    # frente al 65–66 % de tarjetas y córners, con cuota estimada 1.41–1.44.
+    "tp": {"cols": ("TP", "TPRival"), "lineas": tuple(x + 0.5 for x in range(3, 15)), "rot": "remates a puerta", "uno": "remate a puerta",
+           "varios": "remates a puerta", "art": "los", "esperadas": "Remates a puerta esperados", "icono": "🎯"},
+    "tiros": {"cols": ("Tiros", "TirosRival"), "lineas": tuple(x + 0.5 for x in range(14, 34)), "rot": "remates", "uno": "remate",
+              "varios": "remates", "art": "los", "esperadas": "Remates esperados", "icono": "👟", "nota": " (a puerta y fuera)"},
+    "faltas": {"cols": ("Faltas", "FaltasRival"), "lineas": tuple(x + 0.5 for x in range(16, 34)), "rot": "faltas", "uno": "falta",
+               "varios": "faltas", "art": "las", "esperadas": "Faltas esperadas", "icono": "🦵"},
 }
+_EXTRA = ("tp", "tiros", "faltas")
 _PRIOR_CONTEO = 4          # fueras de juego y minutos de gol (football_proximos): partidos «imaginarios» para no exagerar,
 _PESO_RACHA = 0.5          # peso extra de cada uno de los últimos 5 partidos
 _PESO_H2H = 1.0            # y de cada cruce entre ambos
@@ -1132,6 +1248,7 @@ def linea_conteo(pr, clave):
 
 
 def _recuadro_conteo(p, pr, clave):
+    """El recuadro de un conteo del partido. Los de _EXTRA (remates, faltas) solo salen si son pick: sin datos o sin pick no se muestran."""
     c = _CONTEOS[clave]
     if "esperados" in pr:       # partido guardado: solo se conoce el total que se esperaba
         if clave not in pr["esperados"]:
@@ -1139,6 +1256,8 @@ def _recuadro_conteo(p, pr, clave):
         a = _linea_esperada(pr, clave, pr["esperados"][clave])
     else:
         a = linea_conteo(pr, clave)
+    if clave in _EXTRA and not (a and a["es_pick"]):
+        return ""
     if not a:
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
                      f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
@@ -1154,12 +1273,43 @@ def _recuadro_conteo(p, pr, clave):
                  _vivo_conteo(p, clave, a))
 
 
+def _recuadro_resultado(p, pr, sub):
+    """Recuadro de doble oportunidad o empate no válido (pick_resultado); "" si no hay pick."""
+    a = pick_resultado(pr)
+    if not a:
+        return ""
+    k, rl, rv, eq = a["k"], pr["rl"], pr["rv"], a["eq"]
+    filas = [(f"Gana {rl}", f'{pr["p_l"]:.0%}'), ("Empate", f'{pr["p_x"]:.0%}'), (f"Gana {rv}", f'{pr["p_v"]:.0%}')]
+    nulo = None
+    if k == "12":
+        rot, val, expl, que = "Pick doble oportunidad", f"{_e(rl)} o {_e(rv)}", "Se cumple si no terminan empatados", "sinempate"
+
+        def cumple(i, j):
+            return i != j
+    elif k in ("1X", "X2"):
+        rot, val, expl, que = "Pick doble oportunidad", f"{_esc(p, pr, eq)} o empate", f"Se cumple si {eq} gana o empata", "dclocal" if k == "1X" else "dcvisita"
+
+        def cumple(i, j):
+            return i >= j if k == "1X" else i <= j
+    else:
+        rot, val, que = "Pick empate no válido", f"{_esc(p, pr, eq)} gana", "ganador"
+        expl = f"Se cumple si {eq} gana; si empatan, se devuelve lo apostado"
+
+        def cumple(i, j):
+            return i > j if k == "L" else i < j
+
+        def nulo(i, j):
+            return i == j
+    return _tile("med", rot, val, sub(a, filas, expl), _url_lineas(p, pr, que, a), _vivo_goles(p, pr, a["p"], None, cumple, nulo))
+
+
 def _recuadros(p, pr):
     ids, logos = _ids(pr, p), _logos(p)
 
     def sub(a, filas, expl):
         return nh._sub_pick(a, filas, a.get("etq"), a.get("filas"), expl=expl, ids=ids, logos=logos)
-    # arriba: tarjetas · córners · total de goles · goles de un equipo. Debajo, a todo lo ancho, los jugadores.
+    # tarjetas · córners · total de goles · goles de un equipo · ambos anotan · resultado · 1.er tiempo · remates · faltas (los cinco
+    # últimos, como «goles de un equipo», solo si son pick). Al final, a todo lo ancho, los jugadores.
     tiles = [_recuadro_conteo(p, pr, "tarjetas"), _recuadro_conteo(p, pr, "corners")]
     gl, gv = (_vivo(p) or {}).get("goles") or (0, 0)       # en vivo, el marcador de ahora (para ver si ya se decidió la línea)
     a, motivo = pick_total(pr)
@@ -1185,6 +1335,16 @@ def _recuadros(p, pr):
                            sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca"),
                            _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno"),
                            _vivo_goles(p, pr, a["p"], si if gl and gv else None, lambda i, j: (i > 0 and j > 0) == si)))
+    tiles.append(_recuadro_resultado(p, pr, sub))
+    a = pick_primer_tiempo(pr)
+    if a:
+        n = math.floor(a["v"]) + a["mas"]
+        expl = (f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"} antes del descanso' if n
+                else "Se cumple si no hay goles antes del descanso")
+        tiles.append(_tile("med", "Pick goles 1.er tiempo", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+                           sub(a, [("Goles esperados al descanso", f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "primertiempo", a),
+                           _vivo_1t(p, pr, a)))
+    tiles += [_recuadro_conteo(p, pr, clave) for clave in _EXTRA]
     if "esperados" not in pr:
         tiles.append(_tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
                            _mejores_jugadores(p, pr)))

@@ -1541,7 +1541,15 @@ ENLACES = {"tarjetas": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) totales
            "total": ("⚽ Goles", "Total de goles del partido (más/menos)"),
            "equipo": ("⚽ Goles", "Goles del equipo (más/menos)"),
            "ambossi": ("⚽ Goles", "Ambos anotan: Sí"),
-           "ambosno": ("⚽ Goles", "Ambos anotan: No")}
+           "ambosno": ("⚽ Goles", "Ambos anotan: No"),
+           "primertiempo": ("⏱️ Tiempos", "Total de goles del 1.er tiempo"),
+           "dclocal": ("🆚 Resultado", "Doble oportunidad local (1X): no pierde de local"),
+           "dcvisita": ("🆚 Resultado", "Doble oportunidad visita (X2): no pierde de visita"),      # la visita va de Equipo A
+           "sinempate": ("🆚 Resultado", "Doble oportunidad: gana o pierde (sin empate)"),
+           "ganador": ("🆚 Resultado", "Gana el equipo (1X2)"),       # empate no válido: el equipo del pick va de Equipo A
+           "tp": ("🎯 Tiros y córners", "Tiros a puerta totales del partido"),
+           "tiros": ("🎯 Tiros y córners", "Tiros totales del partido"),
+           "faltas": ("🟨 Disciplina", "Faltas totales del partido")}
 RE_ENLACE = re.compile(r"([a-z0-9]{1,60})-([a-z0-9]{1,60})-([a-z]{1,12})(?:-(mas|menos)-(\d{1,2}\.5))?")
 
 

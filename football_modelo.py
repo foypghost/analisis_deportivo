@@ -281,8 +281,9 @@ def prob_mas(clave, media_, x):
 
 
 # En vivo: parte de cada conteo que suele caer en el primer tiempo. En el segundo hay algo más de goles y bastantes más tarjetas; los
-# córners se reparten casi parejo. Es el reparto típico de las ligas grandes (aproximado), no un dato de cada partido.
-_PRIMER_TIEMPO = {"tarjetas": 0.40, "corners": 0.47, "goles": 0.45}
+# córners se reparten casi parejo. Es el reparto típico de las ligas grandes (aproximado), no un dato de cada partido. De remates y faltas
+# las tablas no traen el dato por tiempo: se reparten parejo.
+_PRIMER_TIEMPO = {"tarjetas": 0.40, "corners": 0.47, "goles": 0.45, "tiros": 0.5, "tp": 0.5, "faltas": 0.5}
 _DURA = (47, 50)    # minutos de reloj de cada tiempo con el añadido de siempre (aprox.): el reloj sigue en el añadido (45'+2' es el 47)
 
 

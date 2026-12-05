@@ -1,6 +1,8 @@
 """Pruebas del modelo de fútbol (football_modelo y las líneas de football_analisis), sin red.
 
 Ejecutar:  python test_football_modelo.py  (o con pytest)."""
+import re
+
 import pandas as pd
 
 import football_analisis as fa
@@ -252,7 +254,17 @@ def test_en_juego_lee_el_marcador_de_espn():
         st = st or {"wonCorners": 3, "foulsCommitted": 9, "yellowCards": 2, "redCards": 0}
         return fp._en_juego({"details": list(det)}, {"period": periodo, "displayClock": reloj, "type": {"state": estado, "name": nombre}},
                             _lado_espn("home", 1, **st), _lado_espn("away", 0, **st))
-    assert vivo() == {"min": 67, "tiempo": 2, "cuando": "67'", "goles": [1, 0], "corners": 6, "tarjetas": 4}
+    assert vivo() == {"min": 67, "tiempo": 2, "cuando": "67'", "goles": [1, 0], "corners": 6, "tarjetas": 4, "tiros": None, "tp": None, "faltas": 18}
+    remates = vivo(wonCorners=3, foulsCommitted=9, totalShots=7, shotsOnTarget=2)
+    assert (remates["tiros"], remates["tp"], remates["faltas"]) == (14, 4, 18)
+    assert vivo(wonCorners=3, foulsCommitted=9, totalShots=7, shotsOnTarget=0)["tp"] is None      # a cero: ESPN no los tiene
+    # marcador del descanso, para la línea del 1.er tiempo: en el descanso, el de ahora; en el 2.º, el de los goles hasta el 45'+
+    assert vivo("45'", 1, "STATUS_HALFTIME")["goles_1t"] == [1, 0] and "goles_1t" not in vivo("30'", 1, "STATUS_FIRST_HALF")
+
+    def gol(minuto):
+        return {"scoringPlay": True, "clock": {"displayValue": minuto}, "team": {"id": "home"}}
+    assert vivo(det=[gol("45'+2'")])["goles_1t"] == [1, 0] and vivo(det=[gol("50'")])["goles_1t"] == [0, 0]
+    assert "goles_1t" not in vivo()                                     # ESPN no trae el gol: no se sabe
     assert vivo("45'+2'", 1, "STATUS_FIRST_HALF")["min"] == 47
     assert {k: vivo("45'", 1, "STATUS_HALFTIME")[k] for k in ("min", "tiempo", "cuando")} == {"min": 45, "tiempo": 2, "cuando": "Descanso"}
     # la doble amarilla: la estadística de ESPN dice 1 amarilla y 1 roja; fueron 2 amarillas y la roja
@@ -297,6 +309,80 @@ def test_los_recuadros_en_vivo():
     t = tabla([1, 0])
     assert "BAR 1–0 CEL" in t and t.count("pr-vivo") >= 2
     assert "✗ Ya no se cumple" in tabla([1, 1])          # «Ambos anotan: No» con los dos ya marcando
+
+
+def test_resultado_doble_oportunidad_o_empate_no_valido():
+    """Más líneas (5 dic 2026), medidas con 2.750 partidos pasados: el recuadro de resultado elige entre 1X, X2, 12 y empate no válido el
+    más probable que paga entre 1.37 y 1.55. Con un favorito claro no hay pick: «gana o empata» paga muy poco."""
+    def k(ll, lv):
+        a = fa.pick_resultado(_pr(ll, lv))
+        return a and (a["k"], a["eq"])
+    assert [k(1.1, 1.0), k(1.0, 1.1), k(0.9, 0.8), k(1.5, 1.1), k(1.1, 1.5), k(1.3, .6)] == [
+        ("1X", "AAA"), ("X2", "BBB"), ("12", ""), ("L", "AAA"), ("V", "BBB"), None]
+    a = fa.pick_resultado(_pr(1.1, 1.0))
+    assert a["p"] >= .6 and 1.37 <= round(a["cuota"], 2) <= 1.55 and a["filas"][0][:2] == ("No perdió AAA", "20 de 20")
+    dnb = fa.pick_resultado(_pr(1.5, 1.1, h_l=_filas(gf=2, gc=1)[:5] + _filas()))
+    assert dnb["filas"][0][:2] == ("Ganó AAA (sin contar empates)", "5 de 5")          # los empates no cuentan
+    # con cuotas de las casas, la cuota sale de ellas (como en los demás recuadros)
+    casas = fa.anclar({**_pr(1.1, 1.0), "m": fa._matriz(1.1, 1.0)}, {"cuotas": {"ml": {"local": 2.5, "empate": 3.1, "visita": 3.0}}})
+    b = fa.pick_resultado(casas)
+    assert casas["l_casas"] and b["k"] == "1X" and abs(b["cuota"] - 1 / (fa._p_resultados(casas["m_casas"])["1X"] * fa._COMISION)) < 1e-9
+
+
+def test_los_recuadros_nuevos_y_como_se_marcan():
+    """Goles del 1.er tiempo, remates, remates a puerta y faltas: solo con pick. Al terminar se marcan como los demás y entran en el registro."""
+    import football_proximos as fp
+    f = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None},
+         "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "fd": "Celta", "id": None}}
+    m = {"tp": {"esperado": 9.0}, "tiros": {"esperado": 24.0}, "faltas": {"esperado": 22.0}, "corners": {"esperado": 10.0}}
+    html = fp._hacer_tabla({**f, "sim": {"ll": 1.5, "lv": 1.1}, "m": m})
+    recuadros = {rot: re.sub(r"<[^>]+>", "", val).strip() for rot, val in fp._RE_RECUADRO.findall(html)}
+    assert {k: recuadros.get(k) for k in ("Pick empate no válido", "Pick goles 1.er tiempo", "🎯 Pick remates a puerta", "👟 Pick remates",
+                                          "🦵 Pick faltas")} == {"Pick empate no válido": "BAR gana", "Pick goles 1.er tiempo": "▲ Más 0.5",
+                                                                 "🎯 Pick remates a puerta": "▲ Más 7.5", "👟 Pick remates": "▼ Menos 26.5",
+                                                                 "🦵 Pick faltas": "▲ Más 19.5"}
+    assert "Se cumple si BAR gana; si empatan, se devuelve lo apostado" in html and "Goles esperados al descanso" in html
+    sin = fp._hacer_tabla({**f, "sim": {"ll": 1.5, "lv": 1.1}, "m": {"tp": {"esperado": 1.5}}})      # ninguna línea paga lo suficiente
+    assert "remates a puerta" not in sin
+    lineas = []
+    marcado = fp._marcar_lineas(html, {**f, "fin": {"p90": [1, 0], "min": [30], "tp": 9, "tiros": 20, "faltas": 25, "corners": 8}}, lineas=lineas)
+    assert marcado.count("✓") >= 5 and "Al descanso, 1 gol" in marcado and "Hubo 9 remates a puerta" in marcado and "Hubo 20 remates" in marcado
+    por_tabla = {x["tabla"]: x for x in lineas}
+    assert {"Empate no válido", "Goles del 1.er tiempo", "Remates a puerta", "Remates", "Faltas"} <= set(por_tabla)
+    assert por_tabla["Empate no válido"]["dice"].startswith("Se cumple si el equipo elegido gana") and por_tabla["Remates"]["linea"] == "Menos de 26.5 remates"
+    lineas = []
+    empate = fp._marcar_lineas(html, {**f, "fin": {"p90": [1, 1], "min": [50, 60]}}, lineas=lineas)
+    assert "Terminó 1–1: se devuelve" in empate and "✗ Al descanso, 0 goles" in empate
+    assert "Empate no válido" not in {x["tabla"] for x in lineas}                          # devuelta: ni acierto ni fallo
+    # los avisos siguen leyendo solo tarjetas, córners y goles
+    import avisos
+    assert {x["stat"] for x in avisos.picks_de_tabla(html, ("BAR", "CEL"))} <= {"tarjetas", "corners", "goles"}
+
+
+def test_los_recuadros_nuevos_en_vivo():
+    import football_proximos as fp
+    f = {"local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "fd": "Barcelona", "id": None, "espn_id": "l"},
+         "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "fd": "Celta", "id": None, "espn_id": "v"}, "estado": "in"}
+
+    def tabla(**v):
+        vivo = {"min": 60, "tiempo": 2, "cuando": "60'", "goles": [1, 1], "corners": None, "tarjetas": None, **v}
+        return fa.recuadros_guardados({**f, "vivo": vivo}, fp._completar({"lam_l": 1.5, "lam_v": 1.1}), {"faltas": 22.0})
+
+    def franja(html, rot):
+        return html[html.index(f"<small>{rot}</small>"):].split('<div class="pr-t')[0]
+    t = tabla(faltas=12, goles_1t=[1, 0])
+    assert "Ahora " in franja(t, "Pick empate no válido") and "BAR 1–1 CEL" in franja(t, "Pick empate no válido")
+    assert "al descanso 1–0" in franja(t, "Pick goles 1.er tiempo") and "✓ Ya se cumplió" in franja(t, "Pick goles 1.er tiempo")
+    assert "van 12 faltas" in franja(t, "🦵 Pick faltas") and "Ahora " in franja(t, "🦵 Pick faltas")
+    assert "ESPN no da el marcador del descanso" in tabla()
+    assert "ESPN no da las faltas de este partido" in tabla()
+    primero = tabla(min=30, tiempo=1, cuando="30'", goles=[0, 0])
+    assert "Ahora " in franja(primero, "Pick goles 1.er tiempo")
+    # empate no válido: con 1–1 en el 60' la probabilidad cuenta sin el empate, como antes del partido
+    q = fm.parte_que_queda("goles", 60, 2)
+    mm = fa._matriz(1.5 * q, 1.1 * q)
+    gana, empata = fa._suma(mm, lambda i, j: i > j), fa._suma(mm, lambda i, j: i == j)
+    assert f"Ahora {gana / (1 - empata):.0%}" in franja(t, "Pick empate no válido")
 
 
 def test_el_analisis_en_vivo_se_pone_al_dia():
