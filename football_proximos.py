@@ -1239,6 +1239,19 @@ _BQ_HTML = """<div class="fbq">
   <div class="fbq-panel" hidden><ul class="fbq-lista" role="listbox" aria-label="Equipos"></ul></div>
 </div>"""
 
+# Botón «★ Favoritos» de la fila de los días: los equipos guardados, cada uno con su partido del día y una ✕ para quitarlo.
+_BF_HTML = """<div class="fbf">
+  <button class="fbf-boton" type="button" aria-haspopup="true" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.7 6.3.9-4.55 4.43 1.07 6.27L12 17.13 6.38 20.1l1.07-6.27L2.9 9.4l6.3-.9z"/></svg>
+    <span>Favoritos</span><span class="fbf-n"></span>
+  </button>
+  <div class="fbf-panel" role="dialog" aria-label="Tus favoritos" hidden>
+    <div class="fbf-cab"><span>Tus favoritos</span><span class="fbf-total"></span></div>
+    <ul class="fbf-lista"></ul>
+    <div class="fbf-vacio" hidden><b>Todavía no tienes favoritos</b>Busca un equipo y toca «Añadir a favoritos»: aparecerá aquí.</div>
+  </div>
+</div>"""
+
 _BQ_CSS = """
 .fbq{position:relative;scroll-margin-top:72px;font-size:1rem;line-height:1.3}
 .fbq [hidden]{display:none !important}
@@ -1277,27 +1290,60 @@ _BQ_CSS = """
 .fbq .fbq-op{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;column-gap:12px;min-height:54px;padding:7px 10px;
   border-radius:10px;cursor:pointer;color:#10241b}
 .fbq .fbq-op.activa{background:#eef5f1}
-.fbq .fbq-esc{display:grid;place-items:center;width:34px;height:34px;overflow:hidden}
-.fbq .fbq-esc img{display:block;width:30px;height:30px;max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;object-fit:contain;
-  filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
-.fbq .fbq-esc.sin{border-radius:50%;background:#e4eee8;color:#2f6a50;font-size:.62rem;font-weight:800;letter-spacing:.02em}
+:is(.fbq,.fbf) .fbq-esc{display:grid;place-items:center;width:34px;height:34px;overflow:hidden}
+:is(.fbq,.fbf) .fbq-esc img{display:block;width:30px;height:30px;max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;
+  object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}
+:is(.fbq,.fbf) .fbq-esc.sin{border-radius:50%;background:#e4eee8;color:#2f6a50;font-size:.62rem;font-weight:800;letter-spacing:.02em}
 .fbq .fbq-icono .fbq-esc{width:26px;height:26px}
 .fbq .fbq-icono .fbq-esc img{width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
 .fbq .fbq-icono .fbq-esc.sin{background:rgba(241,247,243,.16);color:#fff;font-size:.56rem}
-.fbq .fbq-txt{display:flex;flex-direction:column;min-width:0}
-.fbq .fbq-nom{display:block;font-size:.93rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fbq .fbq-op.elegida .fbq-nom{color:#0f7a4f}
+:is(.fbq,.fbf) .fbq-txt{display:flex;flex-direction:column;min-width:0}
+:is(.fbq,.fbf) .fbq-nom{display:block;font-size:.93rem;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(.fbq .fbq-op,.fbf .fbf-op).elegida .fbq-nom{color:#0f7a4f}
 .fbq .fbq-nom mark{padding:0;background:none;color:#0f7a4f;font-weight:800}
 .fbq .fbq-fav{margin-left:6px;color:#e2a811;font-size:.8em}
-.fbq .fbq-sub{display:flex;align-items:center;gap:6px;min-width:0;margin-top:2px;font-size:.76rem;color:#6a8077;white-space:nowrap}
-.fbq .fbq-sub span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.fbq .fbq-ban{flex:none;display:block;width:16px;height:11px;max-width:none;margin:0;border-radius:2px;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
-.fbq .fbq-hora{justify-self:end;padding:4px 8px;border-radius:7px;background:#f0f5f2;color:#10241b;font-size:.8rem;font-weight:700;
+:is(.fbq,.fbf) .fbq-sub{display:flex;align-items:center;gap:6px;min-width:0;margin-top:2px;font-size:.76rem;color:#6a8077;white-space:nowrap}
+:is(.fbq,.fbf) .fbq-sub span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+:is(.fbq,.fbf) .fbq-ban{flex:none;display:block;width:16px;height:11px;max-width:none;margin:0;border-radius:2px;object-fit:cover;
+  box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+:is(.fbq,.fbf) .fbq-hora{justify-self:end;padding:4px 8px;border-radius:7px;background:#f0f5f2;color:#10241b;font-size:.8rem;font-weight:700;
   font-variant-numeric:tabular-nums;white-space:nowrap}
-.fbq .fbq-op.activa .fbq-hora{background:#fff}
-.fbq .fbq-hora.no{background:none;color:#9aaba3;font-weight:600}
+:is(.fbq .fbq-op.activa,.fbf .fbf-op:hover) .fbq-hora{background:#fff}
+:is(.fbq,.fbf) .fbq-hora.no{background:none;color:#9aaba3;font-weight:600}
 .fbq .fbq-vacio{padding:22px 14px;text-align:center;font-size:.88rem;color:#6a8077}
 @media(max-width:640px){.fbq .fbq-op{min-height:56px}.fbq .fbq-lista{max-height:min(380px,52vh)}}
+/* botón «Favoritos» */
+.fbf{position:relative;display:inline-block;font-size:1rem;line-height:1.3}
+.fbf [hidden]{display:none !important}
+.fbf .fbf-boton{display:inline-flex;align-items:center;gap:8px;height:38px;min-height:0;margin:0;padding:0 12px 0 11px;border:1px solid rgba(241,247,243,.13);
+  border-radius:10px;background:transparent;box-shadow:none;color:#f1f7f3;font:inherit;font-size:.82rem;font-weight:600;white-space:nowrap;cursor:pointer;
+  transition:background-color .12s,border-color .12s}
+.fbf .fbf-boton:hover,.fbf.abierto .fbf-boton{background:rgba(241,247,243,.09);border-color:rgba(241,247,243,.3)}
+.fbf .fbf-boton:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.fbf .fbf-boton svg{flex:none;width:16px;height:16px;fill:#f5c84c}
+.fbf .fbf-n{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:rgba(241,247,243,.15);font-size:.72rem;font-weight:700;line-height:20px;
+  text-align:center;font-variant-numeric:tabular-nums}
+.fbf .fbf-n:empty{display:none}
+.fbf .fbf-panel{position:absolute;z-index:1000;top:calc(100% + 8px);left:0;width:340px;overflow:hidden;border-radius:14px;background:#fff;color:#10241b;
+  text-align:left;box-shadow:0 22px 50px -18px rgba(2,26,17,.6),0 0 0 1px rgba(13,58,43,.1);animation:fbq-entra .14s ease-out}
+@media(prefers-reduced-motion:reduce){.fbf .fbf-panel{animation:none}.fbf .fbf-boton{transition:none}}
+.fbf .fbf-cab{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px 6px;font-size:.74rem;font-weight:700;color:#5d7a6d}
+.fbf .fbf-total{font-weight:600;color:#9aaba3;font-variant-numeric:tabular-nums}
+.fbf .fbf-lista{max-height:min(400px,60vh);margin:0;padding:0 6px 6px;overflow-y:auto;overscroll-behavior:contain;list-style:none}
+.fbf .fbf-lista::-webkit-scrollbar{width:10px}
+.fbf .fbf-lista::-webkit-scrollbar-thumb{border:3px solid #fff;border-radius:10px;background:#cbd9d1}
+.fbf .fbf-op{display:flex;align-items:center;gap:2px;margin:0;border-radius:10px;list-style:none}
+.fbf .fbf-op:hover{background:#eef5f1}
+.fbf .fbf-ir{flex:1;min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;column-gap:12px;min-height:54px;
+  margin:0;padding:7px 4px 7px 10px;border:0;border-radius:10px;background:none;box-shadow:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.fbf .fbf-ir:focus-visible{outline:2px solid #0f7a4f;outline-offset:-2px}
+.fbf .fbf-quitar{flex:none;display:grid;place-items:center;width:30px;height:30px;min-height:0;margin:0 6px 0 0;padding:0;border:0;border-radius:8px;
+  background:none;box-shadow:none;color:#a2b2aa;cursor:pointer}
+.fbf .fbf-quitar:hover{background:#fbeaea;color:#b9382c}
+.fbf .fbf-quitar:focus-visible{outline:2px solid #0f7a4f;outline-offset:1px}
+.fbf .fbf-quitar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.fbf .fbf-vacio{padding:14px 20px 22px;text-align:center;font-size:.85rem;line-height:1.45;color:#6a8077}
+.fbf .fbf-vacio b{display:block;margin-bottom:4px;font-size:.92rem;color:#10241b}
 """
 
 _BQ_JS = r"""
@@ -1344,6 +1390,30 @@ function resaltado(nombre, partes) {
   return frag;
 }
 
+// Lo que muestra cada equipo en una lista: escudo, nombre (y ★ si es favorito), bandera con rival y competición, y la hora.
+function contenido(e, partes, nojuega) {
+  const txt = nodo("span", "fbq-txt"), nom = nodo("span", "fbq-nom"), sub = nodo("span", "fbq-sub");
+  nom.appendChild(resaltado(e.nombre, partes));
+  if (e.fav) { const f = nodo("span", "fbq-fav", "★"); f.title = "Favorito"; nom.appendChild(f); }
+  if (e.hora && e.bandera) {
+    const b = nodo("img", "fbq-ban");
+    b.alt = ""; b.loading = "lazy";
+    b.addEventListener("error", () => b.remove(), { once: true });
+    b.src = e.bandera;
+    sub.appendChild(b);
+  }
+  sub.appendChild(nodo("span", null, e.hora ? [e.rival ? "vs " + e.rival : "", e.liga].filter(Boolean).join(" · ") : nojuega));
+  txt.append(nom, sub);
+  return [escudo(e), txt, nodo("span", "fbq-hora" + (e.hora ? "" : " no"), e.hora || "—")];
+}
+
+function cruz() {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", "M7 7l10 10M17 7 7 17");
+  s.appendChild(p);
+  return s;
+}
+
 function crear(raiz) {
   const S = { equipos: [], elegido: null, abierto: false, activa: -1, ops: [], enviar: null, rotulo: "", nojuega: "" };
   const q = (c) => raiz.querySelector(c);
@@ -1377,27 +1447,15 @@ function crear(raiz) {
     li.id = base + "-" + S.ops.length;
     li.setAttribute("role", "option");
     li.dataset.id = e.id;
-    const txt = nodo("span", "fbq-txt"), nom = nodo("span", "fbq-nom"), sub = nodo("span", "fbq-sub");
-    nom.appendChild(resaltado(e.nombre, partes));
-    if (e.fav) { const f = nodo("span", "fbq-fav", "★"); f.title = "Favorito"; nom.appendChild(f); }
-    if (e.hora && e.bandera) {
-      const b = nodo("img", "fbq-ban");
-      b.alt = ""; b.loading = "lazy";
-      b.addEventListener("error", () => b.remove(), { once: true });
-      b.src = e.bandera;
-      sub.appendChild(b);
-    }
-    sub.appendChild(nodo("span", null, e.hora ? [e.rival ? "vs " + e.rival : "", e.liga].filter(Boolean).join(" · ") : S.nojuega));
-    txt.append(nom, sub);
-    li.append(escudo(e), txt, nodo("span", "fbq-hora" + (e.hora ? "" : " no"), e.hora || "—"));
+    li.append(...contenido(e, partes, S.nojuega));
     return li;
   }
 
   function pintar() {
     const partes = norm(entrada.value).split(" ").filter(Boolean);
     let grupos;
-    if (!partes.length) {
-      grupos = [["Favoritos", S.equipos.filter((e) => e.fav)], [S.rotulo, S.equipos.filter((e) => e.hora)]];
+    if (!partes.length) {   // los favoritos tienen su propio botón: aquí solo llevan la ★
+      grupos = [[S.rotulo, S.equipos.filter((e) => e.hora)]];
     } else {
       const r = S.equipos.map((e) => [e, puntaje(e, partes)]).filter((x) => x[1] >= 0)
         .sort((a, b) => a[1] - b[1] || a[0].nombre.localeCompare(b[0].nombre, "es")).map((x) => x[0]);
@@ -1501,10 +1559,92 @@ function crear(raiz) {
   return S;
 }
 
-export default function (c) {   // Streamlit la llama al montar y con cada dato nuevo: el buscador se arma una sola vez
-  const raiz = c.parentElement && c.parentElement.querySelector(".fbq");
+function crearFavs(raiz) {
+  const S = { favs: [], elegido: null, abierto: false, enviar: null, nojuega: "" };
+  const q = (c) => raiz.querySelector(c);
+  const boton = q(".fbf-boton"), cuenta = q(".fbf-n"), panel = q(".fbf-panel"), total = q(".fbf-total"), lista = q(".fbf-lista"), vacio = q(".fbf-vacio");
+  const fuera = (ev) => { if (!raiz.contains(ev.target)) cerrar(); };
+  const tecla = (ev) => { if (ev.key === "Escape") { cerrar(); boton.focus(); } };
+  const contar = () => { cuenta.textContent = total.textContent = S.favs.length ? String(S.favs.length) : ""; };
+
+  function ubicar() {   // el panel nunca se sale de la pantalla (en el celular el botón queda a la izquierda)
+    const ancho = Math.min(340, window.innerWidth - 24), r = raiz.getBoundingClientRect();
+    const izq = Math.max(12, Math.min(r.right - ancho, window.innerWidth - 12 - ancho));
+    panel.style.width = ancho + "px";
+    panel.style.left = Math.round(izq - r.left) + "px";
+  }
+
+  function pintar() {
+    contar();
+    lista.textContent = "";
+    lista.hidden = !S.favs.length;
+    vacio.hidden = !!S.favs.length;
+    S.favs.forEach((e) => {
+      const li = nodo("li", "fbf-op" + (e.id === S.elegido ? " elegida" : ""));
+      const ir = nodo("button", "fbf-ir"), x = nodo("button", "fbf-quitar");
+      ir.type = x.type = "button";
+      ir.dataset.id = x.dataset.quitar = e.id;
+      ir.append(...contenido(e, [], S.nojuega));
+      x.title = "Quitar de favoritos";
+      x.setAttribute("aria-label", "Quitar " + e.nombre + " de favoritos");
+      x.appendChild(cruz());
+      li.append(ir, x);
+      lista.appendChild(li);
+    });
+  }
+
+  function abrir() {
+    S.abierto = true;
+    raiz.classList.add("abierto");
+    boton.setAttribute("aria-expanded", "true");
+    pintar();
+    panel.hidden = false;
+    ubicar();
+    document.addEventListener("pointerdown", fuera, true);
+    document.addEventListener("keydown", tecla, true);
+    window.addEventListener("resize", ubicar);
+  }
+
+  function cerrar() {
+    if (!S.abierto) return;
+    S.abierto = false;
+    raiz.classList.remove("abierto");
+    boton.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    document.removeEventListener("pointerdown", fuera, true);
+    document.removeEventListener("keydown", tecla, true);
+    window.removeEventListener("resize", ubicar);
+  }
+
+  boton.addEventListener("click", () => (S.abierto ? cerrar() : abrir()));
+  lista.addEventListener("click", (ev) => {
+    const x = ev.target.closest(".fbf-quitar"), ir = ev.target.closest(".fbf-ir");
+    if (x) {   // se quita al instante; la página lo borra del archivo y vuelve a mandar la lista
+      const id = x.dataset.quitar;
+      S.favs = S.favs.filter((e) => e.id !== id);
+      pintar();
+      if (S.enviar) S.enviar("quitar", { id: id, n: Date.now() });
+    } else if (ir) {
+      S.elegido = ir.dataset.id;
+      cerrar();
+      if (S.enviar) S.enviar("elegido", { id: ir.dataset.id, n: Date.now() });
+    }
+  });
+
+  S.actualizar = (data, enviar) => {
+    S.enviar = enviar;
+    S.favs = Array.isArray(data.favs) ? data.favs : [];
+    S.elegido = data.elegido == null ? null : String(data.elegido);
+    S.nojuega = data.nojuega || "No juega este día";
+    if (S.abierto) pintar(); else contar();
+  };
+  return S;
+}
+
+export default function (c) {   // Streamlit la llama al montar y con cada dato nuevo: cada pieza se arma una sola vez
+  const raiz = c.parentElement && c.parentElement.querySelector(".fbq, .fbf");
   if (!raiz) return;
-  if (!raiz.__fbq) raiz.__fbq = crear(raiz);
+  if (!raiz.__fbq) raiz.__fbq = raiz.classList.contains("fbf") ? crearFavs(raiz) : crear(raiz);
   raiz.__fbq.actualizar(c.data || {}, c.setTriggerValue);
 }
 """
@@ -3000,19 +3140,13 @@ _CSS_MENU = """
 [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:#12684a !important}
 /* equipos: buscador y favoritos, arriba de las competiciones */
 .st-key-fut_px_menu .st-key-fut_px_equipos{gap:8px !important;margin-bottom:18px}
-.st-key-fut_px_menu:has(.fbq.abierto){overflow:visible}   /* la lista del buscador puede salir por debajo del menú */
+.st-key-fut_px_menu:has(.fbq.abierto,.fbf.abierto){overflow:visible}   /* las listas del buscador y de Favoritos pueden salir del menú */
+.st-key-fut_px_menu .st-key-fut_px_acciones{gap:8px !important}
+.st-key-fut_px_menu .st-key-fut_px_acciones > :has(.stButton){order:-1}   /* «Ver todas» antes: «Favoritos» queda siempre en su sitio */
 .st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div{min-height:40px;border-radius:10px;border-color:transparent;background:#f1f7f3}
 .st-key-fut_px_menu .st-key-fut_px_equipos [data-baseweb="select"] > div:focus-within{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
 .st-key-fut_px_menu .st-key-fut_px_equipos .stButton{justify-content:flex-start}
 .st-key-fut_px_menu .st-key-fut_px_equipos .stButton button [data-testid="stIconMaterial"]{color:#f5c84c !important}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] > div{display:flex !important;flex-wrap:wrap;gap:6px !important}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button{width:auto !important;height:36px !important;min-height:36px !important;padding:0 12px 0 8px !important;
-  border:1px solid var(--m-linea) !important;border-radius:99px !important}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p{display:flex !important;align-items:center;padding-right:0 !important;overflow:visible}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button p > span:last-child{position:static;margin-left:8px}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button img{flex:none;width:20px !important;height:20px !important;object-fit:contain;border-radius:0;
-  margin:0 7px 0 0 !important;vertical-align:middle}
-.st-key-fut_px_menu .st-key-fut_px_favs [data-testid="stButtonGroup"] button[aria-pressed="true"] img{box-shadow:none}
 [class*="st-key-fut_px_fila_"]{scroll-margin-top:72px}
 @media(max-width:640px){.st-key-fut_px_menu{padding:18px 14px 14px;border-radius:16px}.st-key-fut_px_menu [data-testid="stHorizontalBlock"]{gap:12px !important}
   .fpm-t h2{font-size:1.3rem}.st-key-fut_px_menu .stButton{justify-content:flex-start}
@@ -3020,7 +3154,8 @@ _CSS_MENU = """
   [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{gap:20px !important;width:100% !important;max-width:none !important;border-bottom:1px solid var(--m-linea) !important}
   .st-key-fut_px_menu [data-testid="stButtonGroup"] > div{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px !important}
   .st-key-fut_px_menu [data-testid="stButtonGroup"] button{height:40px !important;padding:0 8px !important}
-  .st-key-fut_px_menu [data-testid="stButtonGroup"] button img{margin-right:7px !important}.fpm-g{padding:0 8px 6px}}
+  .st-key-fut_px_menu [data-testid="stButtonGroup"] button img{margin-right:7px !important}.fpm-g{padding:0 8px 6px}
+  .st-key-fut_px_menu .st-key-fut_px_acciones{justify-content:flex-start !important}}
 """
 
 
@@ -3204,31 +3339,100 @@ def _del_equipo(crudos, eq):
     return [x for x in crudos if eq in (_id_eq(x[2]["local"]), _id_eq(x[2]["visita"]))]
 
 
-_COMP_BUSCADOR = None
+_COMPS = {}
+
+
+def _componente(nombre, html):
+    """Componentes propios del menú (buscador y favoritos), registrados una sola vez. None si Streamlit no tiene componentes v2."""
+    if nombre not in _COMPS:
+        try:
+            from streamlit.components.v2 import component
+            _COMPS[nombre] = component(nombre, html=html, css=_BQ_CSS, js=_BQ_JS, isolate_styles=False)
+        except Exception:  # noqa: BLE001
+            log.exception("menú de fútbol: no se pudo registrar el componente %s", nombre)
+            _COMPS[nombre] = None
+    return _COMPS[nombre]
 
 
 def _componente_buscador():
-    """El buscador con escudos, registrado una sola vez. None si esta versión de Streamlit no tiene componentes v2."""
-    global _COMP_BUSCADOR
-    if _COMP_BUSCADOR is None:
-        try:
-            from streamlit.components.v2 import component
-            _COMP_BUSCADOR = component("fut_buscador_equipos", html=_BQ_HTML, css=_BQ_CSS, js=_BQ_JS, isolate_styles=False)
-        except Exception:  # noqa: BLE001
-            log.exception("buscador de equipos: no se pudo registrar el componente")
-            _COMP_BUSCADOR = False
-    return _COMP_BUSCADOR or None
+    return _componente("fut_buscador_equipos", _BQ_HTML)
 
 
-def _eq_buscado(clave):
-    """Equipo elegido en el buscador. Corre antes de dibujar la página: así el buscador ya se dibuja con él."""
-    v = (st.session_state.get("fut_px_buscador") or {}).get("elegido")
-    if isinstance(v, dict):
+def _componente_favoritos():
+    return _componente("fut_favoritos_equipos", _BF_HTML)
+
+
+def _evento(clave_comp, nombre):
+    """Lo que mandó un componente del menú en este clic ({id, n}), o None."""
+    v = (st.session_state.get(clave_comp) or {}).get(nombre)
+    return v if isinstance(v, dict) else None
+
+
+def _eq_buscado(clave, clave_comp="fut_px_buscador"):
+    """Equipo elegido en el buscador (o en Favoritos). Corre antes de dibujar la página: así todo se dibuja ya con él."""
+    v = _evento(clave_comp, "elegido")
+    if v is not None:
         st.session_state[clave] = v.get("id")
+
+
+def _quitar_fav(id_eq):
+    favs = favoritos()
+    if any(f["id"] == id_eq for f in favs):
+        _guardar_favs([f for f in favs if f["id"] != id_eq])
+
+
+def _fav_quitado(clave_comp="fut_px_favoritos"):
+    v = _evento(clave_comp, "quitar")
+    if v is not None:
+        _quitar_fav(v.get("id"))
 
 
 def _copiar_eq(desde, hacia):
     st.session_state[hacia] = st.session_state.get(desde)
+
+
+def _dato_eq(i, x):
+    """Un equipo tal como lo dibujan el buscador y Favoritos."""
+    return {"id": i, "nombre": x["nombre"], "abbr": x.get("abbr") or "", "logo": _logo_ok(x.get("logo")),
+            "hora": f"{x['hora']:%H:%M}" if x.get("hora") is not None else "", "rival": x.get("rival") or "",
+            "liga": x.get("liga") or "", "bandera": x.get("bandera") or ""}
+
+
+def _favoritos_menu(lugar, todos, ids_fav, clave, nojuega):
+    """Botón «★ Favoritos»: tocar un equipo lo elige (su partido, con la simulación abierta); la ✕ lo quita de favoritos."""
+    ss, elegido = st.session_state, st.session_state.get(clave)
+    filas = sorted((_dato_eq(i, todos[i]) for i in ids_fav), key=lambda r: (not r["hora"], r["hora"], fl.normalizar(r["nombre"])))
+    comp = _componente_favoritos()
+    if comp is not None:
+        try:
+            with lugar:
+                r = comp(key="fut_px_favoritos", data={"favs": filas, "elegido": elegido, "nojuega": nojuega}, width="content",
+                         on_elegido_change=partial(_eq_buscado, clave, "fut_px_favoritos"), on_quitar_change=_fav_quitado)
+        except Exception:  # noqa: BLE001 - sin el componente queda un desplegable de Streamlit
+            log.warning("favoritos: el componente no se pudo dibujar; se usa el desplegable simple", exc_info=True)
+        else:
+            v, quitar = r.get("elegido"), r.get("quitar")
+            nuevo = (v.get("id") if v.get("id") in todos else None) if isinstance(v, dict) else elegido
+            quitar = quitar.get("id") if isinstance(quitar, dict) and quitar.get("id") in ids_fav else None
+            if nuevo != elegido or quitar:   # no los guardaron las funciones del evento: se guardan y se redibuja (una sola vez)
+                ss[clave] = nuevo
+                if quitar:
+                    _quitar_fav(quitar)
+                st.rerun()
+            return
+    clave_favs = f"{clave}_fav"
+
+    def chip(i):
+        x, logo = todos[i], _logo_ok(todos[i].get("logo"))
+        cuando = f"{x['hora']:%H:%M}" if x.get("hora") is not None else "no juega"
+        return (f"![]({logo}) " if logo else "") + f"{x['nombre']} :gray[{cuando}]"
+    with lugar, st.popover(f"Favoritos ({len(filas)})" if filas else "Favoritos", icon=":material/star:"):
+        if not filas:
+            st.caption("Todavía no tienes favoritos. Busca un equipo y toca «Añadir a favoritos».")
+        else:
+            ss[clave_favs] = elegido if elegido in ids_fav else None
+            st.pills("Favoritos", [f["id"] for f in filas], selection_mode="single", key=clave_favs, format_func=chip,
+                     on_change=_fav_tocado, args=(clave, clave_favs), label_visibility="collapsed")
 
 
 def _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega):
@@ -3237,10 +3441,7 @@ def _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega):
     orden = sorted(todos, key=lambda i: fl.normalizar(todos[i]["nombre"]))
     comp = _componente_buscador()
     if comp is not None:
-        datos = {"equipos": [{"id": i, "nombre": todos[i]["nombre"], "abbr": todos[i].get("abbr") or "", "logo": _logo_ok(todos[i].get("logo")),
-                              "hora": f"{todos[i]['hora']:%H:%M}" if todos[i].get("hora") is not None else "",
-                              "rival": todos[i].get("rival") or "", "liga": todos[i].get("liga") or "",
-                              "bandera": todos[i].get("bandera") or "", "fav": i in ids_fav} for i in orden],
+        datos = {"equipos": [{**_dato_eq(i, todos[i]), "fav": i in ids_fav} for i in orden],
                  "elegido": elegido, "rotulo": rotulo, "nojuega": nojuega, "placeholder": "Buscar equipo…"}
         try:
             v = comp(key="fut_px_buscador", data=datos, on_elegido_change=partial(_eq_buscado, clave)).get("elegido")
@@ -3262,19 +3463,19 @@ def _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega):
                  label_visibility="collapsed", on_change=_copiar_eq, args=(lista, clave))
 
 
-def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este día"):
-    """Buscador de equipos y favoritos, dentro del menú. Devuelve (id del equipo elegido o None, {id: equipo} de los del día y los
-    favoritos)."""
+def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este día", lugar_favs=None):
+    """Buscador de equipos dentro del menú y el botón «★ Favoritos» (en `lugar_favs`: la fila de los días). Devuelve (id del equipo
+    elegido o None, {id: equipo} de los del día y los favoritos)."""
     ss, juegan, favs = st.session_state, _equipos_del_dia(crudos), favoritos()
     todos = {**{f["id"]: {**f, "n": 0, "hora": None} for f in favs}, **juegan}
-    clave, clave_favs = f"fut_px_equipo_{dia_txt}", f"fut_px_favs_{dia_txt}"
+    clave = f"fut_px_equipo_{dia_txt}"
     if ss.get(clave) not in todos:     # ya no está (en vivo, su partido terminó): sin elegir
         ss[clave] = None
-    caja = st.container(key="fut_px_equipos")
-    caja.markdown('<div class="fpm-g">Equipos<span>Busca uno o toca un favorito: verás su partido con la simulación abierta</span></div>',
-                  unsafe_allow_html=True)
-    c_b, c_f = caja.columns([3, 1.4], vertical_alignment="center")
     ids_fav = [f["id"] for f in favs]
+    caja = st.container(key="fut_px_equipos")
+    _favoritos_menu(lugar_favs if lugar_favs is not None else caja, todos, ids_fav, clave, nojuega)
+    caja.markdown('<div class="fpm-g">Equipos<span>Busca uno y verás su partido con la simulación abierta</span></div>', unsafe_allow_html=True)
+    c_b, c_f = caja.columns([3, 1.4], vertical_alignment="center")
     with c_b:
         _buscador_equipos(todos, ids_fav, clave, rotulo, nojuega)
     elegido = ss.get(clave)
@@ -3282,16 +3483,6 @@ def _panel_equipos(crudos, dia_txt, rotulo="Juegan hoy", nojuega="No juega este 
         es_fav = elegido in ids_fav
         c_f.button("Quitar de favoritos" if es_fav else "Añadir a favoritos", key="fut_px_fav_btn", on_click=_alternar_fav,
                    args=(todos[elegido],), icon=":material/star:" if es_fav else ":material/star_border:", use_container_width=True)
-    if favs:
-        ss[clave_favs] = elegido if elegido in ids_fav else None
-
-        def chip(i):
-            x = todos[i]
-            logo = f"![]({x['logo']}) " if x.get("logo") else ""
-            cuando = f"{x['hora']:%H:%M}" if x["hora"] is not None else "no juega"
-            return f"{logo}{x['nombre']} :gray[{cuando}]"
-        caja.container(key="fut_px_favs").pills("Favoritos", ids_fav, selection_mode="single", key=clave_favs, format_func=chip,
-                                                on_change=_fav_tocado, args=(clave, clave_favs), label_visibility="collapsed")
     return elegido, todos
 
 
@@ -3334,9 +3525,13 @@ def proximos_todas():
         else:
             c_act.button(":material/refresh: Actualizar datos", on_click=_refrescar, key="f_actualizar",
                          help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
-        c_dias, c_todas = st.container(key="fut_px_dias").columns([5, 1.5])
+        c_dias, c_acc = st.container(key="fut_px_dias").columns([3.2, 2.2], vertical_alignment="center")
         cuando = c_dias.radio("Día", DIAS, horizontal=True, key="fut_prox_dia", label_visibility="collapsed",
                               format_func=lambda x: x.split(" ", 1)[-1])
+        try:   # «★ Favoritos» y «Ver todas», en fila a la derecha de los días
+            acciones = c_acc.container(key="fut_px_acciones", horizontal=True, horizontal_alignment="right", vertical_alignment="center")
+        except TypeError:   # Streamlit sin contenedores en fila
+            acciones = c_acc.container(key="fut_px_acciones")
     if cuando == "📊 Historial":
         titulo.markdown(_titulo_menu("Los pronósticos y las líneas que se fueron guardando cada día."), unsafe_allow_html=True)
         vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
@@ -3380,7 +3575,7 @@ def proximos_todas():
         dia_txt = f"{dia:%Y%m%d}" + ("v" if en_vivo else "")   # «En vivo» guarda su propia selección
         if crudos:
             eq, equipos = _panel_equipos(crudos, dia_txt, rotulo="En juego ahora" if en_vivo else f"Juegan {cuando.lower()}",
-                                         nojuega="No está jugando ahora" if en_vivo else "No juega este día")
+                                         nojuega="No está jugando ahora" if en_vivo else "No juega este día", lugar_favs=acciones)
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
         else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
@@ -3394,7 +3589,7 @@ def proximos_todas():
     n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
     suyos = _del_equipo(crudos, eq) if eq else []
     if eq or sel:
-        c_todas.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,))
+        acciones.button("Ver todas", key="fut_px_comp_limpiar", on_click=_limpiar_comp, args=(dia_txt,))
     if eq:
         nombre = equipos[eq]["nombre"]
         txt = (f"Viendo {'el partido' if len(suyos) == 1 else f'los {len(suyos)} partidos'} de {_e(nombre)}, de {len(crudos)}."

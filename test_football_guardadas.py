@@ -320,6 +320,11 @@ def test_los_favoritos_se_guardan_y_vuelven():
             fp._alternar_fav(eqs["83"])                                # tocarlo otra vez lo quita
             fp.st.session_state = {}
             assert [f["id"] for f in fp.favoritos()] == ["359"]
+            fp.st.session_state["fut_px_favoritos"] = {"quitar": {"id": "359", "n": 1}}    # la ✕ del botón «Favoritos»
+            fp._fav_quitado()
+            fp.st.session_state = {}
+            assert fp.favoritos() == [] and len(subidos) == 4
+            fp._alternar_fav(eqs["359"])
             (Path(tmp) / "favoritos_equipos.json").write_text("{roto", encoding="utf-8")
             fp.st.session_state = {}
             assert fp.favoritos() == []                                # archivo dañado: sin favoritos, sin romper la página
@@ -341,7 +346,7 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
     falso = types.SimpleNamespace(espn_sin_probar=lambda claves: [], _liga_defecto=lambda c: None, _actualizar=lambda: None)
     originales = (sys.modules.get("football"), fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro,
                   fp._exportar_auto, fp.freg._DIR, fp.freg._restaurar, fp.rgh.encolar)
-    componente = fp._componente_buscador
+    componente = fp._componente_buscador, fp._componente_favoritos
     with tempfile.TemporaryDirectory() as tmp:
         sys.modules["football"] = falso                                # sin el módulo real: no arranca descargas
         fp._partidos_de_todas = lambda dia: [(n, e, {**p, "local": dict(p["local"]), "visita": dict(p["visita"])}) for n, e, p in _CRUDOS]
@@ -369,15 +374,16 @@ def test_elegir_un_equipo_deja_solo_sus_partidos_con_la_simulacion_abierta():
             assert not at.exception and at.session_state[clave] is None and "3 partidos" in titulo()
             assert at.session_state["fut_px_abiertos"] == {"903"}      # se cierra lo que se abrió solo; lo abierto a mano sigue
             assert se_ve("Arsenal")
-            fp._componente_buscador = lambda: None                     # Streamlit sin componentes v2: queda la lista simple
+            fp._componente_buscador = fp._componente_favoritos = lambda: None   # Streamlit sin componentes v2: lista y desplegable simples
             at.run()
             assert not at.exception and at.selectbox(key=f"{clave}_lista").value is None
+            assert at.session_state[f"{clave}_fav"] is None            # el desplegable de favoritos (con Barcelona) se dibujó
             at.selectbox(key=f"{clave}_lista").set_value("359").run()
             assert not at.exception and at.session_state[clave] == "359" and "el partido de Arsenal" in titulo()
         finally:
             (football, fp._partidos_de_todas, fp._lo_que_este, fp._mapas, fp._guardar_lineas_seguro, fp._exportar_auto, fp.freg._DIR,
              fp.freg._restaurar, fp.rgh.encolar) = originales
-            fp._componente_buscador = componente
+            fp._componente_buscador, fp._componente_favoritos = componente
             if football is None:
                 sys.modules.pop("football", None)
             else:
