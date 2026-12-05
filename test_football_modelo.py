@@ -45,32 +45,43 @@ def test_el_contexto_mueve_las_tarjetas():
     assert fm.conteo_esperado("corners", _filas(), _filas(), {"arbitros": {}}) is None      # liga sin ese dato
 
 
-def test_los_picks_cumplen_el_minimo():
-    for ll, lv in ((1.3, 1.2), (2.4, 0.7), (0.8, 1.9)):
+def test_los_picks_pagan_dentro_del_rango():
+    """Todos los picks (tarjetas, córners, goles, goles de un equipo y ambos anotan) pagan entre 1.37 y 1.55 y llegan al 60 %."""
+    vistos = 0
+    for ll, lv in ((1.3, 1.2), (2.4, 0.7), (0.8, 1.9), (1.6, 1.4), (1.9, 0.9)):
         pr = _pr(ll, lv)
         picks = [fa.linea_conteo(pr, k) for k in fa._CONTEOS]
-        picks = [a for a in picks if a["es_pick"]] + [a for a in (fa.pick_equipo(pr),) if a]
+        picks = [a for a in picks if a["es_pick"]] + [a for a in (fa.pick_equipo(pr),) if a] + [a for a in (fa.pick_ambos(pr),) if a["es_pick"]]
         a, motivo = fa.pick_total(pr)
         picks += [] if motivo else [a]
-        assert picks
+        vistos += len(picks)
         for a in picks:
-            assert fa._llega(a["p"]) and round(a["cuota"], 2) >= fa._CUOTA_PISO
+            assert fa._llega(a["p"]) and fa._CUOTA_MIN <= round(a["cuota"], 2) <= fa._CUOTA_MAX
+            assert a["etq"] in (("Alta", "alta"), ("Media", "media"))      # alta desde el 66 %, media desde el 60 %
+    assert vistos >= 10
 
 
-def test_nunca_se_ofrece_una_linea_de_goles_por_debajo_del_80():
-    """Antes, sin ninguna que pagara 1.12, se mostraba la más probable con un 75 %. Ahora, una más fácil."""
+def test_sin_linea_dentro_del_rango_se_ve_la_mas_cercana_sin_pick():
+    """El recuadro de goles nunca queda vacío: sin ninguna línea que pague entre 1.37 y 1.55, se muestra la que más se acerca, sin pick."""
     for total in (2.2, 2.6, 3.0, 3.4, 3.8, 4.5):
         pr = _pr(total / 2 + .3, total / 2 - .3)
         a, motivo = fa.pick_total(pr)
-        assert not motivo and fa._llega(a["p"]) and fa._llega(fa.pick_equipo(pr)["p"])
+        assert a is not None
+        en_rango = fa._CUOTA_MIN <= round(a["cuota"], 2) <= fa._CUOTA_MAX
+        assert (motivo == "") == (en_rango and fa._llega(a["p"]))
+        if motivo:
+            assert motivo == fa._SIN_PICK and "1.37 y 1.55" in motivo
 
 
-def test_al_bajar_del_80_la_linea_se_hace_mas_facil_sin_cambiar_de_lado():
-    def ops(p):      # «Más de 7.5» con probabilidad p, y la misma un escalón más fácil; al otro lado, una que paga más
-        return [{"mas": mas, "v": v, "p": q, "cuota": 1 / (q * 1.05)} for mas, v, q in ((True, 7.5, p), (True, 6.5, .90), (False, 12.5, .86))]
+def test_se_elige_la_mas_probable_de_las_que_pagan_en_el_rango():
+    def ops(p):      # «Más de 7.5» con probabilidad p; un escalón más fácil (paga 1.25: fuera); al otro lado, una que paga 1.53
+        return [{"mas": mas, "v": v, "p": q, "cuota": 1 / (q * 1.05)} for mas, v, q in ((True, 7.5, p), (True, 6.5, .76), (False, 12.5, .623))]
+    assert fa._elegir({}, "corners", ops(.68))["v"] == 7.5           # paga 1.40: la más probable dentro del rango
+    assert fa._elegir({}, "corners", ops(.72))["v"] == 12.5          # paga 1.32: queda fuera y se elige la otra
+    assert fa._elegir({}, "corners", [o for o in ops(.72) if o["v"] != 12.5]) is None     # ninguna dentro: sin pick
     vistas = {}
-    assert [fa._elegir({"vistas": vistas}, "corners", ops(p))["v"] for p in (.81, .80, .78, .81)] == [7.5, 7.5, 6.5, 6.5]      # y no vuelve atrás
-    assert fa._elegir({}, "corners", ops(.78))["v"] == 12.5
+    assert [fa._elegir({"vistas": vistas}, "corners", ops(p))["v"] for p in (.66, .615)] == [7.5, 7.5]   # la ya mostrada se mantiene
+    assert fa._elegir({}, "corners", ops(.615))["v"] == 12.5                                             # sin nada mostrado, la más probable
 
 
 def test_goles_de_un_equipo():
@@ -95,9 +106,9 @@ def test_la_linea_mostrada_no_salta_por_centimos():
         finally:
             fm.conteo_esperado = real
         return a["mas"], a["v"]
-    assert linea(10.0) == (True, 6.5) and linea(10.05) == (False, 13.5)             # sin memoria, salta
-    assert [linea(x, vistas=vistas) for x in (10.0, 10.05, 10.15, 9.95)] == [(True, 6.5)] * 4
-    assert linea(12.5, vistas=vistas) != (True, 6.5)                                # el pronóstico cambió de verdad
+    assert linea(10.15) == (False, 11.5) and linea(10.2) == (True, 8.5)             # sin memoria, salta
+    assert [linea(x, vistas=vistas) for x in (10.15, 10.2, 10.3, 10.1)] == [(False, 11.5)] * 4
+    assert linea(12.5, vistas=vistas) != (False, 11.5)                              # el pronóstico cambió de verdad
 
 
 def test_el_historial_no_cambia_el_porcentaje():
@@ -123,7 +134,7 @@ def test_jugadores():
 def test_con_la_alineacion_oficial_solo_cuentan_los_titulares():
     import football_proximos as fp
     df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": j != "c" or i < 9, "grupo": "Delantero",
-                        "tiros": 2 + i % 2, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
+                        "tiros": 3, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
 
     def quienes(**k):
         return {c["k"] for c in fp._picks_equipo(df, [{"jid": "b", "Jugador": "b", "Estado": "Out"}], {}, **k)[0]}

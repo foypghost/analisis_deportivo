@@ -680,7 +680,9 @@ def _tabla_mercados(entradas):
 
 def _tabla_confianza(picks):
     filas = []
-    for lo, hi, etq in ((0.70, 0.80, "70–79 %"), (0.80, 0.90, "80–89 %"), (0.90, 1.01, "90 % o más")):
+    niveles = ((0.55, 0.62, "55–61 %"), (0.62, 0.70, "62–69 %"),      # los de ahora (cuota ≈ 1.40–1.50)
+               (0.70, 0.80, "70–79 %"), (0.80, 0.90, "80–89 %"), (0.90, 1.01, "90 % o más"))     # los guardados antes del 5 dic 2026
+    for lo, hi, etq in niveles:
         sub = [p for p in picks if p.get("conf") is not None and lo <= p["conf"] < hi]
         filas.append({"Confianza del pick": etq, "Aciertos": sum(p["ok"] for p in sub), "Picks": len(sub),
                       "Acierto real": _porc(sum(p["ok"] for p in sub), len(sub))})

@@ -1,7 +1,7 @@
 """Fútbol · análisis completo de cada próximo partido, con el mismo diseño que la tarjeta de la NBA (nba_hoy.py).
 
     pronóstico → recuadros (tarjetas · córners · total · goles de un equipo · mejores picks de jugadores) → desplegables:
-    contexto del partido · jugadores en foco · bajas y regresos · emparejamientos probables · picks más seguros ·
+    contexto del partido · jugadores en foco · bajas y regresos · emparejamientos probables · picks de jugadores ·
     simulación de jugadores y rotaciones
 
 Lo usa football_proximos.py. El estilo y las piezas visuales salen de nba_hoy.py, así las dos secciones se ven igual.
@@ -21,20 +21,26 @@ import nba_hoy as nh
 from common import ZONA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
-# Medido en 17.300 partidos de 38 ligas (desde julio de 2025): estas líneas aciertan el 84 % y pagan 1.13 de media. Antes, cuando ninguna
-# llegaba al 80 % pagando 1.12, se mostraba igual la más probable: acertaba el 76 %.
-_CUOTA_MIN, _CUOTA_MAX = 1.12, 2.20   # rango de cuota estimada de los picks del partido
-_CUOTA_PISO = 1.05                    # si ninguna de esas llega al mínimo de probabilidad, se busca una más fácil que pague al menos esto
+# Picks que pagan ≈ 1.40–1.50 (pedido del usuario, 5 dic 2026). Medido en 17.337 partidos de 38 ligas desde julio de 2025, sin ver el futuro:
+# la línea más probable de cada mercado con cuota estimada entre 1.37 y 1.55 acierta el 66 % y paga 1.45 de media (2,6 picks por partido).
+# Antes se pedía el 80 % con cuota de 1.12 o más: acertaban el 85 % y pagaban 1.13. Con los jugadores, el mismo rango acierta el 67 % (894 picks).
+# Se probaron también el historial de la línea en los partidos de cada equipo, los días de descanso, el guion y la fuente de datos: no
+# mejoran lo que ya dice el modelo (ver football_modelo para el resto de factores).
+_CUOTA_MIN, _CUOTA_MAX = 1.37, 1.55   # rango de cuota estimada de los picks (del partido y de jugadores)
+_CUOTA_CENTRO = 1.45                  # sin pick, se muestra la línea que paga más cerca de esto
+_CUOTA_PISO = _CUOTA_MIN              # sin ninguna dentro del rango no hay pick: no se baja a una más fácil
 _COMISION = 1.05                      # margen habitual de la casa
 _COMISION_J = 1.11                    # en las líneas de jugadores se queda con más (medido con las cuotas de DraftKings)
-_P_MIN_PICK = 0.80                    # con menos probabilidad no se ofrece pick
-_SIN_PICK = f"ninguna línea llega al {_P_MIN_PICK:.0%} con cuota estimada de {_CUOTA_PISO:.2f} o más."
+_P_MIN_PICK = 0.60                    # además, el modelo tiene que darle al menos esto (con cuotas de las casas puede creer menos que ellas)
+_P_SEGURO = 0.80                      # «Mercados del partido más probables» (desplegable de picks más seguros): solo los muy probables
+_CONF_J = (1 / (_CUOTA_MAX * _COMISION_J), 1 / (_CUOTA_MIN * _COMISION_J))     # probabilidad de los picks de jugadores (58–66 %)
+_SIN_PICK = f"ninguna línea paga entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} (cuota estimada) con al menos un {_P_MIN_PICK:.0%} de probabilidad."
 _HOLGURA_P = 0.04                     # la línea que ya se mostró se mantiene aunque otra tenga este % más
 _HIST_N = 20
 _HIST_DECAY, _HIST_SEDE = 0.94, 1.4
 _PESO_MERCADO = 0.85                  # mezcla modelo / casas (solo si ESPN publica las cuotas): las casas son lo más preciso
 _MAX_DESVIO_TOTAL = 0.9               # goles: si el modelo se aleja más que esto de las casas, no hay pick de total
-_MJ_MAX, _MJ_MIN = 4, 0.60
+_MJ_MAX, _MJ_MIN = 4, _CONF_J[0]
 _VENTANA_J = 12                        # igual que _N_PARTIDOS_J en football_proximos
 _ROTACION_N = 6                       # partidos que se miran para saber quién viene siendo titular
 _MIN_SIN = 3                          # partidos mínimos sin un jugador para sacar conclusiones
@@ -206,7 +212,8 @@ def _lado(o):
 
 
 def _elegir(pr, mercado, ops):
-    """La línea más probable de las que pagan _CUOTA_MIN. Si ninguna llega al mínimo de probabilidad, la que más paga de las que sí llegan.
+    """La línea más probable de las que pagan entre _CUOTA_MIN y _CUOTA_MAX. Si ninguna llega al mínimo de probabilidad, la que más paga de
+    las que sí llegan pagando _CUOTA_PISO (hoy es el mismo mínimo: sin línea dentro del rango no hay pick).
     La ya mostrada se mantiene mientras valga: solo cambia si el pronóstico cambia de verdad. None si ninguna paga lo suficiente."""
     def pagan(minimo):
         return [o for o in ops if minimo <= round(o["cuota"], 2) <= _CUOTA_MAX]
@@ -225,8 +232,14 @@ def _elegir(pr, mercado, ops):
     return mejor
 
 
+def _cercana(ops):
+    """La línea (sin pick) cuya cuota estimada queda más cerca de _CUOTA_CENTRO, para que el recuadro no quede vacío. None sin líneas."""
+    return dict(min(ops, key=lambda o: abs(math.log(max(o["cuota"], 1.001) / _CUOTA_CENTRO)))) if ops else None
+
+
 def _etiqueta(p):
-    return ("Alta", "alta") if _llega(p, 0.75) else ("Baja", "baja")
+    t = nh._tono_p(p)       # igual que en la NBA: alta desde el 66 %, media desde el 60 %
+    return t.capitalize(), t
 
 
 def _fila_hist(titulo, hist, cumple):
@@ -242,8 +255,10 @@ def _cumple_total(x, mas):
 
 
 def pick_total(pr):
-    """(la mejor línea de goles, por qué no es pick: «» si lo es)."""
-    c, tm = _elegir(pr, "total", _opciones(pr, (0.5, 1.5, 2.5, 3.5, 4.5, 5.5), _p_mas)), pr["total_mercado"]
+    """(la mejor línea de goles, por qué no es pick: «» si lo es). Sin ninguna dentro del rango de cuota, la que paga más cerca de él."""
+    ops = _opciones(pr, (0.5, 1.5, 2.5, 3.5, 4.5, 5.5), _p_mas)
+    elegida = _elegir(pr, "total", ops)
+    c, tm = elegida or _cercana(ops), pr["total_mercado"]
     if c:
         cumple = _cumple_total(c["v"], c["mas"])
         c["filas"] = _fila_hist(f'En partidos de {pr["rl"]}', pr["h_l"], cumple) + _fila_hist(f'En partidos de {pr["rv"]}', pr["h_v"], cumple)
@@ -253,13 +268,13 @@ def pick_total(pr):
     if tm is not None and abs(pr["total_modelo"] - tm) > _MAX_DESVIO_TOTAL:
         return c, (f'el modelo espera bastante {"más" if pr["total_modelo"] > tm else "menos"} goles que las casas. '
                    'Con tanta diferencia suele fallar el modelo.')
-    return c, "" if c and _llega(c["p"]) else _SIN_PICK
+    return c, "" if elegida and _llega(elegida["p"]) else _SIN_PICK
 
 
 def pick_equipo(pr):
-    """La mejor línea de goles de un solo equipo; None si ninguna llega al mínimo.
+    """La mejor línea de goles de un solo equipo; None si ninguna paga dentro del rango con el mínimo de probabilidad.
 
-    Acierta lo mismo que el hándicap que había antes (83 %), pero sale en casi todos los partidos y no en la mitad."""
+    Con el rango de 1.37 a 1.55 acierta el 66 % (0,76 picks por partido)."""
     rl, rv = pr["rl"], pr["rv"]
     a = _elegir(pr, "equipo", [o for eq in (rl, rv) for o in _opciones(pr, (0.5, 1.5, 2.5, 3.5), lambda m, x, eq=eq: _p_equipo(m, x, eq == rl), eq=eq)])
     if not a or not _llega(a["p"]):
@@ -309,8 +324,9 @@ def pick_ambos(pr):
     if pr["h2h"]:
         filas.append(("Cara a cara", f'{sum(cumple(r) for r in pr["h2h"])} de {len(pr["h2h"])}'))
     p = pr["btts"] if si else 1 - pr["btts"]
-    return {"si": si, "p": p, "cuota": _cuota_est(pr, lambda m: _suma(m, lambda i, j: (i > 0 and j > 0) == si)),
-            "filas": filas, "etq": _etiqueta(p)}
+    cuota = _cuota_est(pr, lambda m: _suma(m, lambda i, j: (i > 0 and j > 0) == si))
+    return {"si": si, "p": p, "cuota": cuota, "filas": filas, "etq": _etiqueta(p),
+            "es_pick": _llega(p) and _CUOTA_MIN <= round(cuota, 2) <= _CUOTA_MAX}
 
 
 # ---------------------------------------------------------------------------
@@ -895,14 +911,14 @@ def _mejores_jugadores(p, pr):
         extra = "".join(f'<span class="mj-x" style="{css}">{_e(x)}</span>' for x in lineas)
         filas += (f'<span class="mj-f">{nh._cara_mj(c["nombre"], _foto(pr, c["k"]))}<span class="mj-t">'
                   f'<span class="mj-n">{_e(c["nombre"])}</span><span class="mj-s">{esc}{_e(_minimo(c))}</span>{extra}</span>'
-                  f'<span class="mj-p {"alto" if c["conf"] >= 0.9 else "med"}">{c["conf"]:.0%}</span></span>')
+                  f'<span class="mj-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span></span>')
     if not filas:
         if pr.get("en_camino"):
             motivo = "Cargando los jugadores…"
         elif not pr.get("con_picks"):
             motivo = "Activa «Datos de jugadores» (o ESPN no entregó alineaciones de estos equipos)"
         else:
-            motivo = "Ningún jugador tiene un pick con suficiente confianza"
+            motivo = f"Ningún jugador tiene una línea que pague entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}"
         filas = f'<span class="mj-v">{motivo}</span>'
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
@@ -949,7 +965,7 @@ def _linea_esperada(pr, clave, esperado):
         ops += [{"v": x, "mas": mas, "p": q, "cuota": 1 / (max(q, 0.01) * _COMISION)} for mas, q in ((True, p), (False, 1 - p))]
     a = _elegir(pr, clave, ops)
     es_pick = bool(a) and _llega(a["p"])
-    a = a or min(ops, key=lambda o: abs(o["p"] - 0.62))
+    a = a or _cercana(ops)
     a.update(es_pick=es_pick, etq=_etiqueta(a["p"]), esperado=esperado, filas=[])
     return a
 
@@ -1035,7 +1051,7 @@ def _recuadros(p, pr):
     if a:
         tiles.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', sub(a, [], _explica(a))))
     a = pick_ambos(pr)
-    if _llega(a["p"]):
+    if a["es_pick"]:
         tiles.append(_tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
                            sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca")))
     if "esperados" not in pr:
@@ -1354,16 +1370,16 @@ def _mercados_seguros(pr):
              ("Más de 1.5 goles", _p_mas(m, 1.5)), ("Más de 2.5 goles", _p_mas(m, 2.5)), ("Menos de 3.5 goles", 1 - _p_mas(m, 3.5)),
              ("Menos de 2.5 goles", 1 - _p_mas(m, 2.5)), (f"{rl} anota", _suma(m, lambda i, j: i > 0)),
              (f"{rv} anota", _suma(m, lambda i, j: j > 0)), ("Ambos anotan: Sí", pr["btts"]), ("Ambos anotan: No", 1 - pr["btts"])]
-    return sorted((c for c in cands if _llega(c[1])), key=lambda c: -c[1])[:5]
+    return sorted((c for c in cands if _llega(c[1], _P_SEGURO)), key=lambda c: -c[1])[:5]
 
 
 def _html_picks(p, pr):
-    def col(titulo, items):
-        cuerpo = f'<div class="pk-lista">{"".join(items)}</div>' if items else '<div class="pk-vacio">Sin picks con suficiente confianza.</div>'
+    def col(titulo, items, vacio=f"Ninguna línea paga entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} (cuota estimada)."):
+        cuerpo = f'<div class="pk-lista">{"".join(items)}</div>' if items else f'<div class="pk-vacio">{vacio}</div>'
         return f'<div><div class="pk-tit">{titulo}</div>{cuerpo}</div>'
 
     def item(c):
-        clase = "riesgo" if c["riesgo"] else "alto" if c["conf"] >= 0.85 else "med"
+        clase = "riesgo" if c["riesgo"] else "alto" if c["conf"] >= 0.66 else "med"
         ult = ", ".join(f"{x:.0f}" for x in c.get("ult5", []))
         pro = [f'Superó {c["linea"]:g} {_e(c["texto"])} en <b>{c["hit"]}</b> partidos de titular' + (f' (últimos 5: {ult}).' if ult else ".")]
         if abs(c["fr"] - 1) >= 0.03:
@@ -1381,13 +1397,14 @@ def _html_picks(p, pr):
                 f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span><span class="pk-cu est">cuota <b>~{cuota:.2f}</b></span></span></div>')
     cols = ""
     for ab, lado in ((pr["rl"], "l"), (pr["rv"], "v")):
-        columna = col(f"🎯 {_e(ab)} · picks más seguros", [item(c) for c in pr.get("picks_" + lado) or []])
+        columna = col(f"🎯 {_e(ab)} · picks de jugadores", [item(c) for c in pr.get("picks_" + lado) or []])
         notas = "".join(f'<div class="pk-nota">{n}</div>' for n in pr.get("notas_" + lado) or [])
         cols += f"<div>{columna}{notas}</div>"
     partido = [f'<div class="pk-it {"alto" if q >= 0.8 else "med"}"><span><b>{_e(n)}</b></span><span class="pk-rc"><span class="pk-p">{q:.0%}</span></span></div>'
                for n, q in _mercados_seguros(pr)]
-    return nh._plegable("🎯 Picks más seguros", f'<div class="pk"><div class="pk-cols">{cols}</div>'
-                        f'<div style="margin-top:12px">{col("⚽ Mercados del partido más probables (según el modelo)", partido)}</div></div>', "pks")
+    return nh._plegable("🎯 Picks de jugadores y mercados más probables", f'<div class="pk"><div class="pk-cols">{cols}</div>'
+                        f'<div style="margin-top:12px">{col("⚽ Mercados del partido más probables (según el modelo)", partido, f"Ningún mercado llega al {_P_SEGURO:.0%}.")}'
+                        '</div></div>', "pks")
 
 
 def _html_simulacion(p, pr):

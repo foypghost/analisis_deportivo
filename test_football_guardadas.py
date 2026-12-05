@@ -190,16 +190,19 @@ def test_el_resumen_del_celular_espera_al_ultimo_partido():
 
 def test_la_tabla_lleva_los_goles_de_un_equipo_en_vez_del_handicap():
     f, lineas = _fila(), []
-    html = fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": f["sim"], "m": {}})
+    html = fp._hacer_tabla({"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {**f["sim"], "ll": 1.3, "lv": .6}, "m": {}})
     assert "Pick goles de un equipo" in html and "hándicap" not in html.lower()
     assert "Marcó" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [3, 1]}}, lineas=lineas)
     x = next(x for x in lineas if x["tabla"] == "Goles de un equipo")
-    assert x["p"] >= .8 and x["cuota"] >= 1.05 and x["linea"].startswith("Equipo con ") and x["dice"].startswith("Se cumple si el equipo elegido ")
+    assert x["p"] >= .6 and 1.37 <= x["cuota"] <= 1.55       # cuota ≈ 1.40–1.50
+    assert x["linea"].startswith("Equipo con ") and x["dice"].startswith("Se cumple si el equipo elegido ")
 
 
 def test_la_tabla_de_un_partido_con_pick_de_ambos_anotan():
     f = _fila()
-    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 2.0, "lv": 2.56}, "m": {}}      # caso real: 4 de diciembre de 2026
+    d = {"local": f["p"]["local"], "visita": f["p"]["visita"], "sim": {"ll": 1.3, "lv": .6}, "m": {}}      # «No» al 67 %: paga 1.42
     html = fp._hacer_tabla(d)
-    assert "Pick ambos anotan" in html and "<i>Cuota estimada</i>" in html
-    assert "✓ Terminó 1–1" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [1, 1]}})
+    assert "Pick ambos anotan" in html and "Ambos anotan: No" in html and "<i>Cuota estimada</i>" in html
+    assert "✓ Terminó 2–0" in fp._marcar_lineas(html, {**f["p"], "fin": {"p90": [2, 0]}})
+    sin = fp._hacer_tabla({**d, "sim": {"ll": 2.0, "lv": 2.56}})      # «Sí» al 75 %: paga 1.27, fuera del rango, ya no es pick
+    assert "Pick ambos anotan" not in sin

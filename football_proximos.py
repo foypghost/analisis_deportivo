@@ -56,8 +56,9 @@ log = logging.getLogger(__name__)
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
 _MIN_TITULAR = 5         # mínimo de partidos de titular en la ventana
 _FRAC_TITULAR = 0.5      # y haber sido titular en al menos esta fracción de los partidos del equipo
-_CONF_MIN = 0.80         # confianza mínima para mostrar un pick
-_CONF_MAX = 0.87         # con más que esto la casa paga menos de 1.04 (medido con las cuotas de DraftKings): no vale la pena
+# probabilidad de los picks: la que da una cuota estimada entre 1.37 y 1.55 (fa._CUOTA_MIN/_CUOTA_MAX, con el margen de las líneas de
+# jugadores). Medido en 894 picks: aciertan el 67 % (prometían el 62 %) y pagan 1.45. Con 80–87 % acertaban el 85 % pagando 1.08.
+_CONF_MIN, _CONF_MAX = fa._CONF_J
 _PICKS_EQUIPO = 5
 
 # (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor). Goles, asistencias y tarjetas de un jugador nunca llegan
@@ -583,7 +584,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 9     # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 10    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):
