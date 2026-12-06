@@ -61,15 +61,15 @@
 13:15;Serie B (Italia);Verona;Palermo;2-2;42;25;33;2,85;54;57;72;79;50;56;54;66;57;47
 13:30;Premier League (Inglaterra);Tottenham;Arsenal;1-1;27;25;48;2,69;50;53;70;77;50;75;43;52;47;73
 13:30;Bundesliga (Alemania);Elversberg;Stuttgart;5-2;31;22;47;3,6;70;69;80;87;67;57;78;88;74;39
-13:30;Premier Liga (Rusia);Krasnodar;Rubin Kazan;;59;23;18;2,68;50;49;70;77;;;;;;
-14:00;Serie A (Italia);Juventus;Udinese;;62;22;15;2,57;47;45;71;79;55;36;53;65;57;22
-14:00;MLS (EE.UU.);Charlotte;FC Cincinnati;;49;21;30;3,62;70;69;78;85;;;;;;
-14:00;Superliga (Dinamarca);Horsens;F.C. København;;;;;;;;;;;;;;;
-14:00;Liga Nacional (Guatemala);Deportivo Mixco;Deportivo San Pedro;;60;24;16;2,39;43;42;64;72;;;;;;
-14:30;La Liga (España);Getafe;Valencia;;37;30;33;2,08;35;42;60;69;43;78;31;43;42;66
-14:30;Segunda División (España);Ceuta;Albacete;;36;25;39;2,81;53;57;71;79;55;84;56;68;59;82
-14:30;Segunda División (España);Sp Gijon;Granada;;47;26;27;2,52;46;50;67;75;43;83;44;50;50;72
-14:30;Super League (Grecia);PAOK;Volos NFC;;79;14;7;3,25;63;45;78;85;50;68;63;62;59;72
+13:30;Premier Liga (Rusia);Krasnodar;Rubin Kazan;1-0;59;23;18;2,68;50;49;70;77;;;;;;
+14:00;Serie A (Italia);Juventus;Udinese;4-0;62;22;15;2,57;47;45;71;79;55;36;53;65;57;22
+14:00;MLS (EE.UU.);Charlotte;FC Cincinnati;3-1;49;21;30;3,62;70;69;78;85;;;;;;
+14:00;Superliga (Dinamarca);Horsens;F.C. København;2-2;;;;;;;;;;;;;;
+14:00;Liga Nacional (Guatemala);Deportivo Mixco;Deportivo San Pedro;3-1;60;24;16;2,39;43;42;64;72;;;;;;
+14:30;La Liga (España);Getafe;Valencia;0-3;37;30;33;2,08;35;42;60;69;43;78;31;43;42;66
+14:30;Segunda División (España);Ceuta;Albacete;0-0;36;25;39;2,81;53;57;71;79;55;84;56;68;59;82
+14:30;Segunda División (España);Sp Gijon;Granada;0-0;47;26;27;2,52;46;50;67;75;43;83;44;50;50;72
+14:30;Super League (Grecia);PAOK;Volos NFC;2-0;79;14;7;3,25;63;45;78;85;50;68;63;62;59;72
 14:30;FA Cup (Inglaterra);Plymouth;Barnet;;15;18;67;3,41;66;58;78;85;62;64;64;71;60;56
 15:00;Primeira Liga (Portugal);Estoril;Guimaraes;;33;25;41;2,76;52;56;72;79;49;72;52;59;54;67
 15:15;Eliteserien (Noruega);Hamarkameratene;Sandefjord;;;;;;;;;;;;;;;
@@ -77,17 +77,17 @@
 16:00;LigaPro (Ecuador);Deportivo Cuenca;Delfín;;44;26;29;2,53;46;51;68;75;47;71;41;52;47;56
 16:00;LigaPro (Ecuador);Técnico Universitario;Orense;;37;27;36;2,48;45;51;67;75;46;69;40;49;47;62
 16:00;Copa do Brasil;Gremio;Palmeiras;;20;26;55;2,35;42;43;66;74;57;66;43;71;50;72
-16:45;Serie A (Italia);Milan;Parma;;73;17;10;3,0;58;46;76;83;50;37;61;67;60;25
-16:45;Ligue 1 (Francia);Marseille;Nice;;48;24;29;3,04;59;60;77;84;52;61;67;69;65;37
-17:00;La Liga (España);Ath Madrid;Betis;;62;20;17;3,07;59;55;77;84;58;59;70;79;68;26
-17:00;Segunda División (España);Girona;Valladolid;;55;23;22;2,83;54;54;72;79;48;82;58;67;60;67
-17:00;División Profesional (Bolivia);Always Ready;GV San José;;81;11;9;4,96;87;70;88;93;59;67;88;90;79;35
+16:45;Serie A (Italia);Milan;Parma;;74;17;9;3,0;58;45;76;83;50;37;61;67;60;25
+16:45;Ligue 1 (Francia);Marseille;Nice;;47;24;29;3,04;59;60;77;84;52;61;67;69;65;37
+17:00;La Liga (España);Ath Madrid;Betis;;61;21;18;3,0;58;55;77;84;58;59;70;79;68;26
+17:00;Segunda División (España);Girona;Valladolid;;54;23;22;2,85;54;54;72;79;48;82;58;67;60;67
+17:00;División Profesional (Bolivia);Always Ready;GV San José;;81;11;8;4,89;87;69;88;93;59;67;88;90;79;35
 17:00;División Profesional (Bolivia);Bolívar;Aurora;;72;17;12;3,41;66;55;79;86;44;67;71;79;68;33
-17:00;División Profesional (Bolivia);Guabirá;ABB;;61;19;20;3,79;73;68;79;86;52;70;77;88;74;39
+17:00;División Profesional (Bolivia);Guabirá;ABB;;63;18;19;3,79;73;67;79;86;52;70;77;88;74;39
 17:30;Primeira Liga (Portugal);Famalicao;Academico Viseu;;46;27;28;2,46;44;49;68;76;49;72;45;53;50;61
 17:30;MLS (EE.UU.);FC Dallas;St. Louis City;;50;24;26;2,86;54;56;73;81;;;;;;
-18:00;Primera División (Chile);Cobresal;Colo Colo;;44;22;34;3,55;69;69;78;85;62;60;72;82;70;11
-18:00;Primera División (Chile);O'Higgins;Coquimbo Unido;;52;23;25;2,95;57;57;71;79;57;73;56;69;59;27
+18:00;Primera División (Chile);Cobresal;Colo Colo;;42;22;36;3,61;70;70;78;85;62;60;72;82;70;11
+18:00;Primera División (Chile);O'Higgins;Coquimbo Unido;;53;23;24;2,95;57;57;71;79;57;73;56;69;59;27
 18:00;Primera División (Chile);Universidad de Chile;Unión La Calera;;52;22;26;3,17;61;61;73;81;56;69;56;63;58;26
 18:30;LigaPro (Ecuador);Barcelona SC;Macará;;48;26;26;2,54;47;50;68;76;47;64;43;54;49;49
 19:00;Liga Argentina;River Plate;Independiente;;63;22;15;2,58;48;44;68;76;;;;;;
@@ -95,9 +95,9 @@
 19:00;Primera División (Uruguay);Peñarol;Liverpool;;49;28;23;2,14;36;41;62;70;;;;;;
 20:15;Liga Nacional (Honduras);Real España;CD Estrella Roja;;56;23;21;2,8;53;53;73;81;;;;;;
 20:30;MLS (EE.UU.);Vancouver Whitecaps;San Jose Earthquakes;;67;18;15;3,29;64;56;77;84;;;;;;
-20:30;Primera A (Colombia);Independiente Medellín;Atlético Nacional;;28;26;47;2,61;48;52;69;76;47;84;47;52;53;54
+20:30;Primera A (Colombia);Independiente Medellín;Atlético Nacional;;27;25;48;2,63;49;52;69;76;47;84;47;52;53;54
 20:30;Primera A (Colombia);Once Caldas;Independiente Santa Fe;;47;26;27;2,58;48;51;66;74;49;69;46;58;53;23
-21:00;Primera Nacional (Argentina, 2ª);Tristán Suárez;Colón (Santa Fe);;40;33;26;1,72;25;32;53;61;;72;;;;
-21:00;Copa Centroamericana;Alajuelense;Cartaginés;;43;27;30;2,44;44;49;69;77;57;72;48;63;52;68
+21:00;Primera Nacional (Argentina, 2ª);Tristán Suárez;Colón (Santa Fe);;40;33;26;1,72;25;33;53;61;;72;;;;
+21:00;Copa Centroamericana;Alajuelense;Cartaginés;;44;27;29;2,43;44;49;69;77;57;72;48;63;52;68
 22:00;Liga Argentina;Rosario Central;Boca Juniors;;34;29;37;2,16;37;44;64;72;;;;;;
-23:07;Liga MX (México);Guadalajara Chivas;Monterrey;;51;25;25;2,65;49;52;69;77;;;;;;
+23:07;Liga MX (México);Guadalajara Chivas;Monterrey;;49;25;26;2,68;50;53;69;77;;;;;;
