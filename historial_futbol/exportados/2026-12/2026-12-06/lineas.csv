@@ -1,8 +1,8 @@
 ﻿Hora;Competición;Local;Visita;Resultado;% Local;% Empate;% Visita;Goles esperados;% Más de 2.5;% Ambos anotan;% Gol en el 1.er tiempo;% Gol en el 2.º tiempo;% Más de 9.5 córners;% Más de 3.5 tarjetas;% Más de 8.5 remates al arco;% Más de 24.5 remates totales;% Más de 5.5 atajadas;% Más de 24.5 faltas
 02:00;J1 League (Japón);Sanfrecce Hiroshima;Vissel Kobe;;49;23;28;3,1;60;61;74;81;;;;;;
-03:00;J1 League (Japón);Gamba Osaka;Yokohama F. Marinos;;41;25;35;2,92;56;59;73;81;;;;;;
+03:00;J1 League (Japón);Gamba Osaka;Yokohama F. Marinos;;42;25;34;2,92;56;59;73;81;;;;;;
 03:00;A-League (Australia);Sydney FC;Melbourne Victory;;41;26;33;2,67;50;54;71;79;52;65;49;56;52;29
-04:00;J1 League (Japón);Kashiwa Reysol;Avispa Fukuoka;;66;20;14;2,78;53;47;70;78;;;;;;
+04:00;J1 League (Japón);Kashiwa Reysol;Avispa Fukuoka;;67;20;13;2,87;55;48;70;78;;;;;;
 04:00;J1 League (Japón);Machida;Okayama;;58;23;19;2,64;49;49;69;77;;;;;;
 07:30;Süper Lig (Turquía);Erzurumspor;Kocaelispor;;34;28;37;2,34;41;47;65;73;39;63;36;45;45;69
 08:15;Eredivisie (Países Bajos);Heerenveen;Cambuur;;59;20;22;3,65;71;67;80;87;55;42;74;78;69;39
@@ -17,7 +17,7 @@
 10:00;La Liga (España);Osasuna;Elche;;48;26;26;2,51;46;50;67;75;43;74;41;48;48;68
 10:00;Segunda División (España);RC Celta Fortuna;Mallorca;;;;;;;;;;;;;;;
 10:00;Süper Lig (Turquía);Besiktas;Samsunspor;;72;17;11;3,27;63;52;77;84;53;60;67;73;65;62
-10:00;Süper Lig (Turquía);Genclerbirligi;Eyupspor;;64;21;15;2,72;51;47;70;78;47;56;49;55;53;56
+10:00;Süper Lig (Turquía);Genclerbirligi;Eyupspor;;63;22;15;2,68;50;46;70;78;47;56;49;55;53;56
 10:00;Super League (Grecia);Kalamata;Levadeiakos;;40;27;33;2,42;44;49;66;74;42;77;37;38;43;89
 10:00;Superliga (Dinamarca);Midtjylland;Silkeborg;;66;19;15;3,18;62;55;76;83;;;;;;
 10:00;Superliga (Dinamarca);Nordsjaelland;Lyngby;;69;17;14;3,53;69;59;79;86;;;;;;
@@ -45,7 +45,7 @@
 12:15;La Liga (España);Ath Bilbao;Real Madrid;;20;20;60;3,35;65;61;77;84;58;64;65;67;62;37
 12:15;Segunda División (España);Castellon;Almeria;;56;23;20;2,78;52;52;71;79;47;81;49;53;52;64
 12:15;FA Cup (Inglaterra);Crewe;Plymouth Argyle;;31;24;46;3,01;58;60;74;81;51;65;52;58;52;67
-12:30;Primeira Liga (Portugal);Estrela;Gil Vicente;;34;27;39;2,54;47;52;68;76;44;72;39;42;44;68
+12:30;Primeira Liga (Portugal);Estrela;Gil Vicente;;34;27;40;2,56;47;52;68;76;44;72;39;42;44;68
 12:30;Primeira Liga (Portugal);Rio Ave;Casa Pia;;42;27;31;2,54;47;51;68;76;51;65;42;48;48;57
 12:30;Super League (Grecia);Panathinaikos;Aris;;70;19;12;2,89;55;46;72;80;45;63;54;60;55;75
 12:45;Eredivisie (Países Bajos);Den Haag;Excelsior;;41;24;34;2,99;58;60;74;81;50;44;58;64;60;30
@@ -62,7 +62,7 @@
 13:30;Premier League (Inglaterra);Tottenham;Arsenal;;28;25;47;2,67;50;53;70;77;50;75;43;52;47;73
 13:30;Bundesliga (Alemania);Elversberg;Stuttgart;;29;21;50;3,64;70;69;80;87;67;57;78;88;74;39
 13:30;Premier Liga (Rusia);Krasnodar;Rubin Kazan;;59;23;18;2,68;50;49;70;77;;;;;;
-14:00;Serie A (Italia);Juventus;Udinese;;65;21;14;2,79;53;48;71;79;55;36;53;65;57;22
+14:00;Serie A (Italia);Juventus;Udinese;;64;22;15;2,61;48;45;71;79;55;36;53;65;57;22
 14:00;MLS (EE.UU.);Charlotte;FC Cincinnati;;45;22;33;3,38;66;66;78;85;;;;;;
 14:00;Superliga (Dinamarca);Horsens;F.C. København;;;;;;;;;;;;;;;
 14:00;Liga Nacional (Guatemala);Deportivo Mixco;Deportivo San Pedro;;59;25;16;2,31;41;40;64;72;;;;;;
@@ -79,7 +79,7 @@
 16:00;Copa do Brasil;Gremio;Palmeiras;;17;24;58;2,41;43;43;66;74;57;66;43;71;50;72
 16:45;Serie A (Italia);Milan;Parma;;75;16;9;3,17;61;47;76;83;50;37;61;67;60;25
 16:45;Ligue 1 (Francia);Marseille;Nice;;49;22;29;3,28;64;64;77;84;52;61;67;69;65;37
-17:00;La Liga (España);Ath Madrid;Betis;;60;20;20;3,29;64;61;77;84;58;59;70;79;68;26
+17:00;La Liga (España);Ath Madrid;Betis;;60;21;19;3,07;59;56;77;84;58;59;70;79;68;26
 17:00;Segunda División (España);Girona;Valladolid;;55;23;22;2,85;54;54;72;79;48;82;58;67;60;67
 17:00;División Profesional (Bolivia);Always Ready;GV San José;;81;11;8;4,71;85;66;88;93;59;67;88;90;79;35
 17:00;División Profesional (Bolivia);Bolívar;Aurora;;74;15;10;3,51;68;55;79;86;44;67;71;79;68;33
