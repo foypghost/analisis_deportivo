@@ -1,5 +1,6 @@
-﻿Hora;Competición;Local;Visita;Resultado;% Local;% Empate;% Visita;Goles esperados;% Más de 2.5;% Ambos anotan;% Gol en el 1.er tiempo;% Gol en el 2.º tiempo
-02:00;J1 League (Japón);Sanfrecce Hiroshima;Vissel Kobe;;49;23;27;3,04;59;60;74;81
-03:00;J1 League (Japón);Gamba Osaka;Yokohama F. Marinos;;41;24;35;2,96;57;59;73;81
-04:00;J1 League (Japón);Kashiwa Reysol;Avispa Fukuoka;;65;21;14;2,74;52;47;70;78
-04:00;J1 League (Japón);Machida;Okayama;;58;23;19;2,66;50;49;69;77
+﻿Hora;Competición;Local;Visita;Resultado;% Local;% Empate;% Visita;Goles esperados;% Más de 2.5;% Ambos anotan;% Gol en el 1.er tiempo;% Gol en el 2.º tiempo;% Más de 9.5 córners;% Más de 3.5 tarjetas;% Más de 8.5 remates al arco;% Más de 24.5 remates totales;% Más de 5.5 atajadas;% Más de 24.5 faltas
+02:00;J1 League (Japón);Sanfrecce Hiroshima;Vissel Kobe;;49;23;27;3,04;59;60;74;81;;;;;;
+03:00;J1 League (Japón);Gamba Osaka;Yokohama F. Marinos;;41;24;35;2,96;57;59;73;81;;;;;;
+03:00;A-League (Australia);Sydney FC;Melbourne Victory;;41;25;34;2,79;53;56;71;79;52;65;49;56;52;29
+04:00;J1 League (Japón);Kashiwa Reysol;Avispa Fukuoka;;65;21;14;2,74;52;47;70;78;;;;;;
+04:00;J1 League (Japón);Machida;Okayama;;58;23;19;2,66;50;49;69;77;;;;;;
