@@ -1770,7 +1770,7 @@ def _rachas(cands, pts_casas=None, props=None):
         es_real = bool(real and real["linea"] == linea)
         resumen = " · ".join(f"{sum(v > linea for v in vals[-k:])} de {k}" for k in _VENTANAS_RACHA if len(vals) >= k)
         razones = _razones_pick(dict(c, prom=mu), pts_casas, mu - mod)[:3]
-        out.append({"k": c.get("k"), "razones": [t for t, _ in razones], "p_juega": c["ana"]["p_juega"],
+        out.append({"k": c.get("k"), "jid": c.get("jid"), "razones": [t for t, _ in razones], "p_juega": c["ana"]["p_juega"],
                     "nombre": c["nombre"], "stat": s, "linea": linea, "frac": frac, "n": n, "hits": hits, "resumen": resumen,
                     "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
                     "conf": min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)})
@@ -1834,13 +1834,15 @@ def _html_rachas(equipos, pr) -> str:
             extra += f'<br>Hoy: {_e("; ".join(r["razones"]))}'
         if r.get("p_juega", 1) < 0.995:
             extra += f'<br>⚠ En duda: {r["p_juega"]:.0%} de que juegue (los % ya lo descuentan)'
+        ver = (f'<a class="mj-ver" href="{_e(_url_estadistica(r))}" target="_blank" style="margin-top:5px" '
+               f'aria-label="Ver los datos de {_e(r["nombre"])}: {etq}">Ver</a>') if r.get("jid") else ""
         filas.append(f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
                      f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
                      f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
                      f'{r["hits"]} de {r["n"]} · {_veredicto_linea_sim(r)[1]}</span>'
                      f'<span style="display:block;font-size:.66rem">Últimos: {r["resumen"]}</span>'
                      f'<span style="display:block;font-size:.66rem">{extra}</span>'
-                     f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span></span>')
+                     f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span>{ver}</span>')
     resto = filas[_RACHAS_VISTAS:]
     mas = (f'<details><summary style="cursor:pointer;font-size:.7rem;font-weight:700;padding:6px 0">Ver {len(resto)} más</summary>'
            f'{"".join(resto)}</details>') if resto else ""
@@ -2330,7 +2332,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v8-rachas")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v9-ver")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
