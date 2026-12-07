@@ -43,6 +43,12 @@ def valor(conf, cuota):
     return conf * cuota - 1 if conf and cuota else None
 
 
+def conviene(c) -> bool:
+    """Solo con cuota real de la casa (una estimada no dice si hay valor) y ganancia esperada positiva."""
+    v = valor(c.get("conf"), c.get("cuota_casa"))
+    return v is not None and v > 0
+
+
 def texto_valor(conf, cuota) -> str:
     """«Valor −11% · hace falta 67%»: lo que la cuota exige frente a lo que damos."""
     v = valor(conf, cuota)

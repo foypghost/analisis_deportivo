@@ -2853,7 +2853,9 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
     """Dos columnas (local y visita) con los picks más seguros de puntos, rebotes, asistencias y triples."""
     ids, logos = ids or {}, logos or {}
 
-    def col(ab, picks, notas, corr):
+    def col(ab, picks, notas):
+        picks = [dict(c, corr=False) for c in picks or [] if nba_analista.conviene(c)]
+        corr = _correlados(picks, ab)          # avisos solo sobre los que se muestran
         if picks:
             items = []
             for c in picks:
@@ -2877,16 +2879,16 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
                              f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span>{ficha}</span></div>')
             cuerpo = f'<div class="pk-lista">{"".join(items)}</div>'
         else:
-            cuerpo = '<div class="pk-vacio">Sin picks con suficiente confianza a la línea de la casa.</div>'
+            cuerpo = '<div class="pk-vacio">Sin pick: ninguno tiene valor positivo con una cuota real de la casa.</div>'
         cuerpo += "".join(f'<div class="pk-nota">{n}</div>' for n in notas)
         cuerpo += "".join(f'<div class="pk-nota cor">{n}</div>' for n in corr)
         esc = _escudo_hist(ab, ids.get(ab), logos) if logos else ""     # escudo al lado del nombre (el mismo del historial)
-        return f'<div><div class="pk-tit hx-t">{esc}<span>🎯 {_e(ab)} · picks más seguros</span></div>{cuerpo}</div>'
+        return f'<div><div class="pk-tit hx-t">{esc}<span>🎯 {_e(ab)} · picks con valor</span></div>{cuerpo}</div>'
 
     pal = _html_paliza(rl, rv, pr) + _html_escenario(rl, rv, pr)
     return (f'<div class="pk"><div class="pk-cols">'
-            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []), pr.get("corr_l", []))}'
-            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []), pr.get("corr_v", []))}'
+            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []))}'
+            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []))}'
             f'</div>{pal}</div>')
 
 
@@ -4148,7 +4150,8 @@ def _en_racha(c):
 
 def _ranking_mj(picks):
     """Los picks de un equipo que pueden entrar en «Mejores picks de jugadores»: en racha, uno por jugador, de más a menos %."""
-    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x)]) if c["conf"] >= _MJ_MIN]
+    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x) and nba_analista.conviene(x)])
+            if c["conf"] >= _MJ_MIN]
 
 
 _ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "triples"}
@@ -4300,11 +4303,11 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
             lineas.append(f'Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>' + (f" · {_casa_jug(c)}" if c.get("casa") and not c.get("cuota_casa") else ""))
         tv = nba_analista.texto_valor(c["conf"], cu)
         if tv:
-            lineas.append(f"<b>{tv}</b>")
+            lineas.append(tv)
         ia = c.get("ia")
         if ia:
             marca = "✅ IA aprueba" if ia["veredicto"] == "aprobar" else "⛔ IA descarta"
-            lineas.append(f'<b>{marca}</b>: {_e(ia["motivo"])}')
+            lineas.append(f'{marca}: {_e(ia["motivo"])}')
         # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
         if rc:
@@ -4345,7 +4348,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
         filas = (f'<span class="mj-v">Hoy ningún jugador llega al {_MJ_MIN:.0%} con cuota de {_CUOTA_MIN_JUG:.2f} o más y la línea '
-                 f'superada en {_MJ_RACHA} de sus últimos 5 partidos</span>')
+                 f'superada en {_MJ_RACHA} de sus últimos 5 partidos, y además valor positivo con una cuota real de la casa</span>')
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
@@ -4471,7 +4474,7 @@ def _html_pron(j, pr, logos=None) -> str:
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
-    tiles.append(("med", "Mejores picks de jugadores", "Cuota ~1.50+ y en racha",
+    tiles.append(("med", "Mejores picks de jugadores", "Con valor y en racha",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
