@@ -1,10 +1,19 @@
 ﻿Hora;Liga;Local;Visita;% Local;% Empate;% Visita;Goles esp. local;Goles esp. visita;% Ambos anotan;Resultado;Acertó 1X2;Acertó total;Acertó ambos anotan;Acertó marcador;Guardado tarde
-10:00;I-League (India);Nagaland United SC;Chanmari FC;53;23;24;1,8;1,12;56;Pendiente;;;;;
-10:40;Saudi Pro League (Arabia Saudita);Abha;Al Kholood;32;26;43;1,22;1,46;54;Pendiente;;;;;
-12:15;Segunda División (España);Burgos;Cadiz;49;26;26;1,51;1,02;50;Pendiente;;;;;
+10:00;I-League (India);Nagaland United SC;Chanmari FC;53;23;24;1,8;1,12;56;2-3;No;Sí;Sí;No;
+10:40;Saudi Pro League (Arabia Saudita);Abha;Al Kholood;31;26;43;1,2;1,47;54;1-1;No;No;Sí;Sí;
+12:15;Segunda División (España);Burgos;Cadiz;49;26;26;1,51;1,02;50;4-3;Sí;Sí;No;No;
 13:00;AFC Champions League;Al Qadsiah;Al-Shamal;70;17;13;2,47;0,99;58;Pendiente;;;;;
 14:00;Super League (Grecia);Panetolikos;Atromitos;28;27;45;1,06;1,41;49;Pendiente;;;;;
 14:00;Süper Lig (Turquía);Kasimpasa;Goztep;42;24;33;1,61;1,4;60;Pendiente;;;;;
 14:30;Segunda División (España);Cordoba;Las Palmas;55;21;24;2,06;1,29;63;Pendiente;;;;;
 14:30;Serie A (Italia);Venezia;Sassuolo;43;26;31;1,48;1,23;55;Pendiente;;;;;
 15:00;Superliga (Dinamarca);Viborg;Sonderjyske;65;19;16;2,29;1,07;59;Pendiente;;;;;
+15:15;AFC Champions League;Al Hilal;Al Ain;65;19;16;2,3;1,08;59;Pendiente;;;;;
+16:00;Eerste Divisie (Países Bajos, 2ª);FC Dordrecht;Vitesse;37;25;38;1,43;1,47;59;Pendiente;;;;;
+16:00;Eerste Divisie (Países Bajos, 2ª);Jong AZ;TOP Oss;57;20;23;2,24;1,37;67;Pendiente;;;;;
+16:00;Eerste Divisie (Países Bajos, 2ª);Jong PSV;De Graafschap;29;21;50;1,56;2,11;69;Pendiente;;;;;
+16:45;Serie A (Italia);Fiorentina;Cagliari;56;23;21;1,82;1,02;54;Pendiente;;;;;
+17:00;La Liga (España);Sevilla;Malaga;65;20;14;2,02;0,82;49;Pendiente;;;;;
+17:00;Premiership (Escocia);Hibernian;Rangers;18;21;61;1,01;2,03;55;Pendiente;;;;;
+17:15;Primeira Liga (Portugal);Alverca;Moreirense;52;25;23;1,57;0,95;49;Pendiente;;;;;
+20:00;División Profesional (Bolivia);Blooming;Real Potosí;38;25;37;1,47;1,45;59;Pendiente;;;;;
