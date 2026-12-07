@@ -43,6 +43,11 @@ def _a_medio(x):
     return min(max(x, 0.5), 399.5)
 
 
+def _mover_linea(wk, paso):
+    """Callback de los botones «−» / «+» de la línea: sube o baja 1 punto (siempre en x.5, entre 0.5 y 399.5)."""
+    st.session_state[wk] = _a_medio(_a_medio(st.session_state.get(wk, 0.5)) + paso)
+
+
 def _ajusta_medio(wk):
     """Al escribir a mano un valor terminado en .0, el campo se corrige al instante."""
     st.session_state[wk] = _a_medio(st.session_state[wk])
@@ -1230,7 +1235,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
     c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
-    c2, c3, c4, c5, c6 = st.columns([1.7, 1, 1, 1.5, 2.0], vertical_alignment="bottom")   # c5: botón «📸 Historia»
+    c2, c3, c4, c5, c6 = st.columns([1.7, 1.9, 1, 1.5, 1.1], vertical_alignment="bottom")   # c5: botón «📸 Historia»
     if deporte.get("control"):
         with c6:
             deporte["control"]()
@@ -1307,9 +1312,14 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         st.session_state[wk] = 0.5
     if wk in st.session_state:   # un valor guardado antes (p. ej. 7.0) se corrige también en pantalla
         st.session_state[wk] = _a_medio(st.session_state[wk])
-    linea = c3.number_input("Línea", 0.5, 399.5, float(sugerida), 1.0, format="%.1f", key=wk,
-                            on_change=_ajusta_medio, args=(wk,), disabled=es_dd,
-                            help="Doble-doble es sí/no: la línea es siempre 0.5." if es_dd else None)
+    c3n, c3m, c3p = c3.columns([2.3, 1, 1], vertical_alignment="bottom", gap="small")   # campo + botones «−» y «+»
+    linea = c3n.number_input("Línea", 0.5, 399.5, float(sugerida), 1.0, format="%.1f", key=wk,
+                             on_change=_ajusta_medio, args=(wk,), disabled=es_dd,
+                             help="Doble-doble es sí/no: la línea es siempre 0.5." if es_dd else None)
+    c3m.button("−", key=f"{wk}_menos", on_click=_mover_linea, args=(wk, -1.0), disabled=es_dd, use_container_width=True,
+               help="Baja la línea 1 punto")
+    c3p.button("+", key=f"{wk}_mas", on_click=_mover_linea, args=(wk, 1.0), disabled=es_dd, use_container_width=True,
+               help="Sube la línea 1 punto")
     # Cuota de la casa: una por estadística y lado (cada mercado tiene la suya). Vacía = sin análisis de valor.
     cuota_txt = c4.text_input("Cuota", key=f"{key}_cuota_{stat}{tramo}_{'mas' if lado == 'Más de' else 'menos'}", placeholder="1.91",
                               help="Cuota decimal de la casa para esta línea y lado (por ejemplo 1.91). "
