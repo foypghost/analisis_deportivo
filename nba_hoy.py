@@ -1825,14 +1825,14 @@ def _html_rachas(equipos, pr) -> str:
             juicio = "✅ con valor" if nba_analista.valor(r["conf"], r["cuota"]) > 0 else "⚠ sin valor"
         etq = _ETQ_STAT.get(r["stat"], r["stat"])
         lado = "l" if ab == equipos[0][0] else "v"
-        hj = [g[r["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(r["k"], []) if g.get(r["stat"]) is not None]
+        hj = [g[r["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(r.get("k"), []) if g.get(r["stat"]) is not None]
         cara = (f'{sum(v > r["linea"] for v in hj)} de {len(hj)}' + (" (muy pocos partidos)" if len(hj) < 5 else "")
                 if hj else "sin datos")
         sim = "sin simulación" if r.get("p_sim") is None else f'{r["p_sim"]:.0%} (partido típico: {r["hace"]})'
         extra = f'Ante este rival: {cara}<br>Simulación: {sim}'
-        if r["razones"]:
+        if r.get("razones"):
             extra += f'<br>Hoy: {_e("; ".join(r["razones"]))}'
-        if r["p_juega"] < 0.995:
+        if r.get("p_juega", 1) < 0.995:
             extra += f'<br>⚠ En duda: {r["p_juega"]:.0%} de que juegue (los % ya lo descuentan)'
         filas.append(f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
                      f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
@@ -2330,7 +2330,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v7-casa")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v8-rachas")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -2408,7 +2408,7 @@ def _anotar_simulacion(p, rl, rv):
             c["p_sim"] = psim.get((c["k"], c["stat"]))
         filas = {f["k"]: f for f in eq.get("filas", [])}
         for r in p.get(key.replace("picks", "rachas")) or []:
-            f = filas.get(r["k"])
+            f = filas.get(r.get("k"))
             r["p_sim"] = next((o["p"] for o in (f or {}).get("otras", []) if o["stat"] == r["stat"] and o["linea"] == r["linea"]), None)
             r["hace"] = f["est"][r["stat"]][0] if f else None          # su cifra en el partido típico simulado
 
