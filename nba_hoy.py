@@ -25,6 +25,7 @@ import streamlit as st
 
 import estilos
 import nba
+import nba_analista
 import nba_combi
 import nba_cuotas
 import nba_extra
@@ -4162,7 +4163,8 @@ def _cara_mj(nombre, url) -> str:
 
 def _orden_mj(c):
     """Orden del ranking de jugadores: por % y, a igual %, primero el de la racha más larga."""
-    return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
+    descartado = (c.get("ia") or {}).get("veredicto") == "descartar"      # los que la IA descarta, al final
+    return descartado, -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
 
 
 _MJ_MAX = 3        # cuántos jugadores muestra el ranking (un cuarto jugador bajaba la media)
@@ -4296,6 +4298,13 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         cu = c.get("cuota_casa") or c.get("cuota_est")
         if cu:
             lineas.append(f'Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>' + (f" · {_casa_jug(c)}" if c.get("casa") and not c.get("cuota_casa") else ""))
+        tv = nba_analista.texto_valor(c["conf"], cu)
+        if tv:
+            lineas.append(f"<b>{tv}</b>")
+        ia = c.get("ia")
+        if ia:
+            marca = "✅ IA aprueba" if ia["veredicto"] == "aprobar" else "⛔ IA descarta"
+            lineas.append(f'<b>{marca}</b>: {_e(ia["motivo"])}')
         # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
         if rc:
@@ -4734,7 +4743,8 @@ def _registro_partido(j, pr, dia) -> dict:
                                 "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
                                 "cuota": round(c.get("cuota_casa") or c.get("cuota_est") or 0, 2) or None,
                                 "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
-                                "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
+                                "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None,
+                                "ia": (c.get("ia") or {}).get("veredicto")})
         mejores.sort(key=lambda m: -m["conf"])
     except Exception:  # noqa: BLE001
         log.exception("no se pudieron preparar los mejores picks para el historial")
@@ -5505,7 +5515,8 @@ def _panel_historial():
                     filas.append({"Fecha": r["fecha"], "Jugador": p["jug"], "stat": p["stat"], "conf": p["conf"],
                                   "Pick": f'Más de {p["linea"]:.1f} {_NOM_STAT[p["stat"]]}', "Real": p["real"], "ok": p["res"] == "ok"})
         n = len(filas)
-        filas_m = [{"conf": p["conf"], "stat": p["stat"], "tipo": p.get("tipo_linea") or "modelo", "ok": p["res"] == "ok"}
+        filas_m = [{"conf": p["conf"], "stat": p["stat"], "tipo": p.get("tipo_linea") or "modelo", "ok": p["res"] == "ok",
+                    "ia": p.get("ia"), "cuota": p.get("cuota")}
                    for r in reg.values() for p in r.get("mejores", []) if p.get("res") in ("ok", "no")]
         if filas_m:
             dm = pd.DataFrame(filas_m)
@@ -5522,6 +5533,18 @@ def _panel_historial():
             st.dataframe(pd.DataFrame(calm), hide_index=True, use_container_width=True)
             if len(dm) < 50:
                 st.caption("Con menos de 50 picks resueltos el porcentaje varía mucho: tómalo como una primera señal.")
+            comp = []
+            for clave, nombre in (("aprobar", "IA aprueba"), ("descartar", "IA descarta")):
+                sm = dm[dm.ia == clave]
+                if len(sm):
+                    con = sm.dropna(subset=["cuota"])
+                    roi = (con.ok * con.cuota - 1).mean() if len(con) else None
+                    comp.append({"Veredicto": nombre, "Picks": len(sm), "Acierto real": f"{sm.ok.mean():.0%}",
+                                 "Rentabilidad por pick": "—" if roi is None else f"{roi:+.0%}"})
+            if comp:
+                st.markdown('<div class="hp-tit">¿Sirve la revisión con IA?</div>', unsafe_allow_html=True)
+                st.dataframe(pd.DataFrame(comp), hide_index=True, use_container_width=True)
+                st.caption("Solo vale la pena si, con cientos de picks, los aprobados aciertan claramente más que los descartados.")
         if not n and not filas_m and not any(juegos.values()):
             st.caption("Aún no hay resultados para medir. Cuando terminen los partidos guardados antes de empezar, aquí verás cuánto aciertan.")
             return
@@ -6097,6 +6120,18 @@ def _proximos_cuerpo():
         for g, p in list(pron.items()):
             if p:
                 pron[g] = _con_mercado(p, por_id[g], sesgo)
+        if not en_vivo:      # segunda opinión de la IA, solo antes del partido
+            with st.spinner("Revisando los picks de jugadores…"):
+                fallo_ia = ""
+                for g, p in pron.items():
+                    if p and not fallo_ia:        # si la API falla, no se insiste partido por partido
+                        j = por_id[g]
+                        fallo_ia = nba_analista.anotar(g, [
+                            (j[lado]["abrev"], _ranking_mj(p.get(f"picks_{k}")),
+                             {"b2b": (p.get(f"fat_{k}") or {}).get("b2b"), "paliza": p.get("p_pal")})
+                            for lado, k in (("local", "l"), ("visita", "v"))])
+            if fallo_ia:
+                st.caption(f"⚠ Revisión con IA no disponible: {fallo_ia}")
         st.session_state.pop("nba_pk_err_guardar", None)      # solo se muestra un error de ESTA vez
         try:
             # en juego las líneas se mueven: se conserva la versión de antes del partido y solo se añade el que no estaba

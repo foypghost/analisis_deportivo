@@ -769,14 +769,21 @@ PALETA_CLARA = dict(fondo="#ffffff", cab="#f4f5fa", zebra="#f9fafc", hover="#eef
                     caja_bg="linear-gradient(160deg,#ffffff 0%,#eef1ff 55%,#e2e8fb 100%)",
                     cab_bg="linear-gradient(180deg,#312e81 0%,#1e1b4b 100%)", cab_txt="#c7d2fe",
                     pie_bg="linear-gradient(180deg,#e0e7ff 0%,#c7d2fe 100%)", pie_txt="#1e1b4b",
-                    zebra_t="rgba(99,102,241,.07)", hover_t="rgba(99,102,241,.16)", borde_t="rgba(99,102,241,.15)")
+                    zebra_t="rgba(99,102,241,.07)", hover_t="rgba(99,102,241,.16)", borde_t="rgba(99,102,241,.15)",
+                    # cara a cara: banda azul noche, filetes finos, tinta fuerte para el que va mejor y gris para el otro
+                    banda="#151c3b", banda_txt="#f5f6fb", banda_suave="#aeb5d2", banda_linea="rgba(255,255,255,.16)",
+                    foto_bg="#2a3262", linea="#e9ebf2", tinta="#131a2e", apagado="#767c90", resalte="#f3f4f9",
+                    sombra_suave="rgba(20,27,56,.06)", empate="#a3a9ba")
 PALETA_OSCURA = dict(fondo="#161a26", cab="#1d2232", zebra="#1a1f2d", hover="#242a3d", borde="#2c3348",
                      texto="#e8eaf2", suave="#98a0b8", pista="#2a3045", pie="#1d2232", sombra="rgba(0,0,0,.45)",
                      # tabla de partidos: degradados
                      caja_bg="linear-gradient(160deg,#0f172a 0%,#1e1b4b 100%)",
                      cab_bg="linear-gradient(180deg,#3730a3 0%,#26236b 100%)", cab_txt="#c7d2fe",
                      pie_bg="linear-gradient(180deg,#26236b 0%,#1e1b4b 100%)", pie_txt="#e0e7ff",
-                     zebra_t="rgba(255,255,255,.04)", hover_t="rgba(165,180,252,.14)", borde_t="rgba(255,255,255,.08)")
+                     zebra_t="rgba(255,255,255,.04)", hover_t="rgba(165,180,252,.14)", borde_t="rgba(255,255,255,.08)",
+                     banda="#0c1124", banda_txt="#eef0f8", banda_suave="#9ea6c4", banda_linea="rgba(255,255,255,.12)",
+                     foto_bg="#1d2447", linea="#262c40", tinta="#f1f3f9", apagado="#8a91a8", resalte="#1c2133",
+                     sombra_suave="rgba(0,0,0,.25)", empate="#5d6479")
 
 
 def _css_lado(p):
