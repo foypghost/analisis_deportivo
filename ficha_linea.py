@@ -1003,6 +1003,8 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .tt .tt-x .rb { font-weight: 700; color: #fde68a; }
 .__C__ .tt .tt-x .pal { font-weight: 700; color: #fdba74; display: inline-flex; align-items: center; gap: 4px; }
 .__C__ .tt .tt-x .pal img { width: 14px; height: 14px; object-fit: contain; }
+.__C__ .tt .tt-x .tit { flex-basis: 100%; font-weight: 700; }
+.__C__ .tt .tt-x .tit.ok { color: #86efac; } .__C__ .tt .tt-x .tit.no { color: #fde68a; }
 @media (max-width: 640px) { .__C__ .fl-eje .fl-ln { display: none; } .__C__ .fl-eje { justify-content: space-between; gap: .4rem; font-size: .56rem; letter-spacing: .06em; } }
 
 /* Foto y porcentaje: la foto conserva su tamaño y su aspecto de siempre; en las tarjetas con foto, el bloque del porcentaje
@@ -1388,6 +1390,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             extra.append('<span class="rb">Back-to-back</span>')
         elif isinstance(desc, int) and desc > 0:
             extra.append(f'<span>{desc} día{"s" if desc != 1 else ""} de descanso</span>')
+        tit = det.get("titulares")
+        if isinstance(tit, dict):      # ¿jugaron los 5 titulares habituales de su equipo? (una línea propia, bajo el resto)
+            if tit.get("todos"):
+                extra.append('<span class="tit ok">✔ Titulares completos</span>')
+            else:
+                fal = [str(x) for x in tit.get("faltan") or []]
+                extra.append(f'<span class="tit no">⚠ Sin {_e(", ".join(fal[:2]))}{f" +{len(fal) - 2}" if len(fal) > 2 else ""}</span>')
         extra += [f"<span>{_e(x)}</span>" for x in det.get("info") or ()]
         if extra:
             filas.append(f'<div class="tt-x">{"".join(extra)}</div>')

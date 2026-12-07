@@ -2177,6 +2177,59 @@ def _titulares_partidos(pid, eventos):
     return out
 
 
+_SUFIJOS = ("jr", "sr", "ii", "iii", "iv")
+
+
+def _apellido(nombre):
+    """«Jaren Jackson Jr.» -> «Jackson»; «Nikola Jokić» -> «Jokić»."""
+    partes = str(nombre or "?").replace(".", "").split()
+    return partes[-2] if len(partes) > 1 and partes[-1].lower() in _SUFIJOS else partes[-1]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _titulares_equipo(pid, eventos):
+    """{evento: {"todos": bool, "faltan": [apellidos]}}: si en ese partido jugaron los 5 titulares habituales de su equipo.
+
+    Los habituales son los 5 que más partidos abrieron en la ventana (con al menos 3). «Jugó» = minutos > 0 en el box score.
+    {} si no se pueden leer los box scores o no hay 5 titulares claros; los partidos en que él no aparece no traen dato."""
+    try:
+        import nba_extra
+        cajas, _ = nba_extra.cargar_cajas([str(e) for e in eventos])
+    except Exception:  # noqa: BLE001 - es un extra del tooltip
+        return {}
+
+    def minutos(x):
+        try:
+            return float(x.get("MIN") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    mias = {}
+    for ev, caja in cajas.items():
+        filas = caja.get("jugadores", [])
+        yo = next((x for x in filas if str(x.get("id")) == str(pid)), None)
+        if yo is not None:
+            tid = str(yo.get("team_id"))
+            mias[str(ev)] = (tid, [x for x in filas if str(x.get("team_id")) == tid])
+    ult = next((mias[str(e)][0] for e in reversed(eventos) if str(e) in mias), None)    # su equipo en el partido más reciente
+    cuenta, nombres = {}, {}
+    for tid, filas in mias.values():
+        if tid == ult:
+            for x in filas:
+                i = str(x.get("id"))
+                nombres[i] = x.get("Jugador", "")
+                cuenta[i] = cuenta.get(i, 0) + bool(x.get("Titular"))
+    habituales = [i for i, n in sorted(cuenta.items(), key=lambda kv: -kv[1])[:5] if n >= 3]
+    if len(habituales) < 5:
+        return {}
+    out = {}
+    for ev, (tid, filas) in mias.items():
+        if tid == ult:
+            jugaron = {str(x.get("id")) for x in filas if minutos(x) > 0}
+            faltan = [_apellido(nombres[i]) for i in habituales if i not in jugaron]
+            out[ev] = {"todos": not faltan, "faltan": faltan}
+    return out
+
+
 def _titulares_con_aviso(pid, juegos):
     """Envoltorio de _titulares_partidos con aviso de carga (la primera vez baja varios box scores). {} si falla."""
     eventos = tuple(str(g.get("event")) for g in juegos if g.get("event"))
@@ -2435,6 +2488,14 @@ def render():
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
                 detalles_tt = [_detalle_partido(g, descansos, eq) for g in ultimos]
+                try:        # ¿jugaron los 5 titulares habituales? (extra del tooltip: si falla, sale sin esa línea)
+                    with st.spinner("Revisando los titulares de cada partido…"):
+                        tit_eq = _titulares_equipo(str(pid), tuple(str(g.get("event")) for g in ultimos if g.get("event")))
+                    for g_tt, d_tt in zip(ultimos, detalles_tt):
+                        if tit_eq.get(str(g_tt.get("event"))):
+                            d_tt["titulares"] = tit_eq[str(g_tt.get("event"))]
+                except Exception:  # noqa: BLE001
+                    pass
                 with st.spinner("Cargando lo de cada cuarto..."):
                     for g_tt, d_tt, (c_tt, t_tt) in zip(ultimos, detalles_tt, _cuartos_de_partidos(pid, ultimos)):
                         d_tt["cuartos"] = c_tt
