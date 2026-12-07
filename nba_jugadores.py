@@ -334,6 +334,9 @@ def _descanso_por_partido(hist):
     return res
 
 
+_MARGEN_PALIZA = 15      # igual que en nba_hoy: decidido por 15 puntos o más
+
+
 def _detalle_partido(g, descansos=None):
     """Lo que muestra el tooltip de cada barra: fecha, rival, resultado, minutos, fase, días de descanso y triples intentados."""
     mios, rival = _marcador(g)
@@ -341,7 +344,9 @@ def _detalle_partido(g, descansos=None):
     gano = g.get("gano_equipo")
     resultado = ""
     if mios is not None:
-        resultado = f"{'Victoria' if gano else 'Derrota'} {mios}–{rival}"
+        dif = abs(mios - rival)
+        resultado = (f"{'Victoria' if gano else 'Derrota'} {mios}–{rival} · por {dif} pts · "
+                     f"{'paliza' if dif >= _MARGEN_PALIZA else 'sin paliza'}")
     elif gano is not None:
         resultado = "Victoria" if gano else "Derrota"
     sigla = g.get("rival", "")
