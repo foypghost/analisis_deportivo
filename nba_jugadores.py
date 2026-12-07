@@ -337,21 +337,25 @@ def _descanso_por_partido(hist):
 _MARGEN_PALIZA = 15      # igual que en nba_hoy: decidido por 15 puntos o más
 
 
-def _detalle_partido(g, descansos=None):
+def _detalle_partido(g, descansos=None, equipo=None):
     """Lo que muestra el tooltip de cada barra: fecha, rival, resultado, minutos, fase, días de descanso y triples intentados."""
     mios, rival = _marcador(g)
     triples = _leer_tiros(g.get("3PT"))
     gano = g.get("gano_equipo")
-    resultado = ""
+    resultado, paliza = "", None
     if mios is not None:
         dif = abs(mios - rival)
-        resultado = (f"{'Victoria' if gano else 'Derrota'} {mios}–{rival} · por {dif} pts · "
-                     f"{'paliza' if dif >= _MARGEN_PALIZA else 'sin paliza'}")
+        resultado = f"{'Victoria' if gano else 'Derrota'} {mios}–{rival} · por {dif} pts"
+        sig_rival = str(g.get("rival") or "")
+        ganador, perdedor = (equipo, sig_rival) if gano else (sig_rival, equipo)
+        es = dif >= _MARGEN_PALIZA
+        paliza = {"es": es, "dif": dif, "ganador": ganador or "", "perdedor": perdedor or "",
+                  "logo_ganador": _url_escudo_nba(ganador) if es else "", "logo_perdedor": _url_escudo_nba(perdedor) if es else ""}
     elif gano is not None:
         resultado = "Victoria" if gano else "Derrota"
     sigla = g.get("rival", "")
     return {"fecha": g.get("fecha"), "rival": g.get("rival_nombre") or EQUIPOS_NBA.get(sigla, sigla), "sede": g.get("sede"),
-            "resultado": resultado, "gano": None if gano is None else bool(gano), "minutos": g.get("MIN"), "fase": g.get("fase"),
+            "resultado": resultado, "paliza": paliza, "gano": None if gano is None else bool(gano), "minutos": g.get("MIN"), "fase": g.get("fase"),
             "descanso": (descansos or {}).get(g.get("event") or g.get("fecha")),
             "anotacion": _anotacion(g),
             "intentos": {"3PM": triples[1]} if triples and triples[0] <= triples[1] else {},
@@ -2414,7 +2418,7 @@ def render():
                 # La simulación se calcula antes de la tarjeta: su % aparece junto al del historial en el encabezado
                 prep_sim = _preparar_simulacion(idx, pid, eq, hist, rival_sel, temporadas, playoffs)
                 descansos = _descanso_por_partido(hist)     # del historial completo: el filtro por rival no rompe el «día anterior»
-                detalles_tt = [_detalle_partido(g, descansos) for g in ultimos]
+                detalles_tt = [_detalle_partido(g, descansos, eq) for g in ultimos]
                 with st.spinner("Cargando lo de cada cuarto..."):
                     for g_tt, d_tt, (c_tt, t_tt) in zip(ultimos, detalles_tt, _cuartos_de_partidos(pid, ultimos)):
                         d_tt["cuartos"] = c_tt

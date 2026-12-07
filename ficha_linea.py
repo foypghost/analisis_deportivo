@@ -1001,6 +1001,8 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__.__C__ .fl-riv .fl-esc .fl-mk .fl-sd, .__C__.__C__ .fl-riv .fl-esc .fl-mk .fl-b2b { flex: none; }
 .__C__.__C__ .fl-riv.denso .fl-b2b { font-size: .44rem; padding: 0 3px; }
 .__C__ .tt .tt-x .rb { font-weight: 700; color: #fde68a; }
+.__C__ .tt .tt-x .pal { font-weight: 700; color: #fdba74; display: inline-flex; align-items: center; gap: 4px; }
+.__C__ .tt .tt-x .pal img { width: 14px; height: 14px; object-fit: contain; }
 @media (max-width: 640px) { .__C__ .fl-eje .fl-ln { display: none; } .__C__ .fl-eje { justify-content: space-between; gap: .4rem; font-size: .56rem; letter-spacing: .06em; } }
 
 /* Foto y porcentaje: la foto conserva su tamaño y su aspecto de siempre; en las tarjetas con foto, el bloque del porcentaje
@@ -1365,6 +1367,13 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         extra = []
         if det.get("resultado"):
             extra.append(f'<span class="{"g" if det.get("gano") else "p" if det.get("gano") is False else ""}">{_e(det["resultado"])}</span>')
+        pal = det.get("paliza")
+        if isinstance(pal, dict):      # quién ganó la paliza, con su escudo pequeño
+            if pal.get("es"):
+                escs = "".join(f'<img src="{_e(u)}" alt="">' for u in (pal.get("logo_ganador"),) if str(u).startswith("https://"))
+                extra.append(f'<span class="pal">{escs}Paliza de {_e(pal.get("ganador") or "")}</span>'.replace("Paliza de </span>", "Paliza</span>"))
+            else:
+                extra.append('<span>Sin paliza</span>')
         if det.get("minutos") is not None:
             m = round(float(det["minutos"]))
             extra.append(f'<span>{det["rol"] + "," if det.get("rol") else "Jugó"} {m} minuto{"s" if m != 1 else ""}</span>')
