@@ -2122,7 +2122,18 @@ _CSS_BUSCADOR = ("<style>"
                  "</style>")
 
 
-def _buscador_linea(por_id, elegidos, idx, opciones_rival):
+def _poner_proximo_rival(idx, equipo, opciones):
+    """Callback del botón «Próximo rival»: deja en «Contra el equipo» al próximo rival del calendario de su equipo."""
+    prox = _proximo_partido(equipo)
+    rival = (prox or {}).get("rival", "")
+    if rival in opciones:
+        st.session_state[f"jug_vs_{idx}"] = rival
+        st.session_state.pop(f"jug_sin_prox_{idx}", None)
+    else:
+        st.session_state[f"jug_sin_prox_{idx}"] = True
+
+
+def _buscador_linea(por_id, elegidos, idx, opciones_rival, equipo=None):
     """Lo que va dentro de la tarjeta de línea: buscador de jugadores + selector de equipo rival, en una sola fila.
 
     Las claves usan la POSICIÓN (no el jugador): al quitar o cambiar al jugador, la estadística, el lado y la línea se mantienen."""
@@ -2133,6 +2144,11 @@ def _buscador_linea(por_id, elegidos, idx, opciones_rival):
     with c2:
         st.selectbox("Contra el equipo", opciones_rival, key=f"jug_vs_{idx}", label_visibility="collapsed",
                      format_func=lambda a: "Todos los equipos" if not a else _texto_equipo(a))
+        if equipo:
+            st.button("⏭️ Próximo rival", key=f"jug_prox_{idx}", use_container_width=True, on_click=_poner_proximo_rival,
+                      args=(idx, equipo, opciones_rival), help="Elige al instante el próximo rival de su equipo según el calendario.")
+            if st.session_state.get(f"jug_sin_prox_{idx}"):
+                st.caption("No encontré un próximo partido en el calendario.")
 
 
 # ----- Contexto del partido y próximo rival para la tarjeta de línea (ficha_linea.render) -----
@@ -2394,7 +2410,7 @@ def render():
                     st.session_state[clave_vs] = ""
                 rival_sel = st.session_state.get(clave_vs, "")
                 hist_vs = _solo_contra([hist], rival_sel)[0]     # solo partidos contra ese equipo (o todos)
-                buscador = lambda idx=idx, o=opciones_rival: _buscador_linea(por_id, elegidos, idx, o)
+                buscador = lambda idx=idx, o=opciones_rival, e=eq: _buscador_linea(por_id, elegidos, idx, o, e)
                 ultimos = list(reversed(hist_vs[:20]))       # del más antiguo al más reciente (izquierda → derecha)
                 if not ultimos:
                     # Misma tarjeta (misma clave) con todo en 0: así no desaparece ni se reinicia al elegir un rival sin partidos
