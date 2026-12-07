@@ -564,6 +564,14 @@ _CSS_CAJA = """
 .__C__ span[data-baseweb="tag"] * { color: #fff !important; -webkit-text-fill-color: #fff !important; }
 .__C__.__C__.__C__ [data-testid="stNumberInput"] button { border: 0 !important; color: #fff !important; }
 .__C__ [data-testid="stNumberInput"] button:hover { background: rgba(255,255,255,.1) !important; }
+/* botones «−» y «+» de la línea: mismo cristal oscuro, borde y altura que el campo, y bajados hasta su misma base */
+.__C__.__C__ [class*="_linea_"][class*="_menos"] button, .__C__.__C__ [class*="_linea_"][class*="_mas"] button { background: transparent !important; border: 1px solid rgba(255,255,255,.22) !important;
+  border-radius: 14px !important; min-height: 48px !important; box-shadow: none !important; transition: border-color .2s ease, background .2s ease; }
+.__C__.__C__ [class*="_linea_"][class*="_menos"] button *, .__C__.__C__ [class*="_linea_"][class*="_mas"] button * { color: #fff !important; -webkit-text-fill-color: #fff !important; font-weight: 800 !important; font-size: 1.15rem !important; }
+.__C__.__C__ [class*="_linea_"][class*="_menos"] button:hover:not(:disabled), .__C__.__C__ [class*="_linea_"][class*="_mas"] button:hover:not(:disabled) { border-color: rgba(165,180,252,.65) !important; background: rgba(255,255,255,.08) !important; }
+.__C__.__C__ [class*="_linea_"][class*="_menos"] button:disabled, .__C__.__C__ [class*="_linea_"][class*="_mas"] button:disabled { opacity: .35 !important; }
+.__C__ [class*="_linea_"][class*="_menos"], .__C__ [class*="_linea_"][class*="_mas"] { margin-bottom: 12px; }
+.__C__ [data-testid="stHorizontalBlock"]:has(> div > div > [class*="_linea_"][class*="_menos"]) { gap: .4rem !important; }
 
 /* sin contornos ni rayas internas (la línea naranja era el contorno de foco del campo de texto) */
 .__C__.__C__.__C__ [data-baseweb="select"] > div *, .__C__.__C__.__C__ [data-baseweb="select"] input,
@@ -1312,7 +1320,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         st.session_state[wk] = 0.5
     if wk in st.session_state:   # un valor guardado antes (p. ej. 7.0) se corrige también en pantalla
         st.session_state[wk] = _a_medio(st.session_state[wk])
-    c3n, c3m, c3p = c3.columns([2.3, 1, 1], vertical_alignment="bottom", gap="small")   # campo + botones «−» y «+»
+    c3n, c3m, c3p = c3.columns([2.4, 1, 1], vertical_alignment="bottom", gap="small")   # campo + botones «−» y «+»
     linea = c3n.number_input("Línea", 0.5, 399.5, float(sugerida), 1.0, format="%.1f", key=wk,
                              on_change=_ajusta_medio, args=(wk,), disabled=es_dd,
                              help="Doble-doble es sí/no: la línea es siempre 0.5." if es_dd else None)
