@@ -1769,18 +1769,51 @@ def _rachas(cands, pts_casas=None, props=None):
         frac, n, hits = max(_cumplidas(vals, linea))
         es_real = bool(real and real["linea"] == linea)
         resumen = " · ".join(f"{sum(v > linea for v in vals[-k:])} de {k}" for k in _VENTANAS_RACHA if len(vals) >= k)
-        out.append({"nombre": c["nombre"], "stat": s, "linea": linea, "frac": frac, "n": n, "hits": hits, "resumen": resumen,
+        razones = _razones_pick(dict(c, prom=mu), pts_casas, mu - mod)[:3]
+        out.append({"k": c.get("k"), "razones": [t for t, _ in razones], "p_juega": c["ana"]["p_juega"],
+                    "nombre": c["nombre"], "stat": s, "linea": linea, "frac": frac, "n": n, "hits": hits, "resumen": resumen,
                     "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
                     "conf": min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)})
     return out
 
 
+def _veredicto_linea_sim(r):
+    """(orden, rótulo) con el % del modelo y el de la simulación; es un resumen para ordenar, no una probabilidad medida."""
+    ps = [x for x in (r["conf"], r.get("p_sim")) if x is not None]
+    media = sum(ps) / len(ps)
+    if min(ps) >= 0.70:
+        return media, "🟢 Probable"
+    return media, "🟡 Pareja" if media >= 0.55 else "🔴 Difícil"
+
+
+def _html_guion(pr, j) -> str:
+    """Marcador simulado y si con él se cumplen el pick de hándicap y el de total."""
+    if not pr or not j:
+        return ""
+    L, V = j["local"], j["visita"]
+    rl, rv = L["abrev"] or L["nombre"][:3].upper(), V["abrev"] or V["nombre"][:3].upper()
+    pl, pv = int(round(pr["pts_l"])), int(round(pr["pts_v"]))
+    partes = [f"Marcador proyectado: {_e(rl)} {pl} – {pv} {_e(rv)}"]
+    h = _alt_handicap(pr, j) if _lectura_handicap(pr, j) else None
+    if h:
+        margen = pl - pv if h["ab"] == rl else pv - pl
+        partes.append(f'{"✅" if margen + h["v"] > 0 else "❌"} {_e(h["ab"])} {h["v"]:+g} ({h["p"]:.0%})')
+    lt = j.get("linea_total")
+    t = _alt_total(pr, lt) if lt else None
+    if t:
+        dentro = pl + pv > t["v"] if t["mas"] else pl + pv < t["v"]
+        partes.append(f'{"✅" if dentro else "❌"} {"Más" if t["mas"] else "Menos"} de {t["v"]:g} ({t["p"]:.0%})')
+    css = "display:block;text-align:left;font-style:normal;line-height:1.4;"
+    return (f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🎮 CÓMO SE VE EL PARTIDO</span>'
+            + "".join(f'<span style="{css}font-size:.7rem">{x}</span>' for x in partes))
+
+
 def _html_rachas(equipos, pr) -> str:
     """Todas las líneas que se vienen cumpliendo en el partido, de la mayor proporción a la menor."""
     todas = [(r, ab) for (ab, _, _), k in zip(equipos, ("l", "v")) for r in (pr or {}).get(f"rachas_{k}") or []]
-    todas.sort(key=lambda x: (-x[0]["frac"], -x[0]["n"], -x[0]["cuota"]))
+    todas.sort(key=lambda x: (-_veredicto_linea_sim(x[0])[0], -x[0]["frac"], -x[0]["n"]))      # primero las que mejor salen hoy
     css = "display:block;text-align:left;font-style:normal;line-height:1.35;"
-    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 LÍNEAS QUE VIENEN CUMPLIENDO</span>'
+    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 LÍNEAS QUE VIENEN CUMPLIENDO, SEGÚN EL PARTIDO DE HOY</span>'
     if not todas:
         return titulo + f'<span style="{css}font-size:.68rem">Ningún jugador llega a 4 de 5, 7 de 8, 8 de 10 o 12 de 15.</span>'
     filas = []
@@ -1791,11 +1824,22 @@ def _html_rachas(equipos, pr) -> str:
         else:
             juicio = "✅ con valor" if nba_analista.valor(r["conf"], r["cuota"]) > 0 else "⚠ sin valor"
         etq = _ETQ_STAT.get(r["stat"], r["stat"])
+        lado = "l" if ab == equipos[0][0] else "v"
+        hj = [g[r["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(r["k"], []) if g.get(r["stat"]) is not None]
+        cara = (f'{sum(v > r["linea"] for v in hj)} de {len(hj)}' + (" (muy pocos partidos)" if len(hj) < 5 else "")
+                if hj else "sin datos")
+        sim = "sin simulación" if r.get("p_sim") is None else f'{r["p_sim"]:.0%} (partido típico: {r["hace"]})'
+        extra = f'Ante este rival: {cara}<br>Simulación: {sim}'
+        if r["razones"]:
+            extra += f'<br>Hoy: {_e("; ".join(r["razones"]))}'
+        if r["p_juega"] < 0.995:
+            extra += f'<br>⚠ En duda: {r["p_juega"]:.0%} de que juegue (los % ya lo descuentan)'
         filas.append(f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
                      f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
                      f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
-                     f'{r["hits"]} de {r["n"]}</span>'
+                     f'{r["hits"]} de {r["n"]} · {_veredicto_linea_sim(r)[1]}</span>'
                      f'<span style="display:block;font-size:.66rem">Últimos: {r["resumen"]}</span>'
+                     f'<span style="display:block;font-size:.66rem">{extra}</span>'
                      f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span></span>')
     resto = filas[_RACHAS_VISTAS:]
     mas = (f'<details><summary style="cursor:pointer;font-size:.7rem;font-weight:700;padding:6px 0">Ver {len(resto)} más</summary>'
@@ -2362,6 +2406,11 @@ def _anotar_simulacion(p, rl, rv):
         psim = {(f["k"], c["stat"]): c["p"] for f in eq.get("filas", []) for c in f["picks"]}
         for c in p.get(key) or []:
             c["p_sim"] = psim.get((c["k"], c["stat"]))
+        filas = {f["k"]: f for f in eq.get("filas", [])}
+        for r in p.get(key.replace("picks", "rachas")) or []:
+            f = filas.get(r["k"])
+            r["p_sim"] = next((o["p"] for o in (f or {}).get("otras", []) if o["stat"] == r["stat"] and o["linea"] == r["linea"]), None)
+            r["hace"] = f["est"][r["stat"]][0] if f else None          # su cifra en el partido típico simulado
 
 
 def _lectura_handicap(pr, j):
@@ -4362,7 +4411,7 @@ def _url_estadistica(c) -> str:
                             "jug": f'{c["jid"]}-{c["stat"]}-{math.ceil(c["linea"]) - 0.5}'})
 
 
-def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
+def _html_mejor_jugador(equipos, logos=None, pr=None, j=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
@@ -4436,7 +4485,7 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
         filas = '<span class="mj-v">Hoy no hay picks con valor positivo y cuota real de la casa.</span>'
-    return f'<span class="mj-g"><span class="mj-c">{filas}{_html_rachas(equipos, pr)}</span></span>'
+    return f'<span class="mj-g"><span class="mj-c">{filas}{_html_guion(pr, j)}{_html_rachas(equipos, pr)}</span></span>'
 
 
 def _combinada(j, pr):
@@ -4562,7 +4611,7 @@ def _html_pron(j, pr, logos=None) -> str:
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
     tiles.append(("med", "Mejores picks de jugadores", "Valor y rachas",
-                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
+                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr, j)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     return (f'<div class="pr"><div class="pr-marc">'
