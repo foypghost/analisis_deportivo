@@ -1726,6 +1726,7 @@ def _cerrar_picks(cands, pts_casas=None, props=None):
     `props` = líneas de jugadores de la casa (nba_cuotas.jugadores). Dan la cuota y pesan _PESO_CASA_JUG en lo que se espera del
     jugador: en 190 partidos con esas líneas, la mezcla se equivocó menos que nosotros solos en las cuatro estadísticas."""
     casa, out, props = _lineas_casa(), [], props or {}
+    con_valor = []
     publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
     for c in cands or []:
         s, lc = c["stat"], casa.get(normalizar(c["nombre"])) or {}
@@ -1745,6 +1746,14 @@ def _cerrar_picks(cands, pts_casas=None, props=None):
         while cuota(linea) < _CUOTA_MIN_JUG:
             linea += 1
         conf = min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)
+        if real and real["linea"] != linea:     # la línea principal de la casa, con su cuota REAL (la de arriba es estimada)
+            cr = min(mj.prob_sobre(mu, s, real["linea"]) * c["ana"]["p_juega"], _CONF_MAX)
+            if cr * real["mas"] - 1 >= _MJ_VALOR_MIN:
+                cp = dict(c, prom=mu, linea=real["linea"], conf=cr, ana=dict(c["ana"], mu=mu, sd=mj.desviacion(mu, s)),
+                          casa=real, cuota_est=real["mas"], linea_real=True, cuota_casa=real["mas"])
+                cp["razones"] = _razones_pick(cp, pts_casas, mu - mod)
+                cp["etq"] = [f"{t}: {_signo(d)} {_NOM_STAT[s]}" for t, d in cp["razones"][:3]]
+                con_valor.append(cp)
         if conf < _MJ_MIN:
             continue
         c = dict(c, prom=mu, linea=linea, conf=conf, ana=dict(c["ana"], mu=mu, sd=mj.desviacion(mu, s)),
@@ -1758,6 +1767,9 @@ def _cerrar_picks(cands, pts_casas=None, props=None):
     for c in sorted(out, key=lambda c: -c["conf"]):
         if por_jugador.get(c["nombre"], 0) < 2 and len(picks) < _PICKS_EQUIPO:
             por_jugador[c["nombre"]] = por_jugador.get(c["nombre"], 0) + 1
+            picks.append(c)
+    for c in con_valor:                     # los de valor real entran aunque el tope de picks por equipo ya esté lleno
+        if not any(x["nombre"] == c["nombre"] and x["stat"] == c["stat"] and x["linea"] == c["linea"] for x in picks):
             picks.append(c)
     return picks
 
@@ -4145,9 +4157,23 @@ def _en_racha(c):
     return bool(f) and f["n5"] >= 5 and f["h5"] >= _MJ_RACHA
 
 
+def _con_valor(c) -> bool:
+    """Cuota REAL de la casa y ganancia esperada (prob × cuota − 1) de al menos _MJ_VALOR_MIN; sin una señal de hoy en contra."""
+    cu = c.get("cuota_casa")
+    if not cu or c["conf"] * cu - 1 < _MJ_VALOR_MIN or c["ana"].get("p_juega", 1) < 0.9:
+        return False
+    rz = c.get("razones") or []
+    return not (rz and rz[0][1] < -max(0.3, 0.05 * c["prom"]))      # el factor que más pesa hoy no puede ir en contra
+
+
 def _ranking_mj(picks):
-    """Los picks de un equipo que pueden entrar en «Mejores picks de jugadores»: en racha, uno por jugador, de más a menos %."""
-    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x)]) if c["conf"] >= _MJ_MIN]
+    """Picks que pueden entrar en «Mejores picks de jugadores»: solo con valor real (ver _con_valor), uno por jugador.
+
+    Antes pedía ≈1.50 de cuota estimada y 58 %: con esos números se pierde dinero (0.60 × 1.50 = 0.90), y la racha no
+    aportaba nada. Si hoy ninguno tiene valor, no se muestra ninguno."""
+    ok = [x for x in picks or [] if _con_valor(x)]
+    return sorted({c["nombre"]: c for c in sorted(ok, key=lambda c: c["conf"] * c["cuota_casa"])}.values(),
+                  key=lambda c: -(c["conf"] * c["cuota_casa"]))
 
 
 _ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "triples"}
@@ -4162,10 +4188,11 @@ def _cara_mj(nombre, url) -> str:
 
 def _orden_mj(c):
     """Orden del ranking de jugadores: por % y, a igual %, primero el de la racha más larga."""
-    return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
+    return -round(c["conf"] * (c.get("cuota_casa") or 0), 3), 0
 
 
 _MJ_MAX = 3        # cuántos jugadores muestra el ranking (un cuarto jugador bajaba la media)
+_MJ_VALOR_MIN = 0.04   # ganancia esperada mínima (4 %) con la cuota real de la casa
 _MJ_MIN = 0.58     # el ranking solo muestra picks de jugadores con al menos este % (ya con la línea de la casa)
 # y solo los que superaron esa línea en 4 o 5 de sus últimos 5 partidos. En 110 partidos de 2026 con líneas reales, con cuota
 # de 1.48 o más: 62.7 % de acierto (153 picks) frente a 60.6 % sin pedir racha. Las rachas más largas (5 de 5, 9 de 10) no
