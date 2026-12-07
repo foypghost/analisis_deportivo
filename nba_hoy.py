@@ -1718,6 +1718,81 @@ def _linea_minima(principal):
     return principal - max(1, math.floor(0.16 * principal))
 
 
+_TRAMOS_RACHA = (15, 10, 8, 5)     # partidos seguidos superando la línea
+_RACHAS_MAX = 8                     # cuántas rachas muestra la tarjeta del partido
+
+
+def _seguidos(vals, linea):
+    """Partidos seguidos, desde el más reciente, superando `linea` (vals va del más antiguo al más reciente)."""
+    n = 0
+    for v in reversed(vals):
+        if v <= linea:
+            break
+        n += 1
+    return n
+
+
+def _rachas(cands, pts_casas=None, props=None):
+    """Rachas vigentes de un equipo: por cada jugador y estadística, la línea más alta que mantiene su mejor tramo.
+
+    Se busca en TODOS los candidatos (no solo en los picks) y desde la línea más fácil que puede ofrecer la casa. Es un
+    dato del pasado, no una recomendación: por eso lleva al lado la cuota y la probabilidad del modelo."""
+    casa, out, props = _lineas_casa(), [], props or {}
+    publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
+    for c in cands or []:
+        s, lc = c["stat"], casa.get(normalizar(c["nombre"])) or {}
+        real = (props.get(c.get("jid")) or {}).get(s)
+        if not real and (s not in lc if lc else publicadas[s] >= _CASA_COMPLETA):
+            continue                        # la casa no ofrece esa estadística para este jugador
+        if c["ana"]["p_juega"] < 0.5:
+            continue
+        mu = mod = mj.esperado(c["m"], s, pts_casas)
+        paga = _mu_casa(real, s) if real else mu
+        if real:
+            mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG
+        principal = real["linea"] if real else math.floor(0.95 * mu) + 0.5
+        linea, vals = max(_LINEA_MIN[s], _linea_minima(principal)), c["ana"]["vals"]
+        tramo = next((t for t in _TRAMOS_RACHA if _seguidos(vals, linea) >= t), None)
+        if not tramo:
+            continue
+        while _seguidos(vals, linea + 1) >= tramo:
+            linea += 1
+        es_real = bool(real and real["linea"] == linea)
+        out.append({"nombre": c["nombre"], "stat": s, "linea": linea, "tramo": tramo, "racha": _seguidos(vals, linea),
+                    "n": len(vals), "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
+                    "conf": min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)})
+    return out
+
+
+def _html_rachas(equipos, pr) -> str:
+    """Lista de rachas del partido, de la más larga a la más corta (una por jugador). Solo usa <span>."""
+    todas = [(r, ab) for (ab, _, _), k in zip(equipos, ("l", "v")) for r in (pr or {}).get(f"rachas_{k}") or []]
+    todas.sort(key=lambda x: (-x[0]["racha"], -x[0]["cuota"]))
+    unicas = {}
+    for r, ab in todas:
+        unicas.setdefault((ab, r["nombre"]), (r, ab))
+    css = "display:block;text-align:left;font-style:normal;line-height:1.35;"
+    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 RACHAS VIGENTES</span>'
+    if not unicas:
+        return titulo + f'<span style="{css}font-size:.68rem">Ningún jugador lleva 5 o más seguidos en una línea que ofrezca la casa.</span>'
+    filas = ""
+    for r, ab in list(unicas.values())[:_RACHAS_MAX]:
+        real = r["real"]
+        if not real:
+            juicio = "cuota estimada: compárala en tu casa"
+        else:
+            juicio = "✅ con valor" if nba_analista.valor(r["conf"], r["cuota"]) > 0 else "⚠ sin valor"
+        etq = _ETQ_STAT.get(r["stat"], r["stat"])
+        filas += (f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
+                  f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
+                  f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
+                  f'{r["racha"]} seguidos{" (todos los revisados)" if r["racha"] == r["n"] else ""}</span>'
+                  f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span></span>')
+    nota = (f'<span style="{css}font-size:.62rem;opacity:.75;margin-top:4px">Una racha cuenta lo que ya pasó, no lo que pasará: '
+            f'mira el % del modelo antes de apostar.</span>')
+    return titulo + filas + nota
+
+
 def _cerrar_picks(cands, pts_casas=None, props=None):
     """Los mejores picks de un equipo, ya con lo que se espera de cada jugador hoy, su línea, su probabilidad y las razones.
 
@@ -2251,6 +2326,7 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
     p["picks_l"], p["picks_v"] = (_cerrar_picks(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
+    p["rachas_l"], p["rachas_v"] = (_rachas(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["sim_pal"] = None
     if p["p_pal"] >= _AVISO_PALIZA:
         try:
@@ -4347,9 +4423,8 @@ def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     if filas and 'class="mj-d"' in filas:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
-        filas = (f'<span class="mj-v">Hoy ningún jugador llega al {_MJ_MIN:.0%} con cuota de {_CUOTA_MIN_JUG:.2f} o más y la línea '
-                 f'superada en {_MJ_RACHA} de sus últimos 5 partidos, y además valor positivo con una cuota real de la casa</span>')
-    return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
+        filas = '<span class="mj-v">Hoy no hay picks con valor positivo y cuota real de la casa.</span>'
+    return f'<span class="mj-g"><span class="mj-c">{filas}{_html_rachas(equipos, pr)}</span></span>'
 
 
 def _combinada(j, pr):
@@ -4474,7 +4549,7 @@ def _html_pron(j, pr, logos=None) -> str:
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
-    tiles.append(("med", "Mejores picks de jugadores", "Con valor y en racha",
+    tiles.append(("med", "Mejores picks de jugadores", "Valor y rachas",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
