@@ -1718,79 +1718,91 @@ def _linea_minima(principal):
     return principal - max(1, math.floor(0.16 * principal))
 
 
-_TRAMOS_RACHA = (15, 10, 8, 5)     # partidos seguidos superando la línea
-_RACHAS_MAX = 8                     # cuántas rachas muestra la tarjeta del partido
+_VENTANAS_RACHA = (5, 8, 10, 15)   # «cumplió en X de sus últimos N»
+_RACHA_FRAC = 0.8                   # desde 4 de 5, 7 de 8, 8 de 10 y 12 de 15
+_RACHAS_VISTAS = 8                  # a la vista; las demás quedan plegadas
 
 
-def _seguidos(vals, linea):
-    """Partidos seguidos, desde el más reciente, superando `linea` (vals va del más antiguo al más reciente)."""
-    n = 0
-    for v in reversed(vals):
-        if v <= linea:
-            break
-        n += 1
-    return n
+def _cumplidas(vals, linea):
+    """[(proporción, partidos, aciertos)] de las ventanas en que superó `linea` lo suficiente (vals: antiguo → reciente)."""
+    out = []
+    for n in _VENTANAS_RACHA:
+        if len(vals) >= n:
+            hits = sum(v > linea for v in vals[-n:])
+            if hits >= _RACHA_FRAC * n:
+                out.append((hits / n, n, hits))
+    return out
+
+
+def _linea_piso(principal, s):
+    """Desde dónde se buscan rachas: bastante bajo la línea principal (principal 7.5 → 4.5, o sea «5 o más»)."""
+    return max(_LINEA_MIN[s], principal - max(3, math.floor(0.4 * principal)))
 
 
 def _rachas(cands, pts_casas=None, props=None):
-    """Rachas vigentes de un equipo: por cada jugador y estadística, la línea más alta que mantiene su mejor tramo.
+    """Líneas que cada jugador viene cumpliendo, aunque no sean partidos seguidos.
 
-    Se busca en TODOS los candidatos (no solo en los picks) y desde la línea más fácil que puede ofrecer la casa. Es un
-    dato del pasado, no una recomendación: por eso lleva al lado la cuota y la probabilidad del modelo."""
-    casa, out, props = _lineas_casa(), [], props or {}
-    publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
+    Se muestra la línea más alta que cumple 9 de cada 10; si ninguna llega, la más alta que cumple 8 de cada 10.
+    No se descarta por lo que publique DraftKings: la casa del usuario puede ofrecer otras líneas. Es un dato del
+    pasado, no una recomendación: por eso lleva al lado la cuota y la probabilidad del modelo."""
+    out, props = [], props or {}
     for c in cands or []:
-        s, lc = c["stat"], casa.get(normalizar(c["nombre"])) or {}
-        real = (props.get(c.get("jid")) or {}).get(s)
-        if not real and (s not in lc if lc else publicadas[s] >= _CASA_COMPLETA):
-            continue                        # la casa no ofrece esa estadística para este jugador
+        s, vals = c["stat"], c["ana"]["vals"]
         if c["ana"]["p_juega"] < 0.5:
             continue
+        real = (props.get(c.get("jid")) or {}).get(s)
         mu = mod = mj.esperado(c["m"], s, pts_casas)
         paga = _mu_casa(real, s) if real else mu
         if real:
             mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG
-        principal = real["linea"] if real else math.floor(0.95 * mu) + 0.5
-        linea, vals = max(_LINEA_MIN[s], _linea_minima(principal)), c["ana"]["vals"]
-        tramo = next((t for t in _TRAMOS_RACHA if _seguidos(vals, linea) >= t), None)
-        if not tramo:
+        piso, linea = _linea_piso(real["linea"] if real else math.floor(0.95 * mu) + 0.5, s), None
+        for minimo in (0.9, _RACHA_FRAC):
+            x = piso
+            while x < max(vals, default=0):
+                if any(f >= minimo for f, _, _ in _cumplidas(vals, x)):
+                    linea = x
+                x += 1
+            if linea is not None:
+                break
+        if linea is None:
             continue
-        while _seguidos(vals, linea + 1) >= tramo:
-            linea += 1
+        frac, n, hits = max(_cumplidas(vals, linea))
         es_real = bool(real and real["linea"] == linea)
-        out.append({"nombre": c["nombre"], "stat": s, "linea": linea, "tramo": tramo, "racha": _seguidos(vals, linea),
-                    "n": len(vals), "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
+        resumen = " · ".join(f"{sum(v > linea for v in vals[-k:])} de {k}" for k in _VENTANAS_RACHA if len(vals) >= k)
+        out.append({"nombre": c["nombre"], "stat": s, "linea": linea, "frac": frac, "n": n, "hits": hits, "resumen": resumen,
+                    "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
                     "conf": min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)})
     return out
 
 
 def _html_rachas(equipos, pr) -> str:
-    """Lista de rachas del partido, de la más larga a la más corta (una por jugador). Solo usa <span>."""
+    """Todas las líneas que se vienen cumpliendo en el partido, de la mayor proporción a la menor."""
     todas = [(r, ab) for (ab, _, _), k in zip(equipos, ("l", "v")) for r in (pr or {}).get(f"rachas_{k}") or []]
-    todas.sort(key=lambda x: (-x[0]["racha"], -x[0]["cuota"]))
-    unicas = {}
-    for r, ab in todas:
-        unicas.setdefault((ab, r["nombre"]), (r, ab))
+    todas.sort(key=lambda x: (-x[0]["frac"], -x[0]["n"], -x[0]["cuota"]))
     css = "display:block;text-align:left;font-style:normal;line-height:1.35;"
-    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 RACHAS VIGENTES</span>'
-    if not unicas:
-        return titulo + f'<span style="{css}font-size:.68rem">Ningún jugador lleva 5 o más seguidos en una línea que ofrezca la casa.</span>'
-    filas = ""
-    for r, ab in list(unicas.values())[:_RACHAS_MAX]:
+    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 LÍNEAS QUE VIENEN CUMPLIENDO</span>'
+    if not todas:
+        return titulo + f'<span style="{css}font-size:.68rem">Ningún jugador llega a 4 de 5, 7 de 8, 8 de 10 o 12 de 15.</span>'
+    filas = []
+    for r, ab in todas:
         real = r["real"]
         if not real:
             juicio = "cuota estimada: compárala en tu casa"
         else:
             juicio = "✅ con valor" if nba_analista.valor(r["conf"], r["cuota"]) > 0 else "⚠ sin valor"
         etq = _ETQ_STAT.get(r["stat"], r["stat"])
-        filas += (f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
-                  f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
-                  f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
-                  f'{r["racha"]} seguidos{" (todos los revisados)" if r["racha"] == r["n"] else ""}</span>'
-                  f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span></span>')
-    nota = (f'<span style="{css}font-size:.62rem;opacity:.75;margin-top:4px">Una racha cuenta lo que ya pasó, no lo que pasará: '
+        filas.append(f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
+                     f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
+                     f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
+                     f'{r["hits"]} de {r["n"]}</span>'
+                     f'<span style="display:block;font-size:.66rem">Últimos: {r["resumen"]}</span>'
+                     f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span></span>')
+    resto = filas[_RACHAS_VISTAS:]
+    mas = (f'<details><summary style="cursor:pointer;font-size:.7rem;font-weight:700;padding:6px 0">Ver {len(resto)} más</summary>'
+           f'{"".join(resto)}</details>') if resto else ""
+    nota = (f'<span style="{css}font-size:.62rem;opacity:.75;margin-top:4px">Cuenta lo que ya pasó, no lo que pasará: '
             f'mira el % del modelo antes de apostar.</span>')
-    return titulo + filas + nota
+    return titulo + "".join(filas[:_RACHAS_VISTAS]) + mas + nota
 
 
 def _cerrar_picks(cands, pts_casas=None, props=None):
