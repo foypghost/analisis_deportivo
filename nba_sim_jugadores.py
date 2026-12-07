@@ -338,7 +338,7 @@ def _tiros(pts, t3, minutos, tj, f, rng) -> dict:
     return {"2P": (d, a2), "3P": (t3, a3), "FT": (ft, aft), "FG": (d + t3, a2 + a3)}
 
 
-def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, conf=None, riv=None, objetivo_pts=None, extra=None):
+def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, conf=None, riv=None, objetivo_pts=None):
     """Simula a un equipo: filas por jugador, totales, quinteto, bajas y líderes. None si faltan datos.
 
     picks = picks de jugadores de este equipo (se compara cada uno con la simulación) · conf = ids de titulares
@@ -494,16 +494,13 @@ def _equipo(det, bajas, fr, f_rit, f_fat, ventaja, pts_eq, rng, H, picks=None, c
         pj = 1 - info[k]["p_no"]
         pk = [{"stat": c["stat"], "linea": c["linea"], "conf": c["conf"],
                "p": float((est[c["stat"]][disp, i] > c["linea"]).mean()) * pj} for c in picks_k.get(k, [])]
-        # líneas sueltas (las que vienen cumpliendo): cuántas veces las supera en la simulación, sin dibujarlas en la tabla
-        otras = [{"stat": c["stat"], "linea": c["linea"],
-                  "p": float((np.round(est[c["stat"]][disp, i]) > c["linea"]).mean()) * pj} for c in extra or [] if c.get("k") == k]
         fm = info[k]["forma"]
         why = [x for x in (info[k]["why_aus"],
                            f"va {'en alza' if fm[0] > fm[1] else 'a la baja'}: {fm[0]:.1f} pts en sus últimos 5 "
                            f"(promedio {fm[1]:.1f})" if fm else None) if x]
         filas.append({"nombre": info[k]["nombre"], "k": k, "tit": k in ini, "rol": rol, "p_juega": pj,
                       "min": mu_min, "min_t": int(qi.sum()), "q": [int(x) for x in qi], "est": stats, "dd": dd, "picks": pk, "why": why,
-                      "tiros": tiros, "faltas": faltas, "otras": otras,
+                      "tiros": tiros, "faltas": faltas,
                       "forma": None if not fm else ("alza" if fm[0] > fm[1] else "baja")})
     if len(filas) < 8:
         return None
@@ -536,9 +533,9 @@ def simular(pr, rl, rv, semilla="", evento=None) -> dict | None:
     rit = pr.get("ritmo") or {}
     conf = _confirmados(evento)
     eq_l = _equipo(sl, pr.get("raw_bajas_l"), pr.get("fr_l") or {}, rit.get("f_l", 1.0), pr.get("ff_l", 1.0),
-                   lead, pts_l, rng, H, pr.get("picks_l"), conf, (sv, pr.get("raw_bajas_v")), pr.get("pts_l"), pr.get("rachas_l"))
+                   lead, pts_l, rng, H, pr.get("picks_l"), conf, (sv, pr.get("raw_bajas_v")), pr.get("pts_l"))
     eq_v = _equipo(sv, pr.get("raw_bajas_v"), pr.get("fr_v") or {}, rit.get("f_v", 1.0), pr.get("ff_v", 1.0),
-                   -lead, pts_v, rng, H, pr.get("picks_v"), conf, (sl, pr.get("raw_bajas_l")), pr.get("pts_v"), pr.get("rachas_v"))
+                   -lead, pts_v, rng, H, pr.get("picks_v"), conf, (sl, pr.get("raw_bajas_l")), pr.get("pts_v"))
     if not eq_l or not eq_v:
         return None
     eq_l["pts"], eq_v["pts"] = eq_l["tot"]["PTS"], eq_v["tot"]["PTS"]

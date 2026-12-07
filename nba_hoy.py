@@ -25,7 +25,6 @@ import streamlit as st
 
 import estilos
 import nba
-import nba_analista
 import nba_combi
 import nba_cuotas
 import nba_extra
@@ -1718,139 +1717,6 @@ def _linea_minima(principal):
     return principal - max(1, math.floor(0.16 * principal))
 
 
-_VENTANAS_RACHA = (5, 8, 10, 15)   # «cumplió en X de sus últimos N»
-_RACHA_FRAC = 0.8                   # desde 4 de 5, 7 de 8, 8 de 10 y 12 de 15
-_RACHAS_VISTAS = 8                  # a la vista; las demás quedan plegadas
-
-
-def _cumplidas(vals, linea):
-    """[(proporción, partidos, aciertos)] de las ventanas en que superó `linea` lo suficiente (vals: antiguo → reciente)."""
-    out = []
-    for n in _VENTANAS_RACHA:
-        if len(vals) >= n:
-            hits = sum(v > linea for v in vals[-n:])
-            if hits >= _RACHA_FRAC * n:
-                out.append((hits / n, n, hits))
-    return out
-
-
-def _linea_piso(principal, s):
-    """Desde dónde se buscan rachas: bastante bajo la línea principal (principal 7.5 → 4.5, o sea «5 o más»)."""
-    return max(_LINEA_MIN[s], principal - max(3, math.floor(0.4 * principal)))
-
-
-def _rachas(cands, pts_casas=None, props=None):
-    """Líneas que cada jugador viene cumpliendo, aunque no sean partidos seguidos.
-
-    Se muestra la línea más alta que cumple 9 de cada 10; si ninguna llega, la más alta que cumple 8 de cada 10.
-    No se descarta por lo que publique DraftKings: la casa del usuario puede ofrecer otras líneas. Es un dato del
-    pasado, no una recomendación: por eso lleva al lado la cuota y la probabilidad del modelo."""
-    out, props = [], props or {}
-    for c in cands or []:
-        s, vals = c["stat"], c["ana"]["vals"]
-        if c["ana"]["p_juega"] < 0.5:
-            continue
-        real = (props.get(c.get("jid")) or {}).get(s)
-        mu = mod = mj.esperado(c["m"], s, pts_casas)
-        paga = _mu_casa(real, s) if real else mu
-        if real:
-            mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG
-        piso, linea = _linea_piso(real["linea"] if real else math.floor(0.95 * mu) + 0.5, s), None
-        for minimo in (0.9, _RACHA_FRAC):
-            x = piso
-            while x < max(vals, default=0):
-                if any(f >= minimo for f, _, _ in _cumplidas(vals, x)):
-                    linea = x
-                x += 1
-            if linea is not None:
-                break
-        if linea is None:
-            continue
-        frac, n, hits = max(_cumplidas(vals, linea))
-        es_real = bool(real and real["linea"] == linea)
-        resumen = " · ".join(f"{sum(v > linea for v in vals[-k:])} de {k}" for k in _VENTANAS_RACHA if len(vals) >= k)
-        razones = _razones_pick(dict(c, prom=mu), pts_casas, mu - mod)[:3]
-        out.append({"k": c.get("k"), "jid": c.get("jid"), "razones": [t for t, _ in razones], "p_juega": c["ana"]["p_juega"],
-                    "nombre": c["nombre"], "stat": s, "linea": linea, "frac": frac, "n": n, "hits": hits, "resumen": resumen,
-                    "cuota": real["mas"] if es_real else _cuota_linea(paga, s, linea), "real": es_real,
-                    "conf": min(mj.prob_sobre(mu, s, linea) * c["ana"]["p_juega"], _CONF_MAX)})
-    return out
-
-
-def _veredicto_linea_sim(r):
-    """(orden, rótulo) con el % del modelo y el de la simulación; es un resumen para ordenar, no una probabilidad medida."""
-    ps = [x for x in (r["conf"], r.get("p_sim")) if x is not None]
-    media = sum(ps) / len(ps)
-    if min(ps) >= 0.70:
-        return media, "🟢 Probable"
-    return media, "🟡 Pareja" if media >= 0.55 else "🔴 Difícil"
-
-
-def _html_guion(pr, j) -> str:
-    """Marcador simulado y si con él se cumplen el pick de hándicap y el de total."""
-    if not pr or not j:
-        return ""
-    L, V = j["local"], j["visita"]
-    rl, rv = L["abrev"] or L["nombre"][:3].upper(), V["abrev"] or V["nombre"][:3].upper()
-    pl, pv = int(round(pr["pts_l"])), int(round(pr["pts_v"]))
-    partes = [f"Marcador proyectado: {_e(rl)} {pl} – {pv} {_e(rv)}"]
-    h = _alt_handicap(pr, j) if _lectura_handicap(pr, j) else None
-    if h:
-        margen = pl - pv if h["ab"] == rl else pv - pl
-        partes.append(f'{"✅" if margen + h["v"] > 0 else "❌"} {_e(h["ab"])} {h["v"]:+g} ({h["p"]:.0%})')
-    lt = j.get("linea_total")
-    t = _alt_total(pr, lt) if lt else None
-    if t:
-        dentro = pl + pv > t["v"] if t["mas"] else pl + pv < t["v"]
-        partes.append(f'{"✅" if dentro else "❌"} {"Más" if t["mas"] else "Menos"} de {t["v"]:g} ({t["p"]:.0%})')
-    css = "display:block;text-align:left;font-style:normal;line-height:1.4;"
-    return (f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🎮 CÓMO SE VE EL PARTIDO</span>'
-            + "".join(f'<span style="{css}font-size:.7rem">{x}</span>' for x in partes))
-
-
-def _html_rachas(equipos, pr) -> str:
-    """Todas las líneas que se vienen cumpliendo en el partido, de la mayor proporción a la menor."""
-    todas = [(r, ab) for (ab, _, _), k in zip(equipos, ("l", "v")) for r in (pr or {}).get(f"rachas_{k}") or []]
-    todas.sort(key=lambda x: (-_veredicto_linea_sim(x[0])[0], -x[0]["frac"], -x[0]["n"]))      # primero las que mejor salen hoy
-    css = "display:block;text-align:left;font-style:normal;line-height:1.35;"
-    titulo = f'<span style="{css}font-size:.7rem;font-weight:800;margin-top:10px">🔥 LÍNEAS QUE VIENEN CUMPLIENDO, SEGÚN EL PARTIDO DE HOY</span>'
-    if not todas:
-        return titulo + f'<span style="{css}font-size:.68rem">Ningún jugador llega a 4 de 5, 7 de 8, 8 de 10 o 12 de 15.</span>'
-    filas = []
-    for r, ab in todas:
-        real = r["real"]
-        if not real:
-            juicio = "cuota estimada: compárala en tu casa"
-        else:
-            juicio = "✅ con valor" if nba_analista.valor(r["conf"], r["cuota"]) > 0 else "⚠ sin valor"
-        etq = _ETQ_STAT.get(r["stat"], r["stat"])
-        lado = "l" if ab == equipos[0][0] else "v"
-        hj = [g[r["stat"]] for g in (((pr or {}).get("h2h_jug") or {}).get(lado) or {}).get(r.get("k"), []) if g.get(r["stat"]) is not None]
-        cara = (f'{sum(v > r["linea"] for v in hj)} de {len(hj)}' + (" (muy pocos partidos)" if len(hj) < 5 else "")
-                if hj else "sin datos")
-        sim = "sin simulación" if r.get("p_sim") is None else f'{r["p_sim"]:.0%} (partido típico: {r["hace"]})'
-        extra = f'Ante este rival: {cara}<br>Simulación: {sim}'
-        if r.get("razones"):
-            extra += f'<br>Hoy: {_e("; ".join(r["razones"]))}'
-        if r.get("p_juega", 1) < 0.995:
-            extra += f'<br>⚠ En duda: {r["p_juega"]:.0%} de que juegue (los % ya lo descuentan)'
-        ver = (f'<a class="mj-ver" href="{_e(_url_estadistica(r))}" target="_blank" style="margin-top:5px" '
-               f'aria-label="Ver los datos de {_e(r["nombre"])}: {etq}">Ver</a>') if r.get("jid") else ""
-        filas.append(f'<span style="{css}padding:6px 0;border-top:1px solid rgba(148,163,184,.3)">'
-                     f'<span style="display:block;font-size:.76rem;font-weight:700;color:#0f172a">{_e(r["nombre"])} · {_e(ab)}</span>'
-                     f'<span style="display:block;font-size:.72rem;font-weight:700;color:#b45309">{math.ceil(r["linea"])}+ {etq} · '
-                     f'{r["hits"]} de {r["n"]} · {_veredicto_linea_sim(r)[1]}</span>'
-                     f'<span style="display:block;font-size:.66rem">Últimos: {r["resumen"]}</span>'
-                     f'<span style="display:block;font-size:.66rem">{extra}</span>'
-                     f'<span style="display:block;font-size:.66rem">Modelo {r["conf"]:.0%} · cuota {"" if real else "~"}{r["cuota"]:.2f} · {juicio}</span>{ver}</span>')
-    resto = filas[_RACHAS_VISTAS:]
-    mas = (f'<details><summary style="cursor:pointer;font-size:.7rem;font-weight:700;padding:6px 0">Ver {len(resto)} más</summary>'
-           f'{"".join(resto)}</details>') if resto else ""
-    nota = (f'<span style="{css}font-size:.62rem;opacity:.75;margin-top:4px">Cuenta lo que ya pasó, no lo que pasará: '
-            f'mira el % del modelo antes de apostar.</span>')
-    return titulo + "".join(filas[:_RACHAS_VISTAS]) + mas + nota
-
-
 def _cerrar_picks(cands, pts_casas=None, props=None):
     """Los mejores picks de un equipo, ya con lo que se espera de cada jugador hoy, su línea, su probabilidad y las razones.
 
@@ -2332,7 +2198,7 @@ def _con_mercado(pr, j, sesgo=0.0):
     try:
         clave = (str(j.get("id")), str(j["local"]["id"]), str(j["visita"]["id"]), str(j.get("linea_txt") or ""),
                  str(j.get("linea_total") or ""), round(float(sesgo), 3), round(float(pr["margen"]), 4), round(float(pr["total"]), 4),
-                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v9-ver")      # otras líneas de la casa, otros picks
+                 zlib.crc32(json.dumps([_lineas_casa(), j.get("props")], sort_keys=True).encode()), "v7-casa")      # otras líneas de la casa, otros picks
     except Exception:  # noqa: BLE001 — sin clave fiable se calcula como siempre
         return _con_mercado_calc(pr, j, sesgo)
     try:
@@ -2384,7 +2250,6 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
     p["picks_l"], p["picks_v"] = (_cerrar_picks(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
-    p["rachas_l"], p["rachas_v"] = (_rachas(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["sim_pal"] = None
     if p["p_pal"] >= _AVISO_PALIZA:
         try:
@@ -2408,11 +2273,6 @@ def _anotar_simulacion(p, rl, rv):
         psim = {(f["k"], c["stat"]): c["p"] for f in eq.get("filas", []) for c in f["picks"]}
         for c in p.get(key) or []:
             c["p_sim"] = psim.get((c["k"], c["stat"]))
-        filas = {f["k"]: f for f in eq.get("filas", [])}
-        for r in p.get(key.replace("picks", "rachas")) or []:
-            f = filas.get(r.get("k"))
-            r["p_sim"] = next((o["p"] for o in (f or {}).get("otras", []) if o["stat"] == r["stat"] and o["linea"] == r["linea"]), None)
-            r["hace"] = f["est"][r["stat"]][0] if f else None          # su cifra en el partido típico simulado
 
 
 def _lectura_handicap(pr, j):
@@ -2992,9 +2852,7 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
     """Dos columnas (local y visita) con los picks más seguros de puntos, rebotes, asistencias y triples."""
     ids, logos = ids or {}, logos or {}
 
-    def col(ab, picks, notas):
-        picks = [dict(c, corr=False) for c in picks or [] if nba_analista.conviene(c)]
-        corr = _correlados(picks, ab)          # avisos solo sobre los que se muestran
+    def col(ab, picks, notas, corr):
         if picks:
             items = []
             for c in picks:
@@ -3018,16 +2876,16 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
                              f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span>{ficha}</span></div>')
             cuerpo = f'<div class="pk-lista">{"".join(items)}</div>'
         else:
-            cuerpo = '<div class="pk-vacio">Sin pick: ninguno tiene valor positivo con una cuota real de la casa.</div>'
+            cuerpo = '<div class="pk-vacio">Sin picks con suficiente confianza a la línea de la casa.</div>'
         cuerpo += "".join(f'<div class="pk-nota">{n}</div>' for n in notas)
         cuerpo += "".join(f'<div class="pk-nota cor">{n}</div>' for n in corr)
         esc = _escudo_hist(ab, ids.get(ab), logos) if logos else ""     # escudo al lado del nombre (el mismo del historial)
-        return f'<div><div class="pk-tit hx-t">{esc}<span>🎯 {_e(ab)} · picks con valor</span></div>{cuerpo}</div>'
+        return f'<div><div class="pk-tit hx-t">{esc}<span>🎯 {_e(ab)} · picks más seguros</span></div>{cuerpo}</div>'
 
     pal = _html_paliza(rl, rv, pr) + _html_escenario(rl, rv, pr)
     return (f'<div class="pk"><div class="pk-cols">'
-            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []))}'
-            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []))}'
+            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []), pr.get("corr_l", []))}'
+            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []), pr.get("corr_v", []))}'
             f'</div>{pal}</div>')
 
 
@@ -4289,8 +4147,7 @@ def _en_racha(c):
 
 def _ranking_mj(picks):
     """Los picks de un equipo que pueden entrar en «Mejores picks de jugadores»: en racha, uno por jugador, de más a menos %."""
-    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x) and nba_analista.conviene(x)])
-            if c["conf"] >= _MJ_MIN]
+    return [c for c in _mejor_por_jugador([x for x in picks or [] if _en_racha(x)]) if c["conf"] >= _MJ_MIN]
 
 
 _ETQ_STAT = {"PTS": "puntos", "REB": "rebotes", "AST": "asistencias", "3PM": "triples"}
@@ -4305,8 +4162,7 @@ def _cara_mj(nombre, url) -> str:
 
 def _orden_mj(c):
     """Orden del ranking de jugadores: por % y, a igual %, primero el de la racha más larga."""
-    descartado = (c.get("ia") or {}).get("veredicto") == "descartar"      # los que la IA descarta, al final
-    return descartado, -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
+    return -round(c["conf"], 2), -((_forma_linea(c) or {}).get("racha", 0))
 
 
 _MJ_MAX = 3        # cuántos jugadores muestra el ranking (un cuarto jugador bajaba la media)
@@ -4413,7 +4269,7 @@ def _url_estadistica(c) -> str:
                             "jug": f'{c["jid"]}-{c["stat"]}-{math.ceil(c["linea"]) - 0.5}'})
 
 
-def _html_mejor_jugador(equipos, logos=None, pr=None, j=None) -> str:
+def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
     `equipos` = [(sigla, id del equipo, picks)]. Cada fila: rostro, nombre, estadística con el escudo de su equipo y %.
@@ -4440,13 +4296,6 @@ def _html_mejor_jugador(equipos, logos=None, pr=None, j=None) -> str:
         cu = c.get("cuota_casa") or c.get("cuota_est")
         if cu:
             lineas.append(f'Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>' + (f" · {_casa_jug(c)}" if c.get("casa") and not c.get("cuota_casa") else ""))
-        tv = nba_analista.texto_valor(c["conf"], cu)
-        if tv:
-            lineas.append(tv)
-        ia = c.get("ia")
-        if ia:
-            marca = "✅ IA aprueba" if ia["veredicto"] == "aprobar" else "⛔ IA descarta"
-            lineas.append(f'{marca}: {_e(ia["motivo"])}')
         # línea 1: constancia con esta línea (aciertos en la ventana + racha)
         rc = _forma_linea(c)
         if rc:
@@ -4486,8 +4335,9 @@ def _html_mejor_jugador(equipos, logos=None, pr=None, j=None) -> str:
     if filas and 'class="mj-d"' in filas:
         filas = '<span class="mj-hint">Toca un jugador para ver contra quién se dio su línea</span>' + filas
     if not filas:
-        filas = '<span class="mj-v">Hoy no hay picks con valor positivo y cuota real de la casa.</span>'
-    return f'<span class="mj-g"><span class="mj-c">{filas}{_html_guion(pr, j)}{_html_rachas(equipos, pr)}</span></span>'
+        filas = (f'<span class="mj-v">Hoy ningún jugador llega al {_MJ_MIN:.0%} con cuota de {_CUOTA_MIN_JUG:.2f} o más y la línea '
+                 f'superada en {_MJ_RACHA} de sus últimos 5 partidos</span>')
+    return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
 
 def _combinada(j, pr):
@@ -4612,8 +4462,8 @@ def _html_pron(j, pr, logos=None) -> str:
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
                                          f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
-    tiles.append(("med", "Mejores picks de jugadores", "Valor y rachas",
-                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr, j)))
+    tiles.append(("med", "Mejores picks de jugadores", "Cuota ~1.50+ y en racha",
+                  _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
     chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
 
     return (f'<div class="pr"><div class="pr-marc">'
@@ -4884,8 +4734,7 @@ def _registro_partido(j, pr, dia) -> dict:
                                 "conf_base": round(c["conf"], 3), "esperado": round(c["prom"], 1),
                                 "cuota": round(c.get("cuota_casa") or c.get("cuota_est") or 0, 2) or None,
                                 "tipo_linea": "real" if c.get("linea_real") else "estimada" if c.get("linea_est") else "modelo",
-                                "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None,
-                                "ia": (c.get("ia") or {}).get("veredicto")})
+                                "etq": [t for t, _ in c["razones"]][:4], "res": None, "real": None})
         mejores.sort(key=lambda m: -m["conf"])
     except Exception:  # noqa: BLE001
         log.exception("no se pudieron preparar los mejores picks para el historial")
@@ -5656,8 +5505,7 @@ def _panel_historial():
                     filas.append({"Fecha": r["fecha"], "Jugador": p["jug"], "stat": p["stat"], "conf": p["conf"],
                                   "Pick": f'Más de {p["linea"]:.1f} {_NOM_STAT[p["stat"]]}', "Real": p["real"], "ok": p["res"] == "ok"})
         n = len(filas)
-        filas_m = [{"conf": p["conf"], "stat": p["stat"], "tipo": p.get("tipo_linea") or "modelo", "ok": p["res"] == "ok",
-                    "ia": p.get("ia"), "cuota": p.get("cuota")}
+        filas_m = [{"conf": p["conf"], "stat": p["stat"], "tipo": p.get("tipo_linea") or "modelo", "ok": p["res"] == "ok"}
                    for r in reg.values() for p in r.get("mejores", []) if p.get("res") in ("ok", "no")]
         if filas_m:
             dm = pd.DataFrame(filas_m)
@@ -5674,18 +5522,6 @@ def _panel_historial():
             st.dataframe(pd.DataFrame(calm), hide_index=True, use_container_width=True)
             if len(dm) < 50:
                 st.caption("Con menos de 50 picks resueltos el porcentaje varía mucho: tómalo como una primera señal.")
-            comp = []
-            for clave, nombre in (("aprobar", "IA aprueba"), ("descartar", "IA descarta")):
-                sm = dm[dm.ia == clave]
-                if len(sm):
-                    con = sm.dropna(subset=["cuota"])
-                    roi = (con.ok * con.cuota - 1).mean() if len(con) else None
-                    comp.append({"Veredicto": nombre, "Picks": len(sm), "Acierto real": f"{sm.ok.mean():.0%}",
-                                 "Rentabilidad por pick": "—" if roi is None else f"{roi:+.0%}"})
-            if comp:
-                st.markdown('<div class="hp-tit">¿Sirve la revisión con IA?</div>', unsafe_allow_html=True)
-                st.dataframe(pd.DataFrame(comp), hide_index=True, use_container_width=True)
-                st.caption("Solo vale la pena si, con cientos de picks, los aprobados aciertan claramente más que los descartados.")
         if not n and not filas_m and not any(juegos.values()):
             st.caption("Aún no hay resultados para medir. Cuando terminen los partidos guardados antes de empezar, aquí verás cuánto aciertan.")
             return
@@ -6261,18 +6097,6 @@ def _proximos_cuerpo():
         for g, p in list(pron.items()):
             if p:
                 pron[g] = _con_mercado(p, por_id[g], sesgo)
-        if not en_vivo:      # segunda opinión de la IA, solo antes del partido
-            with st.spinner("Revisando los picks de jugadores…"):
-                fallo_ia = ""
-                for g, p in pron.items():
-                    if p and not fallo_ia:        # si la API falla, no se insiste partido por partido
-                        j = por_id[g]
-                        fallo_ia = nba_analista.anotar(g, [
-                            (j[lado]["abrev"], _ranking_mj(p.get(f"picks_{k}")),
-                             {"b2b": (p.get(f"fat_{k}") or {}).get("b2b"), "paliza": p.get("p_pal")})
-                            for lado, k in (("local", "l"), ("visita", "v"))])
-            if fallo_ia:
-                st.caption(f"⚠ Revisión con IA no disponible: {fallo_ia}")
         st.session_state.pop("nba_pk_err_guardar", None)      # solo se muestra un error de ESTA vez
         try:
             # en juego las líneas se mueven: se conserva la versión de antes del partido y solo se añade el que no estaba
