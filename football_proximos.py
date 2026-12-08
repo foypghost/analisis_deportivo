@@ -914,6 +914,8 @@ _CSS_CARTELERA = """
 .ra-v{font-size:.98rem;font-weight:800}.ra .si{color:#12684a}.ra .no{color:#b42318}
 .ra-d{margin:2px 0 12px;padding:10px 14px;border-radius:10px;background:#f6faf8;line-height:1.45}
 .ra-p{display:grid;grid-template-columns:14px 46px minmax(0,1.5fr) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:5px 0;border-top:1px solid #e1e8e4}
+.ra-cnt{margin:8px 0 2px;font-size:.78rem;color:#5c6c63}.ra-sc{max-height:440px;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}
+.ra-corte{margin:6px 0 2px;padding:3px 0;border-top:2px dashed #d97706;font-size:.74rem;font-weight:700;color:#b45309}
 .ra-p:first-of-type{margin-top:8px}.ra-p :is(time,em){font-style:normal;color:#5c6c63}
 .ra-n{margin:0 0 24px;font-size:.8rem;line-height:1.5;color:#5c6c63}
 @container (max-width:640px){.ra-f{grid-template-columns:minmax(0,1fr) auto 50px 12px;gap:0 10px}.ra-f .x,.ra-h{display:none}.ra-f small{display:block;font-size:.74rem;font-weight:400;color:#5c6c63}
@@ -2648,6 +2650,7 @@ def _seccion_mercados(filas, dia=None, guardadas=False):
 # «Más mercados», para volver a verlos tal cual cualquier día después.
 # ---------------------------------------------------------------------------
 _SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv", "lam_l", "lam_v")
+_MAX_DETALLE = 120        # partidos que se listan al abrir una línea de «Las líneas que mejor van» (todos los de la semana, con tope)
 _MIN_RACHA = 5             # veces que tiene que haber salido una línea para compararla con las demás
 _FIRMA_LINEAS: dict = {}   # dia -> firma de lo último guardado (si no cambió nada, no se vuelve a escribir el archivo)
 
@@ -2831,13 +2834,19 @@ def _rachas_html(dia_txt, partidos, reg):
         una, prob = len({j["linea"] for j in js}) == 1, media(js, "p")
         dice = js[-1]["dice"] if una else ""
         texto = ". ".join(x for x in (dice, f"Las tablas le daban un {prob:.0%} de media" if prob else "") if x)
-        filas = ""
-        for j in reversed(js[-10:]):
+        filas, seg = "", _seguidas(js)
+        for k, j in enumerate(reversed(js[-_MAX_DETALLE:])):
+            if una and seg and k == seg and seg < len(js):      # dónde se corta la racha de ahora
+                filas += f'<div class="ra-corte">↑ racha actual: {seg} seguidas</div>'
             h = pd.Timestamp(j["hora"])
             que = ", ".join(x for x in ("" if una else j["linea"], j["que"]) if x)
             decia = f"La tabla decía {j['p']:.0%}" if j["p"] else ""
             filas += (f'<div class="ra-p"><b class="{"si" if j["ok"] else "no"}">{"✓" if j["ok"] else "✗"}</b><time>{h.day} {_MESES_ES[h.month - 1][:3]}</time>'
                       f'<b>{_e(j["partido"])}</b><span>{que}</span><em>{decia}</em></div>')
+        resto = len(js) - _MAX_DETALLE
+        cuenta = (f'<div class="ra-cnt">Los {len(js)} de esta semana, del más reciente al más antiguo'
+                  + (f" (se muestran los {_MAX_DETALLE} más recientes)" if resto > 0 else "") + "</div>")
+        filas = f'{cuenta}<div class="ra-sc">{filas}</div>'
         return f'<div class="ra-d">{texto}.{filas}</div>' if texto else f'<div class="ra-d">{filas}</div>'
 
     def fila(nombre, js):
