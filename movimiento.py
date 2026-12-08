@@ -228,6 +228,10 @@ _JS = r"""
     off:    () => { tono(784, 0, .09, 'sine', .16); tono(523, 0, .13, 'sine', .16, .07); },
     ok:     () => { tono(523, 0, .1, 'triangle', .18); tono(659, 0, .1, 'triangle', .18, .07); tono(988, 0, .18, 'triangle', .18, .14); },
     alerta: () => { tono(880, 0, .12, 'sine', .22); tono(1175, 0, .14, 'sine', .22, .12); tono(1760, 0, .32, 'triangle', .16, .26); },
+    // los avisos que creas tú en 🔔 Avisos: campanita ascendente («ding-ding-dong»), cálida y redonda
+    aviso:  () => { tono(659, 0, .16, 'sine', .2); tono(880, 0, .16, 'sine', .2, .12); tono(1319, 0, .42, 'triangle', .18, .24); tono(2637, 0, .3, 'sine', .05, .24); },
+    // las alertas por líneas (publicada, movida): un deslizamiento doble más grave y seco, que no se confunde con el de arriba
+    linea:  () => { tono(330, 660, .11, 'triangle', .24); tono(495, 990, .11, 'triangle', .24, .12); tono(330, 0, .2, 'sine', .14, .26); },
     gol:    () => { [523, 659, 784, 1047].forEach((f, i) => tono(f, 0, .3, 'triangle', .22, i * .09)); tono(1568, 0, .6, 'sine', .12, .4); tono(262, 0, .7, 'sawtooth', .05, 0); }
   };
   function sonar(n) {

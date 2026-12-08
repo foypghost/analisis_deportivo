@@ -496,7 +496,7 @@ def _aviso_publicada(prox, lin, local, visita, vis_d, loc_d, mio, hora, duelo):
     chips = ([{"k": "Handicap", "t": str(lin["txt"])}] if lin.get("txt") else []) + ([{"k": "Total", "t": f'{lin["total"]:g}'}] if lin.get("total") is not None else [])
     return alerta("linea", "📋", "Línea publicada", f"{duelo}: ya salió la línea" + (f" ({lin['txt']})" if lin.get("txt") else ""), f'pub:{prox["evento"]}',
                   kicker="Línea publicada", titulo2="Ya salió la línea del partido", nivel="info", equipos=[vis_d, loc_d], sede="@",
-                  reloj=hora, chips=chips, lineas=frases, icono=mio["url"],
+                  reloj=hora, chips=chips, lineas=frases, icono=mio["url"], sonido="linea",
                   cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ya salió la línea. ' + " ".join(frases))
 
 
@@ -708,7 +708,7 @@ def revisar(cfg, ahora=None) -> list[dict]:
                     nivel = ("sube" if True in signos else "baja") if len(signos) == 1 else "info"
                     avisos.append(alerta("linea", "📈", "Se movió la línea", f"{duelo}: {texto}", f'lin:{prox["evento"]}:{ahora}',
                                          kicker="Línea movida", titulo2="El mercado ajustó la línea", nivel=nivel, equipos=[vis_d, loc_d], sede="@",
-                                         reloj=hora, movs=movs, icono=mio["url"],
+                                         reloj=hora, movs=movs, icono=mio["url"], sonido="linea",
                                          lineas=[f'Te avisamos porque cambió {_pts(cfg["umbral"])} o más desde la última referencia.'],
                                          cuerpo=f'{vis_d["nombre"]} @ {loc_d["nombre"]}: ' + " ".join(f'{m["etiqueta"]} {m["de"]} → {m["a"]}. {m["texto"]}' for m in movs)))
                     est_lin[prox["evento"]] = actual                   # nueva referencia: el siguiente aviso mide desde aquí

@@ -878,7 +878,7 @@ def _aviso(r, p, c, antes, autor="", anulado=False, total=None, general=None) ->
     foto = "" if general else _foto("n", pid, "") if j and p["dep"] == "n" else (e or p["equipos"][0])["logo"]
     a = {"id": f"av:{r['id']}:{p['id']}:{'p' if general else c['clave']}:{n}{'x' if anulado else ''}", "ts": time.time(), "tipo": "aviso", "emoji": emoji,
          "titulo": _corta(f"{emoji} {frase}", 45), "texto": texto, "v": 2, "kicker": quien, "titulo2": grande or frase,
-         "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "alerta", "cuerpo": texto,
+         "equipos": [escudo(x) for x in p["equipos"]], "reloj": minuto, "lineas": pie or sub, "icono": foto, "sonido": "gol" if r["stat"] == "goles" and not anulado else "aviso", "cuerpo": texto,
          "decir": decir,
          "regla": r["id"], "regla_txt": describir(r)}      # movimiento.py: «Desactivar este aviso» en la tarjeta (alertas.py lo recibe)
     if general:
