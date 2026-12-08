@@ -2,7 +2,7 @@
 07:30;I-League (India);Dempo Sports Club;Rajasthan United FC;3-0;41;25;34;2,91;56;59;65;73;80;;;;;
 08:30;Serie B (Italia);Benevento;Padova;3-1;63;21;16;2,77;52;49;54;72;80;56;55;70;57;43
 10:00;I-League (India);Gokulam Kerala FC;Real Kashmir;0-1;44;24;32;3,1;60;62;67;75;82;;;;;
-11:00;Serie B (Italia);Carrarese;Pisa;;36;26;38;2,59;48;53;65;69;77;54;46;65;51;70
+11:00;Serie B (Italia);Carrarese;Pisa;2-0;36;26;38;2,59;48;53;65;69;77;54;46;65;51;70
 11:00;Serie B (Italia);Vicenza;Mantova;1-4;28;25;47;2,72;51;54;68;70;78;47;50;61;54;78
 13:00;AFC Champions League;Al-Gharafa;Al Nassr;;;;;;;;;;;;;;;
 13:00;AFC Champions League Two;Al-Hussein SC;Al-Seeb Club;;51;26;24;2,51;46;49;;67;75;;;;;
@@ -10,8 +10,8 @@
 13:15;Serie B (Italia);Ascoli;Juve Stabia;;53;25;22;2,57;47;49;61;72;79;51;55;72;58;65
 14:30;Premiership (Sudáfrica);Siwelele;Durban City;;42;29;28;2,13;36;42;47;61;69;47;30;37;41;38
 14:45;Eerste Divisie (Países Bajos, 2ª);VVV-Venlo;RKC Waalwijk;;38;23;39;3,42;66;67;53;78;85;63;68;75;66;56
-14:45;Champions League;Viking FK;Feyenoord Rotterdam;;47;21;32;3,76;72;71;;80;87;;;;;
-14:45;Champions League;Villarreal;Sabah FK;;78;13;9;3,95;75;59;;83;89;;;;;
+14:45;Champions League;Viking FK;Feyenoord Rotterdam;;47;21;32;3,74;72;71;;80;87;;;;;
+14:45;Champions League;Villarreal;Sabah FK;;78;13;9;3,99;76;59;;83;89;;;;;
 15:15;AFC Champions League;Al Ahli;Shabab Al Ahli;;51;24;25;2,85;54;55;68;71;79;40;49;54;52;52
 15:30;Serie B (Italia);Sampdoria;Modena;;27;27;46;2,45;44;49;68;69;77;45;43;55;48;70
 16:00;National League (Inglaterra, 5ª);Boreham Wood;Sutton United;;70;17;13;3,31;64;55;54;77;84;;;;;
@@ -44,8 +44,8 @@
 17:00;Champions League;AS Roma;Sporting CP;;60;20;20;3,52;68;64;;79;85;;;;;
 17:00;Champions League;Aston Villa;Paris Saint-Germain;;29;22;50;3,45;67;66;;78;85;;;;;
 17:00;Champions League;Barcelona;Manchester City;;50;21;30;3,79;73;71;52;83;89;52;78;72;72;30
-17:00;Champions League;Bayern Munich;Slavia Prague;;80;12;8;4,07;77;58;48;84;90;59;83;85;77;22
-17:00;Champions League;Manchester United;RB Leipzig;;49;21;30;3,76;72;71;;81;87;;;;;
+17:00;Champions League;Bayern Munich;Slavia Prague;;81;12;8;4,07;77;58;48;84;90;59;83;85;77;22
+17:00;Champions League;Manchester United;RB Leipzig;;48;21;31;3,86;74;72;;81;87;;;;;
 17:00;Champions League;Napoli;Club Brugge;;52;20;28;3,82;73;71;49;79;86;51;75;79;72;20
 20:00;Liga 1 (Perú);Universitario;Alianza Lima;;42;28;30;2,38;43;48;68;73;81;46;55;63;57;51
 22:15;Primera A (Colombia);América de Cali;Atlético Bucaramanga;;42;27;31;2,47;45;50;76;66;74;45;45;55;52;33
