@@ -1762,6 +1762,37 @@ def _cerrar_picks(cands, pts_casas=None, props=None):
     return picks
 
 
+_MENOS_VALOR_MIN = 0.04       # «Menos de»: ganancia esperada mínima (4 %) con la cuota REAL de la casa
+_MENOS_MAX = 3                # cuántos «Menos de» se muestran por equipo
+
+
+def _picks_menos(cands, pts_casas=None, props=None):
+    """«Menos de» de jugadores con valor: solo con línea y cuota REAL de la casa (la del «menos»), y solo si probabilidad × cuota − 1
+    llega a _MENOS_VALOR_MIN. La probabilidad es condicional a que juegue (si no juega, la casa anula la apuesta). No se ofrece si es
+    duda o si el factor que más pesa hoy empuja hacia arriba. Un pick por jugador, de más a menos valor."""
+    props, out = props or {}, []
+    for c in cands or []:
+        s = c["stat"]
+        real = (props.get(c.get("jid")) or {}).get(s)
+        if not real or not real.get("menos") or c.get("riesgo") or c["ana"]["p_juega"] < 0.9:
+            continue
+        mod = mj.esperado(c["m"], s, pts_casas)
+        mu = mod ** (1 - _PESO_CASA_JUG) * _mu_casa(real, s) ** _PESO_CASA_JUG
+        conf = min(1 - mj.prob_sobre(mu, s, real["linea"]), _CONF_MAX)
+        if conf < 0.5 or conf * real["menos"] - 1 < _MENOS_VALOR_MIN:
+            continue
+        pick = dict(c, prom=mu, linea=real["linea"], conf=conf, cuota_casa=real["menos"], casa=real, lado="menos", linea_real=True)
+        rz = _razones_pick(pick, pts_casas, mu - mod)
+        if rz and rz[0][1] > max(0.3, 0.05 * mu):
+            continue
+        pick["razones"] = rz
+        out.append(pick)
+    por_jugador = {}
+    for c in sorted(out, key=lambda c: -(c["conf"] * c["cuota_casa"])):
+        por_jugador.setdefault(c["nombre"], c)
+    return list(por_jugador.values())[:_MENOS_MAX]
+
+
 def _impacto_bajas(bajas, jug):
     """(puntos que pierde el equipo, puntos que gana el rival por perder defensores, detalle [(jugador, estado, puntos)]).
 
@@ -2250,6 +2281,11 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
     p["picks_l"], p["picks_v"] = (_cerrar_picks(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
+    try:
+        p["menos_l"], p["menos_v"] = (_picks_menos(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
+    except Exception:  # noqa: BLE001 — los «Menos de» son un extra: sin ellos la tarjeta sale igual
+        log.exception("no se pudieron calcular los «Menos de» de jugadores")
+        p["menos_l"], p["menos_v"] = [], []
     p["sim_pal"] = None
     if p["p_pal"] >= _AVISO_PALIZA:
         try:
@@ -2852,7 +2888,7 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
     """Dos columnas (local y visita) con los picks más seguros de puntos, rebotes, asistencias y triples."""
     ids, logos = ids or {}, logos or {}
 
-    def col(ab, picks, notas, corr):
+    def col(ab, picks, notas, corr, menos=None):
         if picks:
             items = []
             for c in picks:
@@ -2877,6 +2913,13 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
             cuerpo = f'<div class="pk-lista">{"".join(items)}</div>'
         else:
             cuerpo = '<div class="pk-vacio">Sin picks con suficiente confianza a la línea de la casa.</div>'
+        if menos:
+            filas_m = "".join(
+                f'<div class="pk-it med" title="Cuota real de {nba_cuotas.CASA_JUG}. Valor esperado {c["conf"] * c["cuota_casa"] - 1:+.0%}">'
+                f'<span><b>{_e(c["nombre"])}</b> · Menos de {c["linea"]:g} {_NOM_STAT[c["stat"]]}</span>'
+                f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span>'
+                f'<span class="pk-cu">cuota <b>{c["cuota_casa"]:.2f}</b></span></span></div>' for c in menos)
+            cuerpo += f'<div class="pk-nota">📉 «Menos de» con valor (cuota real)</div><div class="pk-lista">{filas_m}</div>'
         cuerpo += "".join(f'<div class="pk-nota">{n}</div>' for n in notas)
         cuerpo += "".join(f'<div class="pk-nota cor">{n}</div>' for n in corr)
         esc = _escudo_hist(ab, ids.get(ab), logos) if logos else ""     # escudo al lado del nombre (el mismo del historial)
@@ -2884,8 +2927,8 @@ def _html_picks(rl, rv, pr, ids=None, logos=None) -> str:
 
     pal = _html_paliza(rl, rv, pr) + _html_escenario(rl, rv, pr)
     return (f'<div class="pk"><div class="pk-cols">'
-            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []), pr.get("corr_l", []))}'
-            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []), pr.get("corr_v", []))}'
+            f'{col(rl, pr.get("picks_l"), pr.get("notas_l", []), pr.get("corr_l", []), pr.get("menos_l"))}'
+            f'{col(rv, pr.get("picks_v"), pr.get("notas_v", []), pr.get("corr_v", []), pr.get("menos_v"))}'
             f'</div>{pal}</div>')
 
 
@@ -4739,6 +4782,13 @@ def _registro_partido(j, pr, dia) -> dict:
     except Exception:  # noqa: BLE001
         log.exception("no se pudieron preparar los mejores picks para el historial")
         mejores = []
+    menos = []
+    try:
+        menos = [{"tid": str(eq["id"]), "ab": ab, "jug": c["nombre"], "k": c["k"], "stat": c["stat"], "linea": c["linea"],
+                  "conf": round(c["conf"], 3), "cuota": round(c["cuota_casa"], 2), "lado": "menos", "res": None, "real": None}
+                 for eq, ab, lista in ((L, rl, pr.get("menos_l")), (V, rv, pr.get("menos_v"))) for c in lista or []]
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudieron preparar los «Menos de» para el historial")
     lt = j.get("linea_total")
     fav = pr.get("fav_local")
     ah, af = _picks_handicap(pr, j)
@@ -4752,7 +4802,7 @@ def _registro_partido(j, pr, dia) -> dict:
             "total_modelo": round(pr.get("total_modelo", pr["total"]), 1),     # sin corregir: sirve para aprender el sesgo
             "fav": None if fav is None else ("l" if fav else "v"), "p_sorpresa": round(pr.get("p_sorpresa") or 0, 3),
             "linea_total": float(lt) if lt else None, "linea_txt": str(j.get("linea_txt") or ""),
-            "picks": picks, "mejores": mejores, "combi": _combinada(j, pr), "cerrado": False, "v_modelo": _VERSION_MODELO}
+            "picks": picks, "mejores": mejores, "menos": menos, "combi": _combinada(j, pr), "cerrado": False, "v_modelo": _VERSION_MODELO}
 
 
 def _para_medir(reg) -> dict:
@@ -4850,7 +4900,7 @@ def _resolver_partido(gid, r, x) -> bool:
     por = {(str(jg.get("team_id")), normalizar(jg.get("Jugador", ""))): jg for jg in jugs}
     equipos_caja = {str(jg.get("team_id")) for jg in jugs}
     completo = True
-    for p in list(r["picks"]) + list(r.get("mejores") or []) + list((r.get("combi") or {}).get("jug") or []):
+    for p in list(r["picks"]) + list(r.get("mejores") or []) + list(r.get("menos") or []) + list((r.get("combi") or {}).get("jug") or []):
         if p.get("res") in ("ok", "no", "dnp"):
             continue
         if str(p["tid"]) not in equipos_caja:
@@ -4863,7 +4913,7 @@ def _resolver_partido(gid, r, x) -> bool:
             continue
         v = _valor(jg, p["stat"])
         if v is not None:
-            p["real"], p["res"] = v, ("ok" if v > p["linea"] else "no")
+            p["real"], p["res"] = v, ("ok" if (v < p["linea"] if p.get("lado") == "menos" else v > p["linea"]) else "no")
             cambio = True
         else:
             completo = False
@@ -5864,6 +5914,9 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
     html = tile(html, "Favorito sin pick", pie_hand, None, False, True)   # no se ofreció, pero cuenta como acertado o fallado y en el registro
     html = tile(html, "Pick total", pie_total, r.get("ok_alt_total"), True)
     html = tile(html, "Nuestro hándicap", None, r.get("ok_hand"))
+    for m in r.get("menos") or []:      # «Menos de» de jugadores: cuota real de la casa
+        if m.get("res") in ("ok", "no") and m.get("cuota"):
+            apuestas.append((m["res"] == "ok", m["cuota"], "Menos de"))
 
     # jugadores: borde verde/rojo, lo que hizo y su ganancia
     res = {_e(m["jug"]): m for m in (r.get("mejores") or []) if m.get("res") in ("ok", "no", "dnp")}
@@ -5935,7 +5988,7 @@ def _marcar_resultados(html, r, cab="", logos=None, abr_id=None, bets_out=None) 
 
 
 _MERC_NOMBRE = {"Pick hándicap": "Hándicap", "Pick favorito": "Favorito (pick)", "Favorito sin pick": "Favorito sin pick",
-                "Pick total": "Total de puntos", "Ganador": "Ganador", "Jugadores": "Jugadores", "Combinada": "Combinada"}
+                "Pick total": "Total de puntos", "Ganador": "Ganador", "Jugadores": "Jugadores", "Menos de": "Menos de (jugadores)", "Combinada": "Combinada"}
 
 
 def _fmt_monto(x, signo=False) -> str:
@@ -5976,7 +6029,7 @@ def _cuerpo_rentabilidad(bets, n_juegos):
     cls, titulo, texto = _veredicto_rent(n, aciertos, esperado, roi)
     cg = "ok" if neto > 0.005 else "no" if neto < -0.005 else ""
     tarjetas = []
-    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Jugadores", "Combinada"):
+    for k in ("Pick hándicap", "Pick favorito", "Favorito sin pick", "Pick total", "Jugadores", "Menos de", "Combinada"):
         bb = [b for b in bets if b[2] == k]
         if not bb:
             continue
