@@ -5,16 +5,16 @@
 11:00;Serie B (Italia);Carrarese;Pisa;;36;26;38;2,59;48;53;65;69;77;54;46;65;51;70
 11:00;Serie B (Italia);Vicenza;Mantova;;28;25;47;2,72;51;54;68;70;78;47;50;61;54;78
 13:00;AFC Champions League;Al-Gharafa;Al Nassr;;;;;;;;;;;;;;;
-13:00;AFC Champions League Two;Al-Hussein SC;Al-Seeb Club;;49;26;25;2,5;46;49;;67;75;;;;;
-13:00;AFC Champions League Two;Al-Shorta SC;East Bengal FC;;64;19;17;3,31;64;59;;70;78;;;;;
-13:15;Serie B (Italia);Ascoli;Juve Stabia;;52;25;23;2,62;49;51;61;72;79;51;55;72;58;65
+13:00;AFC Champions League Two;Al-Hussein SC;Al-Seeb Club;;51;26;24;2,51;46;49;;67;75;;;;;
+13:00;AFC Champions League Two;Al-Shorta SC;East Bengal FC;;65;19;16;3,31;64;58;;70;78;;;;;
+13:15;Serie B (Italia);Ascoli;Juve Stabia;;53;25;22;2,57;47;49;61;72;79;51;55;72;58;65
 14:30;Premiership (Sudáfrica);Siwelele;Durban City;;42;29;28;2,13;36;42;47;61;69;47;30;37;41;38
 14:45;Eerste Divisie (Países Bajos, 2ª);VVV-Venlo;RKC Waalwijk;;38;23;39;3,42;66;67;53;78;85;63;68;75;66;56
-14:45;Champions League;Viking FK;Feyenoord Rotterdam;;46;21;32;3,76;72;71;;80;87;;;;;
-14:45;Champions League;Villarreal;Sabah FK;;80;12;8;3,95;75;57;;83;89;;;;;
+14:45;Champions League;Viking FK;Feyenoord Rotterdam;;47;21;32;3,8;73;72;;80;87;;;;;
+14:45;Champions League;Villarreal;Sabah FK;;78;13;9;3,95;75;59;;83;89;;;;;
 15:15;AFC Champions League;Al Ahli;Shabab Al Ahli;;51;24;25;2,85;54;55;68;71;79;40;49;54;52;52
 15:30;Serie B (Italia);Sampdoria;Modena;;27;27;46;2,45;44;49;68;69;77;45;43;55;48;70
-16:00;National League (Inglaterra, 5ª);Boreham Wood;Sutton United;;71;17;12;3,31;64;54;54;77;84;;;;;
+16:00;National League (Inglaterra, 5ª);Boreham Wood;Sutton United;;70;17;13;3,31;64;55;54;77;84;;;;;
 16:00;EFL Trophy (Inglaterra);Accrington;Tranmere;;44;25;32;2,85;54;57;63;72;79;54;50;57;53;44
 16:00;EFL Trophy (Inglaterra);Cambridge;Exeter;;59;23;18;2,66;50;49;53;69;77;56;42;51;47;31
 16:00;EFL Trophy (Inglaterra);Chesterfield;Oldham;;59;21;20;3,04;59;56;58;72;79;47;47;52;49;36
@@ -26,11 +26,11 @@
 16:00;EFL Trophy (Inglaterra);Wigan;Doncaster;;40;25;35;2,85;54;58;69;72;79;56;51;61;54;51
 16:30;EFL Trophy (Inglaterra);Bradford;Nottingham Forest U21;;69;17;13;3,44;67;57;64;78;85;61;59;59;55;50
 16:45;Championship (Inglaterra, 2ª);Blackburn;Norwich;;27;25;48;2,73;51;54;63;72;80;57;53;67;55;37
-16:45;Championship (Inglaterra, 2ª);Millwall;Sheffield United;;39;26;35;2,66;50;54;72;70;78;57;47;59;51;44
+16:45;Championship (Inglaterra, 2ª);Millwall;Sheffield United;;39;26;35;2,63;49;53;72;70;78;57;47;59;51;44
 16:45;Championship (Inglaterra, 2ª);QPR;Wolves;;30;25;45;2,78;53;56;62;70;78;55;47;60;51;32
-16:45;Championship (Inglaterra, 2ª);Swansea;Bolton;;58;22;20;2,98;57;56;50;74;82;54;56;64;56;24
-16:45;Championship (Inglaterra, 2ª);West Brom;Cardiff;;61;20;19;3,35;65;61;59;77;84;64;65;76;63;41
-16:45;Championship (Inglaterra, 2ª);Wrexham;Charlton;;53;25;22;2,57;47;49;54;68;76;53;41;54;47;29
+16:45;Championship (Inglaterra, 2ª);Swansea;Bolton;;58;22;20;3,02;58;56;50;74;82;54;56;64;56;24
+16:45;Championship (Inglaterra, 2ª);West Brom;Cardiff;;61;20;19;3,32;64;60;59;77;84;64;65;76;63;41
+16:45;Championship (Inglaterra, 2ª);Wrexham;Charlton;;52;25;23;2,56;47;49;54;68;76;53;41;54;47;29
 16:45;National League (Inglaterra, 5ª);Aldershot Town;Altrincham;;35;24;42;3,11;60;62;69;73;81;;;;;
 16:45;National League (Inglaterra, 5ª);Eastleigh;AFC Hornchurch;;43;25;32;2,83;54;57;58;72;79;;;;;
 16:45;National League (Inglaterra, 5ª);Harrogate Town;Woking;;61;21;19;3,12;60;57;57;77;84;;;;;
@@ -41,9 +41,9 @@
 17:00;Championship (Inglaterra, 2ª);Birmingham;Watford;;68;19;13;2,92;56;49;64;73;81;56;56;70;57;32
 17:00;Championship (Inglaterra, 2ª);West Ham;Middlesbrough;;44;25;31;2,89;55;58;54;76;83;62;63;75;62;25
 17:00;Champions League;AEK Athens;Galatasaray;;40;24;36;3,04;59;61;;77;84;;;;;
-17:00;Champions League;AS Roma;Sporting CP;;62;19;19;3,52;68;63;;79;85;;;;;
+17:00;Champions League;AS Roma;Sporting CP;;60;20;20;3,52;68;64;;79;85;;;;;
 17:00;Champions League;Aston Villa;Paris Saint-Germain;;29;22;50;3,45;67;66;;78;85;;;;;
-17:00;Champions League;Barcelona;Manchester City;;50;21;29;3,71;72;70;52;83;89;52;78;72;72;30
+17:00;Champions League;Barcelona;Manchester City;;50;21;29;3,75;72;71;52;83;89;52;78;72;72;30
 17:00;Champions League;Bayern Munich;Slavia Prague;;80;12;8;4,07;77;58;48;84;90;59;83;85;77;22
 17:00;Champions League;Manchester United;RB Leipzig;;49;21;30;3,76;72;71;;81;87;;;;;
 17:00;Champions League;Napoli;Club Brugge;;52;20;28;3,82;73;71;49;79;86;51;75;79;72;20
