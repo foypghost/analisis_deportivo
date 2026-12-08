@@ -17,9 +17,11 @@ Diseño
 API estable: sidebar(), estilo(), navegacion(secciones, submenus, saltos) y CLAVE_SECCION no cambian.
 """
 import html
+import json
 import inspect
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 # Streamlit nuevo usa width="stretch"; el anterior, use_container_width=True. Se detecta una vez, sin avisos de obsolescencia.
 _ANCHO = {"width": "stretch"} if "width" in inspect.signature(st.button).parameters else {"use_container_width": True}
@@ -327,6 +329,58 @@ def _guardar_url(actual, submenus, pestanas):
             qp[k] = val
 
 
+_JS_PESTANA = """<script>
+(function () {
+  const P = window.parent, D = P.document, M = __MAPA__;
+  if (P.__slAbrir) { P.__slAbrir.M = M; return; }
+  P.__slAbrir = { M: M };
+  function llave(btn) {
+    for (let el = btn; el && el !== D.body; el = el.parentElement) {
+      for (const c of el.classList || []) {
+        if (c.startsWith("st-key-") && P.__slAbrir.M[c.slice(7)]) return c.slice(7);
+      }
+    }
+    return null;
+  }
+  function direccion(k) {
+    const u = new P.URL(P.location.href); u.search = ""; u.hash = "";
+    for (const a in P.__slAbrir.M[k]) u.searchParams.set(a, P.__slAbrir.M[k][a]);
+    return u.toString();
+  }
+  function manejar(e) {
+    const btn = e.target.closest && e.target.closest("button"); if (!btn) return;
+    const k = llave(btn); if (!k) return;
+    const quiere = e.type === "click" ? (e.ctrlKey || e.metaKey || e.shiftKey) : e.button === 1;
+    if (!quiere) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (e.type !== "mousedown") P.open(direccion(k), "_blank");
+  }
+  D.addEventListener("click", manejar, true);
+  D.addEventListener("auxclick", manejar, true);
+  D.addEventListener("mousedown", function (e) { if (e.button === 1) manejar(e); }, true);   // evita el cursor de autodesplazamiento
+})();
+</script>"""
+
+
+def _abrir_en_pestana(secciones, submenus):
+    """Ctrl+clic, Mayús+clic o clic con la rueda sobre una opción del menú la abre en otra pestaña, ya en esa vista (la URL guarda
+    sección, grupo y vista: ver _restaurar_url). Los botones de Streamlit no son enlaces, así que esto lo hace un script que escucha
+    los clics del menú; el clic normal sigue igual. Si el script no puede correr, el menú funciona como siempre."""
+    mapa = {}
+    for i, nombre in enumerate(secciones):
+        if nombre not in submenus:
+            mapa[f"navoff_{i}"] = mapa[f"navon_{i}"] = {"s": nombre}
+    for nombre, (prefijo, vistas) in submenus.items():
+        for gi, (g, lista) in enumerate(vistas.items()):
+            for vi, v in enumerate(lista):
+                for est in ("suboff", "subon"):
+                    mapa[f"{est}_{prefijo}_{gi}_{vi}"] = {"s": nombre, f"{prefijo}_g": g, f"{prefijo}_v": v}
+    try:
+        components.html(_JS_PESTANA.replace("__MAPA__", json.dumps(mapa, ensure_ascii=False)), height=0)
+    except Exception:  # noqa: BLE001 - es un extra del menú
+        pass
+
+
 def navegacion(secciones, submenus=None, saltos=None, pestanas=None):
     """Menú lateral: una fila por sección. Las que llevan subsecciones (grupos y vistas) solo se despliegan al apretarlas,
     sin salir de la página ni recargarla; lo que cambia de página es elegir una de sus opciones. Las demás se abren directo.
@@ -366,6 +420,7 @@ def navegacion(secciones, submenus=None, saltos=None, pestanas=None):
                     _submenu(nombre, *submenus[nombre])
             else:
                 st.button(nombre, key=f"{estado}_{i}", on_click=_ir, args=(nombre,), **_ANCHO)
+    _abrir_en_pestana(secciones, submenus)
     copia.update({k: ss[k] for k in claves if k in ss})
     _guardar_url(actual, submenus, pestanas)
     return actual
