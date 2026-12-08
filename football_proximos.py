@@ -2326,7 +2326,7 @@ def _punto_racha(racha):
     """Los puntos de una fila de la cartelera: naranja = línea en racha general; verde azulado = en racha dentro de su liga. El detalle sale
     al pasar el mouse. \"\" sin racha."""
     out = ""
-    for clave, clase, rotulo in (("gen", "", "Racha general"), ("lig", " lg", "Racha en esta liga")):
+    for clave, clase, rotulo in (("gen", "", "Racha general"), ("lig", " rl", "Racha en esta liga")):
         lineas = (racha or {}).get(clave)
         if lineas:
             texto = f"{rotulo}: " + " · ".join(f"{linea} ({seg} seguidas)" for linea, seg in sorted(lineas, key=lambda x: -x[1])[:4])
@@ -3205,11 +3205,12 @@ _CSS_MENU = """
 .fpm-t h2{margin:0;padding:0;font-size:1.55rem;line-height:1.15;font-weight:800;letter-spacing:-.005em !important;color:#fff}
 .fpm-t p{margin:6px 0 0 !important;font-size:.88rem;line-height:1.4;color:var(--m-suave)}
 .fpm-t p b{font-weight:600;color:var(--m-texto)}
-.pxr-liga .rdot.lg{background:#0d9488;box-shadow:0 0 0 3px rgba(13,148,136,.22)}
+.pxr-liga .rdot.rl{background:#0d9488;box-shadow:0 0 0 3px rgba(13,148,136,.22)}
 .pxr-liga .rdot{display:inline-block;flex:none;width:9px;height:9px;margin-left:7px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22);vertical-align:middle;cursor:help}
+.fpm-g span:has(.fpm-rp){white-space:normal}
 .fpm-r{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:.8rem;color:var(--m-suave)}
 .fpm-r b{font-weight:700;color:#fff}
-.fpm-r.lg .ch{border-color:rgba(45,212,191,.4);background:rgba(45,212,191,.12);color:#99f6e4}
+.fpm-r.rl .ch{border-color:rgba(45,212,191,.4);background:rgba(45,212,191,.12);color:#99f6e4}
 .fpm-r .ch{padding:3px 10px;border-radius:999px;border:1px solid rgba(251,191,36,.38);background:rgba(251,191,36,.12);color:#fde68a;font-weight:600;white-space:nowrap}
 /* botones del menú: discretos, solo contorno */
 .st-key-fut_px_menu .stButton{display:flex;justify-content:flex-end}
@@ -3239,7 +3240,7 @@ _CSS_MENU = """
 .st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-g),.st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-t){margin-bottom:0 !important}
 .fpm-g{display:flex;align-items:baseline;gap:10px;margin:0 !important;padding:0 8px 8px;font-size:.8rem;font-weight:700;color:#fff}
 .fpm-g span{font-weight:500;color:var(--m-suave)}
-.fpm-g .fpm-rp{color:#f59e0b;font-weight:700}.fpm-g .fpm-rp.lg{color:#2dd4bf}
+.fpm-g .fpm-rp{display:inline;color:#f59e0b;font-weight:700}.fpm-g .fpm-rp.rl{color:#2dd4bf}
 .st-key-fut_px_menu [class*="st-key-fut_px_comp_"],.st-key-fut_px_menu [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{width:100% !important}
 .st-key-fut_px_menu [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{gap:0 !important}
 .st-key-fut_px_menu [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;max-width:none !important;overflow:visible !important;
@@ -3359,9 +3360,9 @@ def _aviso_rachas(ligas_hoy=()):
         return f'<div class="fpm-r{clase}"><b>{titulo}</b>{chips}</div>' if chips else ""
     c_gen = "".join(f'<span class="ch" title="{r["bien"]} de {r["n"]} esta semana, en todas las ligas juntas">{_e(linea)} · {r["seg"]} seguidas</span>'
                     for linea, r in gen)
-    c_lig = "".join(f'<span class="ch lg" title="{r["bien"]} de {r["n"]} esta semana, solo en {_e(liga)}">{_e(_nombre_corto(liga))} · {_e(linea)} · {r["seg"]} seguidas</span>'
+    c_lig = "".join(f'<span class="ch rl" title="{r["bien"]} de {r["n"]} esta semana, solo en {_e(liga)}">{_e(_nombre_corto(liga))} · {_e(linea)} · {r["seg"]} seguidas</span>'
                     for (liga, linea), r in lig)
-    return fila("🔥 Racha general", c_gen) + fila("🔥 Racha por liga (hoy)", c_lig, " lg")
+    return fila("🔥 Racha general", c_gen) + fila("🔥 Racha por liga (hoy)", c_lig, " rl")
 
 
 def _titulo_menu(texto, racha=""):
@@ -3398,7 +3399,7 @@ def _panel_competiciones(crudos, dia, vivo=False):
     arriba, abajo = st.container(), st.columns([k, 4 - k]) if k < 4 else [st.container()] * 2
     sitio = {"ligas": arriba, "copas": abajo[0], "inter": abajo[1]}
     elegidas, pista = set(), ('<span>Elige una o varias para ver solo esos partidos'
-                              + (' · <b class="fpm-rp">●</b> racha general · <b class="fpm-rp lg">●</b> racha dentro de la liga' if con_racha else '') + '</span>')
+                              + (' · <b class="fpm-rp">●</b> racha general · <b class="fpm-rp rl">●</b> racha en la liga' if con_racha else '') + '</span>')
     qp, ss = st.query_params, st.session_state
     pedidas = [] if ss.get("fut_px_url_leida") else qp.get_all("liga")   # liga abierta con la ruedita en otra pestaña (rueda.py), o F5
     ss["fut_px_url_leida"] = True
