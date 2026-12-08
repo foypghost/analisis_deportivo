@@ -3122,6 +3122,9 @@ _CSS_MENU = """
 .fpm-t h2{margin:0;padding:0;font-size:1.55rem;line-height:1.15;font-weight:800;letter-spacing:-.005em !important;color:#fff}
 .fpm-t p{margin:6px 0 0 !important;font-size:.88rem;line-height:1.4;color:var(--m-suave)}
 .fpm-t p b{font-weight:600;color:var(--m-texto)}
+.fpm-r{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:.8rem;color:var(--m-suave)}
+.fpm-r b{font-weight:700;color:#fff}
+.fpm-r .ch{padding:3px 10px;border-radius:999px;border:1px solid rgba(251,191,36,.38);background:rgba(251,191,36,.12);color:#fde68a;font-weight:600;white-space:nowrap}
 /* botones del menú: discretos, solo contorno */
 .st-key-fut_px_menu .stButton{display:flex;justify-content:flex-end}
 .st-key-fut_px_menu .stButton button{width:auto !important;min-height:38px;padding:0 14px !important;border-radius:10px !important;background:transparent !important;
@@ -3253,8 +3256,22 @@ def _limpiar_comp(dia_txt):
     st.session_state[f"fut_px_equipo_{dia_txt}"] = None
 
 
-def _titulo_menu(texto):
-    return f'<div class="fpm-t"><h2>Próximos partidos</h2><p>{texto}</p></div>'
+def _aviso_rachas():
+    """Línea del encabezado con las líneas que van en racha en «Las líneas que mejor van» (las más largas primero). "" si no hay ninguna.
+    Es un extra: si algo falla, el encabezado sale igual que antes."""
+    try:
+        rachas = sorted(_rachas_vigentes(f"{_hoy():%Y-%m-%d}").items(), key=lambda x: (-x[1]["seg"], -x[1]["n"]))[:4]
+    except Exception:  # noqa: BLE001
+        log.exception("cartelera: no se pudieron leer las líneas en racha")
+        return ""
+    if not rachas:
+        return ""
+    chips = "".join(f'<span class="ch" title="{r["bien"]} de {r["n"]} esta semana">{_e(linea)} · {r["seg"]} seguidas</span>' for linea, r in rachas)
+    return f'<div class="fpm-r"><b>🔥 En racha</b>{chips}</div>'
+
+
+def _titulo_menu(texto, racha=""):
+    return f'<div class="fpm-t"><h2>Próximos partidos</h2><p>{texto}</p>{racha}</div>'
 
 
 def _pl(n, uno, varios):
@@ -3814,7 +3831,7 @@ def proximos_todas():
         txt = f"{_pl(len(crudos), 'partido', 'partidos')} en {n_comp}, desde las {primero:%H:%M} hora local."
     if en_vivo:
         txt += f" Marcadores de las {pd.Timestamp.now(tz=ZONA):%H:%M:%S}; el análisis es el de antes del partido."
-    titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}"), unsafe_allow_html=True)
+    titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}", _aviso_rachas()), unsafe_allow_html=True)
     ss, ir_a = st.session_state, None
     visto, abiertos = ss.get("fut_px_eq_visto"), ss.setdefault("fut_px_abiertos", set())
     if visto and visto[:2] != (dia_txt, eq):   # se dejó ese equipo: se cierra lo que se abrió solo (la lista completa sigue liviana)
