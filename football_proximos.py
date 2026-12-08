@@ -989,7 +989,8 @@ _CSS_CARTELERA = """
 .pr-fin{display:block;margin:2px 0 6px;font-size:.84rem;font-weight:700}
 .pr-t em .pr-fin{margin:3px 0 0;font-size:.72rem;line-height:1.3;word-spacing:0;color:#5c6c63}.pr-t em .pr-fin.si{color:#12684a}.pr-t em .pr-fin.no{color:#b42318}
 .pr-t:has(>.pr-fin.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}.pr-t:has(>.pr-fin.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
-.pr-fin.rac{color:#b45309}.pr-t:has(>.pr-fin.rac){background:#fffaf0;border-color:#f3d9a8;border-left-color:#d97706}
+.pr-fin.rac{color:#b45309}.pr-fin.rac.lig{color:#0f766e}.pr-fin.rac2{margin:-4px 0 6px;font-size:.72rem;font-weight:500;color:#7a6a4f}.pr-fin.rac2.lig{color:#4f7a75}
+.pr-t:has(>.pr-fin.rac.lig){background:#f0fdfa;border-color:#99e6d8;border-left-color:#0d9488}.pr-t:has(>.pr-fin.rac){background:#fffaf0;border-color:#f3d9a8;border-left-color:#d97706}
 .pxr-tab{padding-top:16px;border-top:1px solid #e1e8e4;content-visibility:auto;contain-intrinsic-size:auto 300px}
 @media(max-width:640px){.pxr-tab .pr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pxr-tab .pr-t{padding:9px 9px 10px}.pxr-tab .pr-t:has(.mj-g){grid-column:1/-1;order:1}
   .pxr-tab .pr-t em :is(.pr-hh,.pr-hfs.sin){display:none}}
@@ -2100,7 +2101,20 @@ _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.
 _FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "min": []}   # solo para reconocer cada línea
 
 
-def _marcar_lineas(html, p, e=None, lineas=None, rachas=None):
+def _texto_racha(r, rl, liga):
+    """(frase principal, frase del acierto) de una línea en racha: general, en su liga o en las dos. Con el % de acierto de esa semana y lo
+    que pide su cuota para no perder."""
+    pct = lambda x: f"{x['bien'] / x['n']:.0%}"      # noqa: E731
+    partes = ([f"general {r['seg']} seguidas ({r['bien']} de {r['n']} · {pct(r)})"] if r else []) \
+        + ([f"en {liga} {rl['seg']} seguidas ({rl['bien']} de {rl['n']} · {pct(rl)})"] if rl else [])
+    base = r or rl
+    sub = ""
+    if base.get("pide"):
+        sub = f"Esta semana acertó el {pct(base)}; su cuota pide {base['pide']:.0%}" + (": lo supera" if base["bien"] / base["n"] >= base["pide"] else ": no lo supera")
+    return "🔥 Racha " + " y ".join(partes), sub
+
+
+def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_liga=None):
     """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, tarjetas de un equipo, ambos anotan, doble
     oportunidad, empate no válido, 1.er tiempo, remates, remates a puerta, faltas (y hándicap y goles de un equipo, en los de antes del 5 de
     diciembre de 2026) y, si el partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
@@ -2109,10 +2123,14 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None):
 
     def anotar(m, tabla, linea, ok, texto, que, x=None, eq=""):
         if rachas is not None:
-            r = rachas.get(linea)
-            if r and lineas is not None:
-                lineas.append({"linea": linea, "seg": r["seg"]})
-            return m[0] + (_marca(None, f"🔥 En racha: {r['seg']} seguidas ({r['bien']} de {r['n']} esta semana)", "pr-fin rac") if r else "")
+            r, rl = rachas.get(linea), (rachas_liga or {}).get((liga, linea))
+            if not r and not rl:
+                return m[0]
+            if lineas is not None:
+                lineas.append({"linea": linea, "gen": r["seg"] if r else 0, "lig": rl["seg"] if rl else 0})
+            texto, sub = _texto_racha(r, rl, liga)
+            return (m[0] + _marca(None, texto, "pr-fin rac" + ("" if r else " lig"))
+                    + (_marca(None, sub, "pr-fin rac2" + ("" if r else " lig")) if sub else ""))
         if lineas is not None and ok is not None:
             if x:      # un jugador: su pick trae la probabilidad
                 prob, dice, cuota = x["conf"], "", 1 / (x["conf"] * fa._COMISION_J)
@@ -2210,7 +2228,7 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
         hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
 
         def mostrar(pr):
-            html, vista = _vista_analisis(p, pr)
+            html, vista = _vista_analisis(p, pr, liga_n)
             hueco.markdown(vista, unsafe_allow_html=True)
             return html
         try:
@@ -2243,35 +2261,60 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     return pr
 
 
+def _resumen_racha(js):
+    """Lo que se muestra de una línea en racha: seguidas, aciertos de los que salió y el acierto que pide su cuota media (como en la tabla)."""
+    cu = [j["cuota"] for j in js if j.get("cuota")]
+    return {"seg": _seguidas(js), "bien": _aciertos_de(js), "n": len(js), "pide": len(cu) / sum(cu) if cu else None}
+
+
 @st.cache_data(ttl=600, show_spinner=False)
-def _rachas_vigentes(dia_txt):
-    """{línea: {seg, bien, n}} de las líneas que van en racha en la tabla «Las líneas que mejor van» (mismo criterio que _rachas: salió al
-    menos _MIN_RACHA veces esta semana y acertó _MIN_RACHA o más seguidas). {} si todavía no hay bastantes resultados."""
+def _rachas_datos(dia_txt):
+    """(general, por liga): {línea: resumen} y {(liga, línea): resumen} de las líneas que van en racha esta semana (mismo criterio que _rachas: salió al
+    menos _MIN_RACHA veces y acertó _MIN_RACHA o más seguidas). Cada una se mira por separado: una línea puede ir en racha en todas las ligas
+    juntas, solo dentro de una liga, o en las dos cosas. ({}, {}) si todavía no hay bastantes resultados."""
     partidos = _con_resultados(dia_txt)
     reg = freg.resolver_y_guardar(freg.cargar())
-    return {linea: {"seg": _seguidas(js), "bien": _aciertos_de(js), "n": len(js)}
-            for linea, js in _semana(dia_txt, partidos, reg).items() if len(js) >= _MIN_RACHA and _seguidas(js) >= _MIN_RACHA}
+    jugadas = _jugadas(dia_txt, partidos, reg)
+    general, por_liga = {}, {}
+    for j in jugadas:
+        general.setdefault(j["linea"], []).append(j)
+        if j.get("liga"):
+            por_liga.setdefault((j["liga"], j["linea"]), []).append(j)
+    en_racha = lambda js: len(js) >= _MIN_RACHA and _seguidas(js) >= _MIN_RACHA     # noqa: E731
+    return ({k: _resumen_racha(js) for k, js in general.items() if en_racha(js)},
+            {k: _resumen_racha(js) for k, js in por_liga.items() if en_racha(js)})
+
+
+def _rachas_vigentes(dia_txt):
+    return _rachas_datos(dia_txt)[0]
+
+
+def _rachas_ligas(dia_txt):
+    return _rachas_datos(dia_txt)[1]
 
 
 _MEMO_RACHA: dict = {}      # dia -> (momento, resultado): se recalcula cada 20 s (3 s si salió vacío: puede que aún no se hayan guardado las líneas del día)
 
 
 def _racha_por_partido(dia_txt):
-    """{id del partido: [(línea, seguidas)]} de los partidos de ese día que tienen alguna línea en racha (la de _rachas_vigentes) en su
-    tabla guardada. {} si no hay rachas o todavía no se guardaron las líneas del día. Es un extra: si algo falla, {}."""
+    """{id del partido: {"gen": [(línea, seguidas)], "lig": [(línea, seguidas)]}} de los partidos de ese día con alguna línea en racha en su
+    tabla guardada: la racha general y la de su propia liga. {} si no hay rachas o todavía no se guardaron las líneas del día. Es un extra:
+    si algo falla, {}."""
     hit = _MEMO_RACHA.get(dia_txt)
     if hit and time.time() - hit[0] < (20 if hit[1] else 3):
         return hit[1]
     out = {}
     try:
-        rachas = _rachas_vigentes(f"{_hoy():%Y-%m-%d}")
-        if rachas:
+        general, por_liga = _rachas_datos(f"{_hoy():%Y-%m-%d}")
+        if general or por_liga:
             for pid, d in freg.leer_lineas(dia_txt).items():
                 if d.get("local") and d.get("visita"):
                     marcadas = []
-                    _marcar_lineas(_tabla_guardada(d), {"local": d["local"], "visita": d["visita"]}, rachas=rachas, lineas=marcadas)
+                    _marcar_lineas(_tabla_guardada(d), {"local": d["local"], "visita": d["visita"]}, rachas=general, lineas=marcadas,
+                                   liga=d.get("liga"), rachas_liga=por_liga)
                     if marcadas:
-                        out[pid] = [(x["linea"], x["seg"]) for x in marcadas]
+                        out[pid] = {"gen": [(x["linea"], x["gen"]) for x in marcadas if x["gen"]],
+                                    "lig": [(x["linea"], x["lig"]) for x in marcadas if x["lig"]]}
     except Exception:  # noqa: BLE001
         log.exception("cartelera: no se pudieron buscar los partidos con líneas en racha")
         out = {}
@@ -2280,28 +2323,32 @@ def _racha_por_partido(dia_txt):
 
 
 def _punto_racha(racha):
-    """El punto naranja de una fila de la cartelera; el detalle sale al pasar el mouse. \"\" sin racha."""
-    if not racha:
-        return ""
-    texto = "En racha: " + " · ".join(f"{linea} ({seg} seguidas)" for linea, seg in sorted(racha, key=lambda x: -x[1])[:4])
-    return f'<i class="rdot" title="{_e(texto)}" aria-label="{_e(texto)}"></i>'
+    """Los puntos de una fila de la cartelera: naranja = línea en racha general; verde azulado = en racha dentro de su liga. El detalle sale
+    al pasar el mouse. \"\" sin racha."""
+    out = ""
+    for clave, clase, rotulo in (("gen", "", "Racha general"), ("lig", " lg", "Racha en esta liga")):
+        lineas = (racha or {}).get(clave)
+        if lineas:
+            texto = f"{rotulo}: " + " · ".join(f"{linea} ({seg} seguidas)" for linea, seg in sorted(lineas, key=lambda x: -x[1])[:4])
+            out += f'<i class="rdot{clase}" title="{_e(texto)}" aria-label="{_e(texto)}"></i>'
+    return out
 
 
-def _con_rachas(html, p):
+def _con_rachas(html, p, liga=None):
     """El análisis con las líneas que van en racha marcadas. Es un extra: si algo falla, se ve igual que antes."""
     try:
-        rachas = _rachas_vigentes(f"{_hoy():%Y-%m-%d}")
-        return _marcar_lineas(html, p, rachas=rachas) if rachas else html
+        general, por_liga = _rachas_datos(f"{_hoy():%Y-%m-%d}")
+        return _marcar_lineas(html, p, rachas=general, liga=liga, rachas_liga=por_liga) if general or por_liga else html
     except Exception:  # noqa: BLE001
         log.exception("cartelera: no se pudieron marcar las líneas en racha")
         return html
 
 
-def _vista_analisis(p, pr):
+def _vista_analisis(p, pr, liga=None):
     """(HTML del análisis, cómo se muestra). Con el partido en juego los recuadros llevan la franja «en vivo» (football_analisis); ya
     terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas»."""
     html = fa.pronostico_html(p, pr)
-    return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else _con_rachas(html, p))
+    return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else _con_rachas(html, p, liga))
 
 
 _EN_JUEGO = ("estado", "gl", "gv", "reloj", "detalle", "fin", "vivo")      # lo que cambia mientras se juega
@@ -2350,7 +2397,7 @@ def _analisis_en_vivo(f, picks, dia):
     if hechos[clave] is None:
         caja.warning("No se pudo analizar este partido ahora (falta historial o falló la descarga de ESPN).")
     else:
-        caja.markdown(_vista_analisis(p, hechos[clave])[1], unsafe_allow_html=True)
+        caja.markdown(_vista_analisis(p, hechos[clave], f["liga"])[1], unsafe_allow_html=True)
 
 
 # Lo que tarda (historial de las ligas, lista de equipos de «Líneas») se pide por detrás: la página sale enseguida con los partidos y
@@ -3158,9 +3205,11 @@ _CSS_MENU = """
 .fpm-t h2{margin:0;padding:0;font-size:1.55rem;line-height:1.15;font-weight:800;letter-spacing:-.005em !important;color:#fff}
 .fpm-t p{margin:6px 0 0 !important;font-size:.88rem;line-height:1.4;color:var(--m-suave)}
 .fpm-t p b{font-weight:600;color:var(--m-texto)}
+.pxr-liga .rdot.lg{background:#0d9488;box-shadow:0 0 0 3px rgba(13,148,136,.22)}
 .pxr-liga .rdot{display:inline-block;flex:none;width:9px;height:9px;margin-left:7px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22);vertical-align:middle;cursor:help}
 .fpm-r{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:.8rem;color:var(--m-suave)}
 .fpm-r b{font-weight:700;color:#fff}
+.fpm-r.lg .ch{border-color:rgba(45,212,191,.4);background:rgba(45,212,191,.12);color:#99f6e4}
 .fpm-r .ch{padding:3px 10px;border-radius:999px;border:1px solid rgba(251,191,36,.38);background:rgba(251,191,36,.12);color:#fde68a;font-weight:600;white-space:nowrap}
 /* botones del menú: discretos, solo contorno */
 .st-key-fut_px_menu .stButton{display:flex;justify-content:flex-end}
@@ -3190,7 +3239,7 @@ _CSS_MENU = """
 .st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-g),.st-key-fut_px_menu [data-testid="stMarkdownContainer"]:has(> .fpm-t){margin-bottom:0 !important}
 .fpm-g{display:flex;align-items:baseline;gap:10px;margin:0 !important;padding:0 8px 8px;font-size:.8rem;font-weight:700;color:#fff}
 .fpm-g span{font-weight:500;color:var(--m-suave)}
-.fpm-g .fpm-rp{color:#f59e0b;font-weight:700}
+.fpm-g .fpm-rp{color:#f59e0b;font-weight:700}.fpm-g .fpm-rp.lg{color:#2dd4bf}
 .st-key-fut_px_menu [class*="st-key-fut_px_comp_"],.st-key-fut_px_menu [class*="st-key-fut_px_comp_"] [data-testid="stButtonGroup"]{width:100% !important}
 .st-key-fut_px_menu [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{gap:0 !important}
 .st-key-fut_px_menu [data-testid="stButtonGroup"] > div{display:grid !important;width:100% !important;max-width:none !important;overflow:visible !important;
@@ -3294,18 +3343,25 @@ def _limpiar_comp(dia_txt):
     st.session_state[f"fut_px_equipo_{dia_txt}"] = None
 
 
-def _aviso_rachas():
-    """Línea del encabezado con las líneas que van en racha en «Las líneas que mejor van» (las más largas primero). "" si no hay ninguna.
-    Es un extra: si algo falla, el encabezado sale igual que antes."""
+def _aviso_rachas(ligas_hoy=()):
+    """Líneas del encabezado con las líneas que van en racha: las generales (todas las ligas juntas) y las de cada liga que juega hoy, las más
+    largas primero. \"\" si no hay ninguna. Es un extra: si algo falla, el encabezado sale igual que antes."""
     try:
-        rachas = sorted(_rachas_vigentes(f"{_hoy():%Y-%m-%d}").items(), key=lambda x: (-x[1]["seg"], -x[1]["n"]))[:4]
+        general, por_liga = _rachas_datos(f"{_hoy():%Y-%m-%d}")
     except Exception:  # noqa: BLE001
         log.exception("cartelera: no se pudieron leer las líneas en racha")
         return ""
-    if not rachas:
-        return ""
-    chips = "".join(f'<span class="ch" title="{r["bien"]} de {r["n"]} esta semana">{_e(linea)} · {r["seg"]} seguidas</span>' for linea, r in rachas)
-    return f'<div class="fpm-r"><b>🔥 En racha</b>{chips}</div>'
+    orden = lambda kv: (-kv[1]["seg"], -kv[1]["n"])     # noqa: E731
+    gen = sorted(general.items(), key=orden)[:4]
+    lig = sorted(((k, r) for k, r in por_liga.items() if k[0] in set(ligas_hoy)), key=orden)[:4]
+
+    def fila(titulo, chips, clase=""):
+        return f'<div class="fpm-r{clase}"><b>{titulo}</b>{chips}</div>' if chips else ""
+    c_gen = "".join(f'<span class="ch" title="{r["bien"]} de {r["n"]} esta semana, en todas las ligas juntas">{_e(linea)} · {r["seg"]} seguidas</span>'
+                    for linea, r in gen)
+    c_lig = "".join(f'<span class="ch lg" title="{r["bien"]} de {r["n"]} esta semana, solo en {_e(liga)}">{_e(_nombre_corto(liga))} · {_e(linea)} · {r["seg"]} seguidas</span>'
+                    for (liga, linea), r in lig)
+    return fila("🔥 Racha general", c_gen) + fila("🔥 Racha por liga (hoy)", c_lig, " lg")
 
 
 def _titulo_menu(texto, racha=""):
@@ -3323,9 +3379,10 @@ def _panel_competiciones(crudos, dia, vivo=False):
     con_racha = _racha_por_partido(f"{dia:%Y-%m-%d}")
     for n, espn, p in crudos:
         h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
-        d = info.setdefault(n, {"espn": espn, "n": 0, "h": h, "racha": 0})
+        d = info.setdefault(n, {"espn": espn, "n": 0, "h": h, "gen": 0, "lig": 0})
         d["n"] += 1
-        d["racha"] += p["id"] in con_racha
+        d["gen"] += bool((con_racha.get(p["id"]) or {}).get("gen"))
+        d["lig"] += bool((con_racha.get(p["id"]) or {}).get("lig"))
         d["h"] = min(d["h"], h)
     por_grupo = {g: [] for g, _ in _GRUPOS_COMP}
     for n, d in info.items():
@@ -3341,7 +3398,7 @@ def _panel_competiciones(crudos, dia, vivo=False):
     arriba, abajo = st.container(), st.columns([k, 4 - k]) if k < 4 else [st.container()] * 2
     sitio = {"ligas": arriba, "copas": abajo[0], "inter": abajo[1]}
     elegidas, pista = set(), ('<span>Elige una o varias para ver solo esos partidos'
-                              + (' · <b class="fpm-rp">●</b> tiene líneas en racha' if con_racha else '') + '</span>')
+                              + (' · <b class="fpm-rp">●</b> racha general · <b class="fpm-rp lg">●</b> racha dentro de la liga' if con_racha else '') + '</span>')
     qp, ss = st.query_params, st.session_state
     pedidas = [] if ss.get("fut_px_url_leida") else qp.get_all("liga")   # liga abierta con la ruedita en otra pestaña (rueda.py), o F5
     ss["fut_px_url_leida"] = True
@@ -3356,10 +3413,10 @@ def _panel_competiciones(crudos, dia, vivo=False):
         pista = ""
         if con_md:
             v = lado.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
-                           format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]" + (" :orange[●]" if info[n]["racha"] else ""))
+                           format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]" + (" :orange[●]" if info[n]["gen"] else "") + (" :green[●]" if info[n]["lig"] else ""))
         else:   # Streamlit antiguo
             v = lado.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
-                                 format_func=lambda n: f"{n} · {info[n]['n']}" + (" ●" if info[n]["racha"] else ""))
+                                 format_func=lambda n: f"{n} · {info[n]['n']}" + (" ●" if info[n]["gen"] else "") + (" ◆" if info[n]["lig"] else ""))
         elegidas |= set(v or [])
     if elegidas and set(qp.get_all("liga")) != elegidas:
         qp["liga"] = sorted(elegidas)
@@ -3873,7 +3930,7 @@ def proximos_todas():
         txt = f"{_pl(len(crudos), 'partido', 'partidos')} en {n_comp}, desde las {primero:%H:%M} hora local."
     if en_vivo:
         txt += f" Marcadores de las {pd.Timestamp.now(tz=ZONA):%H:%M:%S}; el análisis es el de antes del partido."
-    titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}", _aviso_rachas()), unsafe_allow_html=True)
+    titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> {txt}", _aviso_rachas({n for n, _, _ in crudos})), unsafe_allow_html=True)
     ss, ir_a = st.session_state, None
     visto, abiertos = ss.get("fut_px_eq_visto"), ss.setdefault("fut_px_abiertos", set())
     if visto and visto[:2] != (dia_txt, eq):   # se dejó ese equipo: se cierra lo que se abrió solo (la lista completa sigue liviana)
