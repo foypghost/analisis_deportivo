@@ -989,6 +989,7 @@ _CSS_CARTELERA = """
 .pr-fin{display:block;margin:2px 0 6px;font-size:.84rem;font-weight:700}
 .pr-t em .pr-fin{margin:3px 0 0;font-size:.72rem;line-height:1.3;word-spacing:0;color:#5c6c63}.pr-t em .pr-fin.si{color:#12684a}.pr-t em .pr-fin.no{color:#b42318}
 .pr-t:has(>.pr-fin.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}.pr-t:has(>.pr-fin.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
+.pr-fin.rac{color:#b45309}.pr-t:has(>.pr-fin.rac){background:#fffaf0;border-color:#f3d9a8;border-left-color:#d97706}
 .pxr-tab{padding-top:16px;border-top:1px solid #e1e8e4;content-visibility:auto;contain-intrinsic-size:auto 300px}
 @media(max-width:640px){.pxr-tab .pr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pxr-tab .pr-t{padding:9px 9px 10px}.pxr-tab .pr-t:has(.mj-g){grid-column:1/-1;order:1}
   .pxr-tab .pr-t em :is(.pr-hh,.pr-hfs.sin){display:none}}
@@ -2096,13 +2097,20 @@ _RE_DATOS = re.compile(r'<strong>(\d+)%</strong>.*?<span class=pr-hx>([^<]*)</sp
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-def _marcar_lineas(html, p, e=None, lineas=None):
+_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "min": []}   # solo para reconocer cada línea
+
+
+def _marcar_lineas(html, p, e=None, lineas=None, rachas=None):
     """Los recuadros guardados, con lo que pasó en cada línea: tarjetas, córners, total, tarjetas de un equipo, ambos anotan, doble
     oportunidad, empate no válido, 1.er tiempo, remates, remates a puerta, faltas (y hándicap y goles de un equipo, en los de antes del 5 de
     diciembre de 2026) y, si el partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
-    fin, e = p.get("fin") or {}, e or {}
+    fin, e = (_FIN_SIN_DATOS, {}) if rachas is not None else (p.get("fin") or {}, e or {})
+    # con `rachas` ({línea: {seg, bien, n}}) no se marca lo que pasó, sino qué líneas del partido van en racha en la tabla «Las líneas que mejor van»
 
     def anotar(m, tabla, linea, ok, texto, que, x=None, eq=""):
+        if rachas is not None:
+            r = rachas.get(linea)
+            return m[0] + (_marca(None, f"🔥 En racha: {r['seg']} seguidas ({r['bien']} de {r['n']} esta semana)", "pr-fin rac") if r else "")
         if lineas is not None and ok is not None:
             if x:      # un jugador: su pick trae la probabilidad
                 prob, dice, cuota = x["conf"], "", 1 / (x["conf"] * fa._COMISION_J)
@@ -2233,11 +2241,31 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
     return pr
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _rachas_vigentes(dia_txt):
+    """{línea: {seg, bien, n}} de las líneas que van en racha en la tabla «Las líneas que mejor van» (mismo criterio que _rachas: salió al
+    menos _MIN_RACHA veces esta semana y acertó _MIN_RACHA o más seguidas). {} si todavía no hay bastantes resultados."""
+    partidos = _con_resultados(dia_txt)
+    reg = freg.resolver_y_guardar(freg.cargar())
+    return {linea: {"seg": _seguidas(js), "bien": _aciertos_de(js), "n": len(js)}
+            for linea, js in _semana(dia_txt, partidos, reg).items() if len(js) >= _MIN_RACHA and _seguidas(js) >= _MIN_RACHA}
+
+
+def _con_rachas(html, p):
+    """El análisis con las líneas que van en racha marcadas. Es un extra: si algo falla, se ve igual que antes."""
+    try:
+        rachas = _rachas_vigentes(f"{_hoy():%Y-%m-%d}")
+        return _marcar_lineas(html, p, rachas=rachas) if rachas else html
+    except Exception:  # noqa: BLE001
+        log.exception("cartelera: no se pudieron marcar las líneas en racha")
+        return html
+
+
 def _vista_analisis(p, pr):
     """(HTML del análisis, cómo se muestra). Con el partido en juego los recuadros llevan la franja «en vivo» (football_analisis); ya
     terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas»."""
     html = fa.pronostico_html(p, pr)
-    return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else html)
+    return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else _con_rachas(html, p))
 
 
 _EN_JUEGO = ("estado", "gl", "gv", "reloj", "detalle", "fin", "vivo")      # lo que cambia mientras se juega
