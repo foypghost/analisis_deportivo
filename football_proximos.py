@@ -2160,19 +2160,30 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
     def marcar(m):
         rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2]).strip()
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
-        local_ab = _e(p["local"]["abbr"])
+        local_ab, visita_ab = _e(p["local"]["abbr"] or ""), _e(p["visita"]["abbr"] or "")
+
+        def es_local(eq):      # True = local, False = visita, None = no se sabe de quién es (la sigla de la visita lleva « (V)» si es igual a la del local)
+            if eq == local_ab:
+                return True
+            return False if eq in (visita_ab, visita_ab + " (V)") else None
         if "ambos anotan" in rot:
             return anotar(m, "Ambos anotan", linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}", "")
         if "doble oportunidad" in rot:
             if not linea.endswith(" o empate"):
+                if " o " not in linea:
+                    return m[0]
                 return anotar(m, "Doble oportunidad", "Sin empate (12)", a != b, f"Terminó {a}–{b}", "")
             eq = linea[:-len(" o empate")].strip()
-            loc = eq == local_ab
+            loc = es_local(eq)
+            if loc is None:
+                return m[0]
             return anotar(m, "Doble oportunidad", "Local o empate (1X)" if loc else "Visita o empate (X2)", a >= b if loc else b >= a,
                           f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
         if "empate no válido" in rot:      # empate: se devuelve lo apostado, ni acierto ni fallo
             eq = linea.rsplit(" gana", 1)[0].strip()
-            loc = eq == local_ab
+            loc = es_local(eq)
+            if loc is None:
+                return m[0]
             return anotar(m, "Empate no válido", "Gana el local" if loc else "Gana la visita", None if a == b else (a > b) == loc,
                           f"Terminó {a}–{b}" + (": se devuelve" if a == b else ""), f"Con {eq}", eq=eq)
         if not num:
@@ -2180,14 +2191,17 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
         x = float(num.group())
         mas = "Más" in linea
         eq = re.split("[▲▼]", linea[:num.start()])[0].strip()
-        suyos, otros = (a, b) if eq == local_ab else (b, a)
+        loc = es_local(eq)
+        if loc is None:
+            return m[0]
+        suyos, otros = (a, b) if loc else (b, a)
         if "hándicap" in rot or "favorito" in rot:
             return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
         if "goles de" in rot:
             return anotar(m, "Goles de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
                           f"Marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
         if "tarjetas de" in rot:      # antes que «tarjetas» (las del partido)
-            n = (fin.get("tarjetas_eq") or (None, None))[0 if eq == local_ab else 1]
+            n = (fin.get("tarjetas_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Tarjetas de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} tarjetas",
                                                  (n > x) == mas, f"Recibió {_pl(n, 'tarjeta', 'tarjetas')}", f"{eq}: {_pl(n, 'tarjeta', 'tarjetas')}", eq=eq)
         if "1.er tiempo" in rot:
@@ -2678,7 +2692,8 @@ def _tabla_guardada(d):
 def _tabla_vista(pid, d):
     """La tabla que se vio de ese partido: la de su análisis si se abrió antes de empezar; si no, la guardada."""
     vista = freg._leer_vista(f"{d.get('espn')}:{pid}")
-    return (_RE_TABLA.search(vista.get("html", "")) or ("", ""))[1] if vista else _tabla_guardada(d)
+    tabla = (_RE_TABLA.search(vista.get("html", "")) or ("", ""))[1] if vista else ""
+    return tabla if _RE_RECUADRO.search(tabla) else _tabla_guardada(d)
 
 
 def _guardar_lineas_dia(dia, filas):
@@ -2911,7 +2926,9 @@ def _fila_liga(i, liga, js):
     mercados = {}
     for j in js:
         mercados.setdefault(j["tabla"], []).append(j)
-    pastillas = "".join(f'<span class="lg-m{" si" if _supera(ms) else ""}">{_e(t)}<b>{_aciertos_de(ms)} de {len(ms)}</b></span>'
+    def _repaso(ms):      # un renglón por pick (los más recientes primero) para comprobar el dato a mano
+        return "&#10;".join(f'{"✓" if j["ok"] else "✗"} {_e(j["partido"])} · {_e(j["linea"])}' for j in reversed(ms[-15:]))
+    pastillas = "".join(f'<span class="lg-m{" si" if _supera(ms) else ""}" title="{_repaso(ms)}">{_e(t)}<b>{_aciertos_de(ms)} de {len(ms)}</b></span>'
                         for t, ms in _por_tasa(mercados))
     raya = f'<u style="left:{pide * 100:.1f}%" title="Hace falta un {pide:.0%} para no perder"></u>' if pide else ""
     falta, ganado = f", hace falta {pide:.0%}" if pide else "", f"{u:+.1f}".replace("-", "−")
