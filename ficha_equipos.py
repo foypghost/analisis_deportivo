@@ -23,7 +23,7 @@ import estilos
 import historia_ig
 import nba
 import nba_extra
-from common import _session, normalizar
+from common import ZONA, _session, normalizar
 
 # Mercados agrupados por tipo. Cada mercado es UNA entrada (clase Mercado): de ella salen el tipo de tarjeta, el rango del
 # hándicap y los textos, así que ni _tarjeta ni render() mantienen listas propias de claves.
@@ -1744,6 +1744,81 @@ def _elegir(clave, valor):
         st.session_state["fe_b"] = None
 
 
+_ET = "America/New_York"       # ESPN agrupa los partidos por día en hora del Este
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _juegan_hoy():
+    """[{local, visita, texto}] de los partidos de hoy (día del Este, como ESPN), por hora. `local` y `visita` = {id, abbr, nombre, logo};
+    `texto` = hora local, «En vivo» o «Final». [] si hoy no hay partidos o ESPN no responde."""
+    try:
+        juegos = nba.scoreboard(f"{pd.Timestamp.now(tz=_ET):%Y%m%d}")
+        eq = {e["id"]: e for e in _equipos()}
+    except Exception:  # noqa: BLE001 - es un atajo: sin él, se elige a mano como siempre
+        return []
+    out = []
+    for j in sorted(juegos, key=lambda j: j.get("fecha") or ""):
+        lado = lambda x: {"id": x["id"], "abbr": x.get("abrev") or eq.get(x["id"], {}).get("abbr", "?"),     # noqa: E731
+                          "nombre": x["nombre"], "logo": eq.get(x["id"], {}).get("logo", "")}
+        if j["estado"] == "in":
+            texto = "🔴 En vivo"
+        elif j["estado"] == "post":
+            texto = "Final"
+        else:
+            texto = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j.get("fecha") else "—"
+        out.append({"local": lado(j["local"]), "visita": lado(j["visita"]), "texto": texto})
+    return out
+
+
+def _a_partido(local_id, visita_id):
+    """Callback de un partido de «Juegan hoy»: deja el local y la visita elegidos en los buscadores de abajo."""
+    ss = st.session_state
+    ss["fe_a"], ss["fe_b"] = str(local_id), str(visita_id)
+    ss.pop("fe_voz_msg", None)
+
+
+_CSS_HOY = """<style>
+.st-key-fe_hoy{gap:.55rem !important;margin:.2rem 0 .6rem}
+.fh-t{font-size:.76rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64748b}
+.fh-t span{font-weight:500;letter-spacing:0;text-transform:none;margin-left:6px;color:#94a3b8}
+[class*="st-key-fe_hoy_c"]{position:relative;gap:0 !important;padding:9px 12px;border-radius:14px;background:#fff;border:1px solid #dbe3f0;
+  box-shadow:0 8px 20px -16px rgba(30,41,90,.35);transition:border-color .15s ease,background .15s ease}
+[class*="st-key-fe_hoy_c"]:hover{border-color:#a5b4fc;background:#f7f8ff}
+[class*="st-key-fe_hoy_c"]:has(.fh.on){border-color:#6366f1;background:#eef0ff;box-shadow:0 0 0 2px rgba(99,102,241,.18)}
+[class*="st-key-fe_hoy_c"] [data-testid="stMarkdownContainer"]{margin:0 !important}
+.fh{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;font-family:inherit}
+.fh-e{display:flex;align-items:center;gap:6px;min-width:0;font-weight:700;font-size:.92rem;color:#1e293b}
+.fh-e.v{justify-content:flex-end}.fh-e img{flex:none;width:26px;height:26px;object-fit:contain}
+.fh-m{font-size:.72rem;font-weight:600;color:#64748b;text-align:center;white-space:nowrap}
+[class*="st-key-fe_hoy_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
+[class*="st-key-fe_hoy_b"] :is(.stButton,button,[data-testid="stTooltipHoverTarget"]){width:100% !important;height:100% !important;min-height:0 !important}
+[class*="st-key-fe_hoy_b"] button{opacity:0 !important;cursor:pointer}
+</style>"""
+
+
+def _juegan_hoy_panel():
+    """«Juegan hoy»: un recuadro por partido; al apretarlo quedan elegidos el local y la visita en los buscadores de abajo."""
+    juegos = _juegan_hoy()
+    if not juegos:
+        return
+    ss = st.session_state
+    st.markdown(_CSS_HOY, unsafe_allow_html=True)
+    with st.container(key="fe_hoy"):
+        st.markdown(f'<div class="fh-t">Juegan hoy<span>{len(juegos)} partidos · toca uno para cargar los dos equipos</span></div>', unsafe_allow_html=True)
+        for fila in range(0, len(juegos), 4):
+            cols = st.columns(4, gap="small")
+            for col, (i, j) in zip(cols, list(enumerate(juegos))[fila:fila + 4]):
+                L, V = j["local"], j["visita"]
+                img = lambda e: f'<img src="{_e(e["logo"])}" alt="">' if e["logo"] else ""      # noqa: E731
+                activo = ss.get("fe_a") == L["id"] and ss.get("fe_b") == V["id"]
+                with col, st.container(key=f"fe_hoy_c{i}"):
+                    st.markdown(f'<div class="fh{" on" if activo else ""}"><div class="fh-e v">{_e(V["abbr"])}{img(V)}</div>'
+                                f'<div class="fh-m">@<br>{_e(j["texto"])}</div><div class="fh-e">{img(L)}{_e(L["abbr"])}</div></div>',
+                                unsafe_allow_html=True)
+                    st.button(f"{V['nombre']} en {L['nombre']}", key=f"fe_hoy_b{i}", on_click=_a_partido, args=(L["id"], V["id"]),
+                              use_container_width=True, help=f"Local: {L['nombre']} · Visita: {V['nombre']}")
+
+
 def _intercambiar():
     """Callback del botón: el local (fe_a) pasa a visita (fe_b) y al revés."""
     ss = st.session_state
@@ -1873,6 +1948,7 @@ def render():
     if st.session_state["fe_b"] not in por_id:
         st.session_state["fe_b"] = None
     _barra_voz(equipos, por_id)   # 🎤 decir «local contra visita»; se aplica antes de dibujar los buscadores
+    _juegan_hoy_panel()   # los partidos de hoy: un toque y quedan elegidos abajo
     alias = _alias_busqueda(equipos)
     c_a, c_b = st.columns(2)
     with c_a:
