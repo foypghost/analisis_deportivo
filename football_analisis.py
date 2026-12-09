@@ -1832,6 +1832,111 @@ def _html_picks(p, pr):
                         '</div></div>', "pks")
 
 
+# ---------------------------------------------------------------------------
+# Rachas de cada equipo: qué viene logrando partido tras partido
+# ---------------------------------------------------------------------------
+_RACHA_MIN = 4            # partidos seguidos para hablar de racha
+_RACHA_SEDE_MIN = 3       # misma sede que hoy (de local / de visita): cuenta con menos partidos, pero solo si supera a la racha general
+
+
+def _gf_gc(r):
+    return _val(r, "GF"), _val(r, "GC")
+
+
+def _si(r, f):
+    """f(GF, GC) con los goles de la fila; None si falta alguno."""
+    a, b = _gf_gc(r)
+    return None if a is None or b is None else bool(f(a, b))
+
+
+def _si_total(r, cols, minimo):
+    t = _total_de(r, cols)
+    return None if t is None else t >= minimo
+
+
+# (clave, «lleva N partidos seguidos…», qué cumple una fila, la clave más fuerte que la hace innecesaria)
+_RACHAS = (
+    ("g2", "marcando 2 o más goles", lambda r: _si(r, lambda a, b: a >= 2), None),
+    ("g1", "marcando gol", lambda r: _si(r, lambda a, b: a >= 1), "g2"),
+    ("cero", "dejando la portería a cero", lambda r: _si(r, lambda a, b: b == 0), None),
+    ("gana", "ganando", lambda r: _si(r, lambda a, b: a > b), None),
+    ("invicto", "sin perder", lambda r: _si(r, lambda a, b: a >= b), "gana"),
+    ("pierde", "perdiendo", lambda r: _si(r, lambda a, b: a < b), None),
+    ("sin_ganar", "sin ganar", lambda r: _si(r, lambda a, b: a <= b), "pierde"),
+    ("ambos", "con ambos equipos anotando", lambda r: _si(r, lambda a, b: a >= 1 and b >= 1), None),
+    ("m25", "con más de 2.5 goles en el partido", lambda r: _si(r, lambda a, b: a + b >= 3), None),
+    ("m15", "con más de 1.5 goles en el partido", lambda r: _si(r, lambda a, b: a + b >= 2), "m25"),
+    ("u15", "con menos de 1.5 goles en el partido", lambda r: _si(r, lambda a, b: a + b <= 1), None),
+    ("u25", "con menos de 2.5 goles en el partido", lambda r: _si(r, lambda a, b: a + b <= 2), "u15"),
+)
+_RACHAS_STATS = (        # salen de las filas con tarjetas y córners (liga o ESPN)
+    ("c10", "con más de 9.5 córners en el partido", lambda r: _si_total(r, ("Corners", "CornersRival"), 10), None),
+    ("t5", "con más de 4.5 tarjetas en el partido", lambda r: _si_total(r, ("Tarjetas", "TarjetasRival"), 5), None),
+)
+
+
+def _en_orden(filas):
+    """Del partido más antiguo al más reciente (por fecha si la trae; si no, como vienen)."""
+    try:
+        return sorted(filas, key=lambda r: (r.get("Date") is None or pd.isna(r.get("Date")), r.get("Date")))
+    except Exception:  # noqa: BLE001 - fechas de tipos mezclados
+        return list(filas)
+
+
+def _seguidos(filas, cumple):
+    """Cuántos partidos seguidos, contando desde el más reciente, cumplió `cumple`. Para donde falte el dato."""
+    n = 0
+    for r in reversed(filas):
+        if cumple(r) is not True:
+            break
+        n += 1
+    return n
+
+
+def _rachas_equipo(h, hs, local):
+    """[(partidos seguidos, texto, sede o "")] de un equipo, de la más larga a la más corta, sin repetir lo que otra implica.
+
+    h = últimos partidos de liga del equipo (goles) · hs = los de tarjetas y córners · local = ¿hoy juega de local?
+    Cuenta todas las rachas de _RACHA_MIN partidos o más y, aparte, las de su misma sede de hoy (_RACHA_SEDE_MIN o más) si superan a la general."""
+    out = []
+    sede = "Local" if local else "Visita"
+    for filas, definiciones in ((_en_orden(h or []), _RACHAS), (_en_orden(hs or []), _RACHAS_STATS)):
+        gen = {k: _seguidos(filas, f) for k, _, f, _ in definiciones}
+        misma = [r for r in filas if (r.get("Condicion") == "Local") == local]
+        loc = {k: _seguidos(misma, f) for k, _, f, _ in definiciones}
+        for k, texto, _f, fuerte in definiciones:
+            n, ns = gen[k], loc[k]
+            if n >= _RACHA_MIN and not (fuerte and gen[fuerte] >= n):
+                out.append((n, texto, ""))
+            if ns >= _RACHA_SEDE_MIN and ns > n and not (fuerte and loc[fuerte] >= ns):
+                out.append((ns, texto, "de local" if local else "de visita"))
+    return sorted(out, key=lambda x: -x[0])
+
+
+_CSS_RACHAS = ("<style>.rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}"
+               ".rc-c{display:inline-flex;align-items:baseline;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid #f3d9a8;background:#fffaf0;"
+               "font-size:.82rem;line-height:1.3;color:#7c4a03}.rc-c b{font-weight:800;color:#b45309}.rc-c i{font-style:normal;font-size:.74rem;color:#92712f}"
+               ".rc-n{font-size:.84rem;color:#64748b}</style>")
+
+
+def _html_rachas(p, pr):
+    """«Rachas de cada equipo»: qué viene logrando seguido cada uno, para leer junto a la simulación."""
+    ids, logos = _ids(pr, p), _logos(p)
+    cols, hay = [], False
+    for ab, local, h, hs in ((pr["rl"], True, pr.get("h_l"), pr.get("hs_l")), (pr["rv"], False, pr.get("h_v"), pr.get("hs_v"))):
+        rachas = _rachas_equipo(h, hs or h, local)
+        hay = hay or bool(rachas)
+        if rachas:
+            chips = "".join(f'<span class="rc-c"><b>{n} seguidos</b>{_e(txt)}' + (f" <i>({_e(sede)})</i>" if sede else "") + "</span>" for n, txt, sede in rachas[:6])
+            cuerpo = f'<div class="rc-l">{chips}</div>'
+        else:
+            cuerpo = f'<div class="rc-n">Sin rachas de {_RACHA_MIN} partidos o más{"" if h else " (no hay partidos recientes cargados)"}.</div>'
+        cols.append(f'<div><div class="fc-eq">{nh._img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>{cuerpo}</div>')
+    return _seccion("🔥 Rachas de cada equipo", f'{_CSS_RACHAS}<div class="pf-2 fc">{"".join(cols)}</div>',
+                    f"Partidos seguidos, contando desde el último, en que el equipo cumplió eso. Salen de sus últimos {_HIST_N} partidos de liga; "
+                    "las de córners y tarjetas, de los que traen ese dato. Una racha no asegura el próximo partido: es una pista junto a la simulación.")
+
+
 def _html_simulacion(p, pr):
     m = pr["m"]
     top = sorted(((i, j, m[i][j]) for i in range(len(m)) for j in range(len(m))), key=lambda x: -x[2])[:6]
@@ -1873,7 +1978,7 @@ def pronostico_html(p, pr):
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
-    secciones = _contexto(p, pr)
+    secciones = _contexto(p, pr) + _html_rachas(p, pr)
     if not pr.get("en_camino"):
         secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_picks(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'

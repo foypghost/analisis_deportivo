@@ -3443,10 +3443,11 @@ def _panel_competiciones(crudos, dia, vivo=False):
         pista = ""
         if con_md:
             v = lado.pills(titulo, nombres, selection_mode="multi", key=key, label_visibility="collapsed",
-                           format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)} :gray[{info[n]['n']}]" + (" :orange[●]" if info[n]["gen"] else "") + (" :green[●]" if info[n]["lig"] else ""))
+                           format_func=lambda n: f"{_bandera_md(info[n]['espn'])}{_nombre_corto(n)}" + (" :orange[●]" if info[n]["gen"] else "")
+                                      + (" :green[●]" if info[n]["lig"] else "") + f" :gray[{info[n]['n']}]")      # el número va al final: el CSS lo manda a la derecha
         else:   # Streamlit antiguo
             v = lado.multiselect(titulo, nombres, key=key, label_visibility="collapsed", placeholder="Todas",
-                                 format_func=lambda n: f"{n} · {info[n]['n']}" + (" ●" if info[n]["gen"] else "") + (" ◆" if info[n]["lig"] else ""))
+                                 format_func=lambda n: f"{n}" + (" ●" if info[n]["gen"] else "") + (" ◆" if info[n]["lig"] else "") + f" · {info[n]['n']}")
         elegidas |= set(v or [])
     if elegidas and set(qp.get_all("liga")) != elegidas:
         qp["liga"] = sorted(elegidas)
