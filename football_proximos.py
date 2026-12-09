@@ -2160,11 +2160,14 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
     def marcar(m):
         rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2]).strip()
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
-        local_ab, visita_ab = _e(p["local"]["abbr"] or ""), _e(p["visita"]["abbr"] or "")
+        local_ab = _e((p.get("local") or {}).get("abbr") or "")
+        visita_ab = _e((p.get("visita") or {}).get("abbr") or "")      # puede faltar (registros viejos): entonces lo que no es el local es la visita
 
         def es_local(eq):      # True = local, False = visita, None = no se sabe de quién es (la sigla de la visita lleva « (V)» si es igual a la del local)
             if eq == local_ab:
                 return True
+            if not visita_ab:
+                return False
             return False if eq in (visita_ab, visita_ab + " (V)") else None
         if "ambos anotan" in rot:
             return anotar(m, "Ambos anotan", linea, (a > 0 and b > 0) == linea.endswith("Sí"), f"Terminó {a}–{b}", "")
@@ -2226,7 +2229,7 @@ def marcador_de(entradas):
     def marcar(e, html):
         f = e.get("final")
         fin = (dias.get(e.get("dia"), {}).get(e["id"]) or {}).get("fin") or (f and {"p90": [f["gl"], f["gv"]]})
-        return _marcar_lineas(html, {"local": e["local"], "fin": fin}, e)
+        return _marcar_lineas(html, {"local": e["local"], "visita": e.get("visita"), "fin": fin}, e)
     return marcar
 
 
