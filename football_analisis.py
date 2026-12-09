@@ -8,6 +8,7 @@
 Lo usa football_proximos.py. El estilo y las piezas visuales salen de nba_hoy.py, así las dos secciones se ven igual.
 Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dato no existe, la tarjeta lo dice: no se inventa.
 """
+import logging
 import math
 import urllib.parse
 from html import escape as _e
@@ -1913,12 +1914,6 @@ def _rachas_equipo(h, hs, local):
     return sorted(out, key=lambda x: -x[0])
 
 
-_CSS_RACHAS = ("<style>.rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}"
-               ".rc-c{display:inline-flex;align-items:baseline;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid #f3d9a8;background:#fffaf0;"
-               "font-size:.82rem;line-height:1.3;color:#7c4a03}.rc-c b{font-weight:800;color:#b45309}.rc-c i{font-style:normal;font-size:.74rem;color:#92712f}"
-               ".rc-n{font-size:.84rem;color:#64748b}</style>")
-
-
 def _html_rachas(p, pr):
     """«Rachas de cada equipo»: qué viene logrando seguido cada uno, para leer junto a la simulación."""
     ids, logos = _ids(pr, p), _logos(p)
@@ -1932,9 +1927,18 @@ def _html_rachas(p, pr):
         else:
             cuerpo = f'<div class="rc-n">Sin rachas de {_RACHA_MIN} partidos o más{"" if h else " (no hay partidos recientes cargados)"}.</div>'
         cols.append(f'<div><div class="fc-eq">{nh._img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>{cuerpo}</div>')
-    return _seccion("🔥 Rachas de cada equipo", f'{_CSS_RACHAS}<div class="pf-2 fc">{"".join(cols)}</div>',
+    return _seccion("🔥 Rachas de cada equipo", f'<div class="pf-2 fc">{"".join(cols)}</div>',
                     f"Partidos seguidos, contando desde el último, en que el equipo cumplió eso. Salen de sus últimos {_HIST_N} partidos de liga; "
                     "las de córners y tarjetas, de los que traen ese dato. Una racha no asegura el próximo partido: es una pista junto a la simulación.")
+
+
+def _rachas_o_nada(p, pr):
+    """Las rachas son un extra: si algo falla al armarlas, el análisis sale completo, sin esa sección."""
+    try:
+        return _html_rachas(p, pr)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("análisis: no se pudieron armar las rachas de los equipos")
+        return ""
 
 
 def _html_simulacion(p, pr):
@@ -1978,7 +1982,7 @@ def pronostico_html(p, pr):
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
-    secciones = _contexto(p, pr) + _html_rachas(p, pr)
+    secciones = _contexto(p, pr) + _rachas_o_nada(p, pr)
     if not pr.get("en_camino"):
         secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_picks(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'

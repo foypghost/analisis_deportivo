@@ -914,6 +914,8 @@ _CSS_CARTELERA = """
 .ra-v{font-size:.98rem;font-weight:800}.ra .si{color:#12684a}.ra .no{color:#b42318}
 .ra-d{margin:2px 0 12px;padding:10px 14px;border-radius:10px;background:#f6faf8;line-height:1.45}
 .ra-p{display:grid;grid-template-columns:14px 46px minmax(0,1.5fr) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:5px 0;border-top:1px solid #e1e8e4}
+.rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}.rc-c{display:inline-flex;align-items:baseline;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid #f3d9a8;background:#fffaf0;font-size:.82rem;line-height:1.3;color:#7c4a03}
+.rc-c b{font-weight:800;color:#b45309}.rc-c i{font-style:normal;font-size:.74rem;color:#92712f}.rc-n{font-size:.84rem;color:#64748b}
 .ra-cnt{margin:8px 0 2px;font-size:.78rem;color:#5c6c63}.ra-sc{max-height:440px;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}
 .ra-corte{margin:6px 0 2px;padding:3px 0;border-top:2px dashed #d97706;font-size:.74rem;font-weight:700;color:#b45309}
 .ra-p:first-of-type{margin-top:8px}.ra-p :is(time,em){font-style:normal;color:#5c6c63}
