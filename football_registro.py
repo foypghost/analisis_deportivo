@@ -90,7 +90,7 @@ _RE_DIV = re.compile(r"<(/?)div\b")
 
 def _html_sin_faltas(html):
     """La tarjeta guardada sin los recuadros de faltas del partido."""
-    html, desde = html or "", 0
+    html, desde = (html or "").replace("🦶 Pick disparos por equipo", "👟 Pick remates totales de un equipo"), 0      # título que duró unas horas
     while (m := _RE_FALTAS.search(html, desde)):
         hondo = 0
         for d in _RE_DIV.finditer(html, m.start()):
@@ -294,6 +294,8 @@ def guardar_lineas(dia_txt, partidos: dict) -> bool:
         for pid, d in partidos.items():
             viejo = todo.get(pid) or {}
             nuevo = {**viejo, **{k: v for k, v in d.items() if v is not None}}
+            if isinstance(nuevo.get("m"), dict) and "faltas" in nuevo["m"]:      # mercado quitado: no se acumula
+                nuevo["m"] = {k: v for k, v in nuevo["m"].items() if k != "faltas"}
             todo[pid] = nuevo
         if ruta.exists():
             previo = ruta.read_bytes()

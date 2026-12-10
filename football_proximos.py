@@ -162,6 +162,7 @@ def _final(comp, estado, loc, vis):
             fin["tarjetas_eq"] = _tarjetas_eq(cartas, datos, loc, vis)
         if "tp" in fin:
             fin["tp_eq"] = [int(x) for x in conteos["tp"]]
+        fin["tiros_eq"] = [int(x) for x in conteos["tiros"]]
         if detalle and "tp" in fin:
             fin["atajadas"] = max(fin["tp"] - len(goles) + sum(bool(x.get("ownGoal")) for x in jugadas), 0)
     return fin
@@ -204,7 +205,8 @@ def _en_juego(comp, estado, loc, vis):
     for k in ("tiros", "tp", "faltas"):
         v = [d.get(_CONTEO_ESPN[k]) for d in datos]
         out[k] = int(sum(v)) if hay and None not in v and (k != "tp" or any(v)) else None
-    out["tp_eq"] = [int(d["shotsOnTarget"]) for d in datos] if out["tp"] is not None else None
+    for k in ("tp", "tiros"):
+        out[k + "_eq"] = [int(d[_CONTEO_ESPN[k]]) for d in datos] if out[k] is not None else None
     # marcador del descanso (para la línea del 1.er tiempo): en el descanso es el de ahora; en el 2.º, el de los goles hasta el 45'+
     marcados = [(int(m.group()), str((x.get("team") or {}).get("id")) == str((loc.get("team") or {}).get("id"))) for x in jugadas
                 if x.get("scoringPlay") for m in [re.match(r"\d+", str((x.get("clock") or {}).get("displayValue")))] if m]
@@ -1858,7 +1860,7 @@ def _resumen_html(filas, n_top=5, solo_tarjetas=False, solo_tablas=False):
 # Los conteos salen de football_modelo, igual que en el análisis completo, y los goles por tiempo, de los goles esperados. Cada mercado se
 # compara en una línea de referencia fija. Solo los fueras de juego y los minutos de gol (ESPN) siguen saliendo del historial reciente.
 # ---------------------------------------------------------------------------
-_CONTEO_DIA = {"corners": 9.5, "tarjetas": 3.5, "tp": 8.5, "tiros": 24.5, "atajadas": 5.5, "faltas": 24.5}     # clave: línea de referencia
+_CONTEO_DIA = {"corners": 9.5, "tarjetas": 3.5, "tp": 8.5, "tiros": 24.5, "atajadas": 5.5}     # clave: línea de referencia
 _PARTE_1T = 0.445          # parte de los goles que cae en el 1.er tiempo (7.044 partidos)
 _FJ_REF = ("FueraJuego", "FueraJuegoRival"), 4.5     # solo con datos de ESPN
 _MIN_ESPN = 6              # partidos mínimos con el dato (ESPN trae 10 como máximo)
@@ -1915,8 +1917,9 @@ def _mercados_cache(_t, nom_l, nom_v, clave, margen=None, total=None):
                     if k == "tarjetas":      # las de cada equipo, para el recuadro «tarjetas de un equipo» de la tabla guardada
                         s = fm.reparto(*hs, "Tarjetas", liga["Tarjetas"])
                         out[k]["eq"] = [n * s, n * (1 - s)]
-                    if k == "tp" and liga.get("TP"):
-                        s = fm.reparto(*hs, "TP", liga["TP"])
+                    col = {"tp": "TP", "tiros": "Tiros"}.get(k)
+                    if col and liga.get(col):
+                        s = fm.reparto(*hs, col, liga[col])
                         out[k]["eq"] = [n * s, n * (1 - s)]
     except Exception:  # noqa: BLE001
         log.exception("mercados del día: no se pudo leer el historial de %s - %s", nom_l, nom_v)
@@ -1999,7 +2002,7 @@ def _mercados_html(filas, mas=True, n_top=5):
         return out
     for clave, titulo, ico, color in (("corners", "Córners", "🚩", "#0d9488"), ("tarjetas", "Tarjetas (amarillas y rojas)", "🟨", "#ca8a04"),
                                       ("tp", "Remates al arco", "🎯", "#7c3aed"), ("atajadas", "Atajadas de los arqueros", "🧤", "#0f766e"),
-                                      ("tiros", "Remates totales", "👟", "#db2777"), ("faltas", "Faltas", "🦵", "#b45309")):
+                                      ("tiros", "Remates totales", "👟", "#db2777")):
         agregar(ico, titulo, color, de("m", clave), f"{dirx} {_CONTEO_DIA[clave]:g}", conteo(clave))
     if any(f.get("x") for f in filas):
         agregar("⛔", "Fueras de juego", "#0284c7", de("x", "fj"), f"{dirx} {_FJ_REF[1]:g}")
@@ -2152,7 +2155,8 @@ _RE_DATOS = re.compile(r'<strong>(\d+)%</strong>.*?<span class=pr-hx>([^<]*)</sp
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "tp_eq": (0, 0), "min": []}   # solo para reconocer cada línea
+_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "tp_eq": (0, 0), "tiros_eq": (0, 0),
+                  "min": []}   # solo para reconocer cada línea
 
 
 def _texto_racha(r, rl, liga):
@@ -2254,7 +2258,7 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
         loc = es_local(eq) if eq else None
         if eq and loc is None:
             return m[0]
-        if loc is None and any(k in rot for k in ("hándicap", "favorito", "goles de", "tarjetas de", "a puerta de")):
+        if loc is None and any(k in rot for k in ("hándicap", "favorito", "goles de", "tarjetas de", "a puerta de", "remates totales de", "disparos por")):
             return m[0]       # línea de un equipo sin equipo reconocible
         suyos, otros = (a, b) if loc else (b, a)
         if "hándicap" in rot or "favorito" in rot:
@@ -2270,6 +2274,10 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
             n = (fin.get("tp_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Remates a puerta de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} remates a puerta",
                                                  (n > x) == mas, f"Hizo {_pl(n, 'remate a puerta', 'remates a puerta')}", f"{eq}: {_pl(n, 'remate a puerta', 'remates a puerta')}", eq=eq)
+        if "remates totales de" in rot or "disparos por" in rot:      # antes que «remates» (los de los dos equipos juntos)
+            n = (fin.get("tiros_eq") or (None, None))[0 if loc else 1]
+            return m[0] if n is None else anotar(m, "Remates de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} remates",
+                                                 (n > x) == mas, f"Hizo {_pl(n, 'remate', 'remates')}", f"{eq}: {_pl(n, 'remate', 'remates')}", eq=eq)
         if "1.er tiempo" in rot:
             n = sum(x_ <= 45 for x_ in fin["min"]) if "min" in fin else None       # minutos de los goles: 45'+2' cuenta como 45
             return m[0] if n is None else anotar(m, "Goles del 1.er tiempo", f"{'Más' if mas else 'Menos'} de {x:g} goles al descanso",
@@ -2762,12 +2770,13 @@ def _hacer_tabla(d):
     return fa.recuadros_guardados(p, _completar({"lam_l": s.get("lam_l", s["ll"]), "lam_v": s.get("lam_v", s["lv"])}),
                                   {**{k: m[k]["esperado"] for k in ("tarjetas", "corners", *fa._EXTRA) if "esperado" in m.get(k, {})},
                                    **({"tarjetas_eq": m["tarjetas"]["eq"]} if "eq" in m.get("tarjetas", {}) else {}),
-                                   **({"tp_eq": m["tp"]["eq"]} if "eq" in m.get("tp", {}) else {})})
+                                   **({"tp_eq": m["tp"]["eq"]} if "eq" in m.get("tp", {}) else {}),
+                                   **({"tiros_eq": m["tiros"]["eq"]} if "eq" in m.get("tiros", {}) else {})})
 
 
 def _tabla_guardada(d):
     """La tabla tal como quedó antes del partido; en los días guardados antes de que existiera se hace ahora, con los números de entonces."""
-    return zlib.decompress(base64.b85decode(d["tabla"])).decode() if d.get("tabla") else _hacer_tabla(d)
+    return freg._html_sin_faltas(zlib.decompress(base64.b85decode(d["tabla"])).decode()) if d.get("tabla") else _hacer_tabla(d)
 
 
 def _tabla_vista(pid, d):
@@ -2802,7 +2811,7 @@ def _completar_mercados(f, m):
             hists, liga, _, n = d
             q = fm.prob_mas(k, n, _CONTEO_DIA[k])
             out[k] = {"mas": q, "menos": 1 - q, "esperado": n}
-            col = {"tarjetas": "Tarjetas", "tp": "TP"}.get(k)
+            col = {"tarjetas": "Tarjetas", "tp": "TP", "tiros": "Tiros"}.get(k)
             if col:
                 parte = fm.reparto(*hists, col, liga[col])
                 out[k]["eq"] = [n * parte, n * (1 - parte)]
@@ -3144,7 +3153,7 @@ def _desde_snap(pid, d):
 
 # ---- copia legible automática (HTML + CSV) en la carpeta de exportación ----
 _NOMBRE_MERCADO = {"corners": "córners", "tarjetas": "tarjetas", "tp": "remates al arco", "tiros": "remates totales",
-                   "atajadas": "atajadas", "faltas": "faltas"}
+                   "atajadas": "atajadas"}
 _EXPORTADO: dict = {}   # dia -> (firma, momento): no se reescribe si nada cambió (y como mucho cada 10 min)
 
 
