@@ -32,6 +32,7 @@ import pandas as pd
 import streamlit as st
 
 import football_analisis as fa
+import football_arbitro
 import football_bajas
 import football_cuotas_jug
 import football_espn
@@ -614,7 +615,8 @@ def _calcular(t, p, liga_espn, con_picks):
         for fn in fa.descargas(t, p, liga_espn):
             ex.submit(pedir, fn)
     plant = {x: f.result() for x, f in plant.items()}
-    ausentes = ausentes.result() or {}      # ESPN casi nunca publica las bajas: las completa FotMob
+    ausentes = ausentes.result() or {}
+    juez = pedir(football_arbitro.del_partido, ausentes)      # FotMob: las bajas (ESPN casi nunca las publica) y el árbitro
     dfs = {x: jug[x].result()[0] if x in jug and jug[x].result() else None for x in lados}
     bajas = {}
     for x in lados:
@@ -631,6 +633,7 @@ def _calcular(t, p, liga_espn, con_picks):
     pr = _completar(base, loss_l, loss_v)
     pr["bajas_l"] = None if bajas["local"] is None else det_l
     pr["bajas_v"] = None if bajas["visita"] is None else det_v
+    pr["juez"] = juez
     pr["con_picks"] = False
     if dfs["local"] is not None and dfs["visita"] is not None:
         x = fa.anclar(dict(pr), p)               # goles esperados de cada equipo, ya con las cuotas
@@ -672,7 +675,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 14    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 15    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):

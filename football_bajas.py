@@ -80,15 +80,36 @@ def _partidos(liga):
 
 @st.cache_data(ttl=1800, show_spinner=False, max_entries=120)
 def _ausentes(ruta, numero):
-    """{"local": [...], "visita": [...]} con los ausentes de un partido, o None si la página es de otro cruce de esos equipos."""
+    """{"local": [...], "visita": [...]} con los ausentes de un partido, su árbitro y los números de los equipos, o None si la página es de otro cruce de esos equipos."""
     d = _pagina(ruta)
     if str((d.get("general") or {}).get("matchId")) != numero:
         return None
     once = (d.get("content") or {}).get("lineup") or {}
+    otros = {"arbitro": _arbitro(((d.get("content") or {}).get("matchFacts") or {}).get("infoBox") or {}),
+             "equipos": tuple((d["general"].get(k) or {}).get("id") for k in ("homeTeam", "awayTeam"))}
     if not once.get("homeTeam") or not once.get("awayTeam"):
-        return None
-    return {lado: [{**_ausente(x), "fm": (once[k].get("id"), x.get("id"))} for x in once[k].get("unavailable") or []]
+        return otros
+    return otros | {lado: [{**_ausente(x), "fm": (once[k].get("id"), x.get("id"))} for x in once[k].get("unavailable") or []]
             for lado, k in (("local", "homeTeam"), ("visita", "awayTeam"))}
+
+
+def _arbitro(caja):
+    """El árbitro del partido y sus medias en la competición que más dirige; None si aún no se sabe quién es."""
+    r, torneo = caja.get("Referee") or {}, caja.get("Tournament") or {}
+    if not str(r.get("text") or "").strip():
+        return None
+    st_ = {s.get("type"): s for s in r.get("stats") or []}
+
+    def total(k):
+        return int((st_.get(k) or {}).get("value") or 0)
+
+    def media(k):
+        s = st_.get(k) or {}
+        return s.get("value"), s.get("average")
+    # «unknown» son sus expulsiones por doble amarilla (FotMob las da sin nombre, entre las rojas y los penales)
+    return {"id": r.get("id"), "nombre": str(r["text"]).strip(), "pais": str(r.get("country") or ""), "bandera": str(r.get("imgUrl") or ""),
+            "liga": str(r.get("leagueName") or ""), "otra_liga": r.get("leagueId") not in (torneo.get("parentLeagueId"), torneo.get("id")), "pj": total("matches"), "amarillas": media("yellowCards"), "faltas": media("fouls"),
+            "rojas": total("redCards") + total("unknown"), "penales": total("penalties")}
 
 
 _PUESTO = {"keeper": "Portero", "defender": "Defensa", "midfielder": "Mediocampista", "attacker": "Delantero"}
@@ -167,7 +188,7 @@ def _ausente(x):
 
 
 def del_partido(p, comp):
-    """{"local": [...], "visita": [...]} con las bajas que informa FotMob para el partido `p` de la competición `comp` (código de ESPN), o
+    """{"local": [...], "visita": [...], "arbitro": …, "equipos": …} con las bajas (y el árbitro) que informa FotMob para el partido `p` de la competición `comp` (código de ESPN), o
     None si no se sabe (competición sin datos, partido no encontrado o FotMob sin responder)."""
     liga = LIGAS.get(comp)
     if not liga:

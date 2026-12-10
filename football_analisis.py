@@ -23,6 +23,7 @@ import nba_cuotas
 import nba_hoy as nh
 import secciones
 from common import ZONA
+import football_arbitro
 from football_cuotas_jug import CASA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
@@ -925,6 +926,21 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-ma em.g{font-weight:700;color:#0f172a}
 .cf-ma b{font-size:.88rem;font-weight:700;white-space:nowrap}
 /* modelo frente a las casas: por resultado, una barra del modelo y otra de las casas */
+.cf:has(.ar-q,.ar-b,.ar-t) .cf-c{justify-content:flex-start;gap:14px}.ar-q{display:flex;align-items:center;gap:10px}.ar-q img{width:26px !important;height:26px !important;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px #dfe5ee}
+.ar-q strong{display:block;font-size:1.02rem;font-weight:700;color:#0f172a;line-height:1.2}.ar-q small{font-size:.72rem;color:#64748b}
+.ar-q img{flex:none}.ar-v .cx-pill{font-size:.76rem;padding:4px 12px}
+.ar-m{font-size:.76rem;color:#475569}.ar-m>div:first-child{margin-bottom:2px;font-weight:700;color:#0f172a}
+.ar-d{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ar-d div{padding:8px 4px 7px;border-radius:10px;background:#f1f5f9;text-align:center}.ar-d b{display:block;font-size:1.1rem;font-weight:700;color:#0f172a}
+.ar-d small{display:block;font-size:.66rem;line-height:1.25;color:#475569}
+.ar-b{display:flex;align-items:flex-end;gap:3px;height:74px}.ar-b span{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:.62rem;font-weight:700;color:#475569}
+.ar-b i{display:block;width:100%;margin-top:2px;border-radius:3px 3px 0 0;background:#fbbf24}.ar-b .r i{background:linear-gradient(0deg,#fbbf24 62%,#dc2626 62%)}
+.ar-l{display:grid;grid-template-columns:5.4rem minmax(0,1fr) 5.6rem;align-items:center;gap:8px;padding:5px 6px;border-radius:8px;font-size:.76rem;color:#475569}
+.ar-l.hoy{background:#fef3c7;color:#0f172a;font-weight:700}.ar-l>div{height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden}.ar-l>div i{display:block;height:100%;background:#d97706}
+.ar-l b{text-align:right;font-variant-numeric:tabular-nums}.ar-l b small{font-weight:500;color:#64748b}
+.ar-p{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:7px 0;border-top:1px solid #edf1f6;font-size:.78rem;color:#334155}.ar-p:first-of-type{border-top:0}
+.ar-p small{grid-column:1/-1;font-size:.68rem;color:#64748b}.ar-p span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-p span+span{white-space:nowrap;font-weight:700;color:#0f172a}.ar-t{font-size:.74rem;font-weight:700;color:#334155}
 .bx-n b:has(>.bx-pos){white-space:normal}
 .bx-n .bx-pos{margin-left:8px;padding:1px 8px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:.64rem;font-weight:700;vertical-align:1px}
 .fc .fc-fuera{padding:8px 2px 0;font-size:.74rem;font-weight:600;color:#b42318}
@@ -2072,6 +2088,109 @@ def _html_simulacion(p, pr):
     return _seccion("🎲 Marcadores más probables", cuerpo)
 
 
+# ---------------------------------------------------------------------------
+# El árbitro del partido
+# ---------------------------------------------------------------------------
+_ARB_LINEAS = (2.5, 3.5, 4.5, 5.5, 6.5)
+
+
+def _arb_perfil(a):
+    v = football_arbitro.veredicto(a)
+    if v and a.get("otra_liga"):      # lo que dirige más no es la competición de hoy: se compara con la suya
+        v = (v[0] + " para su liga" if v[0] != "En la media" else "En la media de su liga", v[1])
+    nacio = pd.to_datetime(a.get("nacio") or None, errors="coerce")
+    edad = "" if pd.isna(nacio) else f"{int((pd.Timestamp.now() - nacio).days / 365.25)} años"
+    band = a.get("bandera") or ""
+    img = f'<img src="{_e(band)}" alt="">' if band.startswith("https://") and not any(c in band for c in "\"'()<> \\") else ""
+    cab = (f'<div class="ar-q">{img}<div><strong>{_e(a["nombre"])}</strong><small>{edad}</small></div></div>'
+           f'{"<div class=ar-v>" + nh._pill(v[0], v[1]) + "</div>" if v else ""}')
+    medias = ""
+    for k, titulo in (("amarillas", "Amarillas por partido"), ("faltas", "Faltas por partido")):
+        suyo, media = a.get(k) or (None, None)
+        if suyo is None or not media:
+            continue
+        tope, d = max(suyo, media) * 1.15, suyo / media - 1
+        dif = "casi igual" if abs(d) < 0.03 else f'{abs(d):.0%} {"más" if d > 0 else "menos"}'
+        medias += (f'<div class="ar-m"><div class="cf-f"><span>{titulo}</span><span>{dif}</span></div>'
+                   + "".join(f'<div class="cf-vs {c}"><span>{q}</span><div><i style="width:{x / tope * 100:.0f}%"></i></div><b>{x:.1f}</b></div>'
+                             for c, q, x in (("m", "Suyas", suyo), ("c", "Media", media))) + "</div>")
+    datos = []
+    if a.get("pj"):
+        n = a["pj"]
+        datos = [(a["rojas"], f"expulsiones en {_plural(n, 'partido')}"), (a["penales"], f"penales en {_plural(n, 'partido')}")]
+        am, fa_ = (a.get("amarillas") or (None,))[0], (a.get("faltas") or (None,))[0]
+        if am and fa_:
+            datos.append((f"{fa_ / am:.1f}", "faltas por cada amarilla"))
+    cajas = f'<div class="ar-d">{"".join(f"<div><b>{x}</b><small>{y}</small></div>" for x, y in datos)}</div>' if datos else ""
+    nota = ""
+    if a.get("pj"):
+        nota = f'Sus {_plural(a["pj"], "partido")} de {_e(a["liga"])} de esta temporada y la anterior, frente a la media de esa competición.'
+        if a["pj"] < 10:
+            nota += " Son pocos: tómalo con cuidado."
+    return _tarjeta("Cómo pita", cab + medias + cajas, "", nota)
+
+
+def _arb_tarjetas(p, pr, a):
+    ult = a["partidos"]
+    n, tope = len(ult), max(max(x["tarjetas"] for x in ult), 1)
+    barras = "".join(f'<span class="{"r" if x["ro"] else ""}" title="{_e(x["local"])} {x["gl"]}–{x["gv"]} {_e(x["visita"])}: {x["am"]} amarillas, {x["ro"]} rojas">'
+                     f'{x["tarjetas"]}<i style="height:{max(4, round(78 * x["tarjetas"] / tope))}%"></i></span>' for x in reversed(ult))
+    pick = linea_conteo(pr, "tarjetas")
+    pick = pick if pick and pick.get("es_pick") else None
+    filas, pie = "", ""
+    for x in sorted({*_ARB_LINEAS, *([pick["v"]] if pick else [])}):
+        k = sum(y["tarjetas"] > x for y in ult)
+        hoy = pick and pick["v"] == x
+        filas += (f'<div class="ar-l{" hoy" if hoy else ""}"><span>Más de {x:g}</span><div><i style="width:{k / n * 100:.0f}%"></i></div>'
+                  f'<b>{k / n:.0%} <small>({k} de {n})</small></b></div>')
+        if hoy:
+            c = k if pick["mas"] else n - k
+            pie = (f'<b>El pick de tarjetas de hoy es {"más" if pick["mas"] else "menos"} de {x:g}</b>: se habría cumplido en {c} de sus últimos '
+                   f'{_plural(n, "partido")} ({c / n:.0%}). ')
+    return _tarjeta("Tarjetas en sus partidos", f'<div class="ar-b">{barras}</div><div>{filas}</div>', f'{sum(x["tarjetas"] for x in ult) / n:.1f} de media',
+                    pie + "Amarillas y rojas de los dos equipos; cada barra es un partido (el último, a la derecha; con rojo, si hubo expulsión).")
+
+
+def _arb_partidos(p, pr, a):
+    def fila(x):
+        f = x["fecha"].tz_convert(ZONA)
+        extra = [_fecha_corta(f), x["liga"]] + ([f'{x["faltas"]:g} faltas'] if x.get("faltas") is not None else []) + ([_plural(x["penales"], "penal", "penales")] if x["penales"] else [])
+        return (f'<div class="ar-p"><span>{_e(x["local"])} {x["gl"]}–{x["gv"]} {_e(x["visita"])}</span><span>🟨 {x["am"]}{(" 🟥 " + str(x["ro"])) if x["ro"] else ""}</span>'
+                f'<small>{_e(" · ".join(extra))}</small></div>')
+    ult, eqs = a["partidos"], [str(i) for i in a.get("equipos") or () if i]
+    con = [x for x in ult if any(str(i) in eqs for i in x["ids"])]
+    nombres = " ni a ".join(_e(p[k].get("nombre") or ab) for k, ab in (("local", pr["rl"]), ("visita", pr["rv"])))
+    html = '<div><div class="ar-t">Con estos equipos</div>'
+    html += "".join(map(fila, con[:4])) if con else f'<div class="cf-s" style="margin-top:4px">No dirigió a {nombres} en sus últimos {len(ult)} partidos.</div>'
+    otros = [x for x in ult if x not in con][:5]
+    html += f'</div><div><div class="ar-t">Últimos que dirigió</div>{"".join(map(fila, otros))}</div>' if otros else "</div>"
+    g, e = sum(x["gl"] > x["gv"] for x in ult), sum(x["gl"] == x["gv"] for x in ult)
+    v = len(ult) - g - e
+    return _tarjeta("Partidos que dirigió", html, "", f'En sus últimos {len(ult)}: ganó el local en <b>{g}</b>, empate en <b>{e}</b> y ganó la visita en <b>{v}</b>.')
+
+
+def _html_arbitro(p, pr):
+    a = pr.get("juez")
+    if not a:
+        return _seccion("🟨 Árbitro del partido", '<div class="pf-s"><em>Todavía no se sabe quién dirige este partido: suele anunciarse entre uno y tres '
+                        'días antes. En algunas ligas no se publica.</em></div>')
+    cuerpo = _arb_perfil(a)
+    if a.get("partidos"):
+        cuerpo += _arb_tarjetas(p, pr, a) + _arb_partidos(p, pr, a)
+    return nh._plegable("🟨 Árbitro del partido", f'<div class="cx-grid cfg">{cuerpo}</div>')
+
+
+def _arbitro_o_nada(p, pr):
+    """Como las rachas: si algo falla al armarlo, el análisis sale igual, sin esa tabla. Mientras se calcula (en camino), no se muestra."""
+    if pr.get("en_camino"):
+        return ""
+    try:
+        return _html_arbitro(p, pr)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("análisis: no se pudo armar la tabla del árbitro")
+        return ""
+
+
 def pronostico_html(p, pr):
     """Todo lo que se ve al abrir la tarjeta de un partido. Con pr["en_camino"], solo lo que no depende de los jugadores."""
     rl, rv = pr["rl"], pr["rv"]
@@ -2085,7 +2204,7 @@ def pronostico_html(p, pr):
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
-    secciones = _contexto(p, pr) + _rachas_o_nada(p, pr)
+    secciones = _contexto(p, pr) + _arbitro_o_nada(p, pr) + _rachas_o_nada(p, pr)
     if not pr.get("en_camino"):
         secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'
