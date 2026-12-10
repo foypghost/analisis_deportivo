@@ -969,7 +969,7 @@ _CSS_CARTELERA = """
 .pxr-ph{display:grid;place-items:center;border-radius:50%;background:#eef3f0;color:var(--s);font-size:.68rem;font-weight:700}
 .pxr-eq b{min-width:0;max-width:100%;font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:.98rem;font-weight:700;line-height:1.2;letter-spacing:-.01em;
   overflow-wrap:anywhere}
-.pxr-eq b.lg{font-size:.84rem}
+.pxr-eq b.largo{font-size:.84rem}
 .pxr-c{grid-area:c;text-align:center}
 .pxr-c strong{display:block;font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:1.36rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;white-space:nowrap}
 .pxr-liga,.pxr-c small{display:flex;align-items:center;justify-content:center;gap:6px;font-size:.76rem;line-height:1.3;color:var(--s)}
@@ -1048,6 +1048,8 @@ _CSS_CARTELERA = """
   [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has([class*="st-key-fut_px_bot_"]){flex:0 0 130px !important;width:130px !important;min-width:130px !important}}
 @media(max-width:640px){[class*="st-key-fut_px_fila_"]{padding:18px 16px 12px}
   [class*="st-key-fut_px_bot_"]{flex-direction:row !important;flex-wrap:nowrap !important}[class*="st-key-fut_px_bot_"] > *{flex:1 1 0 !important;width:auto !important;min-width:0 !important}}
+/* la barra de Streamlit (Share, estrella…) con fondo, para que no se mezcle con el texto al bajar */
+header[data-testid="stHeader"]{background:#fbfdfc !important}
 /* ---- filtros ---- */
 [class*="st-key-fut_px_ligas"] label p,[class*="st-key-fut_px_eq1"] label p,[class*="st-key-fut_px_orden"] label p{font-size:.78rem;font-weight:700;color:#475569}
 [class*="st-key-fut_px_ligas"] [data-baseweb="select"]>div,[class*="st-key-fut_px_eq1"] [data-baseweb="select"]>div,
@@ -1205,7 +1207,7 @@ def _fila_cartelera(p, hora, liga_n, espn, sim, abierto=False, cargando=False, r
 
     def eq(e, lado=""):
         larga = max(map(len, str(e["nombre"]).split()), default=0) > 13      # «Mönchengladbach» va más chico para no partirse
-        return f'<div class="pxr-eq{lado}">{_escudo(e)}<b{" class=lg" if larga else ""}>{_e(e["nombre"])}</b></div>'
+        return f'<div class="pxr-eq{lado}">{_escudo(e)}<b{" class=largo" if larga else ""}>{_e(e["nombre"])}</b></div>'
     eqs = f'<div class="pxr-eqs">{eq(L)}<div class="pxr-c">{centro}</div><div class="pxr-liga">{liga}{_punto_racha(racha)}</div>{eq(V, " v")}</div>'
     clase = "pxr on" if abierto else "pxr"
     if not sim:
