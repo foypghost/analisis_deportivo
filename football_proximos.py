@@ -1038,22 +1038,24 @@ _CSS_CARTELERA = """
 .cr-cu.fav b{font-weight:700;color:#12684a}
 /* ---- botones de la fila: «Ver análisis» es el principal; «Abrir en Líneas» queda como texto ---- */
 [class*="st-key-fut_px_bot_"]{gap:4px !important}
-[class*="st-key-fut_px_bot_"] button{min-height:40px !important;padding:0 10px !important;border-radius:10px !important;border:1px solid transparent !important;
+[class*="st-key-fut_px_bot_"] :is([data-testid="stElementContainer"],.stButton,.stTooltipIcon,.stTooltipHoverTarget,[data-testid="stTooltipIcon"],[data-testid="stTooltipHoverTarget"]){width:100% !important;min-width:0}
+[class*="st-key-fut_px_bot_"] button{display:flex !important;align-items:center !important;justify-content:center !important;width:100% !important;margin:0 !important;box-sizing:border-box;letter-spacing:0 !important;text-align:center;min-height:40px !important;padding:0 8px !important;border-radius:10px !important;border:1px solid transparent !important;
   box-shadow:none !important;transform:none !important;white-space:nowrap;transition:background .14s,color .14s,border-color .14s}
-[class*="st-key-fut_px_bot_"] button p{margin:0 !important;font-size:.86rem !important;font-weight:600 !important;line-height:1.2 !important;color:inherit !important}
+[class*="st-key-fut_px_bot_"] button p{margin:0 !important;font-size:.86rem !important;font-weight:600 !important;line-height:1.2 !important;color:inherit !important;white-space:nowrap}
+[class*="st-key-fut_px_bot_"] button :is(div,span){margin:0 !important;justify-content:center;text-align:center}
 [class*="st-key-fut_px_ab_"] button{background:#e9f4ee !important;color:#0e563d !important}
 [class*="st-key-fut_px_fila_"]:hover [class*="st-key-fut_px_ab_"] button:not(:disabled){background:#12684a !important;color:#fff !important}
 [class*="st-key-fut_px_fila_"]:has(.pxr.on) [class*="st-key-fut_px_ab_"] button{background:#fff !important;border-color:#b3cdbf !important;color:#0e563d !important}
 [class*="st-key-fut_px_lin_"] button{background:transparent !important;color:#43544b !important}
 [class*="st-key-fut_px_lin_"] button:hover:not(:disabled){background:#f1f6f3 !important;color:#0e563d !important}
-[class*="st-key-fut_px_bot_"] button:focus-visible{outline:2px solid #12684a !important;outline-offset:2px}
+[class*="st-key-fut_px_bot_"] button:focus-visible{outline:2px solid #12684a !important;outline-offset:-1px}
 [class*="st-key-fut_px_bot_"] button:disabled{opacity:.45;cursor:not-allowed}
 @media(min-width:641px){[class*="st-key-fut_px_fila_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"],
   [class*="st-key-fut_px_fila_"] > [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:20px !important}
   [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has(.pxr){flex:1 1 0 !important;width:auto !important;min-width:0 !important}
-  [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has([class*="st-key-fut_px_bot_"]){flex:0 0 130px !important;width:130px !important;min-width:130px !important}}
+  [class*="st-key-fut_px_fila_"] [data-testid="stColumn"]:has([class*="st-key-fut_px_bot_"]){flex:0 0 172px !important;width:172px !important;min-width:172px !important}}
 @media(max-width:640px){[class*="st-key-fut_px_fila_"]{padding:18px 16px 12px}
-  [class*="st-key-fut_px_bot_"]{flex-direction:row !important;flex-wrap:nowrap !important}[class*="st-key-fut_px_bot_"] > *{flex:1 1 0 !important;width:auto !important;min-width:0 !important}}
+  [class*="st-key-fut_px_bot_"]{flex-direction:row !important;flex-wrap:wrap !important}[class*="st-key-fut_px_bot_"] > *{flex:1 1 calc(50% - 4px) !important;width:auto !important;min-width:140px !important}}
 /* la barra de Streamlit (Share, estrella…) con fondo, para que no se mezcle con el texto al bajar */
 header[data-testid="stHeader"]{background:#fbfdfc !important}
 /* ---- filtros ---- */
