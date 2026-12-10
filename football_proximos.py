@@ -2211,7 +2211,7 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
         if "hándicap" in rot or "favorito" in rot:
             return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
         if "goles de" in rot:
-            return anotar(m, "Goles de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
+            return anotar(m, "Goles de un equipo", f"{'Local' if loc else 'Visita'} con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
                           f"Marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
         if "tarjetas de" in rot:      # antes que «tarjetas» (las del partido)
             n = (fin.get("tarjetas_eq") or (None, None))[0 if loc else 1]
