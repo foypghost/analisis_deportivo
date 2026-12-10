@@ -59,12 +59,25 @@ def _sin_fondo(im, tol=26):
     return Image.fromarray(np.dstack([np.clip(color, 0, 255), alfa * 255]).astype("uint8"), "RGBA")
 
 
+def _transparente(im):
+    """True si la imagen ya trae su propio recorte: el borde de arriba y los lados es (casi) transparente."""
+    if im.mode not in ("RGBA", "LA", "PA"):
+        return False
+    al = np.asarray(im.convert("RGBA"))[..., 3]
+    borde = np.concatenate([al[0], al[:, 0], al[:, -1]])
+    return float(borde.mean()) < 40
+
+
 @st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
-def _recortada(url):
+def _recortada(url, version=3):      # `version`: súbela al cambiar el recorte, así no se sirven las fotos viejas guardadas en caché
     r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (futbol-app)"}, timeout=8)
     r.raise_for_status()
+    im = Image.open(io.BytesIO(r.content))
+    # Si 365Scores la entrega con su recorte original (PNG con transparencia) se usa tal cual: es perfecto y no toca la camiseta.
+    # Solo si viene con fondo opaco se intenta quitarlo a mano (_sin_fondo).
+    im = im.convert("RGBA") if _transparente(im) else _sin_fondo(im)
     b = io.BytesIO()
-    _sin_fondo(Image.open(io.BytesIO(r.content))).save(b, "WEBP", quality=88)
+    im.save(b, "WEBP", quality=88)
     return "data:image/webp;base64," + base64.b64encode(b.getvalue()).decode()
 
 
@@ -72,8 +85,8 @@ def grande(url):
     """La foto del jugador para su ficha, sin fondo. "" si no tiene o no se pudo bajar."""
     if "365scores" not in url:
         return url
-    try:
-        return _recortada(url.replace("w_150,h_150", "w_300,h_300").replace("z_0.75", "z_0.5"))
+    try:      # f_png en vez de f_jpg: así conserva la transparencia original de la foto
+        return _recortada(url.replace("w_150,h_150", "w_300,h_300").replace("z_0.75", "z_0.5").replace("f_jpg", "f_png"))
     except Exception:  # noqa: BLE001 - la cara es un extra: sin ella queda la silueta
         return ""
 
