@@ -15,14 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import numpy as np
-import pandas as pd
 import streamlit as st
 
 import ficha_linea
 import graficos
 import nba_h2h_jugadores as h
 
-COLORES = ["#6366f1", "#c9a227", "#14b8a6", "#ec4899"]   # un color por jugador (máximo 4)
+COLORES = ["#6366f1", "#ea580c", "#0d9488", "#db2777"]   # un color por jugador (máximo 4)
 VENTANA_PRINCIPAL = 10   # partidos que promedia la pantalla principal
 VENTANAS = [5, 10, 15, 20, 25, 0]                         # 0 = todos los partidos
 
@@ -36,56 +35,6 @@ NOMBRES = {"PTS": "Puntos", "REB": "Rebotes", "AST": "Asistencias", "STL": "Robo
            "PTS+REB": "Puntos + rebotes",
            "PTS+AST": "Puntos + asistencias",
            "P+R+A": "Puntos + rebotes + asistencias", "DD": "Doble-doble"}
-
-CSS = """
-<style>
-@keyframes jg-subir  { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes jg-sube   { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes jg-pop    { 0% { opacity: 0; transform: scale(.5); } 100% { opacity: 1; transform: scale(1); } }
-
-.jg-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin: .4rem 0 1rem; }
-.jg-card { position: relative; overflow: hidden; border-radius: 18px; padding: 1.1rem 1.15rem 1rem;
-  background: var(--card, rgba(127,127,127,.07)); border: 1px solid var(--borde, rgba(127,127,127,.22));
-  animation: jg-subir .55s ease both; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
-.jg-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5px; background: var(--c); }
-.jg-card::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; pointer-events: none;
-  background: linear-gradient(100deg, transparent, rgba(255,255,255,.18), transparent); transform: skewX(-20deg); transition: left .7s ease; }
-.jg-card:hover { transform: translateY(-5px); box-shadow: 0 14px 30px rgba(79,70,229,.22); border-color: var(--c); }
-.jg-card:hover::after { left: 120%; }
-
-.jg-head { display: flex; align-items: center; gap: 8px; margin-top: .2rem; }
-.jg-nom { font-family: 'Playfair Display', Georgia, serif; font-size: 1.25rem; font-weight: 700; color: var(--c);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jg-eq { padding: 0 .5rem; border-radius: 999px; border: 1px solid var(--c); color: var(--c); font-size: .68rem; font-weight: 700; letter-spacing: .1em; }
-.jg-head { flex-wrap: wrap; row-gap: 4px; }
-.jg-min { display: inline-flex; align-items: center; gap: 4px; padding: 0 .55rem; border-radius: 999px; font-size: .72rem; font-weight: 700;
-  font-variant-numeric: tabular-nums; white-space: nowrap; background: rgba(127,127,127,.14); }
-.jg-min small { font-weight: 600; opacity: .7; }
-.jg-sub { font-size: .74rem; opacity: .7; margin: .15rem 0 .8rem; }
-
-.jg-grandes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: .6rem; }
-.jg-g { text-align: center; padding: .5rem .2rem; border-radius: 12px; background: rgba(127,127,127,.09); border: 1px solid transparent; position: relative; }
-.jg-g b { display: block; font-size: 1.9rem; line-height: 1.05; font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums;
-  animation: jg-pop .6s cubic-bezier(.2, 1.4, .4, 1) both; }
-.jg-g span, .jg-p span { font-size: .62rem; letter-spacing: .12em; font-weight: 700; opacity: .7; }
-.jg-pequenas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.jg-p { text-align: center; padding: .3rem .1rem; border-radius: 10px; background: rgba(127,127,127,.06); border: 1px solid transparent; }
-.jg-p b { display: block; font-size: .98rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.jg-g.lider, .jg-p.lider { border-color: #c9a227; background: rgba(201,162,39,.16); }
-.jg-g.lider::after { content: "👑"; position: absolute; top: -7px; right: 4px; font-size: .8rem; }
-.jg-p.lider b { color: #c9a227; }
-
-.jg-spark-t { margin: .8rem 0 .25rem; font-size: .66rem; letter-spacing: .1em; font-weight: 700; opacity: .65; text-transform: uppercase; }
-.jg-spark { display: flex; align-items: flex-end; gap: 3px; height: 52px; }
-.jg-spark i { flex: 1; min-width: 4px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--c), rgba(127,127,127,.25));
-  transform-origin: bottom; animation: jg-sube .7s cubic-bezier(.2, .8, .2, 1) both; transition: filter .15s ease; }
-.jg-spark i:hover { filter: brightness(1.3); }
-.jg-spark-e { display: flex; justify-content: space-between; font-size: .62rem; opacity: .55; margin-top: 2px; }
-
-@media (prefers-reduced-motion: reduce) { .jg-card, .jg-card *, .jg-g b { animation: none !important; transition: none !important; } }
-</style>
-"""
-
 
 # ---------------------------------------------------------------------------
 # Cálculos
@@ -218,41 +167,13 @@ def _solo_rivales(historiales):
 
 
 # ---------------------------------------------------------------------------
-# Tarjetas de resumen
+# Equipos y partidos
 # ---------------------------------------------------------------------------
 def _fmt(valor, clave):
     texto = h._fmt(valor)
     return texto + "%" if (valor is not None and clave.endswith("%")) else texto
 
 
-def _tarjeta(i, nombre, equipo, juegos, etiqueta, total, prom, lider, maximo_pts):
-    esc = html.escape
-    grandes = "".join(
-        f'<div class="jg-g{" lider" if lider.get(c) == i else ""}"><b style="animation-delay:{.1 + .08 * k:.2f}s">{_fmt(prom[c], c)}</b><span>{e}</span></div>'
-        for k, (c, e, _) in enumerate(GRANDES))
-    pequenas = "".join(
-        f'<div class="jg-p{" lider" if lider.get(c) == i else ""}"><b>{_fmt(prom[c], c)}</b><span>{e}</span></div>'
-        for c, e, _ in PEQUENAS)
-    # Minutos por partido oficial (liga regular + playoffs, según lo que esté activado) de los partidos que se están promediando
-    min_prom = prom.get("MIN")
-    minutos = (f'<span class="jg-min" title="Minutos promedio por partido oficial · {esc(etiqueta)}">'
-               f'⏱ {_fmt(min_prom, "MIN")} <small>min/partido</small></span>') if min_prom is not None else ""
-    serie = juegos[:15]                      # de lo más reciente (izquierda) a lo más antiguo (derecha)
-    barras = "".join(
-        f'<i title="{esc(g["fecha"])} · {_fmt(g["PTS"], "PTS")} pts" style="height:{max(6, round(100 * (g["PTS"] or 0) / maximo_pts))}%;animation-delay:{.25 + .04 * k:.2f}s"></i>'
-        for k, g in enumerate(serie))
-    return (f'<div class="jg-card" style="--c:{COLORES[i]};animation-delay:{i * .08:.2f}s">'
-            f'<div class="jg-head"><span class="jg-nom">{esc(nombre)}</span>'
-            f'{f"<span class=jg-eq>{esc(equipo)}</span>" if equipo else ""}{minutos}</div>'
-            f'<div class="jg-sub">{etiqueta} · {total} partidos disponibles</div>'
-            f'<div class="jg-grandes">{grandes}</div><div class="jg-pequenas">{pequenas}</div>'
-            f'<div class="jg-spark-t">Puntos por partido</div><div class="jg-spark">{barras}</div>'
-            f'<div class="jg-spark-e"><span>← más reciente</span><span>más antiguo →</span></div></div>')
-
-
-# ---------------------------------------------------------------------------
-# Lista de últimos partidos (estilo marcador: equipos con escudo, resultado y estadísticas clave)
-# ---------------------------------------------------------------------------
 EQUIPOS_NBA = {
     "ATL": "Atlanta Hawks", "BOS": "Boston Celtics", "BKN": "Brooklyn Nets", "CHA": "Charlotte Hornets",
     "CHI": "Chicago Bulls", "CLE": "Cleveland Cavaliers", "DAL": "Dallas Mavericks", "DEN": "Denver Nuggets",
@@ -263,50 +184,6 @@ EQUIPOS_NBA = {
     "POR": "Portland Trail Blazers", "SAC": "Sacramento Kings", "SA": "San Antonio Spurs", "TOR": "Toronto Raptors",
     "UTAH": "Utah Jazz", "WSH": "Washington Wizards",
 }
-
-def _css_partidos(p):
-    """CSS de la tabla de últimos partidos con colores SÓLIDOS (sin transparencias), claro u oscuro."""
-    return """
-<style>
-.up-caja { max-height: 680px; overflow: auto; border-radius: 22px; background: %(caja_bg)s; color: %(texto)s;
-  border: 1px solid %(borde_t)s; box-shadow: 0 22px 50px -22px %(sombra)s, 0 2px 0 rgba(255,255,255,.5) inset; }
-.up-tabla { width: 100%%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; background: transparent; }
-.up-tabla thead th { position: sticky; top: 0; z-index: 3; background: %(cab_bg)s; color: %(cab_txt)s; font-size: .68rem; letter-spacing: .12em;
-  font-weight: 700; padding: .8rem .55rem; text-align: center; white-space: nowrap; border-bottom: 2px solid #6366f1; }
-.up-tabla thead th.sep { border-left: 1px solid rgba(255,255,255,.12); }
-.up-tabla td.sep { border-left: 1px solid %(borde_t)s; }
-.up-tabla thead th.izq { text-align: left; padding-left: 1.1rem; }
-.up-tabla td { padding: .5rem .55rem; text-align: center; border-bottom: 1px solid %(borde_t)s; font-size: .92rem; background: transparent;
-  transition: background .18s ease; }
-.up-tabla tbody tr:nth-child(even) td { background: %(zebra_t)s; }
-.up-tabla tbody tr:hover td { background: %(hover_t)s; }
-/* franja de color a la izquierda de cada fila: verde si ganó el equipo, rojo si perdió */
-.up-tabla tbody tr:has(.up-res.g) td:first-child { box-shadow: inset 4px 0 0 #22c55e; }
-.up-tabla tbody tr:has(.up-res.p) td:first-child { box-shadow: inset 4px 0 0 #ef4444; }
-.up-tabla tbody tr:last-child td { border-bottom: none; }
-.up-tabla .up-fecha { color: %(suave)s; font-size: .82rem; white-space: nowrap; }
-.up-tabla .up-liga { font-weight: 700; font-size: .72rem; letter-spacing: .06em; color: %(suave)s; white-space: nowrap; }
-.up-tabla .up-liga.po { color: #b7791f; }
-.up-eq { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 18px; min-width: 260px; text-align: left; }
-.up-eq > span { display: flex; align-items: center; gap: 8px; padding: 2px 0; white-space: nowrap; }
-.up-eq img { width: 22px; height: 22px; object-fit: contain; }
-.up-eq .gana { font-weight: 800; }
-.up-eq .pierde { color: %(suave)s; }
-.up-eq .pts { justify-self: end; font-weight: 800; }
-.up-eq .pts.pierde { font-weight: 500; }
-.up-tabla .up-pts { font-weight: 800; font-size: 1rem; }
-.up-tabla .cero { color: %(suave)s; opacity: .55; }
-.up-tabla .tiro { font-size: .86rem; white-space: nowrap; }
-.up-res { display: inline-block; min-width: 28px; padding: 3px 0; border-radius: 6px; color: #fff; font-weight: 800; font-size: .78rem; }
-.up-res.g { background: #16a34a; } .up-res.p { background: #dc2626; }
-.up-tabla tfoot td { position: sticky; bottom: 0; z-index: 3; background: %(pie_bg)s; color: %(pie_txt)s; font-weight: 800;
-  border-top: 2px solid #6366f1; border-bottom: none; font-size: .9rem; }
-.up-tabla tfoot td.etq { color: %(pie_txt)s; opacity: .75; font-size: .7rem; letter-spacing: .12em; text-align: right; padding-right: 1rem; }
-</style>
-""" % p
-
-
-
 
 def _marcador(g):
     """(puntos del equipo del jugador, puntos del rival) a partir del texto del marcador y de si ganó su equipo."""
@@ -606,284 +483,6 @@ def _url_escudo_nba(abbr):
     return f"https://a.espncdn.com/i/teamlogos/nba/500/{abbr}.png" if re.fullmatch(r"[a-z]{2,5}", abbr) else ""
 
 
-def _celda_equipo(abbr, nombre, pts, gana):
-    clase = "gana" if gana else "pierde"
-    logo = f"https://a.espncdn.com/i/teamlogos/nba/500/{html.escape(abbr.lower())}.png" if abbr else ""
-    img = f'<img src="{logo}" alt="">' if logo else ""
-    txt = "–" if pts is None else str(pts)
-    return f'<span class="{clase}">{img}{html.escape(nombre)}</span><span class="pts {clase}">{txt}</span>'
-
-
-def _num_celda(v, clase=""):
-    if v is None:
-        return f'<td class="{clase}">–</td>'
-    cero = " cero" if float(v) == 0 else ""
-    return f'<td class="{clase}{cero}">{int(round(float(v)))}</td>'
-
-
-def _tiro_celda(v, clase=""):
-    """Celda de tiros 'anotados-intentos' (p. ej. 9-18)."""
-    txt = html.escape(str(v)) if v not in (None, "") else "–"
-    return f'<td class="tiro {clase}">{txt}</td>'
-
-
-# (clave, encabezado, descripción al pasar el cursor)
-COLS_NUM = [("MIN", "MIN", "Minutos"), ("PTS", "PTS", "Puntos"), ("REB", "REB", "Rebotes"), ("AST", "AST", "Asistencias"),
-            ("STL", "ROB", "Robos"), ("BLK", "TAP", "Tapones"), ("TO", "PER", "Pérdidas"), ("PF", "FAL", "Faltas")]
-COLS_TIRO = [("FG", "TC", "Tiros de campo (anotados-intentos)"), ("3PT", "3P", "Triples (anotados-intentos)"),
-             ("FT", "TL", "Tiros libres (anotados-intentos)")]
-
-
-def _tabla_ultimos_partidos(juegos, equipo):
-    """HTML con una fila por partido: fecha, fase, equipos con marcador, estadísticas, tiros, resultado y promedio al pie."""
-    esc = html.escape
-    # Solo muestra columnas que tienen datos (datos guardados de versiones anteriores pueden no traer faltas o tiros)
-    nums = [c for c in COLS_NUM if any(g.get(c[0]) is not None for g in juegos)]
-    tiros = [c for c in COLS_TIRO if any(g.get(c[0]) not in (None, "") for g in juegos)]
-    filas = []
-    for g in juegos:
-        try:
-            anio, mes, dia = str(g["fecha"]).split("-")
-            fecha = f"{dia}.{mes}.{anio[2:]}"
-        except (KeyError, ValueError):
-            fecha = "—"
-        mios, rival = _marcador(g)
-        gano = bool(g.get("gano_equipo"))
-        r_abbr = g.get("rival", "")
-        mi_celda = _celda_equipo(equipo, EQUIPOS_NBA.get(equipo, equipo), mios, gano)
-        r_celda = _celda_equipo(r_abbr, g.get("rival_nombre") or EQUIPOS_NBA.get(r_abbr, r_abbr), rival, not gano)
-        celdas = (mi_celda + r_celda) if g.get("sede") == "Local" else (r_celda + mi_celda)   # el local va arriba
-        po = g.get("fase") == "Playoffs"
-        celdas_num = "".join(_num_celda(g.get(c), "up-pts" if c == "PTS" else ("sep" if k == 0 else ""))
-                             for k, (c, _, _) in enumerate(nums))
-        celdas_tiro = "".join(_tiro_celda(g.get(c), "sep" if k == 0 else "") for k, (c, _, _) in enumerate(tiros))
-        filas.append(
-            f'<tr><td class="up-fecha">{esc(fecha)}</td><td class="up-liga{" po" if po else ""}">{"PLAYOFFS" if po else "NBA"}</td>'
-            f'<td class="sep"><div class="up-eq">{celdas}</div></td>'
-            + celdas_num + celdas_tiro
-            + f'<td class="sep"><span class="up-res {"g" if gano else "p"}">{"G" if gano else "P"}</span></td></tr>')
-
-    cab = ('<th class="izq">FECHA</th><th>FASE</th><th class="izq sep">PARTIDO</th>'
-           + "".join(f'<th title="{d}"{" class=sep" if k == 0 else ""}>{t}</th>' for k, (_, t, d) in enumerate(nums))
-           + "".join(f'<th title="{d}"{" class=sep" if k == 0 else ""}>{t}</th>' for k, (_, t, d) in enumerate(tiros))
-           + '<th class="sep" title="Resultado del equipo (G = ganó, P = perdió)">G/P</th>')
-
-    # Pie: promedio por partido (y % de tiro sumando todos los tiros) de los partidos mostrados
-    ganados = sum(1 for g in juegos if g.get("gano_equipo"))
-    pie = f'<td class="etq" colspan="3">PROMEDIO · {len(juegos)} PARTIDOS</td>'
-    for k, (c, _, _) in enumerate(nums):
-        pie += f'<td class="{"sep" if k == 0 else ""}">{h._fmt(h._promedio([g[c] for g in juegos if g.get(c) is not None]))}</td>'
-    for k, (c, _, _) in enumerate(tiros):
-        pct = _porcentaje(juegos, c)
-        pie += f'<td class="{"sep" if k == 0 else ""}">{"–" if pct is None else f"{pct}%"}</td>'
-    pie += f'<td class="sep">{ganados}-{len(juegos) - ganados}</td>'
-    return (f'<div class="up-caja"><table class="up-tabla"><thead><tr>{cab}</tr></thead>'
-            f'<tbody>{"".join(filas)}</tbody><tfoot><tr>{pie}</tr></tfoot></table></div>')
-
-
-# ---------------------------------------------------------------------------
-# Tablas
-# ---------------------------------------------------------------------------
-def _tabla_partidos(juegos):
-    # Se usa .get() para que no falle si los datos guardados vienen de una versión anterior (sin faltas o tiros)
-    filas = []
-    for g in juegos:
-        filas.append({
-            "Fecha": g.get("fecha"),
-            "Rival": f'{"vs" if g.get("sede") == "Local" else "@"} {g.get("rival", "?")}',
-            "Resultado": ("✅ G " if g.get("gano_equipo") else "❌ P ") + str(g.get("marcador", "")),
-            "Fase": "Playoffs" if g.get("fase") == "Playoffs" else "Regular",
-            "MIN": g.get("MIN"), "PTS": g.get("PTS"), "REB": g.get("REB"), "AST": g.get("AST"),
-            "ROB": g.get("STL"), "TAP": g.get("BLK"), "PER": g.get("TO"), "FALTAS": g.get("PF"),
-            "TC": g.get("FG"), "3P": g.get("3PT"), "TL": g.get("FT"),
-        })
-    df = pd.DataFrame(filas)
-    # Quita las columnas que no tienen ningún dato (p. ej. tiros, si los datos son de la versión anterior)
-    return df.dropna(axis=1, how="all")
-
-
-def _mostrar_tabla_partidos(juegos):
-    if not juegos:
-        st.info("Sin partidos en las temporadas elegidas.")
-        return
-    df = _tabla_partidos(juegos)
-    topes = {c: max(float(df[c].max() or 1), 1) for c in ("PTS", "REB", "AST") if c in df.columns}
-    config = {c: st.column_config.ProgressColumn(c, min_value=0, max_value=topes[c], format="%d") for c in topes}
-    for c in ("MIN", "ROB", "TAP", "PER", "FALTAS"):
-        if c in df.columns:
-            config[c] = st.column_config.NumberColumn(c, format="%d")
-    st.dataframe(df, hide_index=True, use_container_width=True, column_config=config, height=min(600, 38 + 35 * len(df)))
-
-
-def _tabla_comparativa(nombres, lista_promedios):
-    filas = []
-    for col, etiqueta, mas_es_mejor in GRANDES + PEQUENAS:
-        valores = [p.get(col) for p in lista_promedios]
-        validos = [v for v in valores if v is not None]
-        lider = "—"
-        if len(validos) >= 2:
-            mejor = max(validos) if mas_es_mejor else min(validos)
-            lider = nombres[valores.index(mejor)] if validos.count(mejor) == 1 else "Empate"
-        fila = {"Estadística": NOMBRES[col]}
-        fila.update({n: _fmt(v, col) for n, v in zip(nombres, valores)})
-        fila["Líder"] = lider
-        filas.append(fila)
-    return pd.DataFrame(filas)
-
-
-COLOR_GANA = "font-weight:700;background-color:rgba(34,197,94,.38);"     # verde
-COLOR_EMPATA = "font-weight:700;background-color:rgba(234,179,8,.45);"   # amarillo
-
-
-def _colores_fila(fila, mas_es_mejor=True):
-    """Verde = mejor valor de la fila; amarillo = empate en lo mejor (en pérdidas, menos es mejor). Los demás sin color."""
-    valores = pd.to_numeric(fila, errors="coerce")
-    validos = valores.dropna()
-    if len(validos) < 2:
-        return [""] * len(fila)
-    mejor = validos.max() if mas_es_mejor else validos.min()
-    empatados = int((validos == mejor).sum()) > 1
-    color = COLOR_EMPATA if empatados else COLOR_GANA
-    return [color if (pd.notna(v) and v == mejor) else "" for v in valores]
-
-
-def _mostrar_comparacion(df, columnas, clave):
-    """Muestra la tabla comparativa en un ancho acotado (columnas angostas) y resalta el mejor valor de cada fila."""
-    estilo = df.style.format("{:.0f}", subset=columnas, na_rep="–")
-    if len(columnas) > 1:
-        estilo = estilo.apply(_colores_fila, axis=1, subset=columnas, mas_es_mejor=(clave != "TO"))
-    # La tabla se estira al ancho de su contenedor; en una columna más estrecha cada columna queda más corta.
-    # Con 6 o más columnas (3+ jugadores) usa todo el ancho para que no haga falta desplazarse de lado.
-    ancho = 1.0 if len(df.columns) >= 6 else 0.11 * len(df.columns) + 0.05
-    contenedor = st.columns([ancho, max(1 - ancho, 0.01)])[0] if ancho < 1 else st.container()
-    with contenedor:
-        st.dataframe(estilo, hide_index=True, use_container_width=True, height=min(600, 38 + 35 * len(df)))
-
-
-def _es_oscuro():
-    """True si la app usa el tema oscuro de Streamlit (si no se puede saber, tema claro)."""
-    try:
-        return st.context.theme.type == "dark"
-    except Exception:  # noqa: BLE001
-        try:
-            return st.get_option("theme.base") == "dark"
-        except Exception:  # noqa: BLE001
-            return False
-
-
-# Paletas SÓLIDAS (sin transparencias) para que no se vea el fondo de la página a través de la tabla.
-PALETA_CLARA = dict(fondo="#ffffff", cab="#f4f5fa", zebra="#f9fafc", hover="#eef0f8", borde="#dfe3ee",
-                    texto="#1f2433", suave="#6b7287", pista="#e6e9f2", pie="#f4f5fa", sombra="rgba(30,41,90,.14)",
-                    # tabla de partidos: degradados
-                    caja_bg="linear-gradient(160deg,#ffffff 0%,#eef1ff 55%,#e2e8fb 100%)",
-                    cab_bg="linear-gradient(180deg,#312e81 0%,#1e1b4b 100%)", cab_txt="#c7d2fe",
-                    pie_bg="linear-gradient(180deg,#e0e7ff 0%,#c7d2fe 100%)", pie_txt="#1e1b4b",
-                    zebra_t="rgba(99,102,241,.07)", hover_t="rgba(99,102,241,.16)", borde_t="rgba(99,102,241,.15)",
-                    # cara a cara: banda azul noche, filetes finos, tinta fuerte para el que va mejor y gris para el otro
-                    banda="#151c3b", banda_txt="#f5f6fb", banda_suave="#aeb5d2", banda_linea="rgba(255,255,255,.16)",
-                    foto_bg="#2a3262", linea="#e9ebf2", tinta="#131a2e", apagado="#767c90", resalte="#f3f4f9",
-                    sombra_suave="rgba(20,27,56,.06)", empate="#a3a9ba")
-PALETA_OSCURA = dict(fondo="#161a26", cab="#1d2232", zebra="#1a1f2d", hover="#242a3d", borde="#2c3348",
-                     texto="#e8eaf2", suave="#98a0b8", pista="#2a3045", pie="#1d2232", sombra="rgba(0,0,0,.45)",
-                     # tabla de partidos: degradados
-                     caja_bg="linear-gradient(160deg,#0f172a 0%,#1e1b4b 100%)",
-                     cab_bg="linear-gradient(180deg,#3730a3 0%,#26236b 100%)", cab_txt="#c7d2fe",
-                     pie_bg="linear-gradient(180deg,#26236b 0%,#1e1b4b 100%)", pie_txt="#e0e7ff",
-                     zebra_t="rgba(255,255,255,.04)", hover_t="rgba(165,180,252,.14)", borde_t="rgba(255,255,255,.08)",
-                     banda="#0c1124", banda_txt="#eef0f8", banda_suave="#9ea6c4", banda_linea="rgba(255,255,255,.12)",
-                     foto_bg="#1d2447", linea="#262c40", tinta="#f1f3f9", apagado="#8a91a8", resalte="#1c2133",
-                     sombra_suave="rgba(0,0,0,.25)", empate="#5d6479")
-
-
-def _css_lado(p):
-    return """
-<style>
-.ll-caja { max-height: 640px; overflow: auto; border-radius: 18px; background: %(fondo)s; color: %(texto)s;
-  border: 1px solid %(borde)s; box-shadow: 0 10px 30px %(sombra)s; }
-.ll-tabla { width: 100%%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; font-size: .92rem; background: %(fondo)s; }
-
-/* ---------- Cabecera con rostro ---------- */
-.ll-tabla thead th { position: sticky; top: 0; z-index: 3; background: %(cab)s; padding: .85rem 1rem; text-align: left;
-  border-bottom: 3px solid var(--c); white-space: nowrap; }
-.ll-tabla thead th.ll-n { color: %(suave)s; text-align: center; font-size: .72rem; letter-spacing: .1em; border-bottom-color: %(borde)s; }
-.ll-j { display: flex; align-items: center; gap: 14px; }
-.ll-foto { position: relative; flex: none; width: 60px; height: 60px; border-radius: 50%%; overflow: hidden;
-  background: color-mix(in srgb, var(--c) 22%%, %(fondo)s); border: 3px solid var(--c); box-shadow: 0 4px 12px %(sombra)s; }
-.ll-foto img { position: absolute; left: 0; top: 4px; width: 100%%; height: 100%%; object-fit: cover; object-position: top center; }
-.ll-nom { display: block; font-size: 1.08rem; font-weight: 800; color: var(--c); line-height: 1.15; }
-.ll-min { display: inline-block; margin: 4px 0 0 6px; padding: 1px 9px; border-radius: 999px; font-size: .68rem; font-weight: 700;
-  white-space: nowrap; color: var(--c); background: %(cab)s; border: 1px solid var(--c); }
-.ll-eq { display: inline-block; margin-top: 4px; padding: 1px 9px; border-radius: 999px; font-size: .68rem; font-weight: 700;
-  letter-spacing: .08em; color: #fff; background: var(--c); }
-
-/* ---------- Filas ---------- */
-.ll-tabla td { padding: .6rem 1rem; border-bottom: 1px solid %(borde)s; vertical-align: middle; background: %(fondo)s; }
-.ll-tabla tbody tr:nth-child(even) td { background: %(zebra)s; }
-.ll-tabla tbody tr:hover td { background: %(hover)s; }
-.ll-tabla tbody tr:last-child td { border-bottom: 0; }
-.ll-n { width: 46px; text-align: center; font-size: .76rem; font-weight: 700; color: %(suave)s; }
-.ll-f { font-size: .8rem; color: %(suave)s; white-space: nowrap; border-left: 1px solid %(borde)s; }
-.ll-v { min-width: 170px; }
-.ll-b { display: grid; grid-template-columns: 1fr 2.4rem; align-items: center; gap: 12px; }
-.ll-b span { height: 9px; border-radius: 99px; background: %(pista)s; overflow: hidden; }
-.ll-b i { display: block; height: 100%%; border-radius: 99px; background: var(--c); opacity: .5; }
-.ll-b b { text-align: right; font-weight: 600; font-size: 1rem; }
-
-/* ---------- Mejor de la fila ---------- */
-.ll-tabla tbody tr td.ll-v.w { background: color-mix(in srgb, var(--c) 14%%, %(fondo)s); }
-.ll-v.w .ll-b i { opacity: 1; }
-.ll-v.w .ll-b b { font-weight: 800; color: var(--c); }
-.ll-v.w .ll-b b::before { content: "▲"; font-size: .55rem; margin-right: 3px; vertical-align: middle; }
-.ll-tabla tbody tr td.ll-v.e { background: color-mix(in srgb, #94a3b8 18%%, %(fondo)s); }
-.ll-v.e .ll-b i { background: #94a3b8; opacity: .9; }
-.ll-v.e .ll-b b { font-weight: 800; }
-
-/* ---------- Pie con promedios ---------- */
-.ll-tabla tfoot td { position: sticky; bottom: 0; z-index: 3; padding: .8rem 1rem; font-weight: 800; background: %(pie)s;
-  border-top: 3px solid %(borde)s; border-bottom: 0; }
-.ll-tabla tfoot .ll-n { font-size: .68rem; letter-spacing: .06em; color: %(suave)s; }
-.ll-tabla tfoot .ll-pr { text-align: right; color: var(--c); font-size: 1.25rem; }
-
-/* ---------- Ganador de la fila: mucho más marcado ---------- */
-.ll-tabla tbody tr td.ll-v.w { background: color-mix(in srgb, var(--c) 30%%, %(fondo)s); box-shadow: inset 5px 0 0 var(--c); }
-.ll-v.w .ll-b b { font-size: 1.15rem; }
-.ll-v.w .ll-b span { height: 11px; }
-.ll-tabla tbody tr td.ll-v.p .ll-b { opacity: .5; }
-.ll-tabla tbody tr td.ll-v.p .ll-b b { font-weight: 500; }
-
-/* ---------- Chip de partidos ganados en la cabecera ---------- */
-.ll-gan { display: block; margin-top: 6px; font-size: .74rem; font-weight: 800; color: var(--c); }
-.ll-gan.top { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--c); color: #fff; }
-
-/* ---------- Marcador de líderes ---------- */
-.mk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: .3rem 0 1.1rem; }
-.mk-t { background: %(fondo)s; color: %(texto)s; border: 1px solid %(borde)s; border-radius: 16px; padding: .7rem .75rem .6rem;
-  box-shadow: 0 6px 18px %(sombra)s; border-top: 5px solid var(--c, %(borde)s); }
-.mk-t.sel { outline: 2px solid var(--c, %(suave)s); }
-.mk-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: .45rem; font-size: .72rem; font-weight: 800;
-  letter-spacing: .1em; text-transform: uppercase; color: %(suave)s; }
-.mk-h em { font-style: normal; color: var(--c); letter-spacing: 0; text-transform: none; }
-.mk-r { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 12px; margin-top: 4px;
-  background: %(zebra)s; }
-.mk-r.dim { opacity: .55; }
-.mk-r.lider { background: color-mix(in srgb, var(--c) 24%%, %(fondo)s); box-shadow: inset 4px 0 0 var(--c); }
-.mk-r .ll-foto { width: 34px; height: 34px; border-width: 2px; box-shadow: none; }
-.mk-r .ll-foto img { top: 2px; }
-.mk-bar { height: 9px; border-radius: 99px; background: %(pista)s; overflow: hidden; }
-.mk-bar i { display: block; height: 100%%; border-radius: 99px; background: var(--c); }
-.mk-v { text-align: right; line-height: 1.1; }
-.mk-v b { display: block; font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.mk-r.lider .mk-v b { color: var(--c); }
-.mk-v small { font-size: .62rem; font-weight: 700; color: %(suave)s; }
-</style>
-""" % p
-
-
-STATS_MARCADOR = [("PTS", "Puntos", True), ("REB", "Rebotes", True), ("AST", "Asistencias", True),
-                  ("REB+AST", "REB+AST", True), ("PTS+REB", "PTS+REB", True), ("PTS+AST", "PTS+AST", True), ("P+R+A", "P+R+A", True), ("STL", "Robos", True), ("BLK", "Tapones", True),
-                  ("3PM", "Triples", True), ("TO", "Pérdidas", False)]
-
-
 def _victorias(series, clave, mas_es_mejor):
     """Cuántas filas (partidos comparados) gana cada jugador en esa estadística. Los empates no cuentan."""
     ganadas = [0] * len(series)
@@ -898,294 +497,11 @@ def _victorias(series, clave, mas_es_mejor):
     return ganadas
 
 
-def _marcador_html(nombres, series, colores, ids, clave_sel):
-    """Una tarjeta por estadística: promedio de cada jugador, barra y corona para el que va ganando."""
-    esc = html.escape
-    tarjetas = []
-    for col, titulo, mas_es_mejor in STATS_MARCADOR:
-        medias = [h._promedio([g[col] for g in s if g and g.get(col) is not None]) for s in series]
-        validos = [m for m in medias if m is not None]
-        lider = None
-        if len(validos) >= 2:
-            mejor = max(validos) if mas_es_mejor else min(validos)
-            if validos.count(mejor) == 1:
-                lider = medias.index(mejor)
-        ganadas = _victorias(series, col, mas_es_mejor)
-        tope = max(validos + [1])
-        filas = []
-        for i, (n, m, c, pid) in enumerate(zip(nombres, medias, colores, ids)):
-            clase = "lider" if lider == i else ("dim" if lider is not None else "")
-            foto = f'<span class="ll-foto"><img src="{_foto(pid)}" alt=""></span>' if pid else "<span></span>"
-            ancho = 0 if m is None else round(100 * m / tope)
-            filas.append(
-                f'<div class="mk-r {clase}" style="--c:{c}" title="{esc(n)}">{foto}'
-                f'<div class="mk-bar"><i style="width:{ancho}%"></i></div>'
-                f'<div class="mk-v"><b>{"👑 " if lider == i else ""}{h._fmt(m)}</b><small>{ganadas[i]} filas</small></div></div>')
-        color = colores[lider] if lider is not None else None
-        estilo = f' style="--c:{color}"' if color else ""
-        quien = f'<em>{esc(nombres[lider].split()[-1])}</em>' if lider is not None else "<em>empate</em>"
-        sel = " sel" if col == clave_sel else ""
-        tarjetas.append(f'<div class="mk-t{sel}"{estilo}><div class="mk-h"><span>{titulo}</span>{quien}</div>{"".join(filas)}</div>')
-    return f'<div class="mk-grid">{"".join(tarjetas)}</div>'
-
-
 def _foto(pid):
     return f"https://a.espncdn.com/i/headshots/nba/players/full/{pid}.png"
 
 
-def _lado_a_lado(nombres, series, clave, etiqueta, ids=None, equipos=None):
-    """Resumen de quién va ganando en cada estadística. La tabla partido a partido se abre con el botón «Abrir tabla en grande»."""
-    ids = ids or [None] * len(nombres)
-    colores = [COLORES[i % len(COLORES)] for i in range(len(nombres))]
-    paleta = PALETA_OSCURA if _es_oscuro() else PALETA_CLARA
-    st.markdown(_css_lado(paleta), unsafe_allow_html=True)   # aparte del HTML: la app oculta los bloques que traen <style>
-    st.markdown("#### 🏆 Quién va ganando")
-    st.markdown(_marcador_html(nombres, series, colores, ids, clave), unsafe_allow_html=True)
-
-
-# ---------------------------------------------------------------------------
-# Tabla grande (diálogo a pantalla casi completa)
-# ---------------------------------------------------------------------------
 _PCT = ("FG%", "3P%", "FT%")
-
-
-def _val(v, clave):
-    """Valor entero de una celda (con % en las estadísticas de porcentaje)."""
-    if v is None:
-        return "–"
-    return f"{int(round(v))}{'%' if clave in _PCT else ''}"
-
-
-def _css_grande(p, n=2):
-    css = """
-<style>
-/* El diálogo ocupa casi toda la pantalla */
-div[data-testid="stDialog"] div[role="dialog"] { width: min(__ancho__px, 96vw) !important; max-width: 96vw !important; }
-div[data-testid="stDialog"] div[role="dialog"] h2 { font-size: 1.2rem !important; padding: 0 !important; }
-.tg-wrap { display: flex; flex-direction: column; gap: 10px; }
-
-div[data-testid="stDialog"] [data-testid="stVerticalBlock"] { gap: .4rem !important; }
-.tg-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0; }
-.tg-cab h3 { margin: 0; padding: 0; font-size: 1.1rem; font-weight: 800; color: __texto__; }
-.tg-cab p { margin: 0; font-size: .74rem; color: __suave__; }
-.tg-pastilla { padding: .1rem .65rem; border-radius: 999px; font-size: .64rem; font-weight: 800; letter-spacing: .08em;
-  text-transform: uppercase; color: __suave__; background: __cab__; border: 1px solid __borde__; }
-
-/* ---------- Tarjetas de jugador ---------- */
-.tg-heroes { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 10px; margin: 0; }
-.tg-card { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  border-radius: 16px; padding: .55rem .8rem .55rem 1rem; color: __texto__;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 18%, __fondo__) 0%, __fondo__ 75%);
-  border: 1px solid color-mix(in srgb, var(--c) 40%, __borde__); }
-.tg-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
-.tg-card.lider { box-shadow: 0 0 0 2px var(--c); }
-.tg-cinta { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--c); color: #fff;
-  font-size: .58rem; font-weight: 800; letter-spacing: .1em; vertical-align: middle; }
-.tg-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.tg-foto { position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%; overflow: hidden;
-  background: color-mix(in srgb, var(--c) 25%, __fondo__); border: 2px solid var(--c); }
-.tg-foto img { position: absolute; left: 0; top: 3px; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-.tg-nom { font-size: 1rem; font-weight: 800; line-height: 1.15; color: var(--c); }
-.tg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-.tg-eq, .tg-chip { padding: 0 8px; border-radius: 999px; font-size: .62rem; font-weight: 700; white-space: nowrap; }
-.tg-eq { background: var(--c); color: #fff; letter-spacing: .08em; }
-.tg-chip { color: __texto__; background: __cab__; border: 1px solid __borde__; }
-.tg-kpis { display: flex; gap: 6px; }
-.tg-kpis div { text-align: center; padding: .15rem .5rem; min-width: 56px; border-radius: 10px; background: color-mix(in srgb, var(--c) 9%, __fondo__);
-  border: 1px solid color-mix(in srgb, var(--c) 22%, __borde__); }
-.tg-kpis small { display: block; font-size: .54rem; font-weight: 800; letter-spacing: .1em; color: __suave__; }
-.tg-kpis b { display: block; font-size: 1.15rem; line-height: 1.2; font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums; }
-.tg-kpis b span { font-size: .68rem; font-weight: 700; color: __suave__; }
-
-/* ---------- Tabla ---------- */
-.tg-caja { overflow: hidden; border-radius: 14px; background: __fondo__; border: 1px solid __borde__; box-shadow: 0 6px 18px __sombra__; }
-.tg-t { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; color: __texto__; background: __fondo__; }
-.tg-t thead th { padding: .4rem .8rem; text-align: left; background: __cab__;
-  border-bottom: 3px solid var(--c, __borde__); white-space: nowrap; }
-.tg-t thead th.tg-n { text-align: center; font-size: .66rem; letter-spacing: .12em; color: __suave__; width: 44px; }
-.tg-hp { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-weight: 800; color: var(--c); font-size: .9rem; }
-.tg-hp .tg-foto { width: 28px; height: 28px; border-width: 2px; }
-.tg-hp .tg-foto img { top: 2px; }
-.tg-hp .tg-bio { flex-basis: 100%; font-style: normal; font-size: .66rem; font-weight: 600; letter-spacing: .02em; opacity: .7; text-transform: none; }
-.tg-hp em { font-style: normal; padding: 0 8px; border-radius: 999px; background: var(--c); color: #fff; font-size: .62rem; letter-spacing: .08em; }
-
-.tg-t td { padding: .22rem .8rem; border-bottom: 1px solid __borde__; vertical-align: middle; }
-.tg-t tbody tr:nth-child(even) td { background: __zebra__; }
-.tg-t tbody tr:hover td { background: __hover__; }
-.tg-t tbody tr:last-child td { border-bottom: 0; }
-.tg-t td.tg-n { text-align: center; }
-.tg-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: .7rem; font-weight: 800;
-  color: __suave__; background: __cab__; border: 1px solid __borde__; }
-.tg-fecha { font-size: .72rem; font-weight: 600; color: __suave__; white-space: nowrap; }
-.tg-fila { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 10px; }
-.tg-pista { height: 8px; border-radius: 99px; background: __pista__; overflow: hidden; }
-.tg-pista i { display: block; height: 100%; border-radius: 99px; background: var(--c); opacity: .45; }
-.tg-fila b { min-width: 2.8rem; text-align: right; font-size: 1rem; font-weight: 600; }
-
-/* Mejor de la fila */
-.tg-t tbody tr td.tg-c.w { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 32%, __fondo__), color-mix(in srgb, var(--c) 12%, __fondo__));
-  box-shadow: inset 5px 0 0 var(--c); }
-.tg-c.w .tg-pista { height: 10px; }
-.tg-c.w .tg-pista i { opacity: 1; }
-.tg-c.w .tg-fila b { font-size: 1.15rem; font-weight: 800; color: var(--c); }
-.tg-c.w .tg-fila b::before { content: "▲"; font-size: .6rem; margin-right: 5px; vertical-align: middle; }
-.tg-c.w .tg-fecha { color: __texto__; }
-.tg-t tbody tr td.tg-c.e { background: color-mix(in srgb, #94a3b8 20%, __fondo__); }
-.tg-c.e .tg-pista i { background: #94a3b8; opacity: .9; }
-.tg-c.e .tg-fila b { font-weight: 800; }
-.tg-c.p .tg-fila { opacity: .55; }
-.tg-c .mx { margin-left: 4px; font-size: .7rem; color: #d4a017; }
-
-/* Pie con promedios */
-.tg-t tfoot td { padding: .35rem .8rem; background: __pie__; border-top: 3px solid __borde__; border-bottom: 0; }
-.tg-t tfoot td.tg-n { font-size: .6rem; font-weight: 800; letter-spacing: .08em; color: __suave__; text-align: center; }
-.tg-t tfoot td.tg-pr { font-size: 1.15rem; font-weight: 800; color: var(--c); text-align: right; }
-.tg-t tfoot td.tg-pr small { display: block; font-size: .6rem; font-weight: 800; letter-spacing: .12em; color: __suave__; }
-</style>
-"""
-    css = css.replace("__ancho__", "1040" if n <= 2 else "1260")
-    for k, v in p.items():
-        css = css.replace(f"__{k}__", v)
-    return css
-
-
-def _heroes_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor):
-    """Una tarjeta por jugador: rostro, equipo, minutos, promedio, mejor partido y filas ganadas."""
-    esc = html.escape
-    filas = max(len(s) for s in series)
-    ganadas = _victorias(series, clave, mas_es_mejor)
-    tope_g = max(ganadas)
-    lider = ganadas.index(tope_g) if tope_g > 0 and ganadas.count(tope_g) == 1 else None
-    sufijo = "%" if clave in _PCT else ""
-    tarjetas = []
-    for i, (n, s, c, pid, eq) in enumerate(zip(nombres, series, colores, ids, equipos)):
-        vals = [g[clave] for g in s if g and g.get(clave) is not None]
-        prom = h._promedio(vals)
-        mejor = (max(vals) if mas_es_mejor else min(vals)) if vals else None
-        mins = h._promedio([g["MIN"] for g in s if g and g.get("MIN") is not None])
-        foto = f'<span class="tg-foto"><img src="{_foto(pid)}" alt=""></span>' if pid else ""
-        chip_eq = f'<span class="tg-eq">{esc(eq)}</span>' if eq else ""
-        chip_min = f'<span class="tg-chip">⏱ {h._fmt(mins)} min/partido</span>' if mins is not None else ""
-        pos_b, cm_b = _biometria().get(str(pid), ("", None))
-        chip_bio = (f'<span class="tg-chip">🧍 {esc(pos_b)}</span>' if pos_b else "") + \
-                   (f'<span class="tg-chip">📏 {cm_b / 100:.2f} m</span>' if cm_b else "")
-        cinta = '<span class="tg-cinta">👑 LÍDER</span>' if lider == i else ""
-        tarjetas.append(
-            f'<div class="tg-card{" lider" if lider == i else ""}" style="--c:{c}"><div class="tg-top">{foto}<div><div class="tg-nom">{esc(n)}{cinta}</div>'
-            f'<div class="tg-chips">{chip_eq}{chip_bio}{chip_min}</div></div></div>'
-            f'<div class="tg-kpis">'
-            f'<div><small>PROMEDIO</small><b>{h._fmt(prom)}{sufijo}</b></div>'
-            f'<div><small>MEJOR</small><b>{_val(mejor, clave)}</b></div>'
-            f'<div><small>GANA</small><b>{ganadas[i]}<span>/{filas}</span></b></div></div></div>')
-    return f'<div class="tg-heroes">{"".join(tarjetas)}</div>'
-
-
-def _tabla_grande_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor):
-    esc = html.escape
-    filas = max(len(s) for s in series)
-    todos = [g[clave] for s in series for g in s if g and g.get(clave) is not None]
-    tope = max(todos + [1])
-    maximos = []
-    for s in series:
-        vals = [g[clave] for g in s if g and g.get(clave) is not None]
-        maximos.append((max(vals) if mas_es_mejor else min(vals)) if vals else None)
-
-    cab = '<th class="tg-n">#</th>'
-    for n, c, pid, eq in zip(nombres, colores, ids, equipos):
-        foto = f'<span class="tg-foto"><img src="{_foto(pid)}" alt=""></span>' if pid else ""
-        chip = f'<em>{esc(eq)}</em>' if eq else ""
-        bio = _bio_texto(pid)
-        chip_bio = f'<i class="tg-bio">{esc(bio)}</i>' if bio else ""
-        cab += f'<th style="--c:{c}"><div class="tg-hp">{foto}<span>{esc(n)}</span>{chip}{chip_bio}</div></th>'
-
-    cuerpo = []
-    for k in range(filas):
-        partidos = [s[k] if k < len(s) else None for s in series]
-        valores = [g.get(clave) if g else None for g in partidos]
-        validos = [v for v in valores if v is not None]
-        mejor = (max(validos) if mas_es_mejor else min(validos)) if len(validos) > 1 else None
-        empate = mejor is not None and validos.count(mejor) > 1
-        celdas = [f'<td class="tg-n"><span class="tg-num">{k + 1}</span></td>']
-        for g, v, c, mx in zip(partidos, valores, colores, maximos):
-            fecha = h._fecha_bonita(g["fecha"]) if g else "–"
-            clase = "" if mejor is None or v is None else (" e" if (empate and v == mejor) else (" w" if v == mejor else " p"))
-            if v is None:
-                celdas.append(f'<td class="tg-c" style="--c:{c}"><div class="tg-fila"><span class="tg-fecha">{esc(fecha)}</span>'
-                              f'<div class="tg-pista"></div><b>–</b></div></td>')
-                continue
-            marca = '<span class="mx" title="Su mejor partido">★</span>' if (mx is not None and v == mx and len(validos) > 0) else ""
-            celdas.append(
-                f'<td class="tg-c{clase}" style="--c:{c}"><div class="tg-fila"><span class="tg-fecha">{esc(fecha)}{marca}</span>'
-                f'<div class="tg-pista"><i style="width:{round(100 * v / tope)}%"></i></div>'
-                f'<b>{_val(v, clave)}</b></div></td>')
-        cuerpo.append(f'<tr>{"".join(celdas)}</tr>')
-
-    sufijo = "%" if clave in _PCT else ""
-    pie = '<td class="tg-n">PROM.</td>' + "".join(
-        f'<td class="tg-pr" style="--c:{c}">{h._fmt(h._promedio([g[clave] for g in s if g and g.get(clave) is not None]))}{sufijo}</td>'
-        for s, c in zip(series, colores))
-    return (f'<div class="tg-caja"><table class="tg-t"><thead><tr>{cab}</tr></thead>'
-            f'<tbody>{"".join(cuerpo)}</tbody><tfoot><tr>{pie}</tr></tfoot></table></div>')
-
-
-def _ganadores_partido_html(nombres, series, clave, colores, mas_es_mejor, paleta):
-    """Resumen de quién se lleva cada partido: en el MISMO partido, el jugador con más (o menos, en pérdidas) de la estadística.
-
-    Una tarjeta por jugador con cuántos partidos lideró y una tira de puntos (el más reciente a la izquierda) con el líder de cada
-    uno. Los empates no cuentan para nadie. Devuelve "" si no hay al menos 2 jugadores con partidos en común."""
-    if len(series) < 2:
-        return ""
-    esc = html.escape
-    por_evento = [{g["event"]: g for g in s if g and g.get("event") is not None} for s in series]
-    comunes = set.intersection(*[set(d) for d in por_evento])
-    orden = [g["event"] for g in series[0] if g and g.get("event") in comunes]
-    victorias, tira, total, empates = [0] * len(nombres), [], 0, 0
-    for ev in orden:
-        valores = [d[ev].get(clave) for d in por_evento]
-        if any(v is None for v in valores):
-            continue
-        total += 1
-        mejor = max(valores) if mas_es_mejor else min(valores)
-        fecha = h._fecha_bonita(por_evento[0][ev]["fecha"])
-        if valores.count(mejor) == 1:
-            i = valores.index(mejor)
-            victorias[i] += 1
-            tira.append((i, f"{fecha} · {nombres[i]} ({_val(mejor, clave)})"))
-        else:
-            empates += 1
-            tira.append((None, f"{fecha} · empate ({_val(mejor, clave)})"))
-    if not total:
-        return ""
-    max_v = max(victorias)
-    tarjetas = ""
-    for n, c, v in zip(nombres, colores, victorias):
-        pct = round(100 * v / total)
-        top = v == max_v and victorias.count(max_v) == 1
-        tarjetas += (
-            f'<div style="--c:{c};flex:1 1 200px;min-width:200px;padding:.55rem .8rem;border-radius:14px;color:{paleta["texto"]};'
-            f'background:{paleta["fondo"]};border:{"2px" if top else "1px"} solid {c if top else paleta["borde"]}">'
-            f'<div style="font-weight:800;color:{c};font-size:.95rem">{"👑 " if top else ""}{esc(n)}</div>'
-            f'<div style="font-size:1.45rem;font-weight:800;line-height:1.2">{v}<span style="font-size:.85rem;font-weight:600;color:{paleta["suave"]}"> de {total} partidos · {pct}%</span></div>'
-            f'<div style="height:8px;border-radius:99px;background:{paleta["pista"]};overflow:hidden;margin-top:4px">'
-            f'<i style="display:block;height:100%;width:{pct}%;background:{c}"></i></div></div>')
-    puntos = "".join(
-        f'<span title="{esc(t)}" style="width:14px;height:14px;border-radius:50%;display:inline-block;'
-        f'background:{colores[i] if i is not None else "#94a3b8"}"></span>' for i, t in tira)
-    nota_emp = f" · {empates} empate{'s' if empates != 1 else ''} (no cuentan)" if empates else ""
-    return (f'<div style="border-radius:16px;padding:.7rem .8rem;background:{paleta["cab"]};border:1px solid {paleta["borde"]};color:{paleta["texto"]}">'
-            f'<div style="font-weight:800;font-size:.95rem;margin-bottom:.45rem">🏆 Quién lidera {esc(NOMBRES[clave].lower())} en el mismo partido'
-            f'<span style="font-weight:600;font-size:.74rem;color:{paleta["suave"]}"> · {total} partidos en que jugaron todos{nota_emp}</span></div>'
-            f'<div style="display:flex;gap:10px;flex-wrap:wrap">{tarjetas}</div>'
-            f'<div style="margin-top:.55rem;display:flex;align-items:center;gap:5px;flex-wrap:wrap">'
-            f'<span style="font-size:.7rem;color:{paleta["suave"]};margin-right:4px">Partido a partido (más reciente → más antiguo):</span>{puntos}</div></div>')
-
-
-def _apagar_rivales_modal():
-    st.session_state["jug_rivales_modal"] = False
-
-
-def _apagar_juntos_modal():
-    st.session_state["jug_juntos_modal"] = False
 
 
 def _filtrar_historiales(historiales, ventana, juntos, rivales):
@@ -1231,105 +547,6 @@ def _boton_historia_comparacion(key, nombres, series, clave, ids, equipos, mas_e
         sufijo="%" if clave in _PCT else "", ventana="Todos los partidos" if ventana == 0 else f"Últimos {ventana} partidos",
         filtro=filtro)
     ci.boton(key, comp, en_ventana=en_ventana)
-
-
-def _sincronizar_elegidos_modal():
-    """Lo que se elige en el buscador del diálogo queda también elegido en la pantalla principal."""
-    st.session_state["jug_elegidos"] = list(st.session_state.get("jug_elegidos_modal", []))
-
-
-def _contenido_tabla_grande(por_id, temporadas, playoffs, clave_inicial):
-    """Contenido del diálogo: buscador de jugadores, selector de estadística, filtros, tarjetas y la tabla grande.
-
-    Como el diálogo es un fragmento, cambiar jugadores o filtros solo lo recalcula a él: la ventana no se cierra.
-    Los jugadores se cargan aquí mismo, así se pueden cambiar sin salir y volver a entrar."""
-    claves = _claves()
-
-    # ---- Buscador de jugadores (el mismo de la pantalla principal; arranca con lo que ya estaba elegido) ----
-    elegidos = st.multiselect("Jugadores (hasta 4)", _orden_favoritos(por_id), max_selections=4, key="jug_elegidos_modal",
-                              format_func=_fmt_jugador(por_id),
-                              placeholder="🔎 Escribe un nombre para agregar o cambiar jugadores...",
-                              on_change=_sincronizar_elegidos_modal)
-    if not elegidos:
-        st.info("Elige al menos un jugador para ver su tabla.")
-        return
-    with st.spinner("Cargando partidos..."):
-        historiales = [_historial_ordenado(i, temporadas, playoffs) for i in elegidos]
-    nombres = [por_id[i]["nombre"] for i in elegidos]
-    equipos = [por_id[i]["equipo"] for i in elegidos]
-    ids = list(elegidos)
-    st.markdown(_css_grande(PALETA_OSCURA if _es_oscuro() else PALETA_CLARA, len(nombres)), unsafe_allow_html=True)   # aparte del HTML: la app oculta los bloques que traen <style>
-
-    if hasattr(st, "pills"):
-        sel = st.pills("Estadística", claves, selection_mode="single", key="jug_lado_modal",
-                       format_func=lambda c: NOMBRES[c], label_visibility="collapsed")
-    else:
-        sel = st.selectbox("Estadística", claves, key="jug_lado_modal", format_func=lambda c: NOMBRES[c])
-    clave = sel or clave_inicial
-
-    # ---- Filtros de partidos (los mismos de la pantalla principal; aquí arrancan con lo que ya estaba elegido) ----
-    st.session_state.setdefault("jug_ventana_modal", 10)
-    st.session_state.setdefault("jug_juntos_modal", False)
-    st.session_state.setdefault("jug_rivales_modal", False)
-    ventana = st.radio("Partidos a promediar", VENTANAS, horizontal=True, key="jug_ventana_modal",
-                       format_func=lambda v: "Todos" if v == 0 else f"Últimos {v}")
-    cj, cr = st.columns(2)
-    juntos = cj.toggle("🤝 Solo jugando juntos", key="jug_juntos_modal", on_change=_apagar_rivales_modal,
-                       help="Cuenta solo los partidos en que todos los jugadores elegidos jugaron y fueron compañeros de equipo.")
-    rivales = cr.toggle("⚔️ Solo enfrentamientos entre rivales", key="jug_rivales_modal", on_change=_apagar_juntos_modal,
-                        help="Cuenta solo los partidos en que los jugadores elegidos se enfrentaron (jugaron en equipos rivales). "
-                             "No se combina con «Solo jugando juntos».")
-    rivales = rivales and not juntos
-    mismo = st.toggle("🏆 Quién se lleva cada partido (mismo partido)", key="jug_mismo_modal",
-                      help="Usa solo los partidos oficiales (liga regular y playoffs) en que todos los jugadores elegidos jugaron el mismo "
-                           "partido, y cuenta cuántas veces cada uno hizo más de la estadística elegida (por ejemplo, Puntos). "
-                           "Elige «Todos» en «Partidos a promediar» para ver todo el historial.")
-    if not any(historiales):
-        st.warning("Sin partidos en las temporadas elegidas para: " + ", ".join(nombres) + ".")
-        return
-
-    # ---- Filtro por equipo rival: «¿quién rinde más contra Toronto?» (la lista incluye los 30 equipos) ----
-    siglas = set(EQUIPOS_NBA) | {str(g.get("rival")).upper() for hist in historiales for g in hist if g.get("rival")}
-    opciones_eq = [""] + sorted(siglas, key=lambda a: EQUIPOS_NBA.get(a, a))
-    rival_eq = st.selectbox("🏀 Solo partidos contra el equipo...", opciones_eq, key="jug_vs_equipo_modal",
-                            format_func=lambda a: "Todos los equipos" if not a else f"{EQUIPOS_NBA.get(a, a)} ({a})",
-                            help="Compara a los jugadores usando solo sus partidos contra ese equipo (por ejemplo, el rival de hoy). "
-                                 "Si salen pocos partidos, agrega más temporadas en la pantalla principal.")
-    historiales_f = _solo_contra(historiales, rival_eq)
-    if mismo:
-        historiales_f = _solo_mismo_partido(historiales_f)
-    if rival_eq and not any(historiales_f):
-        st.warning(f"Ninguno de los jugadores elegidos jugó contra {EQUIPOS_NBA.get(rival_eq, rival_eq)} en las temporadas elegidas. "
-                   "Prueba agregando más temporadas.")
-        return
-    series = _filtrar_historiales(historiales_f, ventana, juntos, rivales)
-    if not any(series):
-        st.warning("Con estos filtros no hay partidos en común. Prueba con otra combinación o desactiva un filtro.")
-        return
-
-    colores = [COLORES[i % len(COLORES)] for i in range(len(nombres))]
-    mas_es_mejor = clave != "TO"
-    cab = (f'<div class="tg-cab"><p>Fila 1 = último partido · ▲ mejor de la fila · gris = empate · ★ mejor partido del jugador</p>'
-           f'<span class="tg-pastilla">{max(len(s) for s in series)} partidos{f" · vs {html.escape(rival_eq)}" if rival_eq else ""}</span></div>')
-    ganadores = (_ganadores_partido_html(nombres, series, clave, colores, mas_es_mejor, PALETA_OSCURA if _es_oscuro() else PALETA_CLARA)
-                 if mismo else "")
-    heroes = _heroes_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor)
-    tabla = _tabla_grande_html(nombres, series, clave, colores, ids, equipos, mas_es_mejor)
-    # todo en UN solo bloque: así nada se monta encima de otra cosa
-    st.markdown(f'<div class="tg-wrap">{cab}{ganadores}{heroes}{tabla}</div>', unsafe_allow_html=True)
-    filtro_ig = " · ".join(t for t in (f"vs {rival_eq}" if rival_eq else "", "Jugando juntos" if juntos else "",
-                                       "Enfrentamientos" if rivales else "", "Mismo partido" if mismo else "") if t)
-    _boton_historia_comparacion("jug_cmp_modal", nombres, series, clave, ids, equipos, mas_es_mejor, ventana, filtro_ig,
-                                en_ventana=True)
-
-
-_dialogo = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
-if _dialogo:
-    _abrir_tabla_grande = _dialogo("📊 Tabla partido a partido", width="large")(_contenido_tabla_grande)
-else:   # Streamlit antiguo sin diálogos: se muestra en un recuadro
-    def _abrir_tabla_grande(*args):
-        with st.container(border=True):
-            _contenido_tabla_grande(*args)
 
 
 # ---------------------------------------------------------------------------
@@ -1493,43 +710,10 @@ def _css_rostros_favoritos(pids):
 
 
 _CAJA_FAV = "jug_fav_caja"
-_CSS_CAJA_FAV_EXTRA = """
-<style>
-/* El desplegable queda transparente: el fondo oscuro lo pone la caja (el mismo de la tarjeta de línea y tendencia) */
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] details { background: transparent !important; border: 0 !important;
-  border-radius: 0 !important; box-shadow: none !important; }
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"], .st-key-__F__.st-key-__F__ [data-testid="stExpander"] details > *,
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary, .st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary:hover,
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary:focus, .st-key-__F__.st-key-__F__ [data-testid="stExpanderDetails"] {
-  background: transparent !important; background-color: transparent !important; background-image: none !important;
-  border: 0 !important; box-shadow: none !important; }
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary { padding-left: 0 !important; border-bottom: 1px solid rgba(255,255,255,.10) !important; }
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary,
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary * { color: #eef0ff !important; font-weight: 700; }
-.st-key-__F__.st-key-__F__ [data-testid="stExpander"] summary svg { fill: rgba(255,255,255,.75) !important; color: rgba(255,255,255,.75) !important; }
-.st-key-__F__ [data-testid="stCaptionContainer"], .st-key-__F__ [data-testid="stCaptionContainer"] * { color: rgba(255,255,255,.6) !important; }
-/* botones: cristal oscuro, como los controles de la tarjeta */
-.st-key-__F__.st-key-__F__ button { background: linear-gradient(135deg, rgba(99,102,241,.20), rgba(255,255,255,.04)) !important;
-  border: 1px solid rgba(165,180,252,.22) !important;
-  color: #eef0ff !important; border-radius: 14px !important; }
-.st-key-__F__.st-key-__F__ button * { color: #eef0ff !important; }
-.st-key-__F__.st-key-__F__ button:hover:not(:disabled) { background: linear-gradient(135deg, rgba(99,102,241,.38), rgba(139,92,246,.18)) !important;
-  border-color: rgba(165,180,252,.7) !important;
-  box-shadow: 0 10px 22px -12px rgba(0,0,0,.6) !important; }
-.st-key-__F__.st-key-__F__ button:disabled { opacity: .4 !important; }
-</style>
-"""
-
 
 def _carpeta_favoritos(por_id, elegidos):
-    """«Mis favoritos» dentro de una caja con el mismo fondo oscuro, controles y estilo que la tarjeta de línea y tendencia."""
-    st.markdown(ficha_linea._CSS_CAJA.replace("__C__", f"st-key-{_CAJA_FAV}")
-                + _CSS_CAJA_FAV_EXTRA.replace("__F__", _CAJA_FAV), unsafe_allow_html=True)
-    try:
-        caja = st.container(key=_CAJA_FAV)
-    except TypeError:   # Streamlit antiguo sin key en container: queda sin fondo, pero funciona igual
-        caja = st.container()
-    with caja:
+    """«Mis favoritos», dentro de la tarjeta del buscador (los colores están en nba_cara.css)."""
+    with st.container(key=_CAJA_FAV):
         _carpeta_favoritos_interna(por_id, elegidos)
 
 
@@ -2384,9 +1568,11 @@ def _abrir_enlace(por_id):
 
 
 def render():
-    st.title("📈 Jugadores")
-    st.caption("Mira las estadísticas de un jugador y agrega más para compararlos. "
-               "Los partidos van del más reciente al más antiguo.")
+    import nba_cara     # aquí y no arriba: nba_cara usa este módulo
+
+    nba_cara.css()
+    st.title("Jugadores")
+    st.caption("Analiza la línea de un jugador o ponlo frente a frente con otros tres.")
 
     try:
         jugadores = h._jugadores()
@@ -2406,21 +1592,20 @@ def render():
     hoy = date.today()
     actual = hoy.year + (1 if hoy.month >= 10 else 0)
     opciones = list(range(actual, actual - 6, -1))
-    c1, c2 = st.columns([3, 1])
+    c1, c2 = st.container(key="jug_filtros").columns([4, 1], vertical_alignment="bottom")
     temporadas = c1.multiselect("Temporadas", opciones, default=opciones[:2], format_func=_etiqueta_temporada,
                                 key="jug_temporadas", help="Más temporadas = más partidos, pero tarda un poco más en cargar.")
     playoffs = c2.toggle("Incluir playoffs", True, key="jug_playoffs")
-    ventana = VENTANA_PRINCIPAL   # los filtros de partidos (últimos N, juntos, rivales) viven en «Abrir tabla en grande»
 
     # Espacio FIJO para avisos y carga, y pestañas SIEMPRE las mismas y en el mismo sitio: así, al activar un filtro o
     # quitar al jugador, no aparecen ni desaparecen elementos encima de las pestañas (si eso cambia, Streamlit las
     # reinicia y te devuelve a la primera). Las pestañas se crean ya; su contenido se llena más abajo.
     avisos = st.container()
-    tab_linea, tab_part = st.tabs(["🎯 Línea y tendencia", "🗓️ Partidos (reciente → pasado)"])
+    tab_linea, tab_part = st.tabs(["🎯 Línea y tendencia", "⚔️ Cara a cara y partidos"])
 
     # El buscador de jugadores (hasta 4, para compararlos) vive en la pestaña de partidos
-    with tab_part:
-        elegidos = st.multiselect("Jugadores (agrega hasta 4 para compararlos)", ids, max_selections=4,
+    with tab_part, st.container(key="jug_selector"):
+        elegidos = st.multiselect("¿A quién quieres comparar? (hasta 4 jugadores)", ids, max_selections=4,
                                   format_func=_fmt_jugador(por_id),
                                   placeholder="Escribe un nombre para buscar...", key="jug_elegidos")
         _carpeta_favoritos(por_id, elegidos)
@@ -2440,7 +1625,6 @@ def render():
             historiales = [_historial_ordenado(i, temporadas, playoffs) for i in elegidos]
     nombres = [por_id[i]["nombre"] for i in elegidos]
     equipos = [por_id[i]["equipo"] for i in elegidos]
-    recortados = [hist if ventana == 0 else hist[:ventana] for hist in historiales]
 
     sin_datos = [n for n, hist in zip(nombres, historiales) if not hist]
     if sin_datos:
@@ -2448,9 +1632,10 @@ def render():
     if all(not hist for hist in historiales):
         return
 
-    lista_prom = [promedios(r) if r else {c: None for c, _, _ in GRANDES + PEQUENAS} for r in recortados]
-    lider = lideres(lista_prom)
-    etiqueta = "Todos los partidos" if ventana == 0 else f"Últimos {ventana}"
+    # ---- Cara a cara y partidos (primero: no espera a la simulación y los cuartos de la otra pestaña) ----
+    with tab_part:
+        nba_cara.pestanas([{"id": i, "nombre": n, "equipo": e, "color": COLORES[k % len(COLORES)]}
+                           for k, (i, n, e) in enumerate(zip(elegidos, nombres, equipos))], historiales)
 
     # ---- Línea y tendencia (tarjeta "más de / menos de" + historial completo de cada jugador) ----
     with tab_linea:
@@ -2522,41 +1707,3 @@ def render():
                     clave_h = st.selectbox("Estadística", _claves(), key=f"jug_hist_{pid}",
                                            format_func=lambda c: NOMBRES[c])
                     graficos.mostrar_jugador_vs_linea(hist_vs, clave_h, NOMBRES[clave_h], f"jug_{pid}_{clave_h}_{rival_sel}", nombre=n)
-
-    # ---- Partidos ----
-    with tab_part:
-        etiquetas = [f"👤 {n}" for n in nombres] + (["⚖️ Lado a lado"] if len(elegidos) > 1 else [])
-        pestanas = st.tabs(etiquetas)
-        st.markdown(_css_partidos(PALETA_OSCURA if _es_oscuro() else PALETA_CLARA), unsafe_allow_html=True)   # aparte del HTML: la app oculta los bloques que traen <style>
-        for pestana, hist, r, eq in zip(pestanas, historiales, recortados, equipos):
-            with pestana:
-                if r:
-                    st.markdown(f"#### Últimos partidos · {etiqueta}")
-                    st.markdown(_tabla_ultimos_partidos(r, eq), unsafe_allow_html=True)
-                    with st.expander("Ver todas las estadísticas (tiros, faltas, fase…)"):
-                        _mostrar_tabla_partidos(r)
-                else:
-                    _mostrar_tabla_partidos(r)
-        if len(elegidos) > 1:
-            with pestanas[-1]:
-                try:   # selector angosto y, pegado a su lado, los botones (alineados abajo con el selector)
-                    c_sel, c_btn, c_ig, _ = st.columns([1.2, 1.2, 1.0, 2.2], vertical_alignment="bottom")
-                except TypeError:   # Streamlit antiguo sin vertical_alignment
-                    c_sel, c_btn, c_ig, _ = st.columns([1.2, 1.2, 1.0, 2.2])
-                with c_sel:
-                    clave = st.selectbox("Estadística a comparar", _claves(), key="jug_lado",
-                                         format_func=lambda c: NOMBRES[c])
-                with c_btn:
-                    abrir = st.button("🔍 Abrir tabla en grande", type="primary", key="jug_abrir_tabla",
-                                      use_container_width=True, help="Abre esta comparación en una ventana grande, con otro diseño")
-                with c_ig:
-                    _boton_historia_comparacion("jug_cmp", nombres, [r for r in recortados], clave, list(elegidos), equipos,
-                                                clave != "TO", ventana)
-                st.caption("Cada fila es el mismo número de partido contando hacia atrás: la fila 1 es el último partido de cada uno. "
-                           "El valor resaltado con el color del jugador es el mejor de la fila (gris = empate); al pie va el promedio. "
-                           "Para cambiar cuántos partidos promediar o ver solo los que jugaron juntos o enfrentados, abre la tabla en grande.")
-                if abrir:
-                    st.session_state["jug_lado_modal"] = clave   # que el selector del diálogo arranque en la estadística elegida
-                    st.session_state["jug_elegidos_modal"] = list(elegidos)   # y el buscador, con los jugadores actuales
-                    _abrir_tabla_grande(por_id, temporadas, playoffs, clave)
-                _lado_a_lado(nombres, [r for r in recortados], clave, NOMBRES[clave], ids=elegidos, equipos=equipos)

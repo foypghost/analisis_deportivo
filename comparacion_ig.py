@@ -1,6 +1,6 @@
 """Imagen «Comparación» (1080 × 1920) de la tabla partido a partido de Jugadores, para historias de Instagram.
 
-La usa nba_jugadores.py: junto a «Abrir tabla en grande» y dentro de esa ventana aparece el botón «📸 Historia».
+La usa nba_jugadores.py: en el cara a cara (nba_cara.py) aparece el botón «📸 Historia».
 Muestra los mismos números que las tarjetas (PROMEDIO · MEJOR · GANA) y las filas de la tabla, de 2 a 4 jugadores.
 
 Reutiliza el lienzo, la paleta, las fuentes y el logo de historia_ig.py, que debe estar en la misma carpeta.

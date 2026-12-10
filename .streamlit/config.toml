@@ -1,0 +1,3 @@
+# Color de acción de la app: sin esto, interruptores, pestañas y casillas salen en el rojo de Streamlit.
+[theme]
+primaryColor = "#4F46E5"
