@@ -1006,7 +1006,7 @@ def _url_lineas(p, pr, que, a=None):
     primero (Equipo A). None si algún equipo no está en «Líneas»."""
     import football   # aquí dentro: football importa football_proximos, que importa este módulo
     ids = [str(p["local"].get("id") or ""), str(p["visita"].get("id") or "")]
-    if que in ("equipo", "tarjetaseq", "ganador") and a and a.get("eq") == pr.get("rv"):
+    if que in ("equipo", "tarjetaseq", "tpeq", "ganador") and a and a.get("eq") == pr.get("rv"):
         ids.reverse()
     elif que == "dcvisita":
         ids.reverse()
@@ -1326,6 +1326,66 @@ def linea_tarjetas_equipo(pr):
     return a
 
 
+_TP_EQ = tuple(x + 0.5 for x in range(1, 10))      # de 1.5 a 9.5 remates a puerta de un equipo
+
+
+def _linea_tp_eq(pr, esperados):
+    """La mejor línea de remates a puerta de uno de los dos equipos cuando se esperan `esperados` = (local, visita); None si ninguna es pick."""
+    ops = []
+    for eq, e in zip((pr["rl"], pr["rv"]), esperados):
+        for x in _TP_EQ:
+            q = fm.prob_mas("tp", e, x)
+            ops += [{"eq": eq, "v": x, "mas": mas, "p": p, "cuota": 1 / (max(p, 0.01) * _COMISION), "esperado": e} for mas, p in ((True, q), (False, 1 - q))]
+    a = _elegir(pr, "tp_eq", ops)
+    return {**a, "etq": _etiqueta(a["p"]), "filas": []} if a and _llega(a["p"]) else None
+
+
+def linea_tp_equipo(pr):
+    """Remates a puerta de un solo equipo: el total esperado del partido repartido entre los dos (football_modelo.reparto).
+    None si faltan datos o ninguna línea es pick. Este mercado todavía no está medido con partidos pasados."""
+    if "esperados" in pr:       # partido guardado: lo que se esperaba de cada uno
+        e = pr["esperados"].get("tp_eq")
+        return _linea_tp_eq(pr, e) if e else None
+    d = _datos_conteo(pr, "tp")
+    if not d:
+        return None
+    hists, liga, _, total = d
+    s = fm.reparto(*hists, "TP", liga["TP"])
+    a = _linea_tp_eq(pr, (total * s, total * (1 - s)))
+    if not a:
+        return None
+    local = a["eq"] == pr["rl"]
+    mios, suyos = hists if local else hists[::-1]
+
+    def cumple(col):
+        return lambda r: (_val(r, col) > a["v"]) == a["mas"]
+    a["filas"] = [(f'Lo cumplió {a["eq"]}', f'{sum(map(cumple("TP"), mios))} de {len(mios)}',
+                   _detalle([r for r in mios if not cumple("TP")(r)], lambda r: f'{_val(r, "TP"):.0f} a puerta')),
+                  (f'Rivales de {pr["rv"] if local else pr["rl"]}', f'{sum(map(cumple("TPRival"), suyos))} de {len(suyos)}',
+                   _detalle([r for r in suyos if not cumple("TPRival")(r)], lambda r: f'{_val(r, "TPRival"):.0f} a puerta'))]
+    h2h = [r for r in pr["h2h"] if _total_de(r, _CONTEOS["tp"]["cols"]) is not None]      # del lado del local
+    if h2h:
+        a["filas"].append(("Cara a cara", f'{sum(map(cumple("TP" if local else "TPRival"), h2h))} de {len(h2h)}'))
+    if pr.get("fuente_st") == "espn":
+        a["filas"].append(("Fuente", "ESPN · todas las competiciones"))
+    return a
+
+
+def _vivo_tp_eq(p, pr, a):
+    """Franja en vivo del recuadro de remates a puerta de un equipo (football_proximos._en_juego, `tp_eq`)."""
+    v = _vivo(p)
+    if not v:
+        return ""
+    n = (v.get("tp_eq") or (None, None))[0 if a["eq"] == pr["rl"] else 1]
+    if n is None:
+        return _franja_vivo(v, "ESPN no da los remates a puerta de este partido")
+    que = f'{_e(a["eq"])} {_van(n, "remate a puerta", "remates a puerta")}'
+    if n > a["v"]:
+        return _franja_vivo(v, que, a["mas"])
+    sobre = fm.prob_mas_en_vivo("tp", a["esperado"], n, fm.parte_que_queda("tp", v["min"], v["tiempo"]), a["v"])
+    return _franja_vivo(v, que, ahora=sobre if a["mas"] else 1 - sobre, antes=a["p"])
+
+
 def linea_conteo(pr, clave, c2=False):
     """La mejor línea (una sola) de tarjetas o córners del partido. None si faltan datos (o, con `c2`, si no hay pick a cuota ~2).
 
@@ -1463,6 +1523,13 @@ def _recuadros(p, pr):
         tiles.append(_tile("med", "🟨 Pick tarjetas de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            sub(a, [(f'Tarjetas esperadas de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "tarjetaseq", a),
                            _vivo_tarjetas_eq(p, pr, a)))
+    a = linea_tp_equipo(pr)
+    if a:
+        n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
+        expl = f'Se cumple si {a["eq"]} hace {n} remate{"" if n == 1 else "s"} a puerta o {"más" if a["mas"] else "menos"}'
+        tiles.append(_tile("med", "🎯 Pick remates a puerta de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+                           sub(a, [(f'Remates a puerta esperados de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "tpeq", a),
+                           _vivo_tp_eq(p, pr, a)))
     a = pick_ambos(pr)
     if a["es_pick"]:
         si = a["si"]

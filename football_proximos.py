@@ -160,6 +160,8 @@ def _final(comp, estado, loc, vis):
             cartas = football_espn.tarjetas_de(jugadas)
             fin["tarjetas"], fin["v"] = int(max(sum(map(sum, (cartas or {}).values())), caja)), 2
             fin["tarjetas_eq"] = _tarjetas_eq(cartas, datos, loc, vis)
+        if "tp" in fin:
+            fin["tp_eq"] = [int(x) for x in conteos["tp"]]
         if detalle and "tp" in fin:
             fin["atajadas"] = max(fin["tp"] - len(goles) + sum(bool(x.get("ownGoal")) for x in jugadas), 0)
     return fin
@@ -202,6 +204,7 @@ def _en_juego(comp, estado, loc, vis):
     for k in ("tiros", "tp", "faltas"):
         v = [d.get(_CONTEO_ESPN[k]) for d in datos]
         out[k] = int(sum(v)) if hay and None not in v and (k != "tp" or any(v)) else None
+    out["tp_eq"] = [int(d["shotsOnTarget"]) for d in datos] if out["tp"] is not None else None
     # marcador del descanso (para la línea del 1.er tiempo): en el descanso es el de ahora; en el 2.º, el de los goles hasta el 45'+
     marcados = [(int(m.group()), str((x.get("team") or {}).get("id")) == str((loc.get("team") or {}).get("id"))) for x in jugadas
                 if x.get("scoringPlay") for m in [re.match(r"\d+", str((x.get("clock") or {}).get("displayValue")))] if m]
@@ -1912,6 +1915,9 @@ def _mercados_cache(_t, nom_l, nom_v, clave, margen=None, total=None):
                     if k == "tarjetas":      # las de cada equipo, para el recuadro «tarjetas de un equipo» de la tabla guardada
                         s = fm.reparto(*hs, "Tarjetas", liga["Tarjetas"])
                         out[k]["eq"] = [n * s, n * (1 - s)]
+                    if k == "tp" and liga.get("TP"):
+                        s = fm.reparto(*hs, "TP", liga["TP"])
+                        out[k]["eq"] = [n * s, n * (1 - s)]
     except Exception:  # noqa: BLE001
         log.exception("mercados del día: no se pudo leer el historial de %s - %s", nom_l, nom_v)
     if total:
@@ -2104,7 +2110,7 @@ _RE_DATOS = re.compile(r'<strong>(\d+)%</strong>.*?<span class=pr-hx>([^<]*)</sp
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "min": []}   # solo para reconocer cada línea
+_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "tp_eq": (0, 0), "min": []}   # solo para reconocer cada línea
 
 
 def _texto_racha(r, rl, liga):
@@ -2211,6 +2217,10 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
             n = (fin.get("tarjetas_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Tarjetas de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} tarjetas",
                                                  (n > x) == mas, f"Recibió {_pl(n, 'tarjeta', 'tarjetas')}", f"{eq}: {_pl(n, 'tarjeta', 'tarjetas')}", eq=eq)
+        if "a puerta de" in rot:      # antes que «a puerta» (los del partido)
+            n = (fin.get("tp_eq") or (None, None))[0 if loc else 1]
+            return m[0] if n is None else anotar(m, "Remates a puerta de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} remates a puerta",
+                                                 (n > x) == mas, f"Hizo {_pl(n, 'remate a puerta', 'remates a puerta')}", f"{eq}: {_pl(n, 'remate a puerta', 'remates a puerta')}", eq=eq)
         if "1.er tiempo" in rot:
             n = sum(x_ <= 45 for x_ in fin["min"]) if "min" in fin else None       # minutos de los goles: 45'+2' cuenta como 45
             return m[0] if n is None else anotar(m, "Goles del 1.er tiempo", f"{'Más' if mas else 'Menos'} de {x:g} goles al descanso",
@@ -2688,7 +2698,8 @@ def _hacer_tabla(d):
     p = {"local": {**d["local"], "espn_id": "l"}, "visita": {**d["visita"], "espn_id": "v"}, "cuotas": d.get("cuotas"), "linea_total": d.get("linea")}
     return fa.recuadros_guardados(p, _completar({"lam_l": s.get("lam_l", s["ll"]), "lam_v": s.get("lam_v", s["lv"])}),
                                   {**{k: m[k]["esperado"] for k in ("tarjetas", "corners", *fa._EXTRA) if "esperado" in m.get(k, {})},
-                                   **({"tarjetas_eq": m["tarjetas"]["eq"]} if "eq" in m.get("tarjetas", {}) else {})})
+                                   **({"tarjetas_eq": m["tarjetas"]["eq"]} if "eq" in m.get("tarjetas", {}) else {}),
+                                   **({"tp_eq": m["tp"]["eq"]} if "eq" in m.get("tp", {}) else {})})
 
 
 def _tabla_guardada(d):
