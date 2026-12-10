@@ -257,7 +257,7 @@ def _emparejar(nombres, espn):
     return res
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=150)
 def _equipos_espn(liga):
     """Equipos de una liga de ESPN. Si falla LANZA error, así Streamlit no guarda un resultado vacío en caché."""
     js = get_json(ESPN_EQUIPOS.format(liga=liga), params={"limit": 100})
@@ -282,7 +282,7 @@ def _insignia(nombre, color):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _equipos_liga(nombres, liga_espn):
     """Lista de equipos [{id, nombre, abbr, logo, color}] con escudo de ESPN cuando se encuentra (si no, insignia)."""
     espn = []
@@ -311,7 +311,7 @@ def _equipos_liga(nombres, liga_espn):
     return out
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _equipos_selecciones(nombres):
     """Selecciones nacionales [{id, nombre, abbr, logo, color}] con su bandera (si no está en la tabla, insignia)."""
     out, vistos = [], set()
@@ -364,7 +364,7 @@ def _de_sede(d, sede):
 _TEMPORADAS_H2H = 6   # en «Enfrentamientos directos» se buscan los cruces en hasta las últimas 6 temporadas de la liga
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _tabla_historica(liga_n):
     """Tabla de partidos por equipo con MÁS historia que la cargada en pantalla (que por defecto son 2 temporadas), solo para buscar
     enfrentamientos directos. Liga americana: todo el archivo; liga europea: las últimas temporadas disponibles. None si no se puede."""
@@ -971,7 +971,7 @@ def _es_imagen(url):
         return False
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=150)
 def _fotos_equipo(pares):
     """{jid: url} de las fotos de ESPN que sí existen para una lista de (jid, url) (se comprueban en paralelo)."""
     with ThreadPoolExecutor(max_workers=10) as pool:
@@ -1104,7 +1104,7 @@ def _agenda_equipo(liga, team_id):
     return eventos[-MAX_PJ:]
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _cargar_jugadores(liga, team_id):
     """DataFrame con una fila por jugador y partido (los del equipo: propio=True; los rivales de esos partidos: propio=False) + diagnóstico.
     Si ESPN no responde LANZA error, así Streamlit no guarda un resultado vacío en caché."""

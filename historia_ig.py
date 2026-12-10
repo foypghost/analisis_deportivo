@@ -129,7 +129,7 @@ def _fuente(negrita, px):
         return ImageFont.load_default()
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=80)
 def _bajar(url):
     """Bytes de una imagen https o incrustada (foto o escudo). None si falla o es otra cosa."""
     if str(url or "").startswith("data:image/webp;base64,"):

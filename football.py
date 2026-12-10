@@ -81,6 +81,15 @@ _CERROJOS: dict = {}
 VIEJO_MEMO = 1800   # segundos extra en que un dato vencido aún se sirve al instante mientras se renueva por detrás
 
 
+def _guardar_memo(clave, ttl, valor):
+    """Guarda `clave` y borra lo que ya venció del todo, para que la memoria no crezca sin parar."""
+    ahora = time.time()
+    with _MEMO_LOCK:
+        for k in [k for k, v in _MEMO.items() if ahora > v[0] + VIEJO_MEMO]:
+            del _MEMO[k]
+        _MEMO[clave] = (ahora + ttl, valor)
+
+
 def _renovar_memo(clave, ttl, fn):
     """Recalcula `clave` en segundo plano (una sola vez a la vez); si falla, se queda el dato anterior."""
     with _MEMO_LOCK:
@@ -92,8 +101,7 @@ def _renovar_memo(clave, ttl, fn):
         try:
             valor, guardar = fn()
             if guardar:
-                with _MEMO_LOCK:
-                    _MEMO[clave] = (time.time() + ttl, valor)
+                _guardar_memo(clave, ttl, valor)
         except Exception:  # noqa: BLE001
             pass
         finally:
@@ -124,8 +132,7 @@ def _memo(clave, ttl, fn, viejo=True):
             return hit[1]
         valor, guardar = fn()
         if guardar:
-            with _MEMO_LOCK:
-                _MEMO[clave] = (time.time() + ttl, valor)
+            _guardar_memo(clave, ttl, valor)
         return valor
 
 
@@ -146,7 +153,7 @@ def _bajar_temporada(season: str, league: str) -> pd.DataFrame:
     return limpiar(pd.read_csv(io.StringIO(contenido.decode("latin-1"))))
 
 
-descargar = st.cache_data(ttl=3600, show_spinner=False)(_bajar_temporada)
+descargar = st.cache_data(ttl=3600, show_spinner=False, max_entries=60)(_bajar_temporada)
 
 
 def _bajar_america(codigo: str) -> pd.DataFrame:
@@ -162,7 +169,7 @@ def _bajar_america(codigo: str) -> pd.DataFrame:
     return limpiar(raw)
 
 
-descargar_america = st.cache_data(ttl=3600, show_spinner=False)(_bajar_america)
+descargar_america = st.cache_data(ttl=3600, show_spinner=False, max_entries=20)(_bajar_america)
 
 
 def _bajar_selecciones() -> pd.DataFrame:
@@ -183,7 +190,7 @@ def _bajar_selecciones() -> pd.DataFrame:
     return limpiar(raw)
 
 
-descargar_selecciones = st.cache_data(ttl=3600, show_spinner=False)(_bajar_selecciones)
+descargar_selecciones = st.cache_data(ttl=3600, show_spinner=False, max_entries=2)(_bajar_selecciones)
 
 
 def _cuota_previa(df: pd.DataFrame, *cols) -> pd.Series:
@@ -260,7 +267,7 @@ def _elo(df: pd.DataFrame, k: float = 20.0, ventaja: float = 60.0, regresion: fl
     return rat, pd.DataFrame(hist, columns=["Date", "Equipo", "Elo"])
 
 
-calcular_elo = st.cache_data(show_spinner=False)(_elo)
+calcular_elo = st.cache_data(show_spinner=False, max_entries=30)(_elo)
 
 
 def _poisson(k: int, lam: float) -> float:
@@ -327,7 +334,7 @@ def vista_jugador(liga):
 
 
 # ================================================================ en vivo
-@st.cache_data(ttl=20, show_spinner=False)
+@st.cache_data(ttl=20, show_spinner=False, max_entries=150)
 def marcador_en_vivo(liga: str) -> list[dict]:
     j = get_json(ESPN.format(liga=liga))
     out = []
@@ -811,11 +818,6 @@ def _calentar_arranque():
     try:   # primero lo que se ve en «Próximos»: los partidos de hoy y sus ligas
         import football_proximos
         football_proximos.precalentar()
-    except Exception:  # noqa: BLE001
-        pass
-    try:   # catálogo de TODOS los equipos y selecciones (lo usan los buscadores de Líneas)
-        import football_lineas as fl
-        fl._catalogo(universos(next(iter(LIGAS)), None), next(iter(LIGAS)))
     except Exception:  # noqa: BLE001
         pass
     while True:

@@ -67,6 +67,17 @@ def _renovar(clave, ttl, fn):
 _pidiendo: dict = {}   # clave -> señal de que otro hilo ya la está calculando
 
 
+_TOPE = 2500      # respuestas guardadas como máximo
+
+
+def _podar(ahora):
+    """Con el cerrojo tomado: borra lo vencido y, si aún sobra, lo más antiguo."""
+    for k in [k for k, v in _cache.items() if ahora >= max(v[0], v[2])]:
+        del _cache[k]
+    for k in list(_cache)[:max(len(_cache) - _TOPE, 0)]:
+        del _cache[k]
+
+
 def _cacheado(clave, ttl, fn):
     """fn() devuelve el valor, o None si falló. Los aciertos se guardan `ttl` segundos; los fallos solo 2 minutos
     (así no se reintenta en cada clic, pero tampoco se esconde un fallo pasajero mucho rato). Los fallos dan None.
@@ -92,6 +103,8 @@ def _cacheado(clave, ttl, fn):
         valor = fn()
         with _lock:
             _cache[clave] = (ahora + (ttl if valor is not None else 120), valor, ahora + (VIEJO_MAX if valor is not None else 0))
+            if len(_cache) > _TOPE:
+                _podar(ahora)
         return valor
     finally:
         with _lock:

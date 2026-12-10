@@ -251,8 +251,8 @@ def _bajar_dia(dia, liga="all"):
     return out
 
 
-_dia_espn = st.cache_data(ttl=600, show_spinner=False)(_bajar_dia)
-_dia_vivo = st.cache_data(ttl=30, show_spinner=False)(_bajar_dia)   # marcadores en vivo: cada 30 s
+_dia_espn = st.cache_data(ttl=600, show_spinner=False, max_entries=60)(_bajar_dia)
+_dia_vivo = st.cache_data(ttl=30, show_spinner=False, max_entries=60)(_bajar_dia)   # marcadores en vivo: cada 30 s
 
 
 def _calendarios(dias, liga="all", bajar=_dia_espn):
@@ -351,7 +351,7 @@ def _clave_estado(estado):
     return next((k for k in _GRAVEDAD if k in e), None)
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=150)
 def _plantilla(liga_espn, team_id):
     """(bajas, fotos) de la plantilla del equipo en ESPN: [{jid, Jugador, Estado, Lesión}] de los jugadores con lesión o sanción y
     {jugador: foto} («» si no tiene). Lanza error si ESPN no responde."""
@@ -372,7 +372,7 @@ def _bajas_espn(liga_espn, team_id):
     return _plantilla(liga_espn, team_id)[0]
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=150)
 def _designaciones():
     """{(local, visita): árbitro} de los próximos partidos. Lanza error si no se puede leer (así no se guarda vacío)."""
     d = pd.read_csv(io.BytesIO(get_bytes(DESIGNACIONES, timeout=10)[1]), encoding="utf-8-sig")
@@ -628,7 +628,7 @@ class _Incompleto(Exception):
         self.pr = pr
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, max_entries=60)
 def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     """El análisis completo de cada partido se recuerda 10 minutos: volver a la pestaña o tocar un botón es inmediato."""
     pr = _calcular(_t, _p, liga_espn, con_picks)
@@ -1148,7 +1148,7 @@ def _historial_inferior(t_baja, nombre):
     return ref
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False, max_entries=150)
 def _sim_cache(_t, nom_l, nom_v, clave, cuotas=None, linea_total=None):
     """Resumen de la simulación de un partido: el modelo de goles ajustado con las cuotas, igual que en el análisis completo (que
     además descuenta las bajas y se abre aparte). Sin cuotas, solo el modelo."""
@@ -1897,7 +1897,7 @@ def _conteo(h_l, h_v, h2h, cols, ref, minimo):
     return {"mas": p, "menos": 1 - p, "tipico": (tot[(n - 1) // 2] + tot[n // 2]) / 2}
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False, max_entries=600)
 def _mercados_cache(_t, nom_l, nom_v, clave, margen=None, total=None):
     """Probabilidades de los mercados del día para un partido, con la tabla de la liga. `margen` y `total` = goles esperados del partido."""
     out = {}
@@ -1935,7 +1935,7 @@ def _mercados_de(f):
     return _mercados_cache(f["t"], nl, nv, (_VERSION_MODELO, f["clave_t"], nl, nv), s["ll"] - s["lv"] if s else None, s.get("total"))
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, max_entries=150)
 def _espn_extra(liga_espn, id_l, nom_l, id_v, nom_v):
     """Datos que solo trae ESPN: fueras de juego y minuto de los goles (últimos 10 partidos de cada equipo, todas las competiciones).
     {} si ESPN no responde. Es lo más lento de la pantalla, por eso solo se pide si la persona lo activa."""
@@ -2300,7 +2300,7 @@ def _resumen_racha(js):
     return {"seg": _seguidas(js), "bien": _aciertos_de(js), "n": len(js), "pide": len(cu) / sum(cu) if cu else None}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, max_entries=150)
 def _rachas_datos(dia_txt):
     """(general, por liga): {línea: resumen} y {(liga, línea): resumen} de las líneas que van en racha esta semana (mismo criterio que _rachas: salió al
     menos _MIN_RACHA veces y acertó _MIN_RACHA o más seguidas). Cada una se mira por separado: una línea puede ir en racha en todas las ligas

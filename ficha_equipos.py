@@ -126,7 +126,7 @@ def _json(url):
     return None
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _temporada_api():
     """Año de la temporada en curso según ESPN (2027 = temporada 2026-27); None si no se pudo leer."""
     datos = _json(nba.BASE + "/scoreboard") or {}
@@ -160,7 +160,7 @@ def _color_equipo(t):
     return "#4f46e5"
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _equipos():
     datos = _json(nba.BASE + "/teams") or {}
     out = []
@@ -181,7 +181,7 @@ def _pts(competidor):
         return None
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False, max_entries=150)
 def _eventos(team_id, temp, tipo):
     """Eventos crudos del calendario de un equipo (terminados y futuros) en una temporada y fase."""
     url = f"{nba.BASE}/teams/{team_id}/schedule" + (f"?season={temp}&seasontype={tipo}" if temp else "")
@@ -198,7 +198,7 @@ def _ev(team_id, temp, tipo):
         return []
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False, max_entries=150)
 def _partidos(team_id, temporadas):
     """Partidos terminados del equipo, del más reciente al más antiguo."""
     juegos, vistos = [], set()
@@ -378,7 +378,7 @@ def _contexto_hoy(team_id, temporada, completos):
             "b2b": desc == 0, "rival_id": str((rival.get("team") or {}).get("id")), "sede": mio.get("homeAway")}
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False, max_entries=150)
 def _lesiones_espn(minuto):
     """Lesionados de TODOS los equipos directo de ESPN: {id_equipo: [{Jugador, Estado, Lesión}]}.
 
@@ -517,7 +517,7 @@ def _calcular_serie(team_id, temporadas, n, rival_id, sin_ot=False):
     return ultimos, completa
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False, max_entries=150)
 def _serie_guardada(team_id, temporadas, n, rival_id, sin_ot):
     serie, completa = _calcular_serie(team_id, temporadas, n, rival_id, sin_ot)
     if not completa:
@@ -1747,7 +1747,7 @@ def _elegir(clave, valor):
 _ET = "America/New_York"       # ESPN agrupa los partidos por día en hora del Este
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False, max_entries=150)
 def _juegan_hoy():
     """[{local, visita, texto}] de los partidos de hoy (día del Este, como ESPN), por hora. `local` y `visita` = {id, abbr, nombre, logo};
     `estado` = in / pre / post y `hora` = la de tu zona; en vivo primero, luego los que faltan y al final los terminados. [] si hoy no hay partidos o ESPN no responde."""

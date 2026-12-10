@@ -525,7 +525,7 @@ def _num(x):
         return None
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False, max_entries=150)
 def _marcadores(liga, dia):
     """{id del partido: {estado, completed, nombre, gl, gv}} del scoreboard de ESPN para ese día (YYYYMMDD). Lanza error si ESPN falla."""
     js = get_json(ESPN_MARCADOR.format(liga=liga), params={"dates": dia})

@@ -307,7 +307,7 @@ def vista_arbitros(df: pd.DataFrame):
 
 
 # ================================================================ próximos partidos con cuotas
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=150)
 def descargar_fixtures() -> pd.DataFrame:
     status, contenido = get_bytes(FIXTURES_URL)
     if status == 404:
@@ -379,7 +379,7 @@ def vista_proximos(df: pd.DataFrame, codigo_liga: str | None):
 
 
 # ================================================================ ligas de América
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def descargar_america(codigo: str) -> pd.DataFrame:
     """Archivos /new/ de football-data: todas las temporadas en un CSV, sin tiros ni córners."""
     import football
