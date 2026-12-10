@@ -158,6 +158,8 @@ _COLOR = {"Goles": "pts", "Asist.": "ast"}      # segmentos de la barra: los dem
 _UNIDAD = {"PTS": ("pt", "pts"), "REB": ("reb", "reb"), "AST": ("ast", "ast"), "3PM": ("triple", "triples"),
            "STL": ("robo", "robos"), "BLK": ("tapón", "tapones"),
            "DD": ("doble-doble", "dobles-dobles"),   # para «Hizo 10 pts» en el tooltip
+           "+2.5 goles": ("gol en el partido", "goles en el partido"),
+           "Ambos anotan": ("(sí anotaron los dos)", "(no anotaron los dos)"),
            "Tiros": ("tiro", "tiros"), "A puerta": ("tiro a puerta", "tiros a puerta"), "Goles": ("gol", "goles"),
            "Asist.": ("asistencia", "asistencias"), "G+A": ("gol o asistencia", "goles y asistencias"), "Faltas": ("falta", "faltas"),
            "Recibidas": ("falta recibida", "faltas recibidas"), "Tarjetas": ("tarjeta", "tarjetas"), "Offside": ("fuera de juego", "fueras de juego"),
@@ -1314,7 +1316,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     lado = c2.radio("¿Hace doble-doble?" if es_dd else "Lado", ["Más de", "Menos de"], horizontal=True, key=f"{key}_lado",
                     format_func=(lambda x: "Sí" if x == "Más de" else "No") if es_dd else (lambda x: x))
     # la línea siempre termina en .5 (como las casas de apuestas) y «+» / «−» no la sacan de ahí
-    sugerida = 0.5 if es_dd else min(max(math.floor(median(propias)) + 0.5, 0.5), 399.5)
+    fija = (deporte.get("linea_inicial") or {}).get(stat)      # p. ej. fútbol: «Ambos anotan» en 0.5 y «+2.5 goles» en 2.5
+    sugerida = 0.5 if es_dd else fija if fija else min(max(math.floor(median(propias)) + 0.5, 0.5), 399.5)
     wk = f"{key}_linea_{stat}{tramo}"
     if es_dd and st.session_state.get(wk, 0.5) != 0.5:   # el campo está bloqueado en 0.5 (solo se corrige si ya existía con otro valor)
         st.session_state[wk] = 0.5

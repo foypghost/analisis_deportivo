@@ -19,9 +19,11 @@ import football_rostros as rostros
 _STATS = {"Tiros": ("tiros", "Tiros"), "A puerta": ("tp", "Tiros a puerta"), "Goles": ("goles", "Goles"), "Asist.": ("asist", "Asistencias"),
           "G+A": ("ga", "Goles + asistencias"), "Paradas": ("paradas", "Paradas"), "Goles rec.": ("goles_rec", "Goles recibidos"),
           "Faltas": ("faltas", "Faltas cometidas"), "Recibidas": ("faltas_rec", "Faltas recibidas"), "Tarjetas": ("tarjetas", "Tarjetas"),
-          "Offside": ("fuera_juego", "Fueras de juego")}
+          "Offside": ("fuera_juego", "Fueras de juego"),
+          "Ambos anotan": ("ambos", "Ambos anotan"), "+2.5 goles": ("goles_p", "Goles del partido")}
 _PORTERIA, _ATAQUE = ("Paradas", "Goles rec."), ("Tiros", "A puerta", "Goles", "Asist.", "G+A")
 _JUEGO = ("Faltas", "Recibidas", "Tarjetas", "Offside")
+_PARTIDO = ("Ambos anotan", "+2.5 goles")      # no son del jugador sino del partido: salen del marcador (1 = anotaron los dos / total de goles)
 _PUESTOS = {"Portero": "Porteros", "Defensa": "Defensas", "Mediocampista": "Mediocampistas", "Delantero": "Delanteros", "": "Sin posición"}
 # lo que se lee en el recuadro de cada barra: (nombre, dato, color). Los que llevan color son las partes de la estadística elegida
 _TIROS, _PUERTA, _GOLES, _PASES = (("Tiros", "tiros", ""), ("A puerta", "tp", ""), ("Goles", "goles", ""), ("Pases para tiro", "pases", ""))
@@ -31,7 +33,8 @@ _TABLAS = {"Tiros": (("A puerta", "tp", "d2"), ("Fuera", "fuera", "d3"), ("Bloqu
            "A puerta": (_TIROS, *_AREA, _GOLES, _PASES), "Goles": (_TIROS, _PUERTA, *_AREA, _PASES), "Asist.": (_PASES, _TIROS, _PUERTA, _GOLES),
            "G+A": (("Goles", "goles", "d2"), ("Asistencias", "asist", "d3"), _TIROS, _PUERTA, _PASES),
            "Paradas": (_ARCO, ("Goles recibidos", "goles_rec", "")), "Goles rec.": (_ARCO, ("Paradas", "paradas", "")),
-           **{s: tuple((n, _STATS[x][0], "") for x, n in _FALTAS.items() if x != s) for s in _FALTAS}}
+           **{s: tuple((n, _STATS[x][0], "") for x, n in _FALTAS.items() if x != s) for s in _FALTAS},
+           **dict.fromkeys(_PARTIDO, (("Su equipo", "gf", ""), ("Rival", "gc", "")))}
 _TIEMPOS, _EN_TIEMPO = ("Ambos", "1.º", "2.º"), ("1.er tiempo", "2.º tiempo")
 _SUMAN, _CAMBIO = ("Tiros", "A puerta", "Goles", "Asist.", "G+A", "Faltas", "Tarjetas"), ("Suma su cambio", "Solo lo suyo")
 _SIM = "según la app: lo que suele hacer de titular, su puesto, la sede y el próximo rival si juega hoy o mañana. No cuenta a su cambio."
@@ -240,11 +243,15 @@ def ficha(mundo, jug):
         st.warning(f"ESPN no trae partidos de {nombre} con {jug['equipo']} en esta liga (puede ser un fichaje reciente o no haber jugado).")
         _plantel(mundo, jug)
         return
+    marcador = bool(d.gf.notna().all() and d.gc.notna().all())      # «Ambos anotan» y «+2.5 goles» solo si se sabe el resultado de todos
+    if marcador:
+        d = d.assign(ambos=((d.gf > 0) & (d.gc > 0)).astype(int), goles_p=(d.gf + d.gc).astype(int))
     puestos = d.grupo.dropna()
     grupo = puestos.mode().iat[0] if len(puestos) else fl._grupo_pos(jug["pos"])
     principales, juego = (("Portería", _PORTERIA), _JUEGO[:3]) if grupo == "Portero" else (("Ataque", _ATAQUE), _JUEGO)
     # si en todo el equipo una estadística está siempre en cero, es que ESPN no la trae en esa liga
-    series = {s: d[_STATS[s][0]].tolist() for s in principales[1] + juego if s == "Tarjetas" or suyo[_STATS[s][0]].any()}
+    series = {s: d[_STATS[s][0]].tolist() for s in principales[1] + juego + (_PARTIDO if marcador else ())
+              if s == "Tarjetas" or s in _PARTIDO or suyo[_STATS[s][0]].any()}
     equipo = suyo.groupby("evento")[["tiros", "tp", "faltas"]].sum()
     rojas = df.assign(expulsado=df.expulsado.astype(float)).groupby(["evento", "propio"]).expulsado.min().dropna().to_dict()
     descansos = _descansos(jug["team_id"], d)
@@ -260,7 +267,8 @@ def ficha(mundo, jug):
     if st.session_state.get("ff_jug_stat") in series:      # al cambiar de jugador sigue la misma estadística
         st.session_state.setdefault(f"{clave}_stat", st.session_state["ff_jug_stat"])
     nombres, rivales = {s: n for s, (_, n) in _STATS.items()}, [(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()]
-    deporte = {"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}"}
+    deporte = {"grupos": (principales, ("Faltas, tarjetas y goles", juego + _PARTIDO)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}",
+               "linea_inicial": {"Ambos anotan": 0.5, "+2.5 goles": 2.5}}
     simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
     en_cancha = {(r.evento, str(r.jid)): r for r in suyo.itertuples()}
     cambios = [en_cancha.get((r.evento, r.cambio)) for r in d.itertuples()]
