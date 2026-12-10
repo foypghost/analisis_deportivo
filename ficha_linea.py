@@ -158,8 +158,7 @@ _COLOR = {"Goles": "pts", "Asist.": "ast"}      # segmentos de la barra: los dem
 _UNIDAD = {"PTS": ("pt", "pts"), "REB": ("reb", "reb"), "AST": ("ast", "ast"), "3PM": ("triple", "triples"),
            "STL": ("robo", "robos"), "BLK": ("tapón", "tapones"),
            "DD": ("doble-doble", "dobles-dobles"),   # para «Hizo 10 pts» en el tooltip
-           "+2.5 goles": ("gol en el partido", "goles en el partido"),
-           "Ambos anotan": ("(sí anotaron los dos)", "(no anotaron los dos)"),
+           "Ambos anotan y +2.5": ("(sí: anotaron los dos y hubo +2.5 goles)", "(no se dio)"),
            "Tiros": ("tiro", "tiros"), "A puerta": ("tiro a puerta", "tiros a puerta"), "Goles": ("gol", "goles"),
            "Asist.": ("asistencia", "asistencias"), "G+A": ("gol o asistencia", "goles y asistencias"), "Faltas": ("falta", "faltas"),
            "Recibidas": ("falta recibida", "faltas recibidas"), "Tarjetas": ("tarjeta", "tarjetas"), "Offside": ("fuera de juego", "fueras de juego"),

@@ -20,10 +20,10 @@ _STATS = {"Tiros": ("tiros", "Tiros"), "A puerta": ("tp", "Tiros a puerta"), "Go
           "G+A": ("ga", "Goles + asistencias"), "Paradas": ("paradas", "Paradas"), "Goles rec.": ("goles_rec", "Goles recibidos"),
           "Faltas": ("faltas", "Faltas cometidas"), "Recibidas": ("faltas_rec", "Faltas recibidas"), "Tarjetas": ("tarjetas", "Tarjetas"),
           "Offside": ("fuera_juego", "Fueras de juego"),
-          "Ambos anotan": ("ambos", "Ambos anotan"), "+2.5 goles": ("goles_p", "Goles del partido")}
+          "Ambos anotan y +2.5": ("ambos25", "Ambos anotan y más de 2.5 goles")}
 _PORTERIA, _ATAQUE = ("Paradas", "Goles rec."), ("Tiros", "A puerta", "Goles", "Asist.", "G+A")
 _JUEGO = ("Faltas", "Recibidas", "Tarjetas", "Offside")
-_PARTIDO = ("Ambos anotan", "+2.5 goles")      # no son del jugador sino del partido: salen del marcador (1 = anotaron los dos / total de goles)
+_PARTIDO = ("Ambos anotan y +2.5",)      # no es del jugador sino del partido: sale del marcador (1 = anotaron los dos Y hubo más de 2.5 goles)
 _PUESTOS = {"Portero": "Porteros", "Defensa": "Defensas", "Mediocampista": "Mediocampistas", "Delantero": "Delanteros", "": "Sin posición"}
 # lo que se lee en el recuadro de cada barra: (nombre, dato, color). Los que llevan color son las partes de la estadística elegida
 _TIROS, _PUERTA, _GOLES, _PASES = (("Tiros", "tiros", ""), ("A puerta", "tp", ""), ("Goles", "goles", ""), ("Pases para tiro", "pases", ""))
@@ -249,7 +249,7 @@ def ficha(mundo, jug):
         return
     marcador = bool(d.gf.notna().all() and d.gc.notna().all())      # «Ambos anotan» y «+2.5 goles» solo si se sabe el resultado de todos
     if marcador:
-        d = d.assign(ambos=((d.gf > 0) & (d.gc > 0)).astype(int), goles_p=(d.gf + d.gc).astype(int))
+        d = d.assign(ambos25=((d.gf > 0) & (d.gc > 0) & (d.gf + d.gc > 2.5)).astype(int))
     puestos = d.grupo.dropna()
     grupo = puestos.mode().iat[0] if len(puestos) else fl._grupo_pos(jug["pos"])
     principales, juego = (("Portería", _PORTERIA), _JUEGO[:3]) if grupo == "Portero" else (("Ataque", _ATAQUE), _JUEGO)
@@ -272,7 +272,7 @@ def ficha(mundo, jug):
         st.session_state.setdefault(f"{clave}_stat", st.session_state["ff_jug_stat"])
     nombres, rivales = {s: n for s, (_, n) in _STATS.items()}, [(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()]
     deporte = {"grupos": (principales, ("Faltas, tarjetas y goles", juego + _PARTIDO)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}",
-               "linea_inicial": {"Ambos anotan": 0.5, "+2.5 goles": 2.5}}
+               "linea_inicial": {"Ambos anotan y +2.5": 0.5}}
     simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
     en_cancha = {(r.evento, str(r.jid)): r for r in suyo.itertuples()}
     cambios = [en_cancha.get((r.evento, r.cambio)) for r in d.itertuples()]
