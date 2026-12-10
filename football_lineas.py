@@ -148,6 +148,10 @@ MERCADOS_F = {
     },
 }
 MERCADOS = {nombre: m for grupo in MERCADOS_F.values() for nombre, m in grupo.items()}
+# Mercados que, en vez de «Línea» y «Más de / Menos de», llevan un selector «Sí / No»: {clave del «Sí»: mercado del «No»}.
+# El «No» no está en el desplegable: se usa cuando se elige «No» en el selector.
+_CON_SI_NO = {"btts_o25": _sino("btts_o25_no", "AMBOS ANOTAN O +2.5", "No", "No se dio (ni anotaron los dos ni hubo más de 2.5 goles) en",
+                                "Mide cuántas veces NO anotaron los dos equipos Y el partido tuvo 2 goles o menos (por ejemplo 1-0, 0-0 o 2-0).")}
 GRUPOS_SELECCIONES = ("⚽ Goles", "🆚 Resultado")   # las selecciones solo traen el marcador final (sin tiempos, tiros ni córners)
 TOP_ELO = 32                                         # escudos de la pestaña «Mejores por Elo»; las demás se ven por región o en la búsqueda
 MEJORES = "⭐ Mejores por Elo"
@@ -519,7 +523,8 @@ def _derivados(r):
                   "par": sn((gf + gc) % 2 == 0), "empate": sn(gf == gc), "pierde": sn(gf < gc), "no_pierde": sn(gf >= gc),
                   "no_empata": sn(gf != gc), "gana_2": sn(gf - gc >= 2), "gana_1": sn(gf - gc == 1),
                   "pierde_2": sn(gc - gf >= 2), "hay_gol": sn(gf + gc > 0),
-                  "btts_o25": sn((gf > 0 and gc > 0) or gf + gc > 2.5)})
+                  "btts_o25": sn((gf > 0 and gc > 0) or gf + gc > 2.5),
+                  "btts_o25_no": sn(not ((gf > 0 and gc > 0) or gf + gc > 2.5))})
         d.update({"gana": sn(gf > gc), "no_gana": sn(gf <= gc)})           # espejo de «pierde» y «no pierde» (lo que logra el rival)
         nt = r.get("Neutral")
         neutral = bool(nt) if nt is not None and not pd.isna(nt) else False   # NaN = no es cancha neutral
@@ -1734,6 +1739,9 @@ def render(liga, comparativa, jugador=False):
                    f" ({'ganó' if u['pf'] > u['pc'] else 'empató' if u['pf'] == u['pc'] else 'perdió'} {eq_a['abbr']}, "
                    f"{'local' if u['sede'] == 'home' else 'cancha neutral' if u['sede'] == 'neutral' else 'visita'}).")
     m = MERCADOS[mercado]
+    con_si_no = m.clave in _CON_SI_NO
+    if con_si_no and st.session_state.get("ff_si_no") == "No":
+        m = _CON_SI_NO[m.clave]      # mismo mercado pero contando las veces que NO se dio
     clave = m.campo
     medianas = [median([g[clave] for g in s if g.get(clave) is not None]) for s in (sa, sb) if any(g.get(clave) is not None for g in s)]
     if not medianas:
@@ -1746,7 +1754,9 @@ def render(liga, comparativa, jugador=False):
 
     l1, l2 = st.columns(2)
     if m.tipo == "ganador":
-        linea, lado = 0.0, "Más de"
+        linea, lado = 0.0, "Más de"      # en estos mercados «Más de» = se cumplió (la barra vale +1) y la tarjeta ya sabe qué es «No»
+        if con_si_no:
+            l2.radio("Apuesta", ["Sí", "No"], horizontal=True, key="ff_si_no")
         l1.caption(m.ayuda)
     elif m.tipo == "handicap":
         linea = l1.number_input(f"Hándicap de {eq_a['nombre']}", -m.rango, m.rango, float(min(max(sugerida, -m.rango), m.rango)), 0.5,
