@@ -317,6 +317,22 @@ def pick_equipo(pr):
     return {**a, "etq": _etiqueta(a["p"])}
 
 
+def pick_equipo_05(pr):
+    """«Un equipo marca más de 0.5 goles»: solo esa línea, del equipo en que es más probable dentro del rango de picks; None si ninguno."""
+    rl, rv = pr["rl"], pr["rv"]
+    ops = [o for eq in (rl, rv) for o in _opciones(pr, (0.5,), lambda m, x, eq=eq: _p_equipo(m, x, eq == rl), eq=eq) if o["mas"]]
+    a = _elegir(pr, "equipo05", ops)
+    if not a or not _llega(a["p"]):
+        return None
+    local = a["eq"] == rl
+    mios, suyos = (pr["h_l"], pr["h_v"]) if local else (pr["h_v"], pr["h_l"])
+    filas = (_fila_hist(f'Lo cumplió {a["eq"]}', mios, lambda r: r["GF"] > 0.5)
+             + _fila_hist(f"Contra {rv if local else rl}", suyos, lambda r: r["GC"] > 0.5))
+    if pr["h2h"]:
+        filas.append(("Cara a cara", f'{sum(r["GF" if local else "GC"] > 0.5 for r in pr["h2h"])} de {len(pr["h2h"])}'))
+    return {**a, "filas": filas, "etq": _etiqueta(a["p"])}
+
+
 def favorito_1x2(pr):
     """'l' (gana el local), 'v' (gana la visita) o None si lo más probable es el empate."""
     if pr["p_x"] == max(pr["p_l"], pr["p_x"], pr["p_v"]):
@@ -337,6 +353,9 @@ def marcador_simulado(pr):
     a = pick_equipo(pr)
     if a:
         celdas = [c for c in celdas if (c[a["eq"] != pr["rl"]] > a["v"]) == a["mas"]] or celdas
+    a = pick_equipo_05(pr)      # el equipo de ese recuadro no puede quedar en cero
+    if a:
+        celdas = [c for c in celdas if c[a["eq"] != pr["rl"]] > 0] or celdas
     return max(celdas, key=lambda c: m[c[0]][c[1]])
 
 
@@ -1515,6 +1534,13 @@ def _recuadros(p, pr):
         tiles.append(_tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a),
                            _vivo_goles(p, pr, a["p"], mas if gl + gv > x else None, lambda i, j: (i + j > x) == mas)))
+    a = pick_equipo_05(pr)
+    if a:
+        marco = (gl if a["eq"] == pr["rl"] else gv) > 0
+        tiles.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} ▲ Más 0.5',
+                           sub(a, [], f'Se cumple si {a["eq"]} marca 1 gol o más'), _url_lineas(p, pr, "equipo", a),
+                           _vivo_goles(p, pr, a["p"], True if marco else None,
+                                       lambda i, j, local=a["eq"] == pr["rl"]: (i if local else j) > 0)))
     a = linea_tarjetas_equipo(pr)
     if a:
         n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
