@@ -2714,6 +2714,42 @@ def _tabla_vista(pid, d):
     return tabla if _RE_RECUADRO.search(tabla) else _tabla_guardada(d)
 
 
+_POR_PASADA = 4          # partidos que se completan cada vez que se abre la cartelera: de golpe, ESPN bloquea y la memoria se llena
+_INTENTOS: dict = {}     # id del partido -> cuándo se intentó sin lograrlo (no se insiste en 30 minutos)
+
+
+def _completar_mercados(f, m):
+    """Los conteos de un partido (tarjetas, córners, remates, faltas) calculados igual que en «Ver análisis»: si la liga no los trae,
+    con los últimos partidos de cada equipo en ESPN. Devuelve `m` completado, o None si no se pudo."""
+    p, t, s = f["p"], f["t"], f["sim"] or {}
+    L, V = p["local"], p["visita"]
+    if t is None or not s or not L.get("fd") or not V.get("fd"):
+        return None
+    try:
+        h = [fa.filas_equipo(t, e["fd"]) for e in (L, V)]
+        (hs_l, f_l), (hs_v, f_v) = (fa._hist_estadisticas(x, e, f.get("espn_ana") or f["espn"]) for x, e in zip(h, (L, V)))
+        pr = {"h_l": h[0], "h_v": h[1], "hs_l": hs_l, "hs_v": hs_v, "fuente_st": "espn" if "espn" in (f_l, f_v) else "liga",
+              "liga_ct": fm.promedios_conteo(t), "margen": s["ll"] - s["lv"], "total": s.get("total"),
+              "derbi": fm.es_derbi(L["fd"], V["fd"]), "avance": fa._avance(t, L["fd"], p["fecha"]), "arbitro": _arbitro(L["fd"], V["fd"])}
+        out, nuevos = dict(m or {}), 0
+        for k in ("tarjetas", "corners", *fa._EXTRA):
+            d = fa._datos_conteo(pr, k)
+            if not d:
+                continue
+            hists, liga, _, n = d
+            q = fm.prob_mas(k, n, _CONTEO_DIA[k])
+            out[k] = {"mas": q, "menos": 1 - q, "esperado": n}
+            col = {"tarjetas": "Tarjetas", "tp": "TP"}.get(k)
+            if col:
+                parte = fm.reparto(*hists, col, liga[col])
+                out[k]["eq"] = [n * parte, n * (1 - parte)]
+            nuevos += 1
+        return out if nuevos else None
+    except Exception:  # noqa: BLE001
+        log.exception("líneas guardadas: no se pudo completar %s - %s", L.get("fd"), V.get("fd"))
+        return None
+
+
 def _guardar_lineas_dia(dia, filas):
     """Guarda (sumando a lo ya guardado del día) los datos de los partidos de la cartelera. Los mercados de cada partido se calculan
     una sola vez por partido y día aunque «Más mercados» esté cerrada."""
@@ -2733,8 +2769,22 @@ def _guardar_lineas_dia(dia, filas):
                           "m": m or None, "x": f.get("x"), "cuotas": p.get("cuotas"), "linea": p.get("linea_total"), "guardado": pd.Timestamp.now(tz=ZONA).isoformat()}
     if not snaps:
         return
+    hechos, ahora = 0, pd.Timestamp.now(tz=ZONA)
+    for f in filas:
+        pid = f["p"]["id"]
+        if pid not in snaps:
+            continue
+        if (ya.get(pid) or {}).get("completo"):      # ya está completo: no se pisa con los datos reducidos
+            snaps[pid].update(m=None, completo=True)
+        elif hechos < _POR_PASADA and f["hora"] > ahora and time.time() - _INTENTOS.get(pid, 0) > 1800:
+            hechos += 1
+            m = _completar_mercados(f, snaps[pid]["m"] or (ya.get(pid) or {}).get("m"))
+            if m:
+                snaps[pid].update(m=m, completo=True)
+            else:
+                _INTENTOS[pid] = time.time()
     # en % enteros, como se ven: las cuotas se mueven todo el día y un cambio mínimo no merece otro guardado (ni otra subida a GitHub)
-    firma = hash(str(sorted((k, str({c: round(x, 2) for c, x in (v["sim"] or {}).items()}), bool(v["m"]), bool(v["x"])) for k, v in snaps.items())))
+    firma = hash(str(sorted((k, str({c: round(x, 2) for c, x in (v["sim"] or {}).items()}), bool(v["m"]), bool(v["x"]), bool(v.get("completo"))) for k, v in snaps.items())))
     if _FIRMA_LINEAS.get(dia_txt) == firma:
         return
     for pid, d in snaps.items():
