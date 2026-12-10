@@ -2195,8 +2195,12 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
             lineas.append({"tabla": tabla, "linea": linea, "ok": ok, "que": que, "p": prob, "dice": dice, "cuota": cuota,
                            "pick": "sin pick" not in m[1].lower()})      # los recuadros «· sin pick» también se apuntan
         return m[0] + _marca(ok, texto, "pr-fin")
+    hizo = None
     if e.get("jug_ok"):
         hizo = {(_e(x["nombre"]), _e(fa._minimo(x))): x for x in e["picks_l"] + e["picks_v"]}
+    elif fin.get("jug"):      # partido simulado (football_simulador): los picks de jugadores que se pudieron comprobar
+        hizo = {(_e(x["nombre"]), _e(x["texto"])): x for x in fin["jug"]}
+    if hizo:
 
         def jugador(m):
             x = hizo.get((m[1], m[2]))
@@ -2246,9 +2250,12 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
         x = float(num.group())
         mas = "Más" in linea
         eq = re.split("[▲▼]", linea[:num.start()])[0].strip()
-        loc = es_local(eq)
-        if loc is None:
+        eq = re.sub(r"\s*\b(Más|Menos)\s*$", "", eq).strip()      # «▲ Más 3.5» o «Más 3.5»: línea del partido, sin equipo
+        loc = es_local(eq) if eq else None
+        if eq and loc is None:
             return m[0]
+        if loc is None and any(k in rot for k in ("hándicap", "favorito", "goles de", "tarjetas de", "a puerta de")):
+            return m[0]       # línea de un equipo sin equipo reconocible
         suyos, otros = (a, b) if loc else (b, a)
         if "hándicap" in rot or "favorito" in rot:
             return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)

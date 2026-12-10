@@ -493,11 +493,13 @@ def simular(p, pr, semilla):
         pj = picks_jugadores(pr, jug["cuenta"]) if jug else []
     except Exception:  # noqa: BLE001
         jug, pj = None, []
+    fin = _fin(S, ev)
+    fin["jug"] = [{"nombre": x["nombre"], "texto": x["texto"], "ok": bool(x["ok"]), "real": float(x["real"]), "conf": float(x["p"])} for x in pj]
     gl, gv = MC["gol"][:, 0], MC["gol"][:, 1]
     resumen = {"ganal": float((gl > gv).mean()), "empate": float((gl == gv).mean()), "ganav": float((gl < gv).mean()),
                "goles": float((gl + gv).mean()), "ambos": float(((gl > 0) & (gv > 0)).mean()), "mas25": float(((gl + gv) > 2.5).mean()),
                "marcadores": sorted(((f"{a}-{b}", float(((gl == a) & (gv == b)).mean())) for a in range(6) for b in range(6)), key=lambda x: -x[1])[:5]}
-    return {"S": S, "ev": ev, "fin": _fin(S, ev), "picks": picks, "jug": jug, "pj": pj, "resumen": resumen, "ent": ent_j, "n_mc": _N_MONTECARLO,
+    return {"S": S, "ev": ev, "fin": fin, "picks": picks, "jug": jug, "pj": pj, "resumen": resumen, "ent": ent_j, "n_mc": _N_MONTECARLO,
             "semilla": semilla, "p": p, "pr": pr}
 
 
@@ -519,23 +521,25 @@ _CSS = """<style>
 .sm-c>div{padding:14px 18px 16px;min-width:0}.sm-c>div+div{border-left:1px solid #e8eeea}
 @media(max-width:820px){.sm-c>div+div{border-left:0;border-top:1px solid #e8eeea}}
 .sm h4{margin:0 0 10px;font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5c6c63}
-.sm-r{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;gap:8px;margin:0 0 9px;font-size:.84rem}
+.sm-r{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;gap:10px;margin:0;padding:6px 0;border-bottom:1px solid #f0f4f1;font-size:.84rem;font-variant-numeric:tabular-nums}
+.sm-r:last-child{border-bottom:0}
 .sm-r b{font-size:.95rem;font-weight:700;color:#14241c;text-align:center}.sm-r b.g{color:#12684a}
-.sm-r .m{min-width:0}.sm-r .m span{display:block;text-align:center;font-size:.76rem;color:#5c6c63;margin-bottom:3px}
+.sm-r .m{min-width:0}.sm-r .m span{display:block;text-align:center;font-size:.76rem;color:#5c6c63;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sm-bar{display:flex;gap:3px;height:6px}.sm-bar i{display:block;height:100%;border-radius:3px;background:#12684a}.sm-bar i.v{background:#b9c8bf}
 .sm-bar>div{flex:1;display:flex;background:#eef2ef;border-radius:3px;overflow:hidden}.sm-bar>div:first-child{justify-content:flex-end}
-.sm-t{list-style:none;margin:0;padding:0}.sm-t li{display:grid;grid-template-columns:54px 24px 1fr;gap:6px;align-items:baseline;padding:5px 0;border-bottom:1px dashed #e3ebe6;font-size:.84rem;color:#27443a}
+.sm-t{list-style:none;margin:0;padding:0}.sm-t li{display:grid;grid-template-columns:54px 24px minmax(0,1fr);gap:6px;align-items:baseline;padding:5px 0;border-bottom:1px dashed #e3ebe6;font-size:.84rem;color:#27443a}
 .sm-t li time{font-weight:700;color:#5c6c63;font-variant-numeric:tabular-nums}.sm-t li.f{display:block;text-align:center;color:#5c6c63;font-size:.76rem;font-weight:600;border-bottom:0;padding:7px 0}
 .sm-t li small{color:#6b7b72}.sm-t em{font-style:normal;font-weight:700;color:#12684a}
 .sm-pk{padding:14px 18px 6px;border-top:1px solid #e8eeea}
 .sm-res{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
 .sm-chip{display:inline-block;padding:5px 12px;border-radius:999px;background:#12684a;color:#fff;font-size:.82rem;font-weight:700}.sm-chip.n{background:#eef6f1;color:#27443a;font-weight:600}
-.sm-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 14px;margin-bottom:10px}
-.sm-p{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start;padding:9px 12px;border-radius:12px;background:#f6f8f7;border:1px solid #e3ebe6}
+.sm-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:8px 14px;margin-bottom:10px}
+.sm-p{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;padding:9px 12px;border-radius:12px;background:#f6f8f7;border:1px solid #e3ebe6}
 .sm-p .k{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:.85rem;color:#fff;background:#8aa096}
 .sm-p.ok{background:#eaf7ef;border-color:#bfe3cc}.sm-p.ok .k{background:#16a34a}.sm-p.no{background:#fdeeee;border-color:#f1c4c4}.sm-p.no .k{background:#dc2626}
 .sm-p b{display:block;font-size:.86rem;color:#14241c;line-height:1.3}.sm-p b span{font-weight:600;color:#12684a}.sm-p.no b span{color:#b91c1c}
-.sm-p small{display:block;margin-top:2px;font-size:.76rem;line-height:1.4;color:#5c6c63}
+.sm-p small{display:block;margin-top:2px;font-size:.76rem;line-height:1.4;color:#5c6c63;font-variant-numeric:tabular-nums}
+.sm-p b,.sm-p small{overflow-wrap:anywhere}
 .sm-pie{padding:10px 18px 14px;border-top:1px solid #e8eeea;font-size:.76rem;line-height:1.5;color:#6b7b72}
 .sm-mc{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;color:#27443a;margin-top:4px}.sm-mc span b{color:#14241c}
 @media(max-width:640px){.sm-m .n{font-size:2.1rem}.sm-h{flex-direction:column;align-items:flex-start}.sm-h small{text-align:left}}

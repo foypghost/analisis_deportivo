@@ -854,7 +854,17 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .fx-marc div{padding:7px;border-radius:10px;background:#eef2ff;border:1px solid #c7d2fe;text-align:center;font-size:.66rem;color:#475569}
 .fx-marc b{display:block;font-size:1rem;color:#312e81}
 .st-key-fut_prox_panel .pk-fc,[class*="st-key-fut_prox_fila_"] .pk-fc{display:inline-flex !important;align-items:center;justify-content:center;background:#e2e8f0;font-size:.62rem;font-weight:800;color:#64748b;text-indent:0;padding:0;line-height:1}
-[class*="st-key-fut_prox_fila_"] .pr-hf>span:last-child{white-space:nowrap;flex:none}
+/* recuadros: un ancho mínimo que deja leer cada fila; dentro, el dato a la izquierda y su valor alineado a la derecha, sin salirse */
+[class*="st-key-fut_prox_fila_"] .pr-tiles{grid-template-columns:repeat(auto-fill,minmax(min(232px,100%),1fr)) !important}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t{min-width:0;overflow:hidden}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t em{min-width:0}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-hf{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-hf>*:first-child{flex:1 1 auto;min-width:0;text-align:left}
+[class*="st-key-fut_prox_fila_"] .pr-hf>span:last-child,.pxr-tab .pr-hf>span:last-child{flex:0 1 auto;max-width:58%;white-space:normal;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t em :is(div,span,p):has(>i+span){display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t em :is(div,span,p):has(>i+span)>i{flex:1 1 auto;min-width:0;text-align:left}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t em :is(div,span,p):has(>i+span)>i+span{flex:0 1 auto;max-width:58%;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+:is([class*="st-key-fut_prox_fila_"],.pxr-tab) .pr-t>.pr-fin{overflow-wrap:anywhere}
 [class*="st-key-fut_prox_fila_"] .pf-2.fc>div{min-width:0}
 @media (max-width:640px){[class*="st-key-fut_prox_fila_"] .pf-2.fc{grid-template-columns:minmax(0,1fr) !important}
 [class*="st-key-fut_prox_fila_"] .fc .fc-t{min-width:0}
