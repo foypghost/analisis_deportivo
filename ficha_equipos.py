@@ -1750,7 +1750,7 @@ _ET = "America/New_York"       # ESPN agrupa los partidos por día en hora del E
 @st.cache_data(ttl=120, show_spinner=False)
 def _juegan_hoy():
     """[{local, visita, texto}] de los partidos de hoy (día del Este, como ESPN), por hora. `local` y `visita` = {id, abbr, nombre, logo};
-    `texto` = hora local, «En vivo» o «Final». [] si hoy no hay partidos o ESPN no responde."""
+    `estado` = in / pre / post y `hora` = la de tu zona; en vivo primero, luego los que faltan y al final los terminados. [] si hoy no hay partidos o ESPN no responde."""
     try:
         juegos = nba.scoreboard(f"{pd.Timestamp.now(tz=_ET):%Y%m%d}")
         eq = {e["id"]: e for e in _equipos()}
@@ -1760,14 +1760,9 @@ def _juegan_hoy():
     for j in sorted(juegos, key=lambda j: j.get("fecha") or ""):
         lado = lambda x: {"id": x["id"], "abbr": x.get("abrev") or eq.get(x["id"], {}).get("abbr", "?"),     # noqa: E731
                           "nombre": x["nombre"], "logo": eq.get(x["id"], {}).get("logo", "")}
-        if j["estado"] == "in":
-            texto = "🔴 En vivo"
-        elif j["estado"] == "post":
-            texto = "Final"
-        else:
-            texto = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j.get("fecha") else "—"
-        out.append({"local": lado(j["local"]), "visita": lado(j["visita"]), "texto": texto})
-    return out
+        hora = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j.get("fecha") else "—"
+        out.append({"local": lado(j["local"]), "visita": lado(j["visita"]), "estado": j["estado"] if j["estado"] in ("in", "post") else "pre", "hora": hora})
+    return sorted(out, key=lambda x: {"in": 0, "pre": 1, "post": 2}[x["estado"]])      # estable: dentro de cada grupo queda por hora
 
 
 def _a_partido(local_id, visita_id):
@@ -1778,43 +1773,60 @@ def _a_partido(local_id, visita_id):
 
 
 _CSS_HOY = """<style>
-.st-key-fe_hoy{gap:.55rem !important;margin:.2rem 0 .6rem}
-.fh-t{font-size:.76rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64748b}
-.fh-t span{font-weight:500;letter-spacing:0;text-transform:none;margin-left:6px;color:#94a3b8}
-[class*="st-key-fe_hoy_c"]{position:relative;gap:0 !important;padding:9px 12px;border-radius:14px;background:#fff;border:1px solid #dbe3f0;
-  box-shadow:0 8px 20px -16px rgba(30,41,90,.35);transition:border-color .15s ease,background .15s ease}
-[class*="st-key-fe_hoy_c"]:hover{border-color:#a5b4fc;background:#f7f8ff}
-[class*="st-key-fe_hoy_c"]:has(.fh.on){border-color:#6366f1;background:#eef0ff;box-shadow:0 0 0 2px rgba(99,102,241,.18)}
-[class*="st-key-fe_hoy_c"] [data-testid="stMarkdownContainer"]{margin:0 !important}
-.fh{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;font-family:inherit}
-.fh-e{display:flex;align-items:center;gap:6px;min-width:0;font-weight:700;font-size:.92rem;color:#1e293b}
-.fh-e.v{justify-content:flex-end}.fh-e img{flex:none;width:26px;height:26px;object-fit:contain}
-.fh-m{font-size:.72rem;font-weight:600;color:#64748b;text-align:center;white-space:nowrap}
-[class*="st-key-fe_hoy_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
-[class*="st-key-fe_hoy_b"] :is(.stButton,button,[data-testid="stTooltipHoverTarget"]){width:100% !important;height:100% !important;min-height:0 !important}
+/* «Juegan hoy»: una cuadrícula que se acomoda sola al ancho (sin columnas de Streamlit) y un recuadro por partido */
+.st-key-fe_hoy{gap:.6rem !important;margin:.1rem 0 .9rem;padding-top:2px}
+.fh-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:0 0 2px;font-size:.74rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#475569;line-height:1.5}
+.fh-t span{font-weight:500;letter-spacing:0;text-transform:none;color:#94a3b8}
+.st-key-fe_hoy_grid>[data-testid="stVerticalBlock"]{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px !important}
+[class*="st-key-fe_hoy_c"]{position:relative;min-width:0;padding:10px 12px 9px;border-radius:16px;background:#fff;border:1px solid #e2e8f0;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 18px -14px rgba(30,41,90,.4);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease}
+[class*="st-key-fe_hoy_c"]:hover{transform:translateY(-1px);border-color:#a5b4fc;box-shadow:0 1px 2px rgba(15,23,42,.05),0 12px 22px -14px rgba(79,70,229,.45)}
+[class*="st-key-fe_hoy_c"]:has(.fh.on){border-color:#6366f1;background:linear-gradient(180deg,#f5f6ff,#eceeff);box-shadow:0 0 0 2px rgba(99,102,241,.2)}
+[class*="st-key-fe_hoy_c"]:has(.fh.fin){background:#f8fafc}
+[class*="st-key-fe_hoy_c"] [data-testid="stMarkdownContainer"],[class*="st-key-fe_hoy_c"] [data-testid="stElementContainer"]{margin:0 !important}
+[class*="st-key-fe_hoy_c"]>[data-testid="stVerticalBlock"]{gap:0 !important}
+.fh{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;font-family:inherit}
+.fh-e{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.fh-e img{width:34px;height:34px;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(15,23,42,.18))}
+.fh-e b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem;font-weight:800;letter-spacing:.02em;color:#1e293b}
+.fh-m{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:46px;text-align:center}
+.fh-m i{font-style:normal;font-size:.68rem;font-weight:700;color:#94a3b8;line-height:1}
+.fh-m strong{font-size:.98rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;line-height:1.15}
+.fh-m em{font-style:normal;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b;line-height:1.2}
+.fh.vivo .fh-m em{color:#dc2626;display:inline-flex;align-items:center;gap:4px}
+.fh.vivo .fh-m em::before{content:"";width:6px;height:6px;border-radius:50%;background:#dc2626;animation:fhp 1.4s ease-in-out infinite}
+.fh.fin .fh-e,.fh.fin .fh-m strong{opacity:.62}
+@keyframes fhp{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.fh.vivo .fh-m em::before{animation:none}[class*="st-key-fe_hoy_c"]{transition:none}}
+[class*="st-key-fe_hoy_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important;z-index:2}
+[class*="st-key-fe_hoy_b"] :is(.stButton,button,[data-testid="stTooltipHoverTarget"]){width:100% !important;height:100% !important;min-height:0 !important;border-radius:16px}
 [class*="st-key-fe_hoy_b"] button{opacity:0 !important;cursor:pointer}
+[class*="st-key-fe_hoy_c"]:has(button:focus-visible){outline:2px solid #6366f1;outline-offset:2px}
 </style>"""
 
 
 def _juegan_hoy_panel():
-    """«Juegan hoy»: un recuadro por partido; al apretarlo quedan elegidos el local y la visita en los buscadores de abajo."""
+    """«Juegan hoy»: un recuadro por partido (en vivo primero, luego los que faltan y al final los terminados); al apretarlo quedan elegidos el
+    local y la visita en los buscadores de abajo."""
     juegos = _juegan_hoy()
     if not juegos:
         return
     ss = st.session_state
     st.markdown(_CSS_HOY, unsafe_allow_html=True)
+    en_vivo = sum(j["estado"] == "in" for j in juegos)
     with st.container(key="fe_hoy"):
-        st.markdown(f'<div class="fh-t">Juegan hoy<span>{len(juegos)} partidos · toca uno para cargar los dos equipos</span></div>', unsafe_allow_html=True)
-        for fila in range(0, len(juegos), 4):
-            cols = st.columns(4, gap="small")
-            for col, (i, j) in zip(cols, list(enumerate(juegos))[fila:fila + 4]):
+        st.markdown(f'<div class="fh-t">Juegan hoy<span>{len(juegos)} partidos{f" · {en_vivo} en vivo" if en_vivo else ""} · toca uno para cargar los dos equipos</span></div>',
+                    unsafe_allow_html=True)
+        with st.container(key="fe_hoy_grid"):
+            for i, j in enumerate(juegos):
                 L, V = j["local"], j["visita"]
-                img = lambda e: f'<img src="{_e(e["logo"])}" alt="">' if e["logo"] else ""      # noqa: E731
-                activo = ss.get("fe_a") == L["id"] and ss.get("fe_b") == V["id"]
-                with col, st.container(key=f"fe_hoy_c{i}"):
-                    st.markdown(f'<div class="fh{" on" if activo else ""}"><div class="fh-e v">{_e(V["abbr"])}{img(V)}</div>'
-                                f'<div class="fh-m">@<br>{_e(j["texto"])}</div><div class="fh-e">{img(L)}{_e(L["abbr"])}</div></div>',
-                                unsafe_allow_html=True)
+                img = lambda e: f'<img src="{_e(e["logo"])}" alt="" loading="lazy">' if e["logo"] else ""      # noqa: E731
+                equipo = lambda e: f'<div class="fh-e">{img(e)}<b>{_e(e["abbr"])}</b></div>'      # noqa: E731
+                clase = {"in": " vivo", "post": " fin"}.get(j["estado"], "") + (" on" if ss.get("fe_a") == L["id"] and ss.get("fe_b") == V["id"] else "")
+                etiqueta = {"in": "En vivo", "post": "Final"}.get(j["estado"], "")
+                with st.container(key=f"fe_hoy_c{i}"):
+                    st.markdown(f'<div class="fh{clase}">{equipo(V)}<div class="fh-m"><i>@</i><strong>{_e(j["hora"])}</strong>'
+                                f'{f"<em>{etiqueta}</em>" if etiqueta else ""}</div>{equipo(L)}</div>', unsafe_allow_html=True)
                     st.button(f"{V['nombre']} en {L['nombre']}", key=f"fe_hoy_b{i}", on_click=_a_partido, args=(L["id"], V["id"]),
                               use_container_width=True, help=f"Local: {L['nombre']} · Visita: {V['nombre']}")
 
