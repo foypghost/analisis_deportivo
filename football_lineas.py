@@ -64,6 +64,8 @@ MERCADOS_F = {
         **{f"Goles del rival en el {o} tiempo (más/menos)": _O(f"pc{k}") for k, o in _TIEMPO.items()},
         "Ambos anotan: Sí": _sino("btts_si", "AMBOS ANOTAN", "Sí", "Ambos anotaron en", "Mide cuántas veces los dos equipos anotaron al menos un gol."),
         "Ambos anotan: No": _sino("btts_no", "AMBOS ANOTAN", "No", "Alguno no anotó en", "Mide cuántas veces al menos uno de los dos equipos se quedó sin anotar."),
+        "Ambos anotan y +2.5 goles": _sino("btts_o25", "AMBOS ANOTAN Y +2.5", "Sí", "Anotaron los dos y hubo más de 2.5 goles en",
+                                           "Mide cuántas veces los dos equipos anotaron Y el partido tuvo 3 goles o más (por ejemplo 2-1, 2-2 o 3-1; un 1-1 o un 3-0 no cuentan)."),
         "El equipo anota (+0.5 gol)": _sino("anota", "EL EQUIPO ANOTA", "+0.5", "Anotó al menos 1 gol en", "Mide cuántas veces el equipo anotó al menos un gol."),
         "El rival anota (+0.5 gol)": _sino("rival_anota", "EL RIVAL ANOTA", "+0.5", "El rival anotó en", "Mide cuántas veces el rival anotó al menos un gol contra el equipo."),
         "Portería a cero (el rival no anota)": _sino("porteria_cero", "PORTERÍA A CERO", "Sí", "Dejó la portería a cero en", "Mide cuántas veces el equipo no recibió goles."),
@@ -516,7 +518,8 @@ def _derivados(r):
                   "porteria_cero": sn(gc == 0), "gana_cero": sn(gf > gc and gc == 0), "impar": sn((gf + gc) % 2 == 1),
                   "par": sn((gf + gc) % 2 == 0), "empate": sn(gf == gc), "pierde": sn(gf < gc), "no_pierde": sn(gf >= gc),
                   "no_empata": sn(gf != gc), "gana_2": sn(gf - gc >= 2), "gana_1": sn(gf - gc == 1),
-                  "pierde_2": sn(gc - gf >= 2), "hay_gol": sn(gf + gc > 0)})
+                  "pierde_2": sn(gc - gf >= 2), "hay_gol": sn(gf + gc > 0),
+                  "btts_o25": sn(gf > 0 and gc > 0 and gf + gc > 2.5)})
         d.update({"gana": sn(gf > gc), "no_gana": sn(gf <= gc)})           # espejo de «pierde» y «no pierde» (lo que logra el rival)
         nt = r.get("Neutral")
         neutral = bool(nt) if nt is not None and not pd.isna(nt) else False   # NaN = no es cancha neutral
