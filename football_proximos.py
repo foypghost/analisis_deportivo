@@ -2025,9 +2025,51 @@ def _fecha_larga(d):
 def _alternar_abierto(pid):
     ab = st.session_state.setdefault("fut_px_abiertos", set())
     ab.symmetric_difference_update({pid})
+    st.session_state.get("fut_px_sim", {}).pop(pid, None)      # la simulación vive mientras el análisis esté abierto
     hechos = st.session_state.get("fut_px_pr_vivo") or {}
     for k in [k for k in hechos if k[0] == pid]:     # el análisis en vivo guardado: al cerrar se olvida, al abrir se calcula de nuevo
         del hechos[k]
+
+
+def _semilla():
+    import random
+    return random.SystemRandom().randrange(1, 2 ** 31)
+
+
+def _alternar_sim(pid):
+    """«🎲 Simular partido»: lo abre con una semilla nueva o lo cierra. {id del partido: semilla} en la sesión."""
+    sims = st.session_state.setdefault("fut_px_sim", {})
+    if pid in sims:
+        del sims[pid]
+    else:
+        sims[pid] = _semilla()
+
+
+def _otra_sim(pid):
+    """«Simular otro partido»: otra semilla, mismos datos."""
+    st.session_state.setdefault("fut_px_sim", {})[pid] = _semilla()
+
+
+def _simulacion(f, p, picks):
+    """El partido simulado (football_simulador) con los datos del análisis ya calculado (se recuerdan 10 min: no se vuelve a pedir nada a ESPN).
+    None si no se pudo; la pantalla sigue igual."""
+    semilla = st.session_state.get("fut_px_sim", {}).get(p["id"])
+    if semilla is None:
+        return None
+    import football_simulador as fsim
+    try:
+        try:
+            pr = _calcular_cache(f["t"], p, f.get("espn_ana") or f["espn"], picks, _clave(f["t"], p))
+        except _Incompleto as parcial:
+            pr = parcial.pr
+        if not pr:
+            return None
+        with st.spinner("Jugando el partido…"):
+            return fsim.simular(p, pr, semilla)
+    except Exception:  # noqa: BLE001
+        log.exception("simulación: no se pudo simular %s", p["id"])
+        st.warning("No se pudo simular este partido ahora.")
+        return None
 
 
 def _alternar_box(pid):
@@ -2247,7 +2289,7 @@ def marcador_de(entradas):
     return marcar
 
 
-def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
+def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora, liga_ana = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M"), espn_ana or espn
@@ -2261,7 +2303,7 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None):
         hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
 
         def mostrar(pr):
-            html, vista = _vista_analisis(p, pr, liga_n)
+            html, vista = _vista_analisis(p, pr, liga_n, sim_fin)
             hueco.markdown(vista, unsafe_allow_html=True)
             return html
         try:
@@ -2377,10 +2419,13 @@ def _con_rachas(html, p, liga=None):
         return html
 
 
-def _vista_analisis(p, pr, liga=None):
+def _vista_analisis(p, pr, liga=None, sim_fin=None):
     """(HTML del análisis, cómo se muestra). Con el partido en juego los recuadros llevan la franja «en vivo» (football_analisis); ya
-    terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas»."""
+    terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas». Con `sim_fin` (botón «Simular partido»), cada recuadro se
+    marca con ✓ / ✗ según el partido SIMULADO (football_simulador); el HTML que se guarda en el historial sigue sin marcas."""
     html = fa.pronostico_html(p, pr)
+    if sim_fin:
+        return html, _analisis_html(p, _marcar_lineas(html, {**p, "fin": sim_fin}))
     return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else _con_rachas(html, p, liga))
 
 
@@ -2530,6 +2575,14 @@ def _fila_partido(f, picks, dia):
                        on_click=_a_lineas, args=(p["local"]["id"], p["visita"]["id"], _linea_total(p)), use_container_width=True,
                        help="Carga estos dos equipos y la línea de total de goles en «Líneas»." if analizable
                        else _ESPERA if f["cargando"] or f["sin_mapas"] else "Estos equipos no están en la lista de Líneas.")
+        # «🎲 Simular partido»: solo con el análisis abierto y antes de que empiece (en vivo y terminado ya hay datos reales)
+        puede_sim = abierto and f["t"] is not None and p.get("estado") not in ("in", "post")
+        sim_on = puede_sim and p["id"] in st.session_state.get("fut_px_sim", {})
+        if puede_sim:
+            botones.button("Cerrar simulación" if sim_on else "🎲 Simular partido", key=f"fut_px_sim_{p['id']}", on_click=_alternar_sim,
+                           args=(p["id"],), use_container_width=True, type="primary" if not sim_on else "secondary",
+                           help="Juega el partido minuto a minuto con los datos de este análisis y marca ✓ o ✗ en cada recuadro según se cumpla o no.")
+        sim = _simulacion(f, p, picks) if sim_on else None
         box = p.get("estado") == "in" and p["id"] in st.session_state.get("fut_px_box", set())
         if p.get("estado") == "in":
             botones.button("Cerrar box" if box else "Box en vivo", key=f"fut_px_box_{p['id']}", on_click=_alternar_box, args=(p["id"],),
@@ -2540,10 +2593,13 @@ def _fila_partido(f, picks, dia):
             else:
                 _box_vivo(f["espn"], p["id"], f["liga"])
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
+            if sim:      # la caja del partido simulado, justo encima de los recuadros que marca
+                import football_simulador as fsim
+                fsim.caja(sim, _otra_sim)
             if en_juego:
                 st.fragment(run_every=30)(_analisis_en_vivo)(f, picks, dia)
             else:
-                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"))
+                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), sim["fin"] if sim else None)
 
 
 @_fragmento
