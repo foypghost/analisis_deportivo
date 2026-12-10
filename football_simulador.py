@@ -461,17 +461,10 @@ def jugadores(S, ev, pr, rng):
 def picks_jugadores(pr, cuenta):
     """Los picks de jugadores del análisis (los mismos del recuadro «Mejores picks de jugadores») que sí se pueden comprobar con lo simulado."""
     import football_analisis as fa
-    todos = []
-    for lado, i in (("l", 0), ("v", 1)):
-        vistos = set()
-        for c in sorted(pr.get("picks_" + lado) or [], key=lambda c: (-c["conf"], -c["linea"])):
-            if c["k"] not in vistos and c["conf"] >= fa._MJ_MIN:
-                vistos.add(c["k"])
-                todos.append((c, i))
-    todos.sort(key=lambda x: (-round(x[0]["conf"], 2), -x[0].get("racha", 0)))
     out = []
-    for c, i in todos[:fa._MJ_MAX]:
-        col = {"tiros": "tiros", "tp": "tp", "paradas": "paradas"}.get(c["stat"])
+    for c, lado in fa.elegir_jugadores(pr):
+        i = 0 if lado == "l" else 1
+        col = {"tiros": "tiros", "tp": "tp", "paradas": "paradas", "goles": "goles", "asist": "asist"}.get(c["stat"])
         x = cuenta[i].get(str(c["k"]))
         if col is None or x is None:
             continue

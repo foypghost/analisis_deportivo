@@ -23,6 +23,7 @@ import nba_cuotas
 import nba_hoy as nh
 import secciones
 from common import ZONA
+from football_cuotas_jug import CASA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
 # Picks que pagan ≈ 1.40–1.50 (pedido del usuario, 5 dic 2026). Medido en 17.337 partidos de 38 ligas desde julio de 2025, sin ver el futuro:
@@ -36,16 +37,13 @@ _CUOTA_PISO = _CUOTA_MIN              # sin ninguna dentro del rango no hay pick
 _COMISION = 1.05                      # margen habitual de la casa
 _COMISION_J = 1.11                    # en las líneas de jugadores se queda con más (medido con las cuotas de DraftKings)
 _P_MIN_PICK = 0.60                    # además, el modelo tiene que darle al menos esto (con cuotas de las casas puede creer menos que ellas)
-_P_SEGURO = 0.80                      # «Mercados del partido más probables» (desplegable de picks más seguros): solo los muy probables
-_CONF_J = (1 / (_CUOTA_MAX * _COMISION_J), 1 / (_CUOTA_MIN * _COMISION_J))     # probabilidad de los picks de jugadores (58–66 %)
 _SIN_PICK = f"ninguna línea paga entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} (cuota estimada) con al menos un {_P_MIN_PICK:.0%} de probabilidad."
 _HOLGURA_P = 0.04                     # la línea que ya se mostró se mantiene aunque otra tenga este % más
 _HIST_N = 20
 _HIST_DECAY, _HIST_SEDE = 0.94, 1.4
 _PESO_MERCADO = 0.85                  # mezcla modelo / casas (solo si ESPN publica las cuotas): las casas son lo más preciso
 _MAX_DESVIO_TOTAL = 0.9               # goles: si el modelo se aleja más que esto de las casas, no hay pick de total
-_MJ_MAX, _MJ_MIN = 4, _CONF_J[0]
-_VENTANA_J = 12                        # igual que _N_PARTIDOS_J en football_proximos
+_MJ_MAX, _MJ_MIN = 12, 0.5
 _ROTACION_N = 6                       # partidos que se miran para saber quién viene siendo titular
 _MIN_SIN = 3                          # partidos mínimos sin un jugador para sacar conclusiones
 _H2H_MIN = 3                          # cruces mínimos para que el cara a cara cambie un porcentaje
@@ -637,19 +635,6 @@ def _simular_jugadores(plantel, goles_equipo):
     return filas[:16]
 
 
-def _forma_pick(df, c):
-    """Racha del jugador con esa línea (partidos de titular, del más reciente hacia atrás)."""
-    recientes = _eventos_equipo(df)[-_VENTANA_J:]      # la misma ventana con la que se calculó el pick
-    g = df[(df.propio) & (df.jid.astype(str) == str(c["k"])) & (df.titular) & df.evento.isin(recientes)].sort_values("fecha")
-    v = list(g[c["stat"]])
-    racha = 0
-    for x in reversed(v):
-        if x <= c["linea"]:
-            break
-        racha += 1
-    return racha, sum(x > c["linea"] for x in v[-5:]), len(v[-5:]), v[-5:]
-
-
 def _vs_rival(df, c, rival_id):
     g = df[(df.propio) & (df.jid.astype(str) == str(c["k"])) & (df.opp_id.astype(str) == str(rival_id))]
     return (int((g[c["stat"]] > c["linea"]).sum()), len(g)) if len(g) else None
@@ -803,7 +788,6 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
         lista_bajas, regresos = _bajas_y_regresos(df, pl, (bajas or {}).get(clave), pr.get("det_" + lado), _marcadores(liga_espn, eq["espn_id"]))
         d = {"foco": _foco(pl), "bajas": lista_bajas, "regresos": regresos, "sim": _simular_jugadores(pl, goles)}
         for c in pr.get("picks_" + lado) or []:
-            c["racha"], c["h5"], c["n5"], c["ult5"] = _forma_pick(df, c)
             c["rival"] = _vs_rival(df, c, otro["espn_id"])
         pr["prof"][lado] = d
         mostrados |= {j["jid"] for j in d["foco"] + d["bajas"] + d["regresos"]}
@@ -1061,7 +1045,7 @@ def _url_jugador(c, team_id):
     """Dirección de «Jugador» con este jugador, su estadística y la línea del pick ya puestas (None si el dato no sirve para la dirección)."""
     import football   # aquí dentro: football importa football_proximos, que importa este módulo
     tid = str(team_id or "")
-    fjug = f'{c.get("k")}-{tid if tid.isdigit() else ""}-{c.get("stat")}-{min(math.floor(c["linea"]) + 0.5, 99.5):.1f}'
+    fjug = f'{c.get("k")}-{tid if tid.isdigit() else ""}-{"tarjetas" if c.get("stat") == "amarillas" else c.get("stat")}-{min(math.floor(c["linea"]) + 0.5, 99.5):.1f}'
     if not fl.RE_JUGADOR.fullmatch(fjug):
         return None
     return "?" + urllib.parse.urlencode({"s": secciones.FUTBOL, "sl_f_g": football.G_EQUIPOS, "sl_f_v": football.JUGADOR, "fjug": fjug})
@@ -1197,7 +1181,7 @@ def _esc(p, pr, ab):
 
 
 _UNIDAD = {"tiros": "tiros", "tp": "tiros a puerta", "goles": "gol", "asist": "asistencia", "faltas": "faltas",
-           "faltas_rec": "faltas recibidas", "amarillas": "tarjeta amarilla", "paradas": "paradas"}
+           "faltas_rec": "faltas recibidas", "amarillas": "tarjeta amarilla", "paradas": "paradas", "fuera_juego": "fuera de juego"}
 
 
 def _minimo(c):
@@ -1209,27 +1193,32 @@ def _minimo(c):
     return f"{n}+ {txt}"
 
 
+def orden_jugador(c):
+    """Primero las líneas más probables y con la racha más larga."""
+    return -(round(c["conf"], 2) + 0.02 * min(c.get("racha", 0), 10)), -c["linea"], c["nombre"]
+
+
+def elegir_jugadores(pr):
+    """[(línea, lado «l» o «v»)] del recuadro de jugadores. El simulador comprueba estas mismas."""
+    todos = [(c, lado) for lado in ("l", "v") for c in pr.get("picks_" + lado) or [] if c["conf"] >= _MJ_MIN]
+    return sorted(todos, key=lambda x: orden_jugador(x[0]))[:_MJ_MAX]
+
+
 def _mejores_jugadores(p, pr):
-    todos = []
-    for lado, ab in (("l", pr["rl"]), ("v", pr["rv"])):
-        vistos = set()
-        for c in sorted(pr.get("picks_" + lado) or [], key=lambda c: (-c["conf"], -c["linea"])):
-            if c["k"] not in vistos and c["conf"] >= _MJ_MIN:
-                vistos.add(c["k"])
-                todos.append((c, ab))
-    todos.sort(key=lambda x: (-round(x[0]["conf"], 2), -x[0].get("racha", 0)))
+    todos = [(c, pr["r" + lado]) for c, lado in elegir_jugadores(pr)]
     filas = ""
-    for c, ab in todos[:_MJ_MAX]:
+    for c, ab in todos:
         ver = _url_jugador(c, _ids(pr, p)[ab])
         url = str(_logos(p).get(_ids(pr, p)[ab], ""))
         esc = (f'<span class="mj-ls"><img src="{_e(url)}" alt=""></span>' if url.startswith("https://") else f'<i class="mj-ab">{_e(ab)}</i>')
         k, n = c["hit"].split("/")
         l1 = f"Cumplido en {k} de {n}"
         if c.get("racha", 0) >= 3:
-            l1 += f' · racha de {c["racha"]}'
-        elif c.get("n5", 0) >= 5:
-            l1 += f' · {c["h5"]} de los últimos 5'
-        lineas = [l1]
+            l1 = f'🔥 {c["racha"]} seguidos · {l1.lower()}'
+        cuota = c.get("cuota")
+        lineas = [l1, f"Cuota {cuota:.2f} en {CASA}" if cuota else f'Cuota ~{1 / (max(c["conf"], 0.05) * _COMISION_J):.2f} (estimada)']
+        if c.get("riesgo"):
+            lineas.append("⚠ Es duda: confirma la alineación")
         if c.get("rival"):
             lineas.append(f'{c["rival"][0]} de {c["rival"][1]} ante este rival')
         css = "display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px"
@@ -1246,7 +1235,7 @@ def _mejores_jugadores(p, pr):
         elif not pr.get("con_picks"):
             motivo = "Activa «Datos de jugadores» (o ESPN no entregó alineaciones de estos equipos)"
         else:
-            motivo = f"Ningún jugador tiene una línea que pague entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}"
+            motivo = "Ningún titular habitual viene en racha con una línea"
         filas = f'<span class="mj-v">{motivo}</span>'
     return f'<span class="mj-g"><span class="mj-c">{filas}</span></span>'
 
@@ -1643,7 +1632,7 @@ def _recuadros(p, pr):
     poner(60, _recuadro_conteo(p, pr, "tiros"))
     poner(61, _recuadro_remates_eq(p, pr, "tiros", sub))
     if "esperados" not in pr:
-        poner(90, _tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
+        poner(90, _tile("med fx-jug", "Mejores picks de jugadores", "En racha · titulares oficiales" if pr.get("once") else "Líneas en racha",
                            _mejores_jugadores(p, pr)))
     return "".join(html for _, html in sorted(tiles, key=lambda x: x[0]))
 
@@ -1965,49 +1954,6 @@ def _html_emparejamientos(p, pr):
                     "Las etiquetas comparan los tiros que permite cada equipo a esa posición.")
 
 
-def _mercados_seguros(pr):
-    rl, rv, m = pr["rl"], pr["rv"], pr["m"]
-    cands = [(f"{rl} gana o empata", pr["p_l"] + pr["p_x"]), (f"{rv} gana o empata", pr["p_v"] + pr["p_x"]),
-             ("Más de 1.5 goles", _p_mas(m, 1.5)), ("Más de 2.5 goles", _p_mas(m, 2.5)), ("Menos de 3.5 goles", 1 - _p_mas(m, 3.5)),
-             ("Menos de 2.5 goles", 1 - _p_mas(m, 2.5)), (f"{rl} anota", _suma(m, lambda i, j: i > 0)),
-             (f"{rv} anota", _suma(m, lambda i, j: j > 0)), ("Ambos anotan: Sí", pr["btts"]), ("Ambos anotan: No", 1 - pr["btts"])]
-    return sorted((c for c in cands if _llega(c[1], _P_SEGURO)), key=lambda c: -c[1])[:5]
-
-
-def _html_picks(p, pr):
-    def col(titulo, items, vacio=f"Ninguna línea paga entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} (cuota estimada)."):
-        cuerpo = f'<div class="pk-lista">{"".join(items)}</div>' if items else f'<div class="pk-vacio">{vacio}</div>'
-        return f'<div><div class="pk-tit">{titulo}</div>{cuerpo}</div>'
-
-    def item(c):
-        clase = "riesgo" if c["riesgo"] else "alto" if c["conf"] >= 0.66 else "med"
-        ult = ", ".join(f"{x:.0f}" for x in c.get("ult5", []))
-        pro = [f'Superó {c["linea"]:g} {_e(c["texto"])} en <b>{c["hit"]}</b> partidos de titular' + (f' (últimos 5: {ult}).' if ult else ".")]
-        if abs(c["fr"] - 1) >= 0.03:
-            pro.append(f'El rival {"permite más" if c["fr"] > 1 else "permite menos"} que el promedio ({c["fr"] - 1:+.0%}).')
-        if c.get("rival"):
-            pro.append(f'Ante este rival: {c["rival"][0]} de {c["rival"][1]}.')
-        con = ["Tiene duda de jugar: confirma la alineación."] if c["riesgo"] else []
-        if int(c["hit"].split("/")[1]) < 8:
-            con.append("Muestra corta de partidos como titular.")
-        con.append("Un cambio temprano, una lesión o empezar en el banco pueden arruinarlo.")
-        ana = (f'<details class="pk-ana"><summary>🧠 Análisis del pick</summary><div class="an"><h5>Por qué es viable</h5><ul>'
-               f'{"".join(f"<li>{x}</li>" for x in pro)}</ul><h5>Qué puede salir mal</h5><ul>{"".join(f"<li class=no>{x}</li>" for x in con)}</ul></div></details>')
-        cuota = 1 / (max(c["conf"], 0.05) * _COMISION_J)
-        return (f'<div class="pk-it {clase}"><span><b>{_e(c["nombre"])}</b>{" ⚠" if c["riesgo"] else ""} · {_e(_minimo(c))}{ana}</span>'
-                f'<span class="pk-rc"><span class="pk-p">{c["conf"]:.0%}</span><span class="pk-cu est">cuota <b>~{cuota:.2f}</b></span></span></div>')
-    cols = ""
-    for ab, lado in ((pr["rl"], "l"), (pr["rv"], "v")):
-        columna = col(f"🎯 {_e(ab)} · picks de jugadores", [item(c) for c in pr.get("picks_" + lado) or []])
-        notas = "".join(f'<div class="pk-nota">{n}</div>' for n in pr.get("notas_" + lado) or [])
-        cols += f"<div>{columna}{notas}</div>"
-    partido = [f'<div class="pk-it {"alto" if q >= 0.8 else "med"}"><span><b>{_e(n)}</b></span><span class="pk-rc"><span class="pk-p">{q:.0%}</span></span></div>'
-               for n, q in _mercados_seguros(pr)]
-    return nh._plegable("🎯 Picks de jugadores y mercados más probables", f'<div class="pk"><div class="pk-cols">{cols}</div>'
-                        f'<div style="margin-top:12px">{col("⚽ Mercados del partido más probables (según el modelo)", partido, f"Ningún mercado llega al {_P_SEGURO:.0%}.")}'
-                        '</div></div>', "pks")
-
-
 # ---------------------------------------------------------------------------
 # Rachas de cada equipo: qué viene logrando partido tras partido
 # ---------------------------------------------------------------------------
@@ -2141,7 +2087,7 @@ def pronostico_html(p, pr):
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
     secciones = _contexto(p, pr) + _rachas_o_nada(p, pr)
     if not pr.get("en_camino"):
-        secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_picks(p, pr) + _html_simulacion(p, pr)
+        secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_simulacion(p, pr)
     return (f'<div class="pr"><div class="pr-marc">'
             f'<div class="pr-eq{" gana" if gana == "l" else ""}"><span class="pr-sg"><b>{_e(rl)}</b></span><span class="pr-pts">{gl}</span></div>'
             f'<div class="pr-mid">Pronóstico · marcador simulado<strong>{_e(centro)}</strong>{fuerza}</div>'

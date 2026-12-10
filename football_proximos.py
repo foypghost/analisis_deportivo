@@ -33,6 +33,7 @@ import streamlit as st
 
 import football_analisis as fa
 import football_bajas
+import football_cuotas_jug
 import football_espn
 import football_lineas as fl
 import football_modelo as fm
@@ -56,19 +57,19 @@ log = logging.getLogger(__name__)
 
 # --- Ajustes de los picks de jugadores ------------------------------------------------------------------------------
 _N_PARTIDOS_J = 12       # partidos del equipo que se miran
-_MIN_TITULAR = 5         # mínimo de partidos de titular en la ventana
-_FRAC_TITULAR = 0.5      # y haber sido titular en al menos esta fracción de los partidos del equipo
-# probabilidad de los picks: la que da una cuota estimada entre 1.37 y 1.55 (fa._CUOTA_MIN/_CUOTA_MAX, con el margen de las líneas de
-# jugadores). Medido en 894 picks: aciertan el 67 % (prometían el 62 %) y pagan 1.45. Con 80–87 % acertaban el 85 % pagando 1.08.
-_CONF_MIN, _CONF_MAX = fa._CONF_J
-_PICKS_EQUIPO = 5
+_RACHA_J = 3             # partidos seguidos de titular superando la línea para mostrarla
+_CUOTA_J_MIN = 1.05      # una línea de la casa que paga menos que esto no dice nada
+_RECIENTES_J = 20        # partidos (de todas las competiciones) con los que se miden las rachas
+_PICKS_EQUIPO = 6
 
-# (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor). Goles, asistencias y tarjetas de un jugador nunca llegan
-# al 75 %: no dan picks. Las faltas (hechas y recibidas) tampoco: acertaban 4 puntos menos de lo que prometían.
+# (clave en fl._cargar_jugadores, texto, líneas posibles de menor a mayor). Las que no traen líneas solo salen si las publica la casa.
 _STATS_PICK = [
     ("tiros", "tiros", (0.5, 1.5, 2.5, 3.5)),
     ("tp", "tiros a puerta", (0.5, 1.5)),
-    ("paradas", "paradas", (0.5, 1.5, 2.5, 3.5, 4.5)),
+    ("faltas", "faltas cometidas", (0.5, 1.5)),
+    ("faltas_rec", "faltas recibidas", (0.5, 1.5)),
+    ("paradas", "paradas", (1.5, 2.5, 3.5, 4.5)),
+    ("goles", "goles", ()), ("asist", "asistencias", ()), ("fuera_juego", "fueras de juego", ()), ("amarillas", "tarjetas amarillas", ()),
 ]
 
 _ESTADO_ES = {"out": "Baja", "doubtful": "Duda", "questionable": "Duda", "day-to-day": "Día a día", "suspen": "Suspendido"}
@@ -451,60 +452,73 @@ def _titulares(p):
     return once if len(once) == 2 and all(len(v) == 11 for v in once.values()) else {}
 
 
-def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False, once=None):
-    """(picks, notas). Para cada jugador habitual de titular y cada estadística, la línea «Más de X.5» más alta con al menos _CONF_MIN de
-    probabilidad según football_modelo (su media, su puesto, el rival, los goles esperados y la sede).
+def _racha(v, linea):
+    """Cuántos de los últimos partidos seguidos superó esa línea."""
+    n = 0
+    for x in reversed(v):
+        if x <= linea:
+            break
+        n += 1
+    return n
 
-    Con la alineación oficial (`once`) solo cuentan sus titulares: aciertan el 85 %, y los que empiezan en el banco, el 56 %. Sin ella se pide
-    que saliera de titular en el último partido: así los que luego no juegan bajan del 12 al 7 %."""
+
+def _picks_equipo(df, bajas, fr, goles=1.35, goles_rival=1.35, casa=False, once=None, lineas=None):
+    """Líneas de jugadores que vienen en racha (pedido del usuario, 10 dic 2026): para cada titular habitual y cada estadística, la línea
+    «Más de X.5» más alta que superó en sus últimos _RACHA_J partidos seguidos de titular (o en 8 de cada 10 de los últimos 12, con los dos últimos) y con al menos fa._MJ_MIN de probabilidad.
+
+    `lineas` (football_cuotas_jug): las que tiene la casa de apuestas con su cuota; si las publica solo se usan esas, y la probabilidad es la
+    media entre football_modelo y la de la casa. Sin ellas, las líneas habituales de _STATS_PICK con la cuota estimada.
+
+    Con la alineación oficial (`once`) solo cuentan sus titulares. Sin ella, los que salieron de titular en 3 de los últimos 5 partidos."""
     d = df[df.propio]
     eventos = sorted(d.evento.unique(), key=lambda e: d[d.evento == e].fecha.max())
     ne = len(eventos[-_N_PARTIDOS_J:])
     if ne < _MIN_PARTIDOS:
-        return [], []
+        return []
     prob_no = {str(b["jid"]): _prob_no_juega(b) for b in bajas or []}
-    con_dato = {c for c, *_ in _STATS_PICK if d[c].sum() > 0}   # si ESPN no trae esa estadística, no se inventan picks
+    textos = {c: txt for c, txt, _ in _STATS_PICK}
+    publica = {c for x in (lineas or {}).values() for c in x}
     cand = []
     for jid, g in d.groupby("jid"):
-        tit = g[g.titular].sort_values("fecha")
+        jid, tit = str(jid), g[g.titular].sort_values("fecha")
         rec = int(tit.evento.isin(eventos[-_N_PARTIDOS_J:]).sum())
-        if rec < _MIN_TITULAR or rec / ne < _FRAC_TITULAR:
-            continue
-        if jid not in once if once else (prob_no.get(jid, 0) >= 0.5 or eventos[-1] not in set(tit.evento)):
+        if rec < 4 or (jid not in once if once else prob_no.get(jid, 0) >= 0.5 or tit.evento.isin(eventos[-5:]).sum() < 3):
             continue
         fijo = 1.0 if once else int(tit.evento.isin(eventos[-6:]).sum()) / 6
         grupos = tit.grupo.dropna()
         grupo = grupos.mode().iat[0] if len(grupos) else None
-        for clave, texto, lineas in _STATS_PICK:
-            if clave not in con_dato:
+        # de la casa, las estadísticas que publica para este partido; las demás (o todas, si no publica), con las líneas habituales
+        suyas = {c: (lineas or {}).get(jid, {}).get(c, {}) if c in publica else dict.fromkeys(ls) for c, _, ls in _STATS_PICK}
+        for clave, opciones in suyas.items():
+            if clave not in tit or not d[clave].sum() > 0:      # si ESPN no trae esa estadística, no se inventa
                 continue
             v = tit[clave].tolist()
-            for L in reversed(lineas):
-                p = fm.prob_jugador(clave, v, grupo, L, fr.get(clave, 1.0), goles, goles_rival, casa, fijo)
-                if p is None or p >= _CONF_MIN:
-                    break
-            if p is None or not _CONF_MIN <= p <= _CONF_MAX:
-                continue
-            u = v[-_N_PARTIDOS_J:]
-            cand.append({"nombre": tit.jugador.iloc[-1], "k": jid, "stat": clave, "texto": texto, "linea": L, "conf": p,
-                         "riesgo": jid in prob_no and not once, "fr": fr.get(clave, 1.0), "hit": f"{sum(x > L for x in u)}/{len(u)}"})
-    cand.sort(key=lambda c: (-round(c["conf"], 2), -c["linea"]))
-    picks, por_jugador = [], {}
+            for L in sorted(opciones, reverse=True):
+                cuota, racha, u = opciones[L], _racha(v, L), v[-_N_PARTIDOS_J:]
+                en_racha = racha >= _RACHA_J or (racha >= 2 and len(u) >= 8 and sum(x > L for x in u) >= 0.8 * len(u))
+                if not en_racha or (cuota and cuota < _CUOTA_J_MIN):
+                    continue
+                p = fm.prob_jugador(clave, v, grupo, L, fr.get(clave, 1.0), goles, goles_rival, casa, fijo) if clave in fm.STATS_JUGADOR else None
+                if p is not None and clave in ("faltas", "faltas_rec"):
+                    p -= 0.04           # medido: aciertan 4 puntos menos de lo que promete el modelo
+                de_casa = 1 / (cuota * fa._COMISION_J) if cuota else None
+                p = p if de_casa is None else de_casa if p is None else (p + de_casa) / 2
+                if p is None or p < fa._MJ_MIN:
+                    continue
+                cand.append({"nombre": tit.jugador.iloc[-1], "k": jid, "stat": clave, "texto": textos[clave], "linea": L, "conf": p, "cuota": cuota,
+                             "riesgo": jid in prob_no and not once, "fr": fr.get(clave, 1.0), "hit": f"{sum(x > L for x in u)}/{len(u)}",
+                             "racha": racha, "h5": sum(x > L for x in v[-5:]), "n5": len(v[-5:])})
+                break
+    cand.sort(key=fa.orden_jugador)
+    picks, por_jugador, por_stat = [], {}, {}
     for c in cand:
-        if por_jugador.get(c["k"], 0) >= 2:
+        if por_jugador.get(c["k"], 0) >= 2 or por_stat.get(c["stat"], 0) >= 3:      # variedad: ni todo de un jugador ni todo remates
             continue
-        por_jugador[c["k"]] = por_jugador.get(c["k"], 0) + 1
+        por_jugador[c["k"]], por_stat[c["stat"]] = por_jugador.get(c["k"], 0) + 1, por_stat.get(c["stat"], 0) + 1
         picks.append(c)
         if len(picks) == _PICKS_EQUIPO:
             break
-    notas = []
-    for b in bajas or []:
-        ap, p = _aporte(df, b["jid"]), _prob_no_juega(b)
-        if ap >= 0.12 and p >= 0.85:
-            notas.append(f"⭐ Sin <b>{_e(b['Jugador'])}</b>: el equipo pierde parte de su gol (aportaba el {ap:.0%} de los goles y asistencias)")
-        elif ap >= 0.12 and p >= 0.3:
-            notas.append(f"⚠ <b>{_e(b['Jugador'])}</b> es duda: sus compañeros y el equipo bajan de confianza")
-    return picks, notas[:2]
+    return picks
 
 
 # ---------------------------------------------------------------------------
@@ -592,6 +606,8 @@ def _calcular(t, p, liga_espn, con_picks):
     with _hilos(10) as ex:     # todo lo que hace falta de ESPN, a la vez
         plant = {x: ex.submit(pedir, _plantilla, liga_espn, p[x]["espn_id"]) for x in lados}
         jug = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"]) for x in lados if con_picks}
+        todo = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"], _RECIENTES_J) for x in lados if con_picks}
+        de_casa = ex.submit(football_cuotas_jug.del_partido, p.get("comp") or liga_espn, p["id"]) if con_picks else None
         once = ex.submit(pedir, _titulares, p) if con_picks else None
         arbitro = ex.submit(_arbitro, p["local"]["fd"], p["visita"]["fd"]) if liga_espn.startswith(("eng.", "sco.")) else None
         ausentes = ex.submit(pedir, football_bajas.del_partido, p, p.get("comp") or liga_espn)
@@ -620,8 +636,9 @@ def _calcular(t, p, liga_espn, con_picks):
         x = fa.anclar(dict(pr), p)               # goles esperados de cada equipo, ya con las cuotas
         pr["once"] = once.result() or {}
         for k, yo, rival, g, gr in (("l", "local", "visita", x["ll"], x["lv"]), ("v", "visita", "local", x["lv"], x["ll"])):
-            pr["picks_" + k], pr["notas_" + k] = _picks_equipo(dfs[yo], bajas[yo], _factores_rival(dfs[rival]), g, gr, k == "l",
-                                                               pr["once"].get(str(p[yo]["espn_id"])))
+            rec = todo[yo].result()      # con los partidos de todas las competiciones la racha es la de verdad
+            pr["picks_" + k] = _picks_equipo(rec[0] if rec else dfs[yo], bajas[yo], _factores_rival(dfs[rival]), g, gr, k == "l",
+                                             pr["once"].get(str(p[yo]["espn_id"])), de_casa.result())
         pr["con_picks"] = True
     if arbitro:
         pr["arbitro"] = arbitro.result()
@@ -655,7 +672,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 12    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 14    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):

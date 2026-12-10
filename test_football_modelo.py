@@ -135,13 +135,31 @@ def test_jugadores():
 
 def test_con_la_alineacion_oficial_solo_cuentan_los_titulares():
     import football_proximos as fp
-    df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": j != "c" or i < 9, "grupo": "Delantero",
+    df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": j != "c" or i < 7, "grupo": "Delantero",
                         "tiros": 3, "tp": 0, "faltas": 0, "faltas_rec": 0, "paradas": 0, "goles": 0, "asist": 0} for i in range(10) for j in "abc"])
 
     def quienes(**k):
-        return {c["k"] for c in fp._picks_equipo(df, [{"jid": "b", "Jugador": "b", "Estado": "Out"}], {}, **k)[0]}
-    assert quienes() == {"a"}                              # b es baja y c no fue titular en el último partido
+        return {c["k"] for c in fp._picks_equipo(df, [{"jid": "b", "Jugador": "b", "Estado": "Out"}], {}, **k)}
+    assert quienes() == {"a"}                              # b es baja y c no viene siendo titular
     assert quienes(once={"b", "c"}) == {"b", "c"}          # la alineación manda
+
+
+def test_las_lineas_de_jugadores_vienen_en_racha():
+    import football_cuotas_jug as cj
+    import football_proximos as fp
+
+    def item(mercado, jid, cuota, minimo=None):
+        return {"type": {"name": mercado}, "athlete": {"$ref": f"http://x/athletes/{jid}?lang=en"},
+                "current": {"over": {"decimal": cuota}, **({"target": {"value": minimo}} if minimo else {})}}
+    lineas = cj.leer([item("Shots Milestones", 1, 1.2, 2.0), item("Fouls Milestones", 1, 1.3, 1.0), item("Anytime Goalscorer", 1, 2.5),
+                      item("Shots Milestones", 2, 1.2, 1.0), item("Correct Score", 1, 9.0), {"type": {"name": "Shots Milestones"}}])
+    assert lineas == {"1": {"tiros": {1.5: 1.2}, "faltas_rec": {0.5: 1.3}, "goles": {0.5: 2.5}}, "2": {"tiros": {0.5: 1.2}}}
+    df = pd.DataFrame([{"jid": j, "jugador": j, "evento": str(i), "fecha": i, "propio": True, "titular": True, "grupo": "Delantero",
+                        "tiros": 3 if j == "1" or i < 8 else 0, "tp": 0, "faltas": 0, "faltas_rec": i % 2, "paradas": 0, "goles": 0, "asist": 0}
+                       for i in range(10) for j in "12"])
+    picks = fp._picks_equipo(df, [], {}, lineas=lineas)
+    assert [(c["k"], c["stat"], c["linea"], c["cuota"], c["racha"]) for c in picks] == [("1", "tiros", 1.5, 1.2, 10)]     # el 2 cortó la racha
+    assert {c["linea"] for c in fp._picks_equipo(df, [], {})} == {1.5}              # sin la casa: la línea habitual más alta que cumple
 
 
 def test_alineacion_oficial_de_espn():

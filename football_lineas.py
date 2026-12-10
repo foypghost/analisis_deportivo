@@ -1062,6 +1062,17 @@ def _puntos(x):
     return _numero(sc)
 
 
+def _agenda_reciente(team_id, n):
+    """Últimos `n` partidos oficiales del equipo en cualquier competición (cada uno con la suya en «slug»), del más antiguo al más reciente."""
+    eventos = []
+    for e in [x for x in fr.jugados(team_id, pd.Timestamp.now(tz="UTC")) or [] if fr.es_oficial(x)][-n:]:
+        casa = e["local"]["id"] == str(team_id)
+        otro, gf, gc = (e["visita"], e["gl"], e["gv"]) if casa else (e["local"], e["gv"], e["gl"])
+        eventos.append({"id": e["id"], "slug": e["slug"], "fecha": e["fecha"], "local": casa, "opp_id": otro["id"], "opp": otro["nombre"],
+                        "opp_abbr": otro["abbr"], "gf": float(gf), "gc": float(gc)})
+    return eventos
+
+
 def _agenda_equipo(liga, team_id):
     """Últimos partidos terminados del equipo en esa liga (la temporada actual y la anterior)."""
     eventos, vistos, temporada = [], set(), None
@@ -1105,15 +1116,16 @@ def _agenda_equipo(liga, team_id):
 
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
-def _cargar_jugadores(liga, team_id):
+def _cargar_jugadores(liga, team_id, recientes=0):
     """DataFrame con una fila por jugador y partido (los del equipo: propio=True; los rivales de esos partidos: propio=False) + diagnóstico.
+    Con `recientes`, en vez de los de esa liga, los últimos N partidos oficiales del equipo en todas las competiciones.
     Si ESPN no responde LANZA error, así Streamlit no guarda un resultado vacío en caché."""
-    eventos = _agenda_equipo(liga, team_id)
+    eventos = _agenda_reciente(team_id, recientes) if recientes else _agenda_equipo(liga, team_id)
     if not eventos:
         raise RuntimeError("ESPN no devolvió partidos terminados de este equipo en la liga")
 
     def uno(e):
-        r = fr.resumen({**e, "slug": liga})
+        r = fr.resumen({"slug": liga, **e})
         return e, r[1] if r else "ESPN no respondió"
 
     with ThreadPoolExecutor(max_workers=10) as pool:
