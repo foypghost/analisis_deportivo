@@ -28,6 +28,7 @@ _MAX_BAJAS = 6
 # Dato del equipo -> dato equivalente del rival «frente a esta línea» (lo que sus rivales logran contra él)
 _ESPEJO = {"pf": "pc", "pc": "pf", "p1": "pc1", "p2": "pc2", "pc1": "p1", "pc2": "p2",
            "tiros": "tiros_riv", "tiros_riv": "tiros", "tp": "tp_riv", "tp_riv": "tp", "corners": "corners_riv", "corners_riv": "corners",
+           "corners_1t": "corners_1t_riv", "corners_1t_riv": "corners_1t", "corners_2t": "corners_2t_riv", "corners_2t_riv": "corners_2t",
            "faltas": "faltas_riv", "faltas_riv": "faltas", "fj": "fj_riv", "fj_riv": "fj", "amarillas": "amarillas_riv", "amarillas_riv": "amarillas",
            "rojas": "rojas_riv", "rojas_riv": "rojas", "tarjetas": "tarjetas_riv", "tarjetas_riv": "tarjetas", "tf": "tf_riv", "tf_riv": "tf",
            "anota": "rival_anota", "rival_anota": "anota",
@@ -35,7 +36,7 @@ _ESPEJO = {"pf": "pc", "pc": "pf", "p1": "pc1", "p2": "pc2", "pc1": "p1", "pc2":
            "no_pierde": "no_gana", "no_gana": "no_pierde", "pierde": "gana", "gana": "pierde",
            "dc_1x": "dc_1x_riv", "dc_x2": "dc_x2_riv", "gana_2": "pierde_2", "pierde_2": "gana_2"}
 # Datos del partido entero: el rival tiene el mismo valor, así que se compara directamente con sus propios partidos
-_SIMETRICOS = {"total", "t1", "t2", "tiros_tot", "tp_tot", "tf_tot", "corners_tot", "faltas_tot", "fj_tot", "amarillas_tot", "rojas_tot", "tarjetas_tot",
+_SIMETRICOS = {"total", "t1", "t2", "tiros_tot", "tp_tot", "tf_tot", "corners_tot", "corners_1t_tot", "corners_2t_tot", "faltas_tot", "fj_tot", "amarillas_tot", "rojas_tot", "tarjetas_tot",
                "pts_tarj_tot", "btts_si", "btts_no", "impar", "par", "hay_gol", "hay_gol_1t", "hay_gol_2t", "btts_1t", "btts_2t",
                "empate", "empate_1t", "no_empata", "rojas_partido", "mas_goles_1t", "mas_goles_2t"}
 

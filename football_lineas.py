@@ -114,6 +114,10 @@ MERCADOS_F = {
         "Tiros del equipo": _O("tiros"), "Tiros del rival": _O("tiros_riv"), "Tiros totales del partido": _O("tiros_tot"),
         "Tiros a puerta del equipo": _O("tp"), "Tiros a puerta del rival": _O("tp_riv"), "Tiros a puerta totales del partido": _O("tp_tot"),
         "Córners del equipo": _O("corners"), "Córners del rival": _O("corners_riv"), "Córners totales del partido": _O("corners_tot"),
+        "Córners del equipo en el 1.er tiempo": _O("corners_1t"), "Córners del rival en el 1.er tiempo": _O("corners_1t_riv"),
+        "Córners totales del 1.er tiempo": _O("corners_1t_tot"),
+        "Córners del equipo en el 2.º tiempo": _O("corners_2t"), "Córners del rival en el 2.º tiempo": _O("corners_2t_riv"),
+        "Córners totales del 2.º tiempo": _O("corners_2t_tot"),
         "Tiros fuera de puerta del equipo": _O("tf"), "Tiros fuera de puerta del rival": _O("tf_riv"),
         "Tiros fuera de puerta totales del partido": _O("tf_tot"),
         "Más córners que el rival": _mas("corners_m", "córners"),
@@ -155,6 +159,8 @@ MERCADOS_RACHA = [("Total de goles", "total", True), ("Goles", "pf", False), ("C
 # Columna de la tabla por equipo (liga.t) que alimenta cada dato de la tarjeta
 CAMPOS = {"pf": "GF", "pc": "GC", "total": "Total", "margen": "Margen", "tiros": "Tiros", "tiros_riv": "TirosRival", "tp": "TP",
           "tp_riv": "TPRival", "corners": "Corners", "corners_riv": "CornersRival", "corners_tot": "CornersTotal",
+          "corners_1t": "Corners1T", "corners_1t_riv": "Corners1TRival", "corners_1t_tot": "Corners1TTotal",
+          "corners_2t": "Corners2T", "corners_2t_riv": "Corners2TRival", "corners_2t_tot": "Corners2TTotal",
           "faltas": "Faltas", "amarillas": "Amarillas", "rojas": "Rojas", "t1": "Goles1T", "t2": "Goles2T",
           "faltas_riv": "FaltasRival", "amarillas_riv": "AmarillasRival", "rojas_riv": "RojasRival",
           "fj": "FueraJuego", "fj_riv": "FueraJuegoRival"}

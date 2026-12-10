@@ -233,6 +233,8 @@ def _leer_stats(js):
             if k:
                 d[k] = _num(s.get("value", s.get("displayValue")))
         out[str((t.get("team") or {}).get("id"))] = d
+    for t, mitades in _corners_por_tiempo(js, {k: d for k, d in out.items() if k != "goles"}).items():
+        out[t]["Corners1T"], out[t]["Corners2T"] = mitades
     # las tarjetas, de las jugadas clave: la estadística del equipo no cuenta las amarillas del expulsado por doble amarilla.
     # Si las jugadas traen menos tarjetas que la estadística, les falta alguna: queda la estadística
     cartas = football_espn.tarjetas_de(js.get("keyEvents"))
@@ -254,6 +256,31 @@ def _leer_stats(js):
     return out
 
 
+def _corners_por_tiempo(js, equipos):
+    """{id del equipo: [córners del 1.er tiempo, del 2.º]} contados en la narración de ESPN (cada córner trae su equipo y su tiempo).
+
+    `equipos` = {id: estadísticas del equipo}. Solo vale si la suma de los dos tiempos coincide con los córners oficiales de cada equipo
+    (si ESPN anotó el equipo al revés, se prueba también invertido); si no coincide, o no hay narración, devuelve {} y ese dato queda vacío."""
+    oficiales = {t: d.get("Corners") for t, d in equipos.items()}
+    if len(oficiales) != 2 or any(v is None or v != v for v in oficiales.values()):
+        return {}
+    cuenta = {t: [0, 0] for t in oficiales}
+    for x in js.get("commentary") or []:
+        jugada, texto = x.get("play") or {}, str(x.get("text") or "")
+        if "corner" not in str((jugada.get("type") or {}).get("type") or "").lower() and not texto.lower().startswith("corner,"):
+            continue
+        tiempo, equipo = (jugada.get("period") or {}).get("number"), str((jugada.get("team") or {}).get("id") or "")
+        if tiempo in (1, 2) and equipo in cuenta:
+            cuenta[equipo][tiempo - 1] += 1
+    if not any(sum(v) for v in cuenta.values()):
+        return {}
+    a, b = list(cuenta)
+    for c in (cuenta, {a: cuenta[b], b: cuenta[a]}):          # tal cual, o con los equipos cambiados
+        if all(sum(c[t]) == oficiales[t] for t in c):
+            return {t: [float(n) for n in v] for t, v in c.items()}
+    return {}
+
+
 def resumen(e):
     """(estadísticas, jugadores) de un partido terminado de la agenda; None si ESPN no responde. Las dos cosas vienen en la misma respuesta,
     así que se baja una sola vez aunque la pidan varias partes del análisis. Ya no cambia: se recuerda 7 días (1 hora si es de hoy)."""
@@ -266,7 +293,7 @@ def resumen(e):
             return None
         return zlib.compress(json.dumps([_leer_stats(js), fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
     hoy = pd.Timestamp.now(tz="UTC") - e["fecha"] < pd.Timedelta(days=1)
-    z = _cacheado(("re", e["slug"], e["id"], 4), 3600 if hoy else 7 * 86400, pedir)
+    z = _cacheado(("re", e["slug"], e["id"], 5), 3600 if hoy else 7 * 86400, pedir)
     return json.loads(zlib.decompress(z)) if z else None
 
 
@@ -301,7 +328,9 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
                       "Corners": a.get("Corners", np.nan), "CornersRival": b.get("Corners", np.nan),
                       "Faltas": a.get("Faltas", np.nan), "Amarillas": a.get("Amarillas", np.nan), "Rojas": a.get("Rojas", np.nan),
                       "FaltasRival": b.get("Faltas", np.nan), "AmarillasRival": b.get("Amarillas", np.nan), "RojasRival": b.get("Rojas", np.nan),
-                      "FueraJuego": a.get("FJ", np.nan), "FueraJuegoRival": b.get("FJ", np.nan)})
+                      "FueraJuego": a.get("FJ", np.nan), "FueraJuegoRival": b.get("FJ", np.nan),
+                      "Corners1T": a.get("Corners1T", np.nan), "Corners2T": a.get("Corners2T", np.nan),
+                      "Corners1TRival": b.get("Corners1T", np.nan), "Corners2TRival": b.get("Corners2T", np.nan)})
     t = pd.DataFrame(filas).dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
     t["Puntos"] = t["Resultado"].map({"G": 3, "E": 1, "P": 0})
@@ -313,6 +342,7 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     t["BTTSn"] = t["BTTS"].astype(float)
     t["Goles1T"], t["Goles2T"] = np.nan, np.nan   # ESPN no da el marcador del descanso de forma fiable
     t["CornersTotal"] = t.Corners + t.CornersRival
+    t["Corners1TTotal"], t["Corners2TTotal"] = t.Corners1T + t.Corners1TRival, t.Corners2T + t.Corners2TRival
     dia = t["Date"].dt.normalize()
     desc = (dia - dia.shift()).dt.days - 1
     t["Descanso"] = desc.where(desc <= 14).clip(lower=0)
