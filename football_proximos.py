@@ -1001,6 +1001,8 @@ _CSS_CARTELERA = """
 .pr-t:has(>.pr-fin.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}.pr-t:has(>.pr-fin.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
 .pr-fin.rac{color:#b45309}.pr-fin.rac.lig{color:#0f766e}.pr-fin.rac2{margin:-4px 0 6px;font-size:.72rem;font-weight:500;color:#7a6a4f}.pr-fin.rac2.lig{color:#4f7a75}
 .pr-t:has(>.pr-fin.rac.lig){background:#f0fdfa;border-color:#99e6d8;border-left-color:#0d9488}.pr-t:has(>.pr-fin.rac){background:#fffaf0;border-color:#f3d9a8;border-left-color:#d97706}
+/* una tarjeta solo muestra un análisis: si quedó uno viejo de antes de actualizar la app, se oculta */
+[class*="st-key-fut_px_fila_"]>:has(.cr-ana):has(~ * .cr-ana){display:none !important}
 .pxr-tab{padding-top:16px;border-top:1px solid #e1e8e4;content-visibility:auto;contain-intrinsic-size:auto 300px}
 @media(max-width:640px){.pxr-tab .pr-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pxr-tab .pr-t{padding:9px 9px 10px}.pxr-tab .pr-t:has(.mj-g){grid-column:1/-1;order:1}
   .pxr-tab .pr-t em :is(.pr-hh,.pr-hfs.sin){display:none}}
@@ -2313,7 +2315,14 @@ def marcador_de(entradas):
     return marcar
 
 
-def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None):
+def _hueco_analisis(pid):
+    """El único lugar de la tarjeta donde se dibuja el análisis. Se reserva antes de cualquier espera: si la página se interrumpe y se
+    vuelve a dibujar, el análisis nuevo cae en el mismo sitio y reemplaza al anterior en vez de salir debajo. Su clave («fut_prox_fila_»)
+    conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia."""
+    return st.container(key=f"fut_prox_fila_{pid}")      # el .empty() va al dibujar: aquí borraría el análisis mientras se simula
+
+
+def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None, hueco=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora, liga_ana = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M"), espn_ana or espn
@@ -2322,9 +2331,9 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None)
             fa.VISTAS[p["id"]] = freg.lineas_vistas(espn, p["id"])
         except Exception:  # noqa: BLE001
             log.exception("cartelera: no se pudieron leer las líneas ya mostradas de %s", p["id"])
+    hueco = _hueco_analisis(p["id"]) if hueco is None else hueco
+    hueco = hueco.empty()
     with st.spinner("Analizando el partido…"):
-        # el contenedor «fut_prox_fila_» conserva los estilos del análisis; el CSS de la cartelera le quita el aspecto de tarjeta propia
-        hueco = st.container(key=f"fut_prox_fila_{p['id']}").empty()
 
         def mostrar(pr):
             html, vista = _vista_analisis(p, pr, liga_n, sim_fin)
@@ -2606,24 +2615,29 @@ def _fila_partido(f, picks, dia):
             botones.button("Cerrar simulación" if sim_on else "🎲 Simular partido", key=f"fut_px_sim_{p['id']}", on_click=_alternar_sim,
                            args=(p["id"],), use_container_width=True, type="primary" if not sim_on else "secondary",
                            help="Juega el partido minuto a minuto con los datos de este análisis y marca ✓ o ✗ en cada recuadro según se cumpla o no.")
-        sim = _simulacion(f, p, picks) if sim_on else None
+        zona = st.container()      # avisos y marcador de la simulación (y el box en vivo): siempre encima, sin mover el análisis de su sitio
+        hueco = _hueco_analisis(p["id"]) if abierto and f["t"] is not None and not en_juego else None
+        with zona:
+            sim = _simulacion(f, p, picks) if sim_on else None
         box = p.get("estado") == "in" and p["id"] in st.session_state.get("fut_px_box", set())
         if p.get("estado") == "in":
             botones.button("Cerrar box" if box else "Box en vivo", key=f"fut_px_box_{p['id']}", on_click=_alternar_box, args=(p["id"],),
                            use_container_width=True, help="Marcador, goles, jugadores y estadísticas del partido, al día cada 30 segundos.")
         if box:
-            if _HAY_FRAGMENTOS:
-                st.fragment(run_every=30)(_box_vivo)(f["espn"], p["id"], f["liga"])
-            else:
-                _box_vivo(f["espn"], p["id"], f["liga"])
+            with zona:
+                if _HAY_FRAGMENTOS:
+                    st.fragment(run_every=30)(_box_vivo)(f["espn"], p["id"], f["liga"])
+                else:
+                    _box_vivo(f["espn"], p["id"], f["liga"])
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
             if sim:      # la caja del partido simulado, justo encima de los recuadros que marca
                 import football_simulador as fsim
-                fsim.caja(sim, _otra_sim)
+                with zona:
+                    fsim.caja(sim, _otra_sim)
             if en_juego:
                 st.fragment(run_every=30)(_analisis_en_vivo)(f, picks, dia)
             else:
-                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), sim["fin"] if sim else None)
+                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), sim["fin"] if sim else None, hueco)
 
 
 @_fragmento

@@ -958,16 +958,14 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .pr-t.pr-cv{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;justify-content:center;column-gap:8px}
 .pr-t.pr-cv>small,.pr-t.pr-cv>em,.pr-t.pr-cv>.pr-fin{flex:0 0 100%}
 .pr-t.pr-cv>.pr-fin{order:1}.pr-t.pr-cv>em{order:2}
-/* de quién es cada línea: de los dos equipos sumados (gris) o de uno solo (azul), y el título de cada grupo */
+/* de quién es cada línea: de los dos equipos sumados (gris) o de uno solo (azul), en la misma tabla */
 .pr-t.pr-cv>.pr-amb{order:-1;flex:1 0 calc(100% + 24px);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:1px 8px;margin:-9px -12px 8px;padding:6px 10px;
   border-bottom:1px solid #d5dee9;background:#e8eef5;font-size:.72rem;line-height:1.3;color:#334155;min-width:0}
 .pr-amb strong{font-weight:800;min-width:0;overflow-wrap:anywhere}
 .pr-amb i{display:inline-flex;align-items:center;gap:4px;font-style:normal;font-weight:600;white-space:nowrap}
 .pr-amb u{text-decoration:none;opacity:.7}.pr-amb .pr-esc{width:15px;height:15px;margin:0 !important;object-fit:contain}
 .pr-t.pr-cv>.pr-amb.eq{background:#1e40af;border-color:#1e40af;color:#fff}
-.pr-sec{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:6px 0 0;padding:0 2px;text-align:left}
-.pr-sec:not(:first-child){margin-top:14px}
-.pr-sec strong{font-size:1rem;font-weight:800;color:#0f172a}.pr-sec i{font-size:.78rem;font-style:normal;color:#64748b}
+.pr-sec{display:none}
 .pr-t>.pr-ver{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:24px;padding:0 10px;border:1px solid #e8c88a;border-radius:8px;background:#fff;font-size:.66rem;font-weight:700;line-height:1;color:#92400e;text-decoration:none}
 .pr-t>.pr-ver:hover{background:#92400e;border-color:#92400e;color:#fff}
 .pr-t>.pr-ver:focus-visible{outline:2px solid #92400e;outline-offset:2px}
@@ -1075,11 +1073,6 @@ def _de_quien(p, pr, eq=None, titulo="Total del partido"):
     local = eq == pr["rl"]
     nombre = ((p.get("local") if local else p.get("visita")) or {}).get("nombre") or eq
     return f'<span class="pr-amb eq"><strong>Solo {_e(nombre)}</strong><i>{_esc(p, pr, eq)}<u>·</u>{"local" if local else "visita"}</i></span>'
-
-
-def _titulo_grupo(titulo, nota):
-    """El título de un grupo de recuadros, a todo lo ancho de la tabla."""
-    return f'<span class="pr-sec"><strong>{titulo}</strong><i>{nota}</i></span>'
 
 
 def _tile(tono, rot, val, cuerpo, ver=None, vivo="", ambito=""):
@@ -1593,10 +1586,14 @@ def _recuadros(p, pr):
 
     def sub(a, filas, expl):
         return nh._sub_pick(a, filas, a.get("etq"), a.get("filas"), expl=expl, ids=ids, logos=logos)
-    # tarjetas · córners · total de goles · tarjetas de un equipo · ambos anotan · resultado · 1.er tiempo · remates (desde
-    # tarjetas de un equipo, solo si son pick). Al final, a todo lo ancho, los jugadores. «Goles de un equipo» se quitó el 5 de diciembre
-    # de 2026: era la línea menos pareja (66 % de media, pero 57 % en alguna liga y 54 % en algún mes); las guardadas se siguen marcando.
-    tiles, suyos = [_recuadro_conteo(p, pr, "tarjetas"), _recuadro_conteo(p, pr, "corners")], []
+    # Una sola tabla: cada total del partido y, justo al lado, la línea de un solo equipo de esa misma estadística. Primero tarjetas y
+    # córners, luego los goles y el resultado, después los remates y, al final y a todo lo ancho, los jugadores.
+    tiles = []
+
+    def poner(orden, html):
+        tiles.append((orden, html))
+    poner(10, _recuadro_conteo(p, pr, "tarjetas"))
+    poner(20, _recuadro_conteo(p, pr, "corners"))
     gl, gv = (_vivo(p) or {}).get("goles") or (0, 0)       # en vivo, el marcador de ahora (para ver si ya se decidió la línea)
     a, motivo = pick_total(pr)
     if a:      # sin pick también se muestra la línea más probable, sin etiqueta de confianza
@@ -1605,13 +1602,13 @@ def _recuadros(p, pr):
                      [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")],
                      f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"} entre los dos equipos')
         x, mas = a["v"], a["mas"]
-        tiles.append(_tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+        poner(30, _tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a),
                            _vivo_goles(p, pr, a["p"], mas if gl + gv > x else None, lambda i, j: (i + j > x) == mas), _de_quien(p, pr)))
     a = pick_equipo_05(pr)
-    if a:      # los de un solo equipo van aparte, en su propio grupo
+    if a:
         marco = (gl if a["eq"] == pr["rl"] else gv) > 0
-        suyos.append(_tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} ▲ Más 0.5',
+        poner(31, _tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} ▲ Más 0.5',
                            sub(a, [], f'Se cumple si {a["eq"]} marca 1 gol o más'), _url_lineas(p, pr, "equipo", a),
                            _vivo_goles(p, pr, a["p"], True if marco else None,
                                        lambda i, j, local=a["eq"] == pr["rl"]: (i if local else j) > 0), _de_quien(p, pr, a["eq"])))
@@ -1620,37 +1617,34 @@ def _recuadros(p, pr):
         n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
         expl = (f'Se cumple si {a["eq"]} recibe {n} tarjeta{"" if n == 1 else "s"} o {"más" if a["mas"] else "menos"} (amarillas y rojas)' if n
                 else f'Se cumple si {a["eq"]} no recibe tarjetas')
-        suyos.append(_tile("med", "🟨 Pick tarjetas de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+        poner(11, _tile("med", "🟨 Pick tarjetas de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            sub(a, [(f'Tarjetas esperadas de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "tarjetaseq", a),
                            _vivo_tarjetas_eq(p, pr, a), _de_quien(p, pr, a["eq"])))
-    suyos.append(_recuadro_remates_eq(p, pr, "tp", sub))
+    poner(51, _recuadro_remates_eq(p, pr, "tp", sub))
     a = pick_ambos(pr)
     if a["es_pick"]:
         si = a["si"]
-        tiles.append(_tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
+        poner(33, _tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
                            sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca"),
                            _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno"),
                            _vivo_goles(p, pr, a["p"], si if gl and gv else None, lambda i, j: (i > 0 and j > 0) == si),
                            _de_quien(p, pr, titulo="Los dos equipos")))
-    tiles.append(_recuadro_resultado(p, pr, sub))
+    poner(34, _recuadro_resultado(p, pr, sub))
     a = pick_primer_tiempo(pr)
     if a:
         n = math.floor(a["v"]) + a["mas"]
         expl = (f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"} entre los dos antes del descanso' if n
                 else "Se cumple si no hay goles antes del descanso")
-        tiles.append(_tile("med", "Pick goles 1.er tiempo", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
+        poner(32, _tile("med", "Pick goles 1.er tiempo", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            sub(a, [("Goles esperados al descanso", f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "primertiempo", a),
                            _vivo_1t(p, pr, a), _de_quien(p, pr, titulo="Total del 1.er tiempo")))
-    tiles += [_recuadro_conteo(p, pr, clave) for clave in _EXTRA]
-    suyos.append(_recuadro_remates_eq(p, pr, "tiros", sub))
-    suyos = "".join(suyos)
-    tiles = [_titulo_grupo("Líneas del partido", "Lo que hacen los dos equipos juntos"), *tiles]
-    if suyos:
-        tiles += [_titulo_grupo("Líneas de un solo equipo", "Solo cuenta lo que hace el equipo que se indica"), suyos]
+    poner(50, _recuadro_conteo(p, pr, "tp"))
+    poner(60, _recuadro_conteo(p, pr, "tiros"))
+    poner(61, _recuadro_remates_eq(p, pr, "tiros", sub))
     if "esperados" not in pr:
-        tiles.append(_tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
+        poner(90, _tile("med fx-jug", "Mejores picks de jugadores", "Titulares oficiales" if pr.get("once") else "Por % de acierto",
                            _mejores_jugadores(p, pr)))
-    return "".join(tiles)
+    return "".join(html for _, html in sorted(tiles, key=lambda x: x[0]))
 
 
 def recuadros_guardados(p, pr, esperados):
