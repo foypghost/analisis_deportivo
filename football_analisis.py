@@ -490,11 +490,11 @@ def _once(plantel):
 
 
 def _foco(plantel, n=5):
-    """Los que más pesan en ataque, con sus tiros de los últimos 5 contra su promedio anterior."""
+    """Los que más pesan en ataque y pueden jugar (sin las bajas), con sus tiros de los últimos 5 contra su promedio anterior."""
     cands = [j for j in plantel if j["pj"] >= 4 and j["grupo"] != "Portero"]
     cands.sort(key=lambda j: -((j["g"].goles.sum() * 3 + j["g"].asist.sum() * 2 + j["g"].tiros.sum() * 0.5)))
     out = []
-    for j in cands[:n]:
+    for j in [j for j in cands if j["p_no"] < 0.85][:n]:      # los que no juegan dejan su lugar al siguiente
         g = j["g"]
         u, ant = g.tail(5), g.iloc[:-5]
         act = float(u.tiros.mean())
@@ -941,6 +941,8 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-ma em.g{font-weight:700;color:#0f172a}
 .cf-ma b{font-size:.88rem;font-weight:700;white-space:nowrap}
 /* modelo frente a las casas: por resultado, una barra del modelo y otra de las casas */
+.fc .fc-fuera{padding:8px 2px 0;font-size:.74rem;font-weight:600;color:#b42318}
+@media (min-width:641px){.fc .fc-r{grid-template-columns:minmax(0,1fr) 54px 40px 58px 62px !important;gap:0 8px !important}}
 .cf-vr+.cf-vr{margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0}
 .cf-vr .cf-f{margin-bottom:6px}.cf-vr strong{font-weight:700;color:#0f172a}
 .cf-vr em{padding:2px 9px;border-radius:99px;background:#f1f5f9;font-style:normal;font-size:.7rem;font-weight:600;white-space:nowrap;color:#475569}
@@ -1842,12 +1844,17 @@ def _bajas_simples(pr, lado):
     """Sin alineaciones: al menos la lista de lesionados y sancionados que publica ESPN."""
     det = pr.get("det_" + lado)
     if det is None:
-        return '<div class="pf-s"><em>ESPN no entregó el parte de lesiones ahora.</em></div>'
+        return '<div class="pf-s"><em>No se pudo leer el parte de lesiones ahora.</em></div>'
     if not det:
-        return '<div class="pf-s"><em>ESPN no reporta bajas.</em></div>'
-    return "".join(f'<div class="bx-w"><div class="bx-r"><div class="bx-n"><b>{_e(d["nombre"])}</b></div>'
+        return '<div class="pf-s"><em>No hay bajas informadas.</em></div>'
+    return "".join(f'<div class="bx-w"><div class="bx-r"><div class="bx-n"><b>{_e(d["nombre"])}</b>{"<small>" + _e(d["lesion"][:90]) + "</small>" if d.get("lesion") else ""}</div>'
                    f'{nh._pill("Baja" if d["p"] >= 0.85 else "Duda", "mal" if d["p"] >= 0.85 else "med")}</div></div>'
                    for d in det) + _SIN_JUGADORES
+
+
+def _es_baja(estado):
+    e = str(estado).lower()
+    return "out" in e or "suspen" in e
 
 
 def _html_foco(p, pr):
@@ -1865,10 +1872,13 @@ def _html_foco(p, pr):
                          f'<span class="fc-t"><b title="{_e(j["nombre"])}">{_e(j["nombre"])}</b><small>{pill}<span>titular {j["tit"]}/{j["n"]} · '
                          f'{j["ga"]} gol+asist.</span></small></span></span><span class="fc-p">{j["act"]:.1f}</span>'
                          f'<span class="fc-a">{antes}</span>{cambio}<span class="fc-s"><span class="pf-sp">{spark}</span></span></div></div>')
+        fuera = [b["nombre"] for b in d["bajas"] if _es_baja(b["estado"])]
+        if fuera:
+            filas.append(f'<div class="fc-fuera">No juegan: {_e(", ".join(fuera))}</div>')
         return "".join(filas) if len(filas) > 1 else '<div class="pf-s"><em>Sin partidos suficientes.</em></div>'
     return _seccion("🔥 Jugadores en foco", _columnas(p, pr, col),
                     "Tiros por partido en sus últimos 5 apariciones frente a su promedio anterior. Gol+asist.: en esos mismos 5. "
-                    "Las barras son sus tiros partido a partido (la última es la más reciente).")
+                    "Las barras son sus tiros partido a partido (la última es la más reciente). No se cuentan los lesionados ni los sancionados.")
 
 
 def _rec(r):
@@ -1879,12 +1889,12 @@ def _html_bajas(p, pr):
     def col(lado, d):
         out = []
         if pr.get("det_" + lado) is None:
-            out.append('<div class="pf-s"><em>ESPN no entregó el parte de lesiones ahora.</em></div>')
+            out.append('<div class="pf-s"><em>No se pudo leer el parte de lesiones ahora.</em></div>')
         if d["bajas"]:
-            out.append(f'<div class="bx-t">Bajas<span>{len(d["bajas"])}</span></div>')
+            out.append(f'<div class="bx-t">Bajas y dudas<span>{len(d["bajas"])}</span></div>')
         for b in d["bajas"]:
-            estado = str(b["estado"]).lower()
-            pill = nh._pill("Baja" if ("out" in estado or "suspen" in estado) else "Duda", "mal" if ("out" in estado or "suspen" in estado) else "med")
+            baja = _es_baja(b["estado"])
+            pill = nh._pill("Baja" if baja else "Duda", "mal" if baja else "med")
             info = ""
             if b["larga"]:
                 info = '<div class="pf-s">No aparece en los partidos cargados.</div>'
@@ -1911,10 +1921,10 @@ def _html_bajas(p, pr):
                            f'<small>estuvo {r["perdidos"]} partidos sin jugar · titular en {r["tit"]} de {r["vuelta"]} desde su vuelta</small></div>'
                            f'{nh._pill("Volvió", "med")}</div></div>')
         if not d["bajas"] and not d["regresos"] and pr.get("det_" + lado) is not None:
-            out.append('<div class="pf-s"><em>ESPN no reporta bajas y no hay regresos recientes.</em></div>')
+            out.append('<div class="pf-s"><em>No hay bajas informadas ni regresos recientes.</em></div>')
         return "".join(out)
     return _seccion("🩺 Bajas y regresos", _columnas(p, pr, col, lambda lado: _bajas_simples(pr, lado)),
-                    "Lesiones y sanciones según ESPN (en algunas ligas no las publica). «Lo absorben»: compañeros que suman más tiros, goles y "
+                    "Lesiones, sanciones y dudas según FotMob y ESPN. «Lo absorben»: compañeros que suman más tiros, goles y "
                     "asistencias por partido cuando él no juega. Un regreso solo indica que volvió a jugar: la ausencia pudo ser por otro motivo.")
 
 
