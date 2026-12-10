@@ -34,19 +34,28 @@ def caras():
     return {jid: direccion(foto) for jid, foto in leer().items()}
 
 
-def _sin_fondo(im):
-    """Quita el fondo blanco de un retrato: solo lo blanco que toca el borde de arriba o los lados (una camiseta blanca se queda)."""
-    a = np.asarray(im.convert("RGB"), np.float32)
-    claro = a.min(2)
-    alto, ancho = claro.shape
-    g = Image.new("L", (ancho + 2, alto + 1), 255)
-    g.paste(Image.fromarray(np.where(claro >= 243, 255, 0).astype("uint8")), (1, 1))
-    ImageDraw.floodfill(g, (0, 0), 128)
-    fondo = np.asarray(g.crop((1, 1, ancho + 1, alto + 1))) == 128
-    orilla = np.asarray(Image.fromarray((fondo * 255).astype("uint8")).filter(ImageFilter.MaxFilter(5))) > 0
-    alfa = np.where(fondo, 0, np.where(orilla, np.clip((252 - claro) / 70, 0, 1), 1)).astype(np.float32)
+def _sin_fondo(im, tol=26):
+    """Quita el fondo de un retrato (blanco, gris claro o con degradado suave): solo lo que se parece al color del borde y está
+    conectado a él, así una camiseta blanca se queda. Luego limpia las motas y los flecos que deja el JPEG y suaviza el contorno."""
+    rgb = im.convert("RGB")
+    a = np.asarray(rgb, np.float32)
+    alto, ancho = a.shape[:2]
+    borde = np.concatenate([a[0], a[:, 0], a[:, -1]])
+    bg = np.median(borde, axis=0)                                   # color del fondo, medido en el borde de arriba y los lados
+    # Marco del color del fondo alrededor (arriba y lados; abajo no): desde ahí se inunda todo lo parecido que lo toque.
+    g = Image.new("RGB", (ancho + 2, alto + 1), tuple(int(v) for v in bg))
+    g.paste(rgb, (1, 1))
+    marca = (255, 0, 255)
+    ImageDraw.floodfill(g, (0, 0), marca, thresh=tol)
+    fondo = (np.asarray(g.crop((1, 1, ancho + 1, alto + 1))) == marca).all(2)
+    # La figura: se quitan las motas sueltas (apertura) y se le come ~1 px de contorno, que es donde queda el halo claro del JPEG.
+    fig = Image.fromarray((~fondo * 255).astype("uint8"))
+    fig = fig.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))      # apertura: fuera flecos y motas finas
+    fig = fig.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.0))  # contorno un poco más adentro y suave
+    alfa = np.clip((np.asarray(fig, np.float32) / 255 - .15) / .7, 0, 1)
+    # Color de la orilla sin el fondo que se mezcló en ella.
     visible = np.maximum(alfa[..., None], .02)
-    color = np.where(alfa[..., None] > .02, (a - (1 - alfa[..., None]) * 255) / visible, a)      # sin el blanco que se mezcló en la orilla
+    color = np.where(alfa[..., None] > .02, (a - (1 - alfa[..., None]) * bg) / visible, a)
     return Image.fromarray(np.dstack([np.clip(color, 0, 255), alfa * 255]).astype("uint8"), "RGBA")
 
 
