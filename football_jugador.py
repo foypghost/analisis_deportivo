@@ -65,6 +65,10 @@ _CSS = """<style>
 [class*="st-key-ff_pl_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
 [class*="st-key-ff_pl_b"] :is(.stButton,button){width:100% !important;height:100% !important;min-height:0 !important}
 [class*="st-key-ff_pl_b"] button{opacity:0 !important;cursor:pointer;transform:none !important}
+/* los botones de estadística en una cuadrícula de 3 columnas: así «Offside», «Ambos anotan» y «+2.5 goles» quedan juntos en una misma fila
+   y todo queda alineado (antes cada botón saltaba de línea según su ancho) */
+[class*="st-key-ff_j"]:is([class*="_stat_b"],[class*="_stat_c"]) [role="radiogroup"]{display:grid !important;grid-template-columns:repeat(3,max-content);justify-content:start;column-gap:2px !important;row-gap:2px !important}
+@media(max-width:640px){[class*="st-key-ff_j"]:is([class*="_stat_b"],[class*="_stat_c"]) [role="radiogroup"]{grid-template-columns:repeat(2,max-content)}}
 </style>"""
 
 
