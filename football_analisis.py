@@ -920,12 +920,12 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-du b.g{font-weight:700;color:#0f172a}
 .cf-du span{color:#334155}.cf-du em{margin-left:4px;font-size:.72rem;color:#64748b}
 /* marcador por tiempos */
-.cf-ls{display:grid;align-items:stretch;text-align:center}
-.cf-ls>span{display:flex;align-items:center;justify-content:center;padding:9px 0;border-top:1px solid #edf1f6;font-size:.95rem;color:#475569}
-.cf-ls>.h{padding:0 0 7px;border-top:0;font-size:.72rem;color:#64748b}
+.cf-ls{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));align-items:stretch;text-align:center}
+.cf-ls>span{display:flex;align-items:center;justify-content:center;padding:9px 0;border-top:1px solid #e2e8f0;font-size:1rem;color:#334155;font-variant-numeric:tabular-nums}
+.cf-ls>.h{align-items:flex-end;padding:0 3px 7px;border-top:0;font-size:.72rem;line-height:1.2;color:#475569}
 .cf-ls>.e{justify-content:flex-start}
-.cf-ls>.fin{font-size:1.15rem;font-weight:700;color:#0f172a}.cf-ls>.h.fin{font-size:.72rem;font-weight:600;color:#334155}
-.cf-ls>.t{padding:7px 0;font-size:.78rem;font-weight:400;color:#64748b}
+.cf-ls>.fin{background:#f1f5f9;font-size:1.15rem;font-weight:700;color:#0f172a}.cf-ls>.h.fin{background:none;font-size:.72rem;font-weight:700}
+.cf-pq{display:grid;gap:9px;margin-top:14px}.cf-pq>em{font-style:normal;font-size:.74rem;font-weight:700;color:#334155}
 .cf-me{height:6px;margin-top:6px;border-radius:4px;background:#e2e8f0;overflow:hidden}.cf-me i{display:block;height:100%;border-radius:4px;background:#334155}
 /* cara a cara */
 .cf-hh{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;margin-bottom:8px}
@@ -940,18 +940,15 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-ma em{font-size:.74rem;text-align:right}.cf-ma em:last-child{text-align:left}
 .cf-ma em.g{font-weight:700;color:#0f172a}
 .cf-ma b{font-size:.88rem;font-weight:700;white-space:nowrap}
-/* modelo frente a las casas: punto lleno = modelo, aro = casas */
-.cf-mc{display:grid;grid-template-columns:1fr 3.6rem 3.2rem 2.4rem;align-items:baseline;text-align:right}
-.cf-mc>span:first-child{text-align:left;color:#334155}
-.cf-mc.h{font-size:.72rem;color:#64748b}
-.cf-mc.h .cf-pt{width:8px;height:8px;margin-right:5px}
-.cf-mc .p{font-size:.95rem;font-weight:700;color:#0f172a}
-.cf-mc .k{font-size:.95rem}
-.cf-tr{position:relative;height:2px;margin:12px 6px 6px;border-radius:2px;background:#e2e8f0}
-.cf-tr u{position:absolute;top:0;height:2px;background:#64748b;text-decoration:none}
-.cf-pt{flex:none;display:inline-block;width:9px;height:9px;border-radius:50%;background:#0f172a}
-.cf-pt.c{background:#fff;box-shadow:inset 0 0 0 2px #64748b}
-.cf-tr .cf-pt{position:absolute;top:1px;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;outline:2px solid #fff}
+/* modelo frente a las casas: por resultado, una barra del modelo y otra de las casas */
+.cf-vr+.cf-vr{margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0}
+.cf-vr .cf-f{margin-bottom:6px}.cf-vr strong{font-weight:700;color:#0f172a}
+.cf-vr em{padding:2px 9px;border-radius:99px;background:#f1f5f9;font-style:normal;font-size:.7rem;font-weight:600;white-space:nowrap;color:#475569}
+.cf-vr em.mas{background:#dcfce7;color:#166534}.cf-vr em.menos{background:#fee2e2;color:#991b1b}
+.cf-vs{display:grid;grid-template-columns:3.6rem minmax(0,1fr) 2.6rem;align-items:center;gap:8px;margin-top:4px;font-size:.76rem;color:#475569}
+.cf-vs>div{height:8px;border-radius:4px;background:#edf1f6;overflow:hidden}.cf-vs>div i{display:block;height:100%;border-radius:4px;background:#12684a}
+.cf-vs.c>div i{background:#94a3b8}
+.cf-vs b{font-size:.86rem;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.cf-vs.m b{font-weight:800;color:#0f172a}
 .pr-t.fx-jug{grid-column:1/-1}.pr-t.fx-jug em .mj-c{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:4px 28px}
 .pr-t.fx-jug em .mj-f{align-items:flex-start;border-bottom:0}
 /* botón «Ver» al lado de la línea: abre «Líneas» con esa línea (si no cabe, baja debajo); el resultado y el detalle van debajo */
@@ -1737,24 +1734,25 @@ def _ctx_duelo(pr, eq, estimados):
 
 
 def _ctx_tiempos(pr, eq, estimados):
+    """Los goles del marcador simulado repartidos en 1.er y 2.º tiempo. La parte que cae antes del descanso sale de los partidos de los dos
+    equipos; si su liga no trae los goles por tiempo (copas europeas, por ejemplo), es la de siempre (football_modelo._PRIMER_TIEMPO)."""
     rl, rv, t = pr["rl"], pr["rv"], pr["tiempos"]
     gl, gv = pr["marcador_sim"]
-    cols, pie, nota = [("Final", gl, gv)], "", "La liga cargada no trae los goles por tiempo."
-    if t:
-        f1 = (t[0][0] + t[1][0]) / 2
-        l1, v1 = int(gl * f1 + 0.5), int(gv * f1 + 0.5)      # el 2.º tiempo es el resto, así siempre suman el marcador
-        cols = [("1T", l1, v1), ("2T", gl - l1, gv - v1)] + cols
-        q = 1 - math.exp(-pr["total"] * f1)
-        pie = (f'<div><div class="cf-f"><span>Gol antes del descanso</span><b>{q:.0%}</b></div>'
-               f'<div class="cf-me"><i style="width:{q * 100:.0f}%"></i></div></div>')
-        nota = f"Hubo gol en el 1.er tiempo en {t[0][1]} de {t[0][2]} partidos de {_e(rl)} y en {t[1][1]} de {t[1][2]} de {_e(rv)}." + estimados
-    fin = lambda i: " fin" if i == len(cols) - 1 else ""   # noqa: E731
-    celdas = '<span class="h"></span>' + "".join(f'<span class="h{fin(i)}">{c[0]}</span>' for i, c in enumerate(cols))
+    f1 = (t[0][0] + t[1][0]) / 2 if t else fm._PRIMER_TIEMPO["goles"]
+    q1, q2 = (1 - math.exp(-pr["total"] * f) for f in (f1, 1 - f1))
+    l1, v1 = int(gl * f1 + 0.5), int(gv * f1 + 0.5)      # el 2.º tiempo es el resto, así siempre suman el marcador
+    if not l1 + v1 and gl + gv and q1 >= 0.5:      # lo más probable es un gol antes del descanso: que el marcador no diga lo contrario
+        l1, v1 = (1, 0) if (gl, pr["ll"]) >= (gv, pr["lv"]) else (0, 1)
+    cols = [("1.er tiempo", l1, v1), ("2.º tiempo", gl - l1, gv - v1), ("Final", gl, gv)]
+    celdas = '<span class="h"></span>' + "".join(f'<span class="h{" fin" if c[0] == "Final" else ""}">{c[0]}</span>' for c in cols)
     for ab, k in ((rl, 1), (rv, 2)):
-        celdas += f'<span class="e">{eq(ab)}</span>' + "".join(f'<span class="{fin(i).strip()}">{c[k]}</span>' for i, c in enumerate(cols))
-    celdas += '<span class="e t">Total</span>' + "".join(f'<span class="t">{c[1] + c[2]}</span>' for c in cols)
-    tabla = f'<div class="cf-ls" style="grid-template-columns:1.4fr repeat({len(cols)},1fr)">{celdas}</div>'
-    return _tarjeta("Marcador por tiempo", tabla + pie, "Simulado", nota)
+        celdas += f'<span class="e">{eq(ab)}</span>' + "".join(f'<span class="{"fin" if c[0] == "Final" else ""}">{c[k]}</span>' for c in cols)
+    tabla = f'<div class="cf-ls">{celdas}</div>'
+    barras = "".join(f'<div><div class="cf-f"><span>Gol en el {n}</span><b>{q:.0%}</b></div><div class="cf-me"><i style="width:{q * 100:.0f}%"></i></div></div>'
+                     for n, q in (("1.er tiempo", q1), ("2.º tiempo", q2)))
+    nota = (f"Hubo gol en el 1.er tiempo en {t[0][1]} de {t[0][2]} partidos de {_e(rl)} y en {t[1][1]} de {t[1][2]} de {_e(rv)}." if t
+            else f"Reparto estimado: en promedio, el {f1:.0%} de los goles cae en el 1.er tiempo.") + estimados
+    return _tarjeta("Goles por tiempo", f'{tabla}<div class="cf-pq"><em>Probabilidad de gol</em>{barras}</div>', "Simulado", nota)
 
 
 _MAX_CRUCES = 7     # enfrentamientos que se listan en «Cara a cara»
@@ -1786,29 +1784,27 @@ def _ctx_cruces(pr, esc):
 
 
 def _ctx_casas(p, pr):
+    """Lo que el modelo le da a cada resultado frente a lo que dicen las cuotas: dos barras por resultado y, al lado, cuánto difieren."""
     ml = (p.get("cuotas") or {}).get("ml") or {}
     casas = None
     if all(ml.get(k) for k in ("local", "empate", "visita")):
         inv = [1 / ml["local"], 1 / ml["empate"], 1 / ml["visita"]]
         casas = [i / sum(inv) for i in inv]
     mod = _uno_x_dos(pr["m_modelo"])
-    tope = max([*mod, *(casas or [])]) * 1.08
-    pos = lambda q: f"{100 * q / tope:.1f}%"   # noqa: E731
-    filas = ('<div class="cf-mc h"><span></span><span><i class="cf-pt"></i>Modelo</span><span><i class="cf-pt c"></i>Casas</span>'
-             '<span>Dif.</span></div>')
+
+    def barra(quien, q, clase):
+        return f'<div class="cf-vs {clase}"><span>{quien}</span><div><i style="width:{q * 100:.0f}%"></i></div><b>{q:.0%}</b></div>'
+    filas = ""
     for k, n in enumerate((f"Gana {_e(pr['rl'])}", "Empate", f"Gana {_e(pr['rv'])}")):
-        m, c = mod[k], casas[k] if casas else None
-        union = aro = ""
-        if c is not None:
-            union = f'<u style="left:{pos(min(m, c))};width:{pos(abs(m - c))}"></u>'
-            aro = f'<i class="cf-pt c" style="left:{pos(c)}"></i>'
-        d = None if c is None else round(m * 100) - round(c * 100)      # con los porcentajes tal como se leen
-        dif = "–" if d is None else f"{d:+d}".replace("-", "−") if d else "0"
-        filas += (f'<div><div class="cf-mc"><span>{n}</span><span class="p">{m:.0%}</span><span class="k">{"–" if c is None else f"{c:.0%}"}</span>'
-                  f'<span>{dif}</span></div><div class="cf-tr">{union}{aro}<i class="cf-pt" style="left:{pos(m)}"></i></div></div>')
-    nota = ("Casas: probabilidad según las cuotas de ESPN, sin el margen de la casa. La diferencia va en puntos porcentuales." if casas
+        m, dif = mod[k], ""
+        if casas:
+            d = round(m * 100) - round(casas[k] * 100)      # con los porcentajes tal como se leen
+            dif = ('<em>Casi igual</em>' if abs(d) < 2 else f'<em class="{"mas" if d > 0 else "menos"}">Modelo {d:+d} puntos</em>'.replace("-", "−"))
+        filas += (f'<div class="cf-vr"><div class="cf-f"><strong>{n}</strong>{dif}</div>{barra("Modelo", m, "m")}'
+                  f'{barra("Casas", casas[k], "c") if casas else ""}</div>')
+    nota = ("Casas: lo que dicen las cuotas de ESPN, sin su margen. «Modelo +4 puntos»: el modelo lo ve 4 puntos más probable que las casas." if casas
             else "ESPN todavía no publica cuotas de este partido.")
-    return _tarjeta("Modelo vs casas", filas, "Resultado final", nota)
+    return _tarjeta("Modelo vs casas", filas, "Quién gana", nota)
 
 
 def _contexto(p, pr):
