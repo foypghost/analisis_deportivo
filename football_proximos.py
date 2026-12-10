@@ -2322,7 +2322,7 @@ def _hueco_analisis(pid):
     return st.container(key=f"fut_prox_fila_{pid}")      # el .empty() va al dibujar: aquí borraría el análisis mientras se simula
 
 
-def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None, hueco=None):
+def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, hueco=None):
     """Análisis completo de un partido (el mismo de «Próximos»): bajas, picks, cuotas, simulación.
     Se dibuja DENTRO de la tarjeta de la fila (quien llama ya está en su contenedor): la tarjeta crece hacia abajo."""
     hora, liga_ana = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M"), espn_ana or espn
@@ -2336,7 +2336,7 @@ def _abrir_analisis(p, liga_n, espn, t, picks, dia, espn_ana=None, sim_fin=None,
     with st.spinner("Analizando el partido…"):
 
         def mostrar(pr):
-            html, vista = _vista_analisis(p, pr, liga_n, sim_fin)
+            html, vista = _vista_analisis(p, pr, liga_n)
             hueco.markdown(vista, unsafe_allow_html=True)
             return html
         try:
@@ -2452,13 +2452,11 @@ def _con_rachas(html, p, liga=None):
         return html
 
 
-def _vista_analisis(p, pr, liga=None, sim_fin=None):
+def _vista_analisis(p, pr, liga=None):
     """(HTML del análisis, cómo se muestra). Con el partido en juego los recuadros llevan la franja «en vivo» (football_analisis); ya
-    terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas». Con `sim_fin` (botón «Simular partido»), cada recuadro se
-    marca con ✓ / ✗ según el partido SIMULADO (football_simulador); el HTML que se guarda en el historial sigue sin marcas."""
+    terminado, cada línea marcada con lo que pasó, como en «Líneas guardadas». El partido simulado («Simular
+    partido») no marca nada aquí: solo se ve en su box score (football_simulador)."""
     html = fa.pronostico_html(p, pr)
-    if sim_fin:
-        return html, _analisis_html(p, _marcar_lineas(html, {**p, "fin": sim_fin}))
     return html, _analisis_html(p, _marcar_lineas(html, p) if p.get("estado") == "post" else _con_rachas(html, p, liga))
 
 
@@ -2614,7 +2612,7 @@ def _fila_partido(f, picks, dia):
         if puede_sim:
             botones.button("Cerrar simulación" if sim_on else "🎲 Simular partido", key=f"fut_px_sim_{p['id']}", on_click=_alternar_sim,
                            args=(p["id"],), use_container_width=True, type="primary" if not sim_on else "secondary",
-                           help="Juega el partido minuto a minuto con los datos de este análisis y marca ✓ o ✗ en cada recuadro según se cumpla o no.")
+                           help="Juega el partido minuto a minuto con los datos de este análisis y abre su box score.")
         zona = st.container()      # avisos y marcador de la simulación (y el box en vivo): siempre encima, sin mover el análisis de su sitio
         hueco = _hueco_analisis(p["id"]) if abierto and f["t"] is not None and not en_juego else None
         with zona:
@@ -2630,14 +2628,14 @@ def _fila_partido(f, picks, dia):
                 else:
                     _box_vivo(f["espn"], p["id"], f["liga"])
         if abierto and f["t"] is not None:   # el análisis se despliega dentro de esta misma tarjeta, debajo de la fila
-            if sim:      # la caja del partido simulado, justo encima de los recuadros que marca
+            if sim:      # abre el box score del partido simulado; los recuadros del análisis no cambian
                 import football_simulador as fsim
                 with zona:
                     fsim.caja(sim, _otra_sim)
             if en_juego:
                 st.fragment(run_every=30)(_analisis_en_vivo)(f, picks, dia)
             else:
-                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), sim["fin"] if sim else None, hueco)
+                _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), hueco)
 
 
 @_fragmento
