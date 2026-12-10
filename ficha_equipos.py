@@ -1804,6 +1804,44 @@ _CSS_HOY = """<style>
 </style>"""
 
 
+_CSS_CONTROLES = """<style>
+/* ---- el cuadro de controles ---- */
+.st-key-fe_ctrl{gap:1rem !important;padding:18px 20px 20px;border-radius:22px;background:rgba(255,255,255,.66);border:1px solid #e2e8f0;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 36px -26px rgba(30,41,90,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+/* ---- etiquetas ---- */
+.st-key-fe_ctrl [data-testid="stWidgetLabel"] :is(p,label),[class*="st-key-fe_l5_"] [data-testid="stWidgetLabel"] p,.st-key-fe_lado [data-testid="stWidgetLabel"] p{
+  font-size:.8rem !important;font-weight:800 !important;letter-spacing:.04em;text-transform:uppercase;color:#475569 !important}
+/* ---- grupos de botones: una pastilla blanca y la opción elegida con degradado ---- */
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"]{gap:4px !important;padding:5px !important;width:fit-content;max-width:100%;flex-wrap:wrap;
+  background:#fff !important;border:1px solid #e2e8f0 !important;border-radius:16px !important;box-shadow:0 1px 2px rgba(15,23,42,.04),0 10px 22px -18px rgba(30,41,90,.5) !important}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label{margin:0 !important;padding:8px 15px !important;border-radius:12px !important;
+  background:transparent !important;box-shadow:none !important;cursor:pointer;transition:background .15s ease,box-shadow .2s ease,transform .15s ease}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label[data-baseweb="radio"]>div:not(:has([data-testid="stMarkdownContainer"])){display:none !important}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label p{margin:0 !important;font-size:.9rem !important;font-weight:650 !important;color:#475569 !important;white-space:nowrap}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label:hover{background:#f1f5f9 !important}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label:has(input:checked){background:linear-gradient(135deg,#6366f1,#7c3aed) !important;
+  box-shadow:0 8px 16px -8px rgba(99,102,241,.8) !important}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label:has(input:checked) p{color:#fff !important}
+:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #6366f1;outline-offset:2px}
+/* ---- mercado (lista desplegable) y línea (campo numérico) ---- */
+[class*="st-key-fe_mercado_"] [data-baseweb="select"]>div,[class*="st-key-fe_l5_"] [data-baseweb="input"],[class*="st-key-fe_l5_"] [data-testid="stNumberInputContainer"]{
+  min-height:48px;background:#fff !important;border:1px solid #dbe3f0 !important;border-radius:14px !important;box-shadow:0 1px 2px rgba(15,23,42,.04) !important;transition:border-color .15s ease,box-shadow .15s ease}
+[class*="st-key-fe_mercado_"] [data-baseweb="select"]>div:hover,[class*="st-key-fe_l5_"] [data-baseweb="input"]:hover{border-color:#a5b4fc !important}
+[class*="st-key-fe_mercado_"] [data-baseweb="select"]:focus-within>div,[class*="st-key-fe_l5_"] [data-baseweb="input"]:focus-within{border-color:#6366f1 !important;box-shadow:0 0 0 3px rgba(99,102,241,.18) !important}
+[class*="st-key-fe_mercado_"] [data-baseweb="select"] :is(input,div[value],span){color:#1e293b !important;font-weight:600}
+[class*="st-key-fe_mercado_"] [data-baseweb="select"] svg{color:#6366f1 !important;fill:#6366f1 !important}
+[class*="st-key-fe_l5_"] input{font-weight:800 !important;color:#1e293b !important;font-variant-numeric:tabular-nums}
+[class*="st-key-fe_l5_"] [data-testid="stNumberInput"] button{width:34px;margin:4px 3px;border:0 !important;border-radius:10px !important;background:#eef2ff !important;color:#4f46e5 !important;transition:background .15s ease}
+[class*="st-key-fe_l5_"] [data-testid="stNumberInput"] button:hover{background:#e0e7ff !important}
+[class*="st-key-fe_l5_"] [data-testid="stNumberInput"] button svg{color:#4f46e5 !important;fill:#4f46e5 !important}
+/* ---- interruptor ---- */
+.st-key-fe_sin_ot label[data-baseweb="checkbox"]:has(input:checked)>span:first-of-type{background:#6366f1 !important}
+.st-key-fe_ctrl .st-key-fe_sin_ot :is([data-testid="stWidgetLabel"] p,label p){font-size:.92rem !important;font-weight:650 !important;letter-spacing:0 !important;text-transform:none !important;color:#334155 !important}
+@media (prefers-reduced-motion:reduce){:is(.st-key-fe_grupo_mercado,.st-key-fe_ventana,.st-key-fe_lado) [role="radiogroup"] label{transition:none}}
+@media (max-width:640px){.st-key-fe_ctrl{padding:14px 12px 16px;border-radius:18px}}
+</style>"""
+
+
 def _juegan_hoy_panel():
     """«Juegan hoy»: un recuadro por partido, de 4 en 4 (en vivo primero, luego los que faltan y al final los terminados). Al apretar uno
     quedan elegidos el local y la visita en los buscadores de abajo."""
@@ -1960,6 +1998,7 @@ def render():
     if st.session_state["fe_b"] not in por_id:
         st.session_state["fe_b"] = None
     _barra_voz(equipos, por_id)   # 🎤 decir «local contra visita»; se aplica antes de dibujar los buscadores
+    st.markdown(_CSS_CONTROLES, unsafe_allow_html=True)
     _juegan_hoy_panel()   # los partidos de hoy: un toque y quedan elegidos abajo
     alias = _alias_busqueda(equipos)
     c_a, c_b = st.columns(2)
@@ -1973,26 +2012,27 @@ def render():
                     disabled=st.session_state["fe_b"] is None, use_container_width=True,
                     help="El local pasa a ser visita y la visita pasa a ser local. Primero elige los dos equipos.")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
-    if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
-        st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
-    grupo = st.radio("Tipo de mercado", list(GRUPOS_MERCADO), horizontal=True, key="fe_grupo_mercado", label_visibility="collapsed")
-    opciones = list(GRUPOS_MERCADO[grupo])   # orden lógico de GRUPOS_MERCADO (totales, por equipo, «equipo con más»…), no alfabético
-    if st.session_state.get(f"fe_mercado_{grupo}") not in opciones:       # mercado renombrado: vuelve al primero
-        st.session_state.pop(f"fe_mercado_{grupo}", None)
-    try:   # «placeholder» existe solo en versiones recientes de Streamlit
-        mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}",
-                               placeholder="🔍 Escribe para buscar (ej.: triples, libres, cuarto…)")
-    except TypeError:
-        mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}")
+    with st.container(key="fe_ctrl"):      # los controles del mercado en un solo cuadro
+        if st.session_state.get("fe_grupo_mercado") not in GRUPOS_MERCADO:   # p. ej. «Tiros» o «Ritmo» ya no existen
+            st.session_state["fe_grupo_mercado"] = next(iter(GRUPOS_MERCADO))
+        grupo = st.radio("Tipo de mercado", list(GRUPOS_MERCADO), horizontal=True, key="fe_grupo_mercado", label_visibility="collapsed")
+        opciones = list(GRUPOS_MERCADO[grupo])   # orden lógico de GRUPOS_MERCADO (totales, por equipo, «equipo con más»…), no alfabético
+        if st.session_state.get(f"fe_mercado_{grupo}") not in opciones:       # mercado renombrado: vuelve al primero
+            st.session_state.pop(f"fe_mercado_{grupo}", None)
+        try:   # «placeholder» existe solo en versiones recientes de Streamlit
+            mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}",
+                                   placeholder="🔍 Escribe para buscar (ej.: triples, libres, cuarto…)")
+        except TypeError:
+            mercado = st.selectbox("Mercado", opciones, key=f"fe_mercado_{grupo}")
 
-    ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb else [])
-    ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="fe_ventana",
-                       format_func=lambda v: "⚔️ Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
-    h2h = ventana == "h2h"
-    sin_ot = st.toggle("Excluir partidos con tiempo extra", key="fe_sin_ot",
-                       help="Los puntos del partido y casi todas las estadísticas incluyen el tiempo extra; los mercados de cuartos y "
-                            "del primer tiempo no. Al excluirlos se toman igualmente los últimos N partidos, pero de los que terminaron "
-                            "en los 4 cuartos. Los partidos con tiempo extra se ven con borde violeta en las barras.")
+        ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb else [])
+        ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="fe_ventana",
+                           format_func=lambda v: "⚔️ Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
+        h2h = ventana == "h2h"
+        sin_ot = st.toggle("Excluir partidos con tiempo extra", key="fe_sin_ot",
+                           help="Los puntos del partido y casi todas las estadísticas incluyen el tiempo extra; los mercados de cuartos y "
+                                "del primer tiempo no. Al excluirlos se toman igualmente los últimos N partidos, pero de los que terminaron "
+                                "en los 4 cuartos. Los partidos con tiempo extra se ven con borde violeta en las barras.")
     with st.spinner("Cargando partidos y estadísticas..."):
         if h2h:  # los cruces directos son pocos por temporada: se buscan en las últimas 4
             temps = (actual, actual - 1, actual - 2, actual - 3)
