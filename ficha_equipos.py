@@ -1966,7 +1966,7 @@ def render():
     with c_a:
         buscador.buscar_equipo("🏠 Local", "fe_a", equipos, st.session_state["fe_a"], _elegir, alias=alias)
     with c_b:
-        buscador.buscar_equipo("✈️ Visita (opcional, para comparar)", "fe_b", equipos, st.session_state["fe_b"], _elegir,
+        buscador.buscar_equipo("✈️ Visita", "fe_b", equipos, st.session_state["fe_b"], _elegir,
                                bloqueado=st.session_state["fe_a"], opcional=True, alias=alias)
     _, c_cambio, _ = st.columns([2, 3, 2])
     c_cambio.button("⇄ Intercambiar local y visita", key="fe_intercambiar", on_click=_intercambiar,
