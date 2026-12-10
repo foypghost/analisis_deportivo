@@ -358,12 +358,13 @@ def _clave_estado(estado):
 
 @st.cache_data(ttl=1800, show_spinner=False, max_entries=150)
 def _plantilla(liga_espn, team_id):
-    """(bajas, fotos, nombres) de la plantilla del equipo en ESPN: [{jid, Jugador, Estado, Lesión}] de los jugadores con lesión o sanción y
-    {jugador: foto} («» si no tiene) y {jugador: nombre}. Lanza error si ESPN no responde."""
+    """(bajas, fotos, nombres, posiciones) de la plantilla del equipo en ESPN: [{jid, Jugador, Estado, Lesión}] de los jugadores con lesión o sanción y
+    {jugador: foto} («» si no tiene), {jugador: nombre} y {jugador: posición}. Lanza error si ESPN no responde."""
     js = get_json(ESPN_PLANTILLA.format(liga=liga_espn, id=team_id))
-    out, fotos, nombres = [], {}, {}
+    out, fotos, nombres, puestos = [], {}, {}, {}
     for a in fl._atletas(js):
         nombres[str(a.get("id"))] = str(a.get("displayName") or a.get("fullName") or "")
+        puestos[str(a.get("id"))] = fl.posicion((a.get("position") or {}).get("abbreviation"))
         fotos[str(a.get("id"))] = (a.get("headshot") or {}).get("href") or ""
         for inj in a.get("injuries") or []:
             estado = inj.get("status") or (inj.get("type") or {}).get("description") or ""
@@ -371,7 +372,7 @@ def _plantilla(liga_espn, team_id):
             out.append({"jid": str(a.get("id")), "Jugador": a.get("displayName") or a.get("fullName") or "?", "Estado": str(estado),
                         "Lesión": str(inj.get("shortComment") or det.get("type") or "")})
             break
-    return out, fotos, nombres
+    return out, fotos, nombres, puestos
 
 
 def _bajas_espn(liga_espn, team_id):
@@ -422,7 +423,7 @@ def _impacto_bajas(bajas, df):
         p = _prob_no_juega(b)
         ap = _aporte(df, b["jid"])
         perdido += _ABSORBEN * ap * p
-        detalle.append({"nombre": b["Jugador"], "estado": b["Estado"], "lesion": b.get("Lesión", ""), "p": p, "aporte": ap, "frac": _ABSORBEN * ap * p,
+        detalle.append({"nombre": b["Jugador"], "estado": b["Estado"], "lesion": b.get("Lesión", ""), "pos": b.get("Posición", ""), "p": p, "aporte": ap, "frac": _ABSORBEN * ap * p,
                         "grav": _GRAVEDAD.get(_clave_estado(b["Estado"]), 9)})
     if perdido > _MAX_BAJA:   # tope: se reparte entre los ausentes para que el detalle sume lo mismo que se descuenta
         for d in detalle:
@@ -601,11 +602,14 @@ def _calcular(t, p, liga_espn, con_picks):
     dfs = {x: jug[x].result()[0] if x in jug and jug[x].result() else None for x in lados}
     bajas = {}
     for x in lados:
-        conocidos = dict(plant[x][2]) if plant[x] else {}
+        conocidos, puestos = (dict(plant[x][2]), dict(plant[x][3])) if plant[x] else ({}, {})
         if dfs[x] is not None and len(dfs[x]):      # los que ya jugaron y no salen en la plantilla de ESPN
             propios = dfs[x][dfs[x].propio]
             conocidos = {**dict(zip(propios.jid.astype(str), propios.jugador)), **conocidos}
-        bajas[x] = football_bajas.juntar(plant[x] and plant[x][0], ausentes.get(x), conocidos)
+            for jid, pos in zip(propios.jid.astype(str), propios.pos):
+                if not puestos.get(jid):
+                    puestos[jid] = fl.posicion(pos)
+        bajas[x] = football_bajas.con_posicion(football_bajas.juntar(plant[x] and plant[x][0], ausentes.get(x), conocidos), puestos)
     loss_l, det_l = _impacto_bajas(bajas["local"], dfs["local"])
     loss_v, det_v = _impacto_bajas(bajas["visita"], dfs["visita"])
     pr = _completar(base, loss_l, loss_v)
@@ -651,7 +655,7 @@ def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     return pr
 
 
-_VERSION_MODELO = 11    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
+_VERSION_MODELO = 12    # súbelo al cambiar el modelo: así la caché no sirve resultados del modelo anterior
 
 
 def _clave(t, p):

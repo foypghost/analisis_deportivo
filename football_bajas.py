@@ -87,7 +87,44 @@ def _ausentes(ruta, numero):
     once = (d.get("content") or {}).get("lineup") or {}
     if not once.get("homeTeam") or not once.get("awayTeam"):
         return None
-    return {lado: [_ausente(x) for x in once[k].get("unavailable") or []] for lado, k in (("local", "homeTeam"), ("visita", "awayTeam"))}
+    return {lado: [{**_ausente(x), "fm": (once[k].get("id"), x.get("id"))} for x in once[k].get("unavailable") or []]
+            for lado, k in (("local", "homeTeam"), ("visita", "awayTeam"))}
+
+
+_PUESTO = {"keeper": "Portero", "defender": "Defensa", "midfielder": "Mediocampista", "attacker": "Delantero"}
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False, max_entries=120)
+def _puestos(equipo):
+    """{número del jugador: posición} del plantel de un equipo en FotMob."""
+    out = {}
+
+    def ver(o):
+        if isinstance(o, list):
+            for x in o:
+                ver(x)
+        elif isinstance(o, dict):
+            puesto = _PUESTO.get(str((o["role"] or {}).get("key")).split("_")[0]) if isinstance(o.get("role"), dict) else None
+            if puesto and o.get("id"):
+                out[o["id"]] = puesto
+            for x in o.values():
+                ver(x)
+    ver(((_pagina(f"/teams/{equipo}/squad").get("fallback") or {}).get(f"team-{equipo}") or {}).get("squad"))
+    return out
+
+
+def con_posicion(bajas, puestos):
+    """Las mismas bajas con la «Posición» de cada jugador: la de `puestos` ({jid: posición}, de ESPN) y, si ahí no está, la de FotMob."""
+    out = []
+    for b in bajas or []:
+        pos = puestos.get(str(b["jid"])) or ""
+        if not pos and b.get("fm"):
+            try:
+                pos = _puestos(b["fm"][0]).get(b["fm"][1], "")
+            except Exception:  # noqa: BLE001 - sin el dato, la baja sale sin posición
+                pass
+        out.append({**b, "Posición": pos})
+    return bajas and out
 
 
 _MES = {m: e for m, e in zip("january february march april may june july august september october november december".split(),

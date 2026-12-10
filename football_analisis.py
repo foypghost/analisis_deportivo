@@ -3,7 +3,7 @@
     pronóstico → botón «Cuota ~1.45 | Cuota ~2» (_bloque_c2) → recuadros (tarjetas · córners · total · tarjetas de un equipo · ambos
     anotan · resultado · 1.er tiempo · remates · remates de un equipo · mejores picks de jugadores) → desplegables:
     contexto del partido · jugadores en foco · bajas y regresos · emparejamientos probables · picks de jugadores ·
-    simulación de jugadores y rotaciones
+    marcadores más probables
 
 Lo usa football_proximos.py. El estilo y las piezas visuales salen de nba_hoy.py, así las dos secciones se ven igual.
 Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dato no existe, la tarjeta lo dice: no se inventa.
@@ -545,7 +545,7 @@ def _bajas_y_regresos(df, plantel, bajas, det, marc):
     salida = []
     for jid, b in lesiones.items():
         j = por_jid.get(jid)
-        item = {"jid": jid, "nombre": b["Jugador"], "estado": b["Estado"], "lesion": b.get("Lesión", ""), "larga": j is None,
+        item = {"jid": jid, "nombre": b["Jugador"], "estado": b["Estado"], "lesion": b.get("Lesión", ""), "pos": b.get("Posición", ""), "larga": j is None,
                 "frac": (nombres_det.get(b["Jugador"]) or {}).get("frac", 0.0), "absorben": []}
         if j:
             jugados = set(j["g"].evento)
@@ -941,6 +941,8 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .cf-ma em.g{font-weight:700;color:#0f172a}
 .cf-ma b{font-size:.88rem;font-weight:700;white-space:nowrap}
 /* modelo frente a las casas: por resultado, una barra del modelo y otra de las casas */
+.bx-n b:has(>.bx-pos){white-space:normal}
+.bx-n .bx-pos{margin-left:8px;padding:1px 8px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:.64rem;font-weight:700;vertical-align:1px}
 .fc .fc-fuera{padding:8px 2px 0;font-size:.74rem;font-weight:600;color:#b42318}
 @media (min-width:641px){.fc .fc-r{grid-template-columns:minmax(0,1fr) 54px 40px 58px 62px !important;gap:0 8px !important}}
 .cf-vr+.cf-vr{margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0}
@@ -1847,7 +1849,7 @@ def _bajas_simples(pr, lado):
         return '<div class="pf-s"><em>No se pudo leer el parte de lesiones ahora.</em></div>'
     if not det:
         return '<div class="pf-s"><em>No hay bajas informadas.</em></div>'
-    return "".join(f'<div class="bx-w"><div class="bx-r"><div class="bx-n"><b>{_e(d["nombre"])}</b>{"<small>" + _e(d["lesion"][:90]) + "</small>" if d.get("lesion") else ""}</div>'
+    return "".join(f'<div class="bx-w"><div class="bx-r"><div class="bx-n">{_nom_pos(d)}{"<small>" + _e(d["lesion"][:90]) + "</small>" if d.get("lesion") else ""}</div>'
                    f'{nh._pill("Baja" if d["p"] >= 0.85 else "Duda", "mal" if d["p"] >= 0.85 else "med")}</div></div>'
                    for d in det) + _SIN_JUGADORES
 
@@ -1855,6 +1857,12 @@ def _bajas_simples(pr, lado):
 def _es_baja(estado):
     e = str(estado).lower()
     return "out" in e or "suspen" in e
+
+
+def _nom_pos(b):
+    """Nombre del jugador y, al lado, su posición (si se sabe)."""
+    pos = f'<span class="bx-pos">{_e(b["pos"])}</span>' if b.get("pos") else ""
+    return f'<b>{_e(b["nombre"])}{pos}</b>'
 
 
 def _html_foco(p, pr):
@@ -1872,7 +1880,7 @@ def _html_foco(p, pr):
                          f'<span class="fc-t"><b title="{_e(j["nombre"])}">{_e(j["nombre"])}</b><small>{pill}<span>titular {j["tit"]}/{j["n"]} · '
                          f'{j["ga"]} gol+asist.</span></small></span></span><span class="fc-p">{j["act"]:.1f}</span>'
                          f'<span class="fc-a">{antes}</span>{cambio}<span class="fc-s"><span class="pf-sp">{spark}</span></span></div></div>')
-        fuera = [b["nombre"] for b in d["bajas"] if _es_baja(b["estado"])]
+        fuera = [b["nombre"] + (f' ({b["pos"].lower()})' if b.get("pos") else "") for b in d["bajas"] if _es_baja(b["estado"])]
         if fuera:
             filas.append(f'<div class="fc-fuera">No juegan: {_e(", ".join(fuera))}</div>')
         return "".join(filas) if len(filas) > 1 else '<div class="pf-s"><em>Sin partidos suficientes.</em></div>'
@@ -1913,7 +1921,7 @@ def _html_bajas(p, pr):
                                   for a in b["absorben"])
                 info += f'<div class="bx-abs"><span class="bx-ar">↳</span><span class="bx-abl">lo absorben</span>{quienes}</div>'
             sub = f'<small>{_e(b["lesion"][:90])}</small>' if b["lesion"] else ""
-            out.append(f'<div class="bx-w"><div class="bx-r">{_cara(pr, b)}<div class="bx-n"><b>{_e(b["nombre"])}</b>{sub}</div>{pill}</div>{info}</div>')
+            out.append(f'<div class="bx-w"><div class="bx-r">{_cara(pr, b)}<div class="bx-n">{_nom_pos(b)}{sub}</div>{pill}</div>{info}</div>')
         if d["regresos"]:
             out.append(f'<div class="bx-t">Regresos<span>{len(d["regresos"])}</span></div>')
             for r in d["regresos"]:
@@ -2113,27 +2121,9 @@ def _html_simulacion(p, pr):
     top = sorted(((i, j, m[i][j]) for i in range(len(m)) for j in range(len(m))), key=lambda x: -x[2])[:6]
     marc = "".join(f'<div><b>{i}-{j}</b>{q:.0%}</div>' for i, j, q in top)
     lineas = [f"<tr><td>Más de {x:g} goles</td><td>{_p_mas(m, x):.0%}</td><td>{1 - _p_mas(m, x):.0%}</td></tr>" for x in (0.5, 1.5, 2.5, 3.5, 4.5)]
-    cuerpo = (f'<div class="cx-h">Marcadores más probables ({_e(pr["rl"])} – {_e(pr["rv"])})</div><div class="fx-marc">{marc}</div>'
+    cuerpo = (f'<div class="cx-h">{_e(pr["rl"])} – {_e(pr["rv"])}</div><div class="fx-marc">{marc}</div>'
               + _tabla(["Línea", "Más", "Menos"], lineas))
-    for ab, lado in ((pr["rl"], "l"), (pr["rv"], "v")):
-        d = pr["prof"].get(lado)
-        if not d:
-            cuerpo += f'<div class="pf-s"><em>Sin datos de jugadores de {_e(ab)}.</em></div>'
-            continue
-        filas, banco = [], False
-        for f in d["sim"]:
-            if not f["once"] and not banco:
-                banco = True
-                filas.append('<tr><td colspan="7"><b>Alternativas y rotación</b></td></tr>')
-            rot = '<span class="fx-rot">rota</span>' if 0.25 < f["tit_rec"] / f["n_rec"] < 0.7 else ""
-            filas.append(f'<tr><td><span class="fx-jn">{_cara(pr, f)}<span>{_e(f["nombre"])}{rot}</span></span></td>'
-                         f'<td>{f["p_tit"]:.0%}</td><td>{f["tiros"]:.1f}</td><td>{f["tp"]:.1f}</td><td class="g">{f["gol"]:.0%}</td>'
-                         f'<td>{f["asist"]:.0%}</td><td>{f["tarjeta"]:.0%}</td></tr>')
-        cuerpo += (f'<div class="cx-h" style="margin-top:14px">{nh._img_escudo(ab, _ids(pr, p), _logos(p), "s")} {_e(ab)} · once probable</div>'
-                   + _tabla(["Jugador", "Titular", "Tiros", "A puerta", "Gol", "Asiste", "Amarilla"], filas))
-    return _seccion("🎲 Simulación de jugadores y rotaciones", cuerpo,
-                    f"Titular: según sus titularidades en los últimos {_ROTACION_N} partidos de liga y su estado en ESPN. Gol y asistencia reparten "
-                    "los goles esperados del equipo entre quienes probablemente jueguen. Son estimaciones: no hay datos de minutos.")
+    return _seccion("🎲 Marcadores más probables", cuerpo)
 
 
 def pronostico_html(p, pr):
