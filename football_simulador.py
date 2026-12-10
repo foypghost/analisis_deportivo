@@ -19,7 +19,7 @@ espera el modelo. Así la simulación no contradice al análisis; solo añade lo
 
 Uso (football_proximos._fila_partido):
     sim = football_simulador.simular(p, pr, semilla)      # dict con «fin» (para marcar los recuadros) y lo necesario para la caja
-    football_simulador.caja(sim, al_repetir)             # dibuja la caja
+    football_simulador.caja(sim, al_repetir)             # abre el box score en una ventana y deja el marcador en la página
 """
 import json
 import math
@@ -178,8 +178,8 @@ def _correr(ent, k, n, rng, ev=None):
                     ev.append((et, "gol", i, S["gol"][0].tolist()))
                 for _ in range(int(an[0])):
                     ev.append((et, "anulado", i, None))
-                if npen[0]:
-                    ev.append((et, "penal_gol" if pg[0] else "penal_para" if ps[0] else "penal_fuera", i, None))
+                for tipo, cuantos in (("penal_gol", pg[0]), ("penal_para", ps[0]), ("penal_fuera", npen[0] - pg[0] - ps[0])):
+                    ev.extend([(et, tipo, i, None)] * int(cuantos))
 
     tarj_1t = np.zeros(n)
     for mitad in (1, 2):
@@ -387,12 +387,28 @@ def jugadores(S, ev, pr, rng):
     cuenta = [{str(x["jid"]): {"nombre": x["nombre"], "tiros": 0, "tp": 0, "goles": 0, "asist": 0, "paradas": 0, "amarilla": 0, "roja": 0} for x in f} for f in filas]
     notas = []        # (etiqueta de minuto, tipo, equipo, texto) para la línea de tiempo
     goles_ev = [e for e in ev if e[1] in ("gol", "penal_gol")]
-    for et, tipo, i, extra in goles_ev:
-        w = _pesos(filas[i], "gol")
+    expulsado = {}    # (equipo, jugador) -> en qué momento se fue
+    for pos, (_, tipo, i, idx) in enumerate(ev):
+        if tipo in ("doble", "roja") and once[i]:
+            expulsado.setdefault((i, str(once[i][idx]["jid"])), pos)
+
+    def pesos_en(i, campo, pos, minuto):
+        """Quién puede marcar o asistir en ese momento: no el expulsado, y los suplentes solo desde el minuto 60."""
+        w = _pesos(filas[i], campo)
+        if w is None:
+            return None
+        en_cancha = np.array([expulsado.get((i, str(x["jid"])), 10 ** 6) > pos and (x.get("once") or minuto >= 60 or not once[i]) for x in filas[i]], float)
+        w = w * en_cancha
+        return w / w.sum() if w.sum() > 0 else None
+
+    for pos, (et, tipo, i, extra) in enumerate(ev):
+        if tipo not in ("gol", "penal_gol"):
+            continue
+        w = pesos_en(i, "gol", pos, et[0])
         quien = filas[i][int(rng.choice(len(filas[i]), p=w))] if w is not None else None
         asist = None
         if tipo == "gol" and quien is not None and rng.random() < 0.72:
-            wa = _pesos(filas[i], "asist")
+            wa = pesos_en(i, "asist", pos, et[0])
             if wa is not None:
                 wa = wa.copy()
                 wa[[str(x["jid"]) for x in filas[i]].index(str(quien["jid"]))] = 0
@@ -543,6 +559,33 @@ _CSS = """<style>
 .sm-pie{padding:10px 18px 14px;border-top:1px solid #e8eeea;font-size:.76rem;line-height:1.5;color:#6b7b72}
 .sm-mc{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;color:#27443a;margin-top:4px}.sm-mc span b{color:#14241c}
 @media(max-width:640px){.sm-m .n{font-size:2.1rem}.sm-h{flex-direction:column;align-items:flex-start}.sm-h small{text-align:left}}
+.bx{font-family:'Inter',system-ui,sans-serif;color:#14241c;font-variant-numeric:tabular-nums}
+.bx *{box-sizing:border-box}
+.bx-top{border-radius:16px;overflow:hidden;background:#0d3a2b;color:#fff}
+.bx-m{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px;padding:18px 20px 12px}
+.bx-e{display:flex;align-items:center;gap:12px;min-width:0;font-size:1.05rem;font-weight:700;line-height:1.2}.bx-e.v{flex-direction:row-reverse;text-align:right}
+.bx-e img{flex:none;width:44px;height:44px;object-fit:contain}
+.bx-n{font-size:2.7rem;font-weight:800;line-height:1;text-align:center;white-space:nowrap}.bx-n i{font-style:normal;color:#7fa593;padding:0 .2em}
+.bx-n small{display:block;margin-top:6px;font-size:.72rem;font-weight:600;color:#a3c4b4}
+.bx-g{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:0 20px 14px;font-size:.8rem;line-height:1.5;color:#d4e6dd}.bx-g div:last-child{text-align:right}
+.bx h4{display:flex;align-items:center;gap:8px;margin:18px 0 6px;padding:0;font-size:.95rem;font-weight:700;letter-spacing:0;color:#14241c}.bx h4 img{width:22px;height:22px;margin-right:8px;object-fit:contain;vertical-align:-5px}.bx:last-child{padding-bottom:16px}
+.bx-w{overflow-x:auto;border:1px solid #d9e4dd;border-radius:12px;background:#fff}
+.bx table{width:100%;margin:0 !important;border-collapse:collapse;border:0 !important;font-size:.84rem;color:#14241c}
+.bx :is(th,td){padding:7px 10px !important;border:0 !important;border-bottom:1px solid #eaf0ec !important;text-align:center;white-space:nowrap}
+.bx tr:last-child>td{border-bottom:0 !important}
+.bx thead th{background:#eef4f0;font-size:.72rem;font-weight:700;color:#4d5f55 !important}
+.bx :is(th,td).i{text-align:left}.bx td.i b{font-weight:600}.bx td.i small{margin-left:7px;font-size:.72rem;color:#6b7b72}
+.bx :is(th,td).i{position:sticky;left:0;background:#fff}.bx thead th.i{background:#eef4f0}.bx tr.t td.i{background:#f5f8f6}
+.bx td.c{color:#a9b8b0}.bx td.f{font-weight:800}.bx td.g{font-weight:800;color:#12684a}
+.bx tr.t td{background:#f5f8f6;font-weight:800}.bx tr.s td{background:#eef4f0;text-align:left;font-size:.72rem;font-weight:700;color:#4d5f55}
+.bx .am,.bx .ro{display:inline-block;width:9px;height:13px;margin:0 1px;border-radius:2px;background:#f5c518;vertical-align:-1px}.bx .ro{background:#dc2626}
+.bx-nota{margin:10px 2px 0;font-size:.78rem;line-height:1.45;color:#5c6c63}
+.bx>.sm-t{padding:4px 16px;border:1px solid #d9e4dd;border-radius:12px;background:#fff}
+.bx>:is(.sm-pk,.sm-pie){margin:0;padding:6px 0 10px;border:0}.bx>.sm-pk h4{display:none}
+.bx-c{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;margin:8px 0;padding:12px 18px;border-radius:14px;background:#0d3a2b;color:#fff;font:600 .9rem/1.3 'Inter',system-ui,sans-serif}
+.bx-c b{font-size:1.25rem;font-weight:800;white-space:nowrap}.bx-c small{font-size:.8rem;color:#a3c4b4}
+div[role="dialog"]:has(.bx){background:#f7faf8 !important}div[role="dialog"]:has(.bx) :is([role="tab"],[role="tab"] p,h2,[data-testid="stDialogHeader"] *){color:#14241c}
+@media(max-width:640px){.bx-m{gap:8px;padding:14px 12px 10px}.bx-e{flex-direction:column !important;text-align:center !important;gap:6px;font-size:.85rem}.bx-n{font-size:2.1rem}.bx-g{padding:0 12px 12px;gap:12px;font-size:.74rem}.bx :is(th,td){padding:7px 7px !important}}
 </style>"""
 
 
@@ -716,11 +759,156 @@ def html(sim):
             f'{_caja_picks(sim)}{_caja_resumen(sim)}</div>')
 
 
-def caja(sim, otra=None):
-    """Dibuja la caja del partido simulado y, debajo, el botón para jugar otro. `otra(pid)` cambia la semilla."""
+# ---------------------------------------------------------------------------
+# Box score: la ventana que se abre al apretar «Simular partido»
+# ---------------------------------------------------------------------------
+_PUESTO = {"Portero": "POR", "Defensa": "DEF", "Medio": "MED", "Delantero": "DEL"}
+
+
+def _img(eq):
+    url = str(eq.get("logo") or "")
+    return f'<img src="{_e(url)}" alt="">' if url.startswith("https://") else ""
+
+
+def _nombres(sim):
+    p, pr = sim["p"], sim["pr"]
+    return p["local"].get("nombre") or pr["rl"], p["visita"].get("nombre") or pr["rv"]
+
+
+def _goleadores(sim, i):
+    """«Nombre 12', 45+1' (p)» de los goles de un equipo, uno por línea."""
+    if not sim["jug"]:
+        mins = [et[1] for et, tipo, k, _ in sim["ev"] if k == i and tipo in ("gol", "penal_gol")]
+        return "⚽ " + ", ".join(mins) if mins else ""
+    quien = {}
+    for et, tipo, k, nombre, _, _ in sim["jug"]["notas"]:
+        if k == i and tipo in ("gol", "penal_gol"):
+            quien.setdefault(nombre or "Gol", []).append(et[1] + (" (p)" if tipo == "penal_gol" else ""))
+    return "<br>".join(f'⚽ {_e(n)} {", ".join(m)}' for n, m in quien.items())
+
+
+def _box_marcador(sim):
+    p, S = sim["p"], sim["S"]
+    nl, nv = _nombres(sim)
+    gl, gv = (int(x) for x in S["gol"][0])
+    a, b = _goleadores(sim, 0), _goleadores(sim, 1)
+    goles = f'<div class="bx-g"><div>{a}</div><div>{b}</div></div>' if a or b else ""
+    return (f'<div class="bx"><div class="bx-top"><div class="bx-m"><div class="bx-e">{_img(p["local"])}<span>{_e(nl)}</span></div>'
+            f'<div class="bx-n">{gl}<i>–</i>{gv}<small>Final simulado</small></div>'
+            f'<div class="bx-e v">{_img(p["visita"])}<span>{_e(nv)}</span></div></div>{goles}</div></div>')
+
+
+def _box_equipos(sim):
+    """Goles por tiempo y estadísticas de los dos equipos."""
+    S, pr, (nl, nv) = sim["S"], sim["pr"], _nombres(sim)
+    filas = ""
+    for i, eq in enumerate((nl, nv)):
+        g1, g = int(S["g1"][0, i]), int(S["gol"][0, i])
+        filas += f'<tr><td class="i"><b>{_e(eq)}</b></td><td>{g1}</td><td>{g - g1}</td><td class="f">{g}</td></tr>'
+    out = ('<div class="bx"><h4>Goles por tiempo</h4><div class="bx-w"><table><thead><tr><th class="i">Equipo</th><th>1.er tiempo</th><th>2.º tiempo</th>'
+           f'<th>Final</th></tr></thead><tbody>{filas}</tbody></table></div>')
+    d = lambda c: (int(S[c][0, 0]), int(S[c][0, 1]))      # noqa: E731
+    pres, pos = S["pres"][0], None
+    if pres.sum() > 0:
+        a = int(round(min(max(50 + 0.9 * (100 * pres[0] / pres.sum() - 50), 25), 75)))
+        pos = (a, 100 - a)
+    cuerpo = ""
+    for rot, par, u in (("Posesión estimada", pos, "%"), ("Remates", d("tiros"), ""), ("Remates a puerta", d("sot"), ""), ("Remates bloqueados", d("bloq"), ""),
+                        ("Paradas del portero", d("par")[::-1], ""), ("Córners", d("cor"), ""), ("Fueras de juego", d("off"), ""), ("Faltas", d("fal"), ""),
+                        ("Tarjetas amarillas", d("yel"), ""), ("Tarjetas rojas", d("red"), ""), ("Penales", d("pen"), "")):
+        if par:
+            a, b = par
+            cuerpo += (f'<tr><td class="i">{rot}</td><td{" class=g" if a > b else ""}>{a}{u}</td><td{" class=g" if b > a else ""}>{b}{u}</td></tr>')
+    return out + (f'<h4>Estadísticas de equipo</h4><div class="bx-w"><table><thead><tr><th class="i">Estadística</th><th>{_e(pr["rl"])}</th><th>{_e(pr["rv"])}</th></tr></thead>'
+                  f'<tbody>{cuerpo}</tbody></table></div></div>')
+
+
+def _box_jugadores(sim, i):
+    """Tabla de un equipo: una fila por jugador (titulares y los suplentes que hicieron algo) y el total del equipo."""
+    S, jug, eq = sim["S"], sim["jug"], sim["p"]["local" if i == 0 else "visita"]
+    cab = f'<div class="bx"><h4>{_img(eq)}{_e(_nombres(sim)[i])}</h4>'
+    if not jug:
+        return cab + '<div class="bx-nota">El análisis no trae jugadores de los dos equipos, así que no hay detalle por jugador.</div></div>'
+    campos = ("goles", "asist", "tiros", "tp", "paradas")
+
+    def celda(v, fuerte=False):
+        return f'<td class="{"c" if not v else "g" if fuerte else ""}">{v}</td>'
+
+    def fila(x):
+        c = jug["cuenta"][i][str(x["jid"])]
+        cartas = '<i class="am"></i>' * c["amarilla"] + '<i class="ro"></i>' * c["roja"]
+        puesto = _PUESTO.get(x.get("grupo"), "")
+        paradas = celda(c["paradas"]) if x.get("grupo") == "Portero" else '<td class="c">–</td>'
+        return (f'<tr><td class="i"><b>{_e(x["nombre"])}</b><small>{puesto}</small></td>{celda(c["goles"], True)}{celda(c["asist"], True)}{celda(c["tiros"])}{celda(c["tp"])}'
+                f'{paradas}<td{"" if cartas else " class=c"}>{cartas or "–"}</td></tr>')
+    plantel = jug["filas"][i]
+    hizo = lambda x: any(jug["cuenta"][i][str(x["jid"])][k] for k in (*campos, "amarilla", "roja"))      # noqa: E731
+    titulares = [x for x in plantel if x.get("once")]
+    suplentes = [x for x in plantel if not x.get("once") and hizo(x)]
+    cuerpo = "".join(map(fila, titulares))
+    if suplentes:
+        cuerpo += '<tr class="s"><td colspan="7">Suplentes</td></tr>' + "".join(map(fila, suplentes))
+    asist = sum(c["asist"] for c in jug["cuenta"][i].values())
+    tot = (int(S["gol"][0, i]), asist, int(S["tiros"][0, i]), int(S["sot"][0, i]), int(S["par"][0, 1 - i]), int(S["yel"][0, i] + S["red"][0, i]))
+    cuerpo += '<tr class="t"><td class="i">Total del equipo</td>' + "".join(f"<td>{v}</td>" for v in tot) + "</tr>"
+    return (f'{cab}<div class="bx-w"><table><thead><tr><th class="i">Jugador</th><th>Goles</th><th>Asist.</th><th>Remates</th><th>A puerta</th><th>Paradas</th><th>Tarjetas</th>'
+            f'</tr></thead><tbody>{cuerpo}</tbody></table></div></div>')
+
+
+def _aciertos(sim):
+    """(picks cumplidos, picks que se pudieron comprobar)"""
+    oks = [pk["ok"] for pk in sim["picks"] if pk["ok"] is not None] + [x["ok"] for x in sim["pj"]]
+    return sum(map(bool, oks)), len(oks)
+
+
+def _ventana(sim, otra):
+    """Lo que va dentro de la ventana."""
     import streamlit as st
-    st.markdown(_CSS + html(sim), unsafe_allow_html=True)
+    pid = sim["p"]["id"]
+    pinta = lambda h: st.markdown(h, unsafe_allow_html=True)      # noqa: E731
+    pinta(_CSS + _box_marcador(sim))
+    k, n = _aciertos(sim)
+    nombres = (["Jugadores"] if sim["jug"] else []) + ["Equipos", "Minuto a minuto", f"Picks ({k} de {n})" if n else "Picks"]      # sin plantillas, sin pestaña
+    *t_box, t_eq, t_min, t_pk = st.tabs(nombres)
+    if t_box:
+        with t_box[0]:
+            pinta(_box_jugadores(sim, 0) + _box_jugadores(sim, 1))
+    with t_eq:
+        pinta(_box_equipos(sim))
+    with t_min:
+        pinta(f'<div class="bx"><ul class="sm-t">{_linea_tiempo(sim)}</ul></div>')
+    with t_pk:
+        pinta(f'<div class="bx">{_caja_picks(sim)}{_caja_resumen(sim)}</div>')
+    if otra is not None and st.button("🎲 Simular otro partido", key=f"fut_px_sim_otro_v_{pid}", use_container_width=True,
+                                      help="Juega otro partido distinto con los mismos datos del análisis."):
+        otra(pid)
+        st.rerun()      # cierra esta ventana; al redibujarse la página se abre la del partido nuevo
+
+
+def _abrir(sim, otra):
+    """Abre el box score en una ventana. Si en este momento no se puede (ya hay otra abierta), lo dibuja en la página."""
+    import streamlit as st
+    try:
+        st.dialog("Partido simulado", width="large")(_ventana)(sim, otra)
+    except st.errors.StreamlitAPIException:
+        st.markdown(_CSS + _box_marcador(sim) + _box_jugadores(sim, 0) + _box_jugadores(sim, 1) + _box_equipos(sim), unsafe_allow_html=True)
+
+
+def caja(sim, otra=None):
+    """Abre el box score del partido recién simulado (una vez por simulación) y deja en la página el marcador con los botones para volver a
+    verlo o jugar otro. `otra(pid)` cambia la semilla."""
+    import streamlit as st
+    pid, pr = sim["p"]["id"], sim["pr"]
+    gl, gv = (int(x) for x in sim["S"]["gol"][0])
+    k, n = _aciertos(sim)
+    st.markdown(f'{_CSS}<div class="bx-c"><small>Partido simulado</small><b>{_e(pr["rl"])} {gl} – {gv} {_e(pr["rv"])}</b>'
+                + (f"<small>{k} de {n} picks cumplidos</small>" if n else "") + "</div>", unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    ver = c1.button("📋 Ver box score", key=f"fut_px_sim_box_{pid}", use_container_width=True)
     if otra is not None:
-        pid = sim["p"]["id"]
-        st.button("🎲 Simular otro partido", key=f"fut_px_sim_otro_{pid}", on_click=otra, args=(pid,),
+        c2.button("🎲 Simular otro partido", key=f"fut_px_sim_otro_{pid}", on_click=otra, args=(pid,), use_container_width=True,
                   help="Juega otro partido distinto con los mismos datos del análisis.")
+    vista = f"fut_px_sim_vista_{pid}"
+    if ver or st.session_state.get(vista) != sim["semilla"]:
+        st.session_state[vista] = sim["semilla"]
+        _abrir(sim, otra)
