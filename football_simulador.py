@@ -307,8 +307,8 @@ def lista_picks(p, pr):
         except Exception:  # noqa: BLE001
             return None
 
-    nombres = {"tarjetas": ("🟨", "Tarjetas", "tarjetas"), "corners": ("🚩", "Córners", "córners"), "tp": ("🎯", "Remates a puerta", "a puerta"),
-               "tiros": ("👟", "Remates", "remates")}
+    nombres = {"tarjetas": ("🟨", "Tarjetas del partido", "tarjetas"), "corners": ("🚩", "Córners del partido", "córners"), "tp": ("🎯", "Remates a puerta del partido", "a puerta"),
+               "tiros": ("👟", "Remates del partido", "remates")}
 
     def conteo(clave, c2=False):
         a = seguro(fa.linea_conteo, pr, clave, c2)
@@ -325,7 +325,7 @@ def lista_picks(p, pr):
     conteo("corners")
     a, motivo = seguro(fa.pick_total, pr) or (None, "x")
     if a and not motivo:
-        add("total", "⚽", "Total de goles", mas_menos(a), a["p"], total("gol", a), lambda S: _total(S, "gol"), "goles", a.get("cuota"))
+        add("total", "⚽", "Goles del partido", mas_menos(a), a["p"], total("gol", a), lambda S: _total(S, "gol"), "goles", a.get("cuota"))
     a = seguro(fa.pick_equipo_05, pr)
     if a:
         i = 0 if a["eq"] == rl else 1
@@ -363,7 +363,7 @@ def lista_picks(p, pr):
         add("resultado", "🏆", "Resultado", etq, a["p"], hit, None, "", a.get("cuota"))
     a = seguro(fa.pick_primer_tiempo, pr)
     if a:
-        add("1t", "⏱️", "Goles 1.er tiempo", mas_menos(a), a["p"], total("g1", a), lambda S: _total(S, "g1"), "goles", a.get("cuota"))
+        add("1t", "⏱️", "Goles del 1.er tiempo (ambos)", mas_menos(a), a["p"], total("g1", a), lambda S: _total(S, "g1"), "goles", a.get("cuota"))
     for clave in ("tp", "tiros"):
         conteo(clave)
     for clave in fa._C2_MERCADOS:
@@ -488,7 +488,7 @@ def _fin(S, ev):
     mins = []
     for et, tipo, i, extra in (e for e in ev if e[1] in ("gol", "penal_gol")):
         mins.append(int(et[0]))       # el 45'+2' cuenta como minuto 45: es del primer tiempo
-    return {"p90": [int(S["gol"][0, 0]), int(S["gol"][0, 1])], "tarjetas": int(t.sum()), "corners": int(S["cor"][0].sum()),
+    return {"p90": [int(S["gol"][0, 0]), int(S["gol"][0, 1])], "tarjetas": int(t.sum()), "corners": int(S["cor"][0].sum()), "corners_eq": (int(S["cor"][0, 0]), int(S["cor"][0, 1])),
             "tp": int(S["sot"][0].sum()), "tiros": int(S["tiros"][0].sum()), "faltas": int(S["fal"][0].sum()),
             "tarjetas_eq": (int(t[0]), int(t[1])), "tp_eq": (int(S["sot"][0, 0]), int(S["sot"][0, 1])), "tiros_eq": (int(S["tiros"][0, 0]), int(S["tiros"][0, 1])),
             "min": sorted(mins)}

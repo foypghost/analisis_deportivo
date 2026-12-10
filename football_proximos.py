@@ -162,6 +162,7 @@ def _final(comp, estado, loc, vis):
             fin["tarjetas_eq"] = _tarjetas_eq(cartas, datos, loc, vis)
         if "tp" in fin:
             fin["tp_eq"] = [int(x) for x in conteos["tp"]]
+        fin["corners_eq"] = [int(x or 0) for x in conteos["corners"]]
         fin["tiros_eq"] = [int(x) for x in conteos["tiros"]]
         if detalle and "tp" in fin:
             fin["atajadas"] = max(fin["tp"] - len(goles) + sum(bool(x.get("ownGoal")) for x in jugadas), 0)
@@ -2155,7 +2156,7 @@ _RE_DATOS = re.compile(r'<strong>(\d+)%</strong>.*?<span class=pr-hx>([^<]*)</sp
 _RE_JUGADOR = re.compile(r'<span class="mj-n">([^<]*)</span><span class="mj-s">.*?(\d+\+ [^<]*)</span>', re.S)
 
 
-_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "tp_eq": (0, 0), "tiros_eq": (0, 0),
+_FIN_SIN_DATOS = {"p90": (0, 0), "tarjetas": 0, "corners": 0, "tp": 0, "tiros": 0, "faltas": 0, "tarjetas_eq": (0, 0), "tp_eq": (0, 0), "tiros_eq": (0, 0), "corners_eq": (0, 0),
                   "min": []}   # solo para reconocer cada línea
 
 
@@ -2218,6 +2219,10 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
     a, b = fin["p90"]
 
     def marcar(m):
+        sig = [str((p.get(k) or {}).get("abbr") or "") for k in ("local", "visita")]
+
+        def reparto(n, par):      # « en total (BOU 4 · PLZ 3)»: lo que puso cada uno, si se sabe y suma lo mismo
+            return f" ({sig[0]} {par[0]} · {sig[1]} {par[1]})".replace(" ", " ").replace(" ", " ", 1) if par and all(sig) and None not in par and sum(par) == n else ""
         rot, linea = m[1].lower(), re.sub(r"<[^>]+>", "", m[2]).strip()
         num = re.search(r"[+-]?\d+(\.\d+)?$", linea)
         local_ab = _e((p.get("local") or {}).get("abbr") or "")
@@ -2261,23 +2266,24 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
         if loc is None and any(k in rot for k in ("hándicap", "favorito", "goles de", "tarjetas de", "a puerta de", "remates totales de", "disparos por")):
             return m[0]       # línea de un equipo sin equipo reconocible
         suyos, otros = (a, b) if loc else (b, a)
+        quien = (sig[0] if loc else sig[1]) or "El equipo"
         if "hándicap" in rot or "favorito" in rot:
             return anotar(m, "Hándicap", f"Hándicap {x:+g}", suyos - otros + x > 0, f"Terminó {a}–{b}", f"Con {eq}", eq=eq)
         if "goles de" in rot:
             return anotar(m, "Goles de un equipo", f"{'Local' if loc else 'Visita'} con {'más' if mas else 'menos'} de {x:g} goles", (suyos > x) == mas,
-                          f"Marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
+                          f"{quien} marcó {_pl(suyos, 'gol', 'goles')}", f"{eq}: {_pl(suyos, 'gol', 'goles')}", eq=eq)
         if "tarjetas de" in rot:      # antes que «tarjetas» (las del partido)
             n = (fin.get("tarjetas_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Tarjetas de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} tarjetas",
-                                                 (n > x) == mas, f"Recibió {_pl(n, 'tarjeta', 'tarjetas')}", f"{eq}: {_pl(n, 'tarjeta', 'tarjetas')}", eq=eq)
+                                                 (n > x) == mas, f"{quien} recibió {_pl(n, 'tarjeta', 'tarjetas')}", f"{eq}: {_pl(n, 'tarjeta', 'tarjetas')}", eq=eq)
         if "a puerta de" in rot:      # antes que «a puerta» (los del partido)
             n = (fin.get("tp_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Remates a puerta de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} remates a puerta",
-                                                 (n > x) == mas, f"Hizo {_pl(n, 'remate a puerta', 'remates a puerta')}", f"{eq}: {_pl(n, 'remate a puerta', 'remates a puerta')}", eq=eq)
+                                                 (n > x) == mas, f"{quien} hizo {_pl(n, 'remate a puerta', 'remates a puerta')}", f"{eq}: {_pl(n, 'remate a puerta', 'remates a puerta')}", eq=eq)
         if "remates totales de" in rot or "disparos por" in rot:      # antes que «remates» (los de los dos equipos juntos)
             n = (fin.get("tiros_eq") or (None, None))[0 if loc else 1]
             return m[0] if n is None else anotar(m, "Remates de un equipo", f"Equipo con {'más' if mas else 'menos'} de {x:g} remates",
-                                                 (n > x) == mas, f"Hizo {_pl(n, 'remate', 'remates')}", f"{eq}: {_pl(n, 'remate', 'remates')}", eq=eq)
+                                                 (n > x) == mas, f"{quien} hizo {_pl(n, 'remate', 'remates')}", f"{eq}: {_pl(n, 'remate', 'remates')}", eq=eq)
         if "1.er tiempo" in rot:
             n = sum(x_ <= 45 for x_ in fin["min"]) if "min" in fin else None       # minutos de los goles: 45'+2' cuenta como 45
             return m[0] if n is None else anotar(m, "Goles del 1.er tiempo", f"{'Más' if mas else 'Menos'} de {x:g} goles al descanso",
@@ -2287,8 +2293,9 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
                                               "a puerta": (fin.get("tp"), "remate a puerta", "remates a puerta"),
                                               "remates": (fin.get("tiros"), "remate", "remates"), "faltas": (fin.get("faltas"), "falta", "faltas"),
                                               "total": (a + b, "gol", "goles")}.items() if k in rot), (None, "", ""))
+        par = (a, b) if uno == "gol" else fin.get({"tarjeta": "tarjetas_eq", "córner": "corners_eq", "remate a puerta": "tp_eq", "remate": "tiros_eq"}.get(uno))
         return m[0] if n is None else anotar(m, varios.capitalize(), f"{'Más' if mas else 'Menos'} de {x:g} {varios}", (n > x) == mas,
-                                             f"Hubo {_pl(n, uno, varios)}", _pl(n, uno, varios))
+                                             f"Hubo {_pl(n, uno, varios)} en total{reparto(n, par)}", _pl(n, uno, varios))
     return _RE_RECUADRO.sub(marcar, html)
 
 
