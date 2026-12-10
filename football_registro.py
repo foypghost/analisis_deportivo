@@ -82,6 +82,36 @@ def _limpio(x):
     return fix(json.loads(json.dumps(x, ensure_ascii=False, default=_json_def)))
 
 
+# El pick de faltas del partido se quitó (10 dic 2026): lo que quedó guardado de él se borra para que no ocupe espacio. Los picks de faltas de
+# JUGADORES no se tocan.
+_RE_FALTAS = re.compile(r'<div class="pr-t[^"]*"><small>(?:(?!</small>).)*\bfaltas\b', re.I)
+_RE_DIV = re.compile(r"<(/?)div\b")
+
+
+def _html_sin_faltas(html):
+    """La tarjeta guardada sin los recuadros de faltas del partido."""
+    html, desde = html or "", 0
+    while (m := _RE_FALTAS.search(html, desde)):
+        hondo = 0
+        for d in _RE_DIV.finditer(html, m.start()):
+            hondo += -1 if d[1] else 1
+            if not hondo:
+                html = html[:m.start()] + html[html.index(">", d.end()) + 1:]
+                desde = m.start()
+                break
+        else:                      # HTML cortado: no se toca
+            desde = m.end()
+    return html
+
+
+def _sin_faltas(e):
+    """Quita de un partido del historial las líneas de faltas recordadas. Modifica `e` y lo devuelve."""
+    if isinstance(e, dict) and isinstance(e.get("lineas"), dict):
+        for k in ("faltas", "c2:faltas"):
+            e["lineas"].pop(k, None)
+    return e
+
+
 def _leer_dict(ruta):
     d = json.loads(ruta.read_text(encoding="utf-8"))
     if not isinstance(d, dict):
@@ -217,6 +247,8 @@ def guardar(reg: dict) -> bool:
             _RUTA_BAK.write_bytes(previo)
         except Exception:  # noqa: BLE001
             pass
+        for e in reg.values():
+            _sin_faltas(e)
         tmp = _RUTA.with_suffix(".tmp")
         tmp.write_text(json.dumps(reg, ensure_ascii=False, default=_json_def), encoding="utf-8")
         os.replace(tmp, _RUTA)
@@ -398,7 +430,13 @@ def _guardar_vista(clave, vista):
 
 def _leer_vista(clave):
     try:
-        return json.loads(_ruta_vista(clave).read_text(encoding="utf-8"))
+        v = json.loads(_ruta_vista(clave).read_text(encoding="utf-8"))
+        if isinstance(v, dict) and v.get("html"):
+            limpia = _html_sin_faltas(v["html"])
+            if limpia != v["html"]:      # tarjeta de antes: se vuelve a guardar sin el recuadro de faltas
+                v["html"] = limpia
+                _guardar_vista(clave, v)
+        return v
     except Exception:  # noqa: BLE001
         return None
 
@@ -451,7 +489,7 @@ def _instantanea(liga_espn, liga_nombre, p, pr, dia):
 
 def lineas_vistas(liga_espn, pid):
     """Las líneas que ya se mostraron de un partido (football_analisis.VISTAS), para mantenerlas aunque la app se reinicie."""
-    return dict((cargar().get(f"{liga_espn}:{pid}") or {}).get("lineas") or {})
+    return dict(_sin_faltas(cargar().get(f"{liga_espn}:{pid}") or {}).get("lineas") or {})
 
 
 def sin_registrar(liga_espn, partidos):
@@ -487,7 +525,7 @@ def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia, permitir_
         if tarde and (not permitir_tarde or previo):   # empezado: ya no es un pronóstico «antes del partido»
             continue
         try:
-            nuevo = _limpio(_instantanea(liga_espn, liga_nombre, p, pr, dia))
+            nuevo = _sin_faltas(_limpio(_instantanea(liga_espn, liga_nombre, p, pr, dia)))
             if tarde:
                 nuevo["tarde"] = True
         except Exception as e:  # noqa: BLE001
@@ -502,7 +540,7 @@ def registrar(liga_espn, liga_nombre, partidos, analisis, vistas, dia, permitir_
         cambio = True
         v = (vistas or {}).get(p["id"])
         if v and v.get("html"):
-            _guardar_vista(clave, {"cab": v.get("cab", ""), "html": v["html"]})
+            _guardar_vista(clave, {"cab": v.get("cab", ""), "html": _html_sin_faltas(v["html"])})
     if cambio and not guardar(reg):
         errores.append("no se pudo escribir el archivo del historial")
     if errores:

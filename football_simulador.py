@@ -308,7 +308,7 @@ def lista_picks(p, pr):
             return None
 
     nombres = {"tarjetas": ("🟨", "Tarjetas", "tarjetas"), "corners": ("🚩", "Córners", "córners"), "tp": ("🎯", "Remates a puerta", "a puerta"),
-               "tiros": ("👟", "Remates", "remates"), "faltas": ("🦵", "Faltas", "faltas")}
+               "tiros": ("👟", "Remates", "remates")}
 
     def conteo(clave, c2=False):
         a = seguro(fa.linea_conteo, pr, clave, c2)
@@ -318,7 +318,7 @@ def lista_picks(p, pr):
         if clave == "tarjetas":
             h, val = (lambda S, a=a: ((_tarj(S).sum(1) > a["v"]) == a["mas"], np.zeros(len(S["yel"]), bool))), (lambda S: _tarj(S).sum(1))
         else:
-            col = {"corners": "cor", "tp": "sot", "tiros": "tiros", "faltas": "fal"}[clave]
+            col = {"corners": "cor", "tp": "sot", "tiros": "tiros"}[clave]
             h, val = total(col, a), (lambda S, col=col: _total(S, col))
         add(f"{clave}{'_c2' if c2 else ''}", ic, tit + (" · cuota ~2" if c2 else ""), mas_menos(a), a["p"], h, val, un, a.get("cuota"))
     conteo("tarjetas")
@@ -341,6 +341,11 @@ def lista_picks(p, pr):
         i = 0 if a["eq"] == rl else 1
         add("tp_eq", "🎯", f'Remates a puerta de {a["eq"]}', mas_menos(a), a["p"], lambda S, i=i, a=a: ((S["sot"][:, i] > a["v"]) == a["mas"], np.zeros(len(S["sot"]), bool)),
             lambda S, i=i: S["sot"][:, i], "a puerta", a.get("cuota"))
+    a = seguro(fa.linea_tiros_equipo, pr)
+    if a:
+        i = 0 if a["eq"] == rl else 1
+        add("tiros_eq", "👟", f'Remates de {a["eq"]}', mas_menos(a), a["p"], lambda S, i=i, a=a: ((S["tiros"][:, i] > a["v"]) == a["mas"], np.zeros(len(S["tiros"]), bool)),
+            lambda S, i=i: S["tiros"][:, i], "remates", a.get("cuota"))
     a = seguro(fa.pick_ambos, pr)
     if a and a.get("es_pick"):
         si = a["si"]
@@ -359,7 +364,7 @@ def lista_picks(p, pr):
     a = seguro(fa.pick_primer_tiempo, pr)
     if a:
         add("1t", "⏱️", "Goles 1.er tiempo", mas_menos(a), a["p"], total("g1", a), lambda S: _total(S, "g1"), "goles", a.get("cuota"))
-    for clave in ("tp", "tiros", "faltas"):
+    for clave in ("tp", "tiros"):
         conteo(clave)
     for clave in fa._C2_MERCADOS:
         conteo(clave, True)
@@ -485,7 +490,8 @@ def _fin(S, ev):
         mins.append(int(et[0]))       # el 45'+2' cuenta como minuto 45: es del primer tiempo
     return {"p90": [int(S["gol"][0, 0]), int(S["gol"][0, 1])], "tarjetas": int(t.sum()), "corners": int(S["cor"][0].sum()),
             "tp": int(S["sot"][0].sum()), "tiros": int(S["tiros"][0].sum()), "faltas": int(S["fal"][0].sum()),
-            "tarjetas_eq": (int(t[0]), int(t[1])), "tp_eq": (int(S["sot"][0, 0]), int(S["sot"][0, 1])), "min": sorted(mins)}
+            "tarjetas_eq": (int(t[0]), int(t[1])), "tp_eq": (int(S["sot"][0, 0]), int(S["sot"][0, 1])), "tiros_eq": (int(S["tiros"][0, 0]), int(S["tiros"][0, 1])),
+            "min": sorted(mins)}
 
 
 def simular(p, pr, semilla):
