@@ -1007,6 +1007,11 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-mins { display: flex; gap: 8px; margin-top: .3rem; height: .7rem; }
 .__C__ .fl-mins.medio { gap: 6px; } .__C__ .fl-mins.denso { gap: 4px; }
 .__C__ .fl-mins span { flex: 1; text-align: center; font-size: .6rem; line-height: .7rem; color: #fbbf24; cursor: help; }
+/* minutos jugados bajo cada barra: gris tenue; ámbar los de pocos minutos */
+.__C__ .fl-mins.num span { min-width: 0; white-space: nowrap; letter-spacing: -.02em; font-weight: 700; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .5); cursor: default; }
+.__C__ .fl-mins.num span.p { color: #fbbf24; font-weight: 800; cursor: help; }
+.__C__ .fl-mins.denso span { font-size: .54rem; }
+@media (max-width: 640px) { .__C__ .fl-mins.num span { font-size: .5rem; letter-spacing: -.04em; } }
 .__C__ .fl-filtros-nota { margin: .2rem 0 .5rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
 .__C__ .fl-filtros-nota b { color: #fbbf24; }
 .__C__ .fl-px { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .09); }
@@ -1608,10 +1613,19 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     etiquetas = (f'<div class="fl-riv{denso}">' + "".join(
         _etiqueta_rival(c, l, escudo, _html_marcas(sedes[i], descansos[i])) for i, (c, l) in enumerate(riv)) + "</div>") if riv else ""
 
-    # Marca ● bajo cada barra de un partido con pocos minutos (para no leerlo como mala racha) y nota con el % sin esos partidos
-    mins_html = (f'<div class="fl-mins{denso}">' + "".join(
-        f'<span title="Jugó solo {ctx_l[i]["min"]:g} min (menos de {umbral_min:.0f}, el {_FRAC_POCOS_MIN:.0%} de sus minutos habituales)">●</span>'
-        if pocos[i] else "<span></span>" for i in range(n)) + "</div>") if any(pocos) else ""
+    # Minutos jugados bajo cada barra (32'): los de pocos minutos, en ámbar y con ●, para no leerlos como mala racha. Abajo, una nota con
+    # el % sin esos partidos. Sin minutos conocidos (menos de 3 partidos con dato) no hay fila.
+    def _celda_min(i):
+        m = ctx_l[i].get("min")
+        if m is None:
+            return "<span></span>"
+        if pocos[i]:
+            return (f'<span class="p" title="Jugó solo {m:g} min (menos de {umbral_min:.0f}, el {_FRAC_POCOS_MIN:.0%} de sus minutos habituales)">'
+                    f"{m:.0f}'●</span>")
+        return f'<span title="Jugó {m:g} min">{m:.0f}\'</span>'
+
+    mins_html = (f'<div class="fl-mins num{denso}" aria-label="Minutos jugados en cada partido">'
+                 + "".join(_celda_min(i) for i in range(n)) + "</div>") if sum(c.get("min") is not None for c in ctx_l) >= 3 else ""
     nota_min = ""
     if any(pocos):
         sin = [v for v, x in zip(valores, pocos) if not x]
