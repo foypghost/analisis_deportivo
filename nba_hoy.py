@@ -1069,6 +1069,27 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 @media (max-width:640px){.cb-q{flex:1 0 100%}}
 .cb-r{font-weight:800}.cb-r.ok{color:#047857}.cb-r.no{color:#b91c1c}
 .cb.lg-ok{background:#f2fdf7;border-color:#a7f3d0;border-left-color:#10b981}.cb.lg-no{background:#fff7f7;border-color:#fecaca;border-left-color:#ef4444}
+/* «Líneas en racha»: jugadores que vienen cumpliendo su línea (en tres columnas; dos en pantallas medianas y una en el móvil) */
+.rc{margin-top:8px;padding:14px 16px 12px;border-radius:14px;background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b}
+.rc-h{display:block;text-align:center;font-size:.6rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.rc-h strong{display:block;margin-top:3px;font-size:1.15rem;letter-spacing:0;text-transform:none;color:#b45309}
+.rc-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 26px;margin-top:12px}
+@media (max-width:900px){.rc-g{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.rc-g{grid-template-columns:minmax(0,1fr)}}
+.rc-f{display:flex;align-items:flex-start;gap:9px;min-width:0}
+.rc-fc{position:relative;display:block;flex:none;width:34px;height:34px;overflow:hidden;border-radius:50%;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);font-size:.6rem;font-weight:800;line-height:34px;text-align:center;color:#64748b}
+.rc-fc img{position:absolute;left:0;top:1px;width:34px !important;height:34px !important;min-width:0 !important;max-width:none !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:cover;object-position:top center}
+.rc-t{flex:1;min-width:0;display:block}
+.rc-n{display:block;font-size:.84rem;font-weight:800;color:#0f172a}
+.rc-s{display:flex;align-items:center;gap:5px;font-size:.72rem;font-weight:700;color:#475569}
+.rc-s img{width:16px !important;height:16px !important;min-width:0 !important;max-width:16px !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain}
+.rc-s i{font-style:normal;font-size:.62rem;font-weight:800;color:#64748b}
+.rc-x{display:block;margin-top:1px;font-size:.68rem;line-height:1.35;color:#64748b}
+.rc-pv{flex:none;display:block;text-align:center}
+.rc-p{display:block;padding:2px 9px;border-radius:999px;font-size:.72rem;font-weight:800;background:#fef3c7;color:#92400e}
+.rc-p.alto{background:#dcfce7;color:#166534}
+.rc-ver{display:block;margin-top:6px;padding:5px 14px;border-radius:8px;border:1px solid #fcd9a0;background:#fff;font-size:.72rem;font-weight:700;color:#b45309 !important;text-decoration:none !important}
+.rc-v{display:block;margin-top:10px;text-align:center;font-size:.72rem;color:#64748b}
 
 """
 
@@ -4439,6 +4460,62 @@ def _html_combinada(co, logos=None) -> str:
             f'<span class="cb-q">Cuota<strong>{"" if fin else "~"}{cuota:.2f}</strong></span>{nota}</div>')
 
 
+_RC_MIN_RACHA = 3      # partidos seguidos superando la línea (contando desde el más reciente) para entrar en «Líneas en racha»
+_RC_MIN_CONF = 0.55    # y al menos este % del modelo con esa línea: una racha con probabilidad baja no es un buen pick
+_RC_MAX = 9            # cuántas rachas se muestran (tres filas de tres)
+
+
+def _cara_rc(nombre, url) -> str:
+    """Rostro redondo (34 px); sin foto, las iniciales."""
+    ini = "".join(w[0] for w in nombre.split()[:2]).upper()
+    img = f'<img src="{_e(url)}" alt="" loading="lazy">' if url else ""
+    return f'<span class="rc-fc">{_e(ini) if not url else ""}{img}</span>'
+
+
+def _html_rachas(equipos, logos=None, pr=None) -> str:
+    """Panel «Líneas en racha»: los jugadores del partido que vienen superando su línea partido tras partido, de la racha más
+    larga a la más corta. Una línea por jugador (la de su racha más larga). `equipos` = [(sigla, id del equipo, picks)].
+    Cada fila: rostro, nombre, escudo + línea, racha y aciertos en su ventana, cuota de la casa, % del modelo y «Ver»."""
+    logos = logos or {}
+    cand = []
+    for ab, tid, picks in equipos:
+        logo = str(logos.get(str(tid), ""))
+        esc = (f'<img src="{_e(logo)}" alt="">' if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\")
+               else f'<i>{_e(ab)}</i>')
+        fotos = _fotos_plantel(tid) if tid else {}
+        mejor = {}
+        for c in picks or []:
+            f = _forma_linea(c)
+            if not f or f["n"] < 5 or f["racha"] < _RC_MIN_RACHA or c["conf"] < _RC_MIN_CONF:
+                continue
+            if _MJ_SOLO_REALES and not c.get("linea_real"):
+                continue
+            clave = (f["racha"], c["conf"])
+            if c["nombre"] not in mejor or clave > mejor[c["nombre"]][0]:
+                mejor[c["nombre"]] = (clave, c, f, esc, fotos.get(normalizar(c["nombre"])))
+        cand += mejor.values()
+    cand.sort(key=lambda x: x[0], reverse=True)
+    filas = ""
+    for _, c, f, esc, foto in cand[:_RC_MAX]:
+        etq = _ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))
+        cu = c.get("cuota_casa") or c.get("cuota_est")
+        cuota = (f'<span class="rc-x">Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>'
+                 f'{" en " + _e(nba_cuotas.CASA_JUG) if c.get("cuota_casa") else ""}</span>') if cu else ""
+        filas += (
+            f'<span class="rc-f">{_cara_rc(c["nombre"], foto)}'
+            f'<span class="rc-t"><span class="rc-n">{_e(c["nombre"])}</span>'
+            f'<span class="rc-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {etq}</span>'
+            f'<span class="rc-x">🔥 {f["racha"]} seguidos · cumplido en {f["hits"]} de {f["n"]}</span>{cuota}</span>'
+            f'<span class="rc-pv"><span class="rc-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span>'
+            f'<a class="rc-ver" href="{_e(_url_estadistica(c))}" target="_blank" title="Abrir sus {etq}" '
+            f'aria-label="Ver los datos de {_e(c["nombre"])}: {etq}">Ver</a></span></span>')
+    cab = '<span class="rc-h">Mejores picks de jugadores<strong>Líneas en racha</strong></span>'
+    if not filas:
+        return (f'<div class="rc">{cab}<span class="rc-v">Hoy ningún jugador de este partido supera su línea {_RC_MIN_RACHA} o más partidos '
+                f'seguidos con al menos {_RC_MIN_CONF:.0%} de probabilidad.</span></div>')
+    return f'<div class="rc">{cab}<span class="rc-g">{filas}</span></div>'
+
+
 def _html_pron(j, pr, logos=None) -> str:
     """Bloque del pronóstico dentro de la tarjeta: marcador proyectado, ganador (aunque no sea el favorito) y lectura de las líneas."""
     L, V = j["local"], j["visita"]
@@ -4515,7 +4592,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
-            f'{_html_combinada(_combinada(j, pr), logos)}'
+            f'{_html_rachas([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)}'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
