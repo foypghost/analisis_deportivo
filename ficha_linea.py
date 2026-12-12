@@ -452,15 +452,19 @@ def racha_actual(estados):
     return n, tipo
 
 
-def _celda_cs(titulo, vals, linea, mas, es_dd, resaltar=False):
-    """Una caja de «Con y sin compañeros clave»: promedio (o %, en doble-doble) y veces que cumplió la línea."""
+def _celda_cs(titulo, vals, linea, mas, es_dd, resaltar=False, nombre_stat=""):
+    """Una caja de «Con y sin compañeros clave»: promedio de la estadística (o %, en doble-doble), qué es ese número y veces que cumplió la línea."""
     _, k, n, p = evaluar(vals, linea, mas)
-    grande = f"{p}%" if es_dd else f"{sum(vals) / len(vals):.1f}"
+    if es_dd:
+        grande, que, cumple = f"{p}%", "de partidos con doble-doble", f"{k}/{n} · {'hizo' if mas else 'no hizo'} doble-doble"
+    else:
+        grande, que = f"{sum(vals) / len(vals):.1f}", f"{nombre_stat.lower()} por partido" if nombre_stat else "por partido"
+        cumple = f"{k}/{n} · {p}% {'superó' if mas else 'quedó bajo'} {linea:g}"
     return (f'<div class="fl-csc {"si" if p >= 50 else "no"}{" sin" if resaltar else ""}"><small>{titulo}</small><b>{grande}</b>'
-            f'<em>{k}/{n} · {p}% cumple</em></div>')
+            f'<em class="q">{_e(que)}</em><em>{_e(cumple)}</em></div>')
 
 
-def html_con_sin(det_lista, valores, linea, mas=True, nombre="", es_dd=False, minimo=2, maximo=2):
+def html_con_sin(det_lista, valores, linea, mas=True, nombre="", es_dd=False, nombre_stat="", minimo=2, maximo=2):
     """Bloque «Con y sin compañeros clave»: cómo rinde el jugador en los partidos en que faltó uno de los 5 titulares habituales de su
     equipo, frente a cuando sí jugó (por ejemplo «Sin Trae Young: 17.8 de promedio en 3 partidos»). Se muestran los `maximo` compañeros
     cuya ausencia más cambia su promedio, con al menos `minimo` partidos con y sin él. "" si no hay datos de titulares."""
@@ -486,9 +490,10 @@ def html_con_sin(det_lista, valores, linea, mas=True, nombre="", es_dd=False, mi
     candidatos.sort(key=lambda c: (-c[0], str(c[1])))
     filas = "".join(
         f'<div class="fl-csr"><div class="fl-csn">Sin {_e(x)}<small>{len(sin)} de {len(sin) + len(con)} partidos</small></div>'
-        f'{_celda_cs("Sin él", sin, linea, mas, es_dd, True)}{_celda_cs("Con él", con, linea, mas, es_dd)}</div>'
+        f'{_celda_cs("Sin él", sin, linea, mas, es_dd, True, nombre_stat)}{_celda_cs("Con él", con, linea, mas, es_dd, False, nombre_stat)}</div>'
         for _, x, sin, con in candidatos[:maximo])
-    return (f'<div class="fl-cst"><span>Con y sin compañeros clave</span><em>titulares habituales que faltaron</em></div>'
+    return (f'<div class="fl-cst"><span>Con y sin compañeros clave{f" · {_e(nombre_stat)}" if nombre_stat else ""}</span>'
+            f'<em>titulares habituales que faltaron</em></div>'
             f'<div class="fl-cs">{filas}</div>')
 
 
@@ -960,7 +965,8 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-csc small { display: block; font-size: .6rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
 .__C__ .fl-csc b { display: block; margin-top: .1rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .__C__ .fl-csc.si b { color: #4ade80; } .__C__ .fl-csc.no b { color: #f87171; }
-.__C__ .fl-csc em { font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .6); }
+.__C__ .fl-csc em { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .6); }
+.__C__ .fl-csc em.q { margin-bottom: .25rem; font-size: .66rem; color: rgba(255, 255, 255, .78); }
 @media (max-width: 520px) { .__C__ .fl-csr { grid-template-columns: 1fr 1fr; } .__C__ .fl-csn { grid-column: 1 / -1; } }
 /* Local vs visita */
 .__C__ .fl-lvt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-top: 1.1rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
@@ -1809,7 +1815,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
 
     chip_racha = _chip_racha(estados)
     resumen += html_local_visita(riv, valores, linea, mas, es_dd)      # dónde se cumple más la línea: de local o de visita
-    resumen += html_con_sin(det_lista, valores, linea, mas, nombre, es_dd)      # con y sin los compañeros clave
+    resumen += html_con_sin(det_lista, valores, linea, mas, nombre, es_dd, nombre_stat)      # con y sin los compañeros clave
 
     # Valor frente a la cuota de la casa (solo si se escribió una cuota)
     valor = ""
