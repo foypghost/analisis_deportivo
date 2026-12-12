@@ -53,6 +53,36 @@ def _ajusta_medio(wk):
     st.session_state[wk] = _a_medio(st.session_state[wk])
 
 
+_CUARTO = {"C1": "1.er cuarto", "C2": "2.º cuarto", "C3": "3.er cuarto", "C4": "4.º cuarto"}
+
+
+def tendencia_partido(tiempos, v, linea):
+    """(frase, detalle) de cuándo se cruzó la línea a lo largo del partido, con lo que hizo en cada cuarto (`tiempos` = [(cuarto,
+    lo que hizo, minutos jugados)]). None si hay menos de 3 periodos o si la suma de los cuartos no cuadra con el total."""
+    if not tiempos or len(tiempos) < 3:
+        return None
+    parciales, acum = [], 0.0
+    for t, x, _ in tiempos:
+        acum += x or 0
+        parciales.append((t, acum))
+    if abs(acum - v) > 0.5:
+        return None
+    mitad, q3 = parciales[1][1], parciales[2][1]
+    k = next((i for i, (_, a) in enumerate(parciales) if a > linea), None)
+    if k is None:
+        return f"No llegó a la línea ({linea:g})", f"Al descanso llevaba {mitad:g} · tras el 3.er cuarto {q3:g}"
+    cuarto = _CUARTO.get(parciales[k][0])
+    if k == 0:
+        return "Superó la línea en el 1.er cuarto", ""
+    if k == 1:
+        return "Superó la línea antes del descanso", f"Ya llevaba {mitad:g} al descanso"
+    if cuarto is None:
+        return "La superó solo en la prórroga", f"Tras el 4.º cuarto llevaba {parciales[3][1]:g}" if len(parciales) > 3 else ""
+    if k == 2:
+        return "Superó la línea en el 3.er cuarto", f"Al descanso llevaba {mitad:g}"
+    return "La completó al final, en el 4.º cuarto", f"Al descanso llevaba {mitad:g} · tras el 3.er cuarto {q3:g}"
+
+
 def evaluar(valores, linea, mas=True):
     """Lógica pura de la tarjeta (sin Streamlit ni HTML), fácil de probar.
 
@@ -854,6 +884,9 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .tt .tt-v b { display: block; font-size: .8rem; font-weight: 800; color: #fff; }
 .__C__ .tt .tt-v span { font-size: .8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .__C__ .tt .tt-v.ok span { color: #86efac; } .__C__ .tt .tt-v.no span { color: #fca5a5; } .__C__ .tt .tt-v.push span { color: rgba(255, 255, 255, .7); }
+.__C__ .tt .tt-tr { margin-top: .5rem; }
+.__C__ .tt .tt-tr span { display: block; font-size: .74rem; font-weight: 700; color: rgba(255, 255, 255, .88); }
+.__C__ .tt .tt-tr em { display: block; margin-top: .05rem; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
 .__C__ .tt .tt-v em { display: block; margin-top: .05rem; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); }
 .__C__ .tt .tt-k { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: .45rem; font-size: .7rem; font-weight: 700; color: rgba(255, 255, 255, .75); }
 .__C__ .tt .tt-k span { display: inline-flex; align-items: center; gap: 5px; }
@@ -1422,6 +1455,10 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if tiempos:   # lo que hizo en cada tiempo o cuarto; debajo, lo que jugó en él (en la NBA ya trae los minutos de cada cuarto)
             filas.append('<div class="tt-q tt-m">' + "".join(
                 f'<span{"" if x else " class=cero"}><small>{_e(t)}</small><b>{x:g}</b><small>{_e(d)}</small></span>' for t, x, d in tiempos) + "</div>")
+            if not es_dd:      # cuándo se cruzó la línea: a mitad del juego o al final
+                tend = tendencia_partido(tiempos, v, linea)
+                if tend:
+                    filas.append(f'<div class="tt-tr {e}"><span>⏱ {_e(tend[0])}</span>{f"<em>{_e(tend[1])}</em>" if tend[1] else ""}</div>')
         cuartos = det.get("cuartos")
         if cuartos and not tiempos:   # tiempo jugado en cada cuarto, en min:seg (el dato viene en segundos) (C1…C4 y, si hubo, TP1, TP2…)
             etq = [f"C{k + 1}" if k < 4 else f"TP{k - 3}" for k in range(len(cuartos))]
