@@ -1423,7 +1423,8 @@ def _titulares_equipo(pid, eventos):
         if tid == ult:
             jugaron = {str(x.get("id")) for x in filas if minutos(x) > 0}
             faltan = [_apellido(nombres[i]) for i in habituales if i not in jugaron]
-            out[ev] = {"todos": not faltan, "faltan": faltan}
+            out[ev] = {"todos": not faltan, "faltan": faltan,
+                       "faltan_nombres": [nombres[i] for i in habituales if i not in jugaron]}      # nombre completo, para «Sin Trae Young»
     return out
 
 

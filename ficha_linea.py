@@ -427,6 +427,71 @@ def _riv_stat(rivales, stat):
     return (rivales.get(stat) if isinstance(rivales, dict) else rivales) or []
 
 
+def _chip_racha(estados):
+    """Chip junto a «Superó la línea en k de n»: «🔥 3 seguidos» si lleva 2 o más cumpliéndola, «🧊 3 sin cumplir» si lleva 2 o más sin cumplirla."""
+    n, cumple = racha_actual(estados)
+    if n < 2:
+        return ""
+    return (f'<b class="fl-rc" title="Partidos seguidos, desde el más reciente, cumpliendo la línea">🔥 {n} seguidos</b>' if cumple else
+            f'<b class="fl-rc f" title="Partidos seguidos, desde el más reciente, sin cumplir la línea">🧊 {n} sin cumplir</b>')
+
+
+def racha_actual(estados):
+    """(n, cumple): cuántos partidos seguidos, desde el más reciente, se cumplió (True) o no se cumplió (False) la línea.
+    Los empates exactos con la línea ni suman ni cortan la racha. (0, None) sin partidos."""
+    n, tipo = 0, None
+    for e in reversed(estados):
+        if e == "push":
+            continue
+        c = e == "ok"
+        if tipo is None:
+            tipo = c
+        if c != tipo:
+            break
+        n += 1
+    return n, tipo
+
+
+def _celda_cs(titulo, vals, linea, mas, es_dd, resaltar=False):
+    """Una caja de «Con y sin compañeros clave»: promedio (o %, en doble-doble) y veces que cumplió la línea."""
+    _, k, n, p = evaluar(vals, linea, mas)
+    grande = f"{p}%" if es_dd else f"{sum(vals) / len(vals):.1f}"
+    return (f'<div class="fl-csc {"si" if p >= 50 else "no"}{" sin" if resaltar else ""}"><small>{titulo}</small><b>{grande}</b>'
+            f'<em>{k}/{n} · {p}% cumple</em></div>')
+
+
+def html_con_sin(det_lista, valores, linea, mas=True, nombre="", es_dd=False, minimo=2, maximo=2):
+    """Bloque «Con y sin compañeros clave»: cómo rinde el jugador en los partidos en que faltó uno de los 5 titulares habituales de su
+    equipo, frente a cuando sí jugó (por ejemplo «Sin Trae Young: 17.8 de promedio en 3 partidos»). Se muestran los `maximo` compañeros
+    cuya ausencia más cambia su promedio, con al menos `minimo` partidos con y sin él. "" si no hay datos de titulares."""
+    if not det_lista or len(det_lista) != len(valores):
+        return ""
+    juegos = []
+    for d, v in zip(det_lista, valores):
+        tit = (d or {}).get("titulares")
+        if isinstance(tit, dict):
+            juegos.append((v, set(tit.get("faltan_nombres") or tit.get("faltan") or [])))
+    yo = str(nombre or "").strip().lower()
+    candidatos = []
+    for x in {x for _, f in juegos for x in f}:
+        if str(x).strip().lower() == yo:
+            continue
+        sin, con = [v for v, f in juegos if x in f], [v for v, f in juegos if x not in f]
+        if len(sin) < minimo or len(con) < minimo:
+            continue
+        dif = abs(evaluar(sin, linea, mas)[3] - evaluar(con, linea, mas)[3]) if es_dd else abs(sum(sin) / len(sin) - sum(con) / len(con))
+        candidatos.append((dif, x, sin, con))
+    if not candidatos:
+        return ""
+    candidatos.sort(key=lambda c: (-c[0], str(c[1])))
+    filas = "".join(
+        f'<div class="fl-csr"><div class="fl-csn">Sin {_e(x)}<small>{len(sin)} de {len(sin) + len(con)} partidos</small></div>'
+        f'{_celda_cs("Sin él", sin, linea, mas, es_dd, True)}{_celda_cs("Con él", con, linea, mas, es_dd)}</div>'
+        for _, x, sin, con in candidatos[:maximo])
+    return (f'<div class="fl-cst"><span>Con y sin compañeros clave</span><em>titulares habituales que faltaron</em></div>'
+            f'<div class="fl-cs">{filas}</div>')
+
+
 def _celda_sede(icono, nombre, vals, linea, mas, con_prom, top=False):
     """Una caja del bloque «Local vs visita»: veces que cumplió la línea en esa sede, barra, % y promedio."""
     if not vals:
@@ -880,6 +945,23 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-rt.v b { color: #4ade80; } .__C__ .fl-rt.r b { color: #f87171; }
 .__C__ .fl-res-nota { margin-top: .45rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
 .__C__ .fl-res-nota b { color: rgba(255, 255, 255, .88); }
+/* chip de racha actual */
+.__C__ .fl-cab b.fl-rc { display: inline-block; margin-left: .6rem; padding: .08rem .55rem; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .02em; text-transform: none; vertical-align: middle; background: rgba(251, 146, 60, .16); border: 1px solid rgba(251, 146, 60, .42); color: #fdba74; }
+.__C__ .fl-cab b.fl-rc.f { background: rgba(147, 197, 253, .12); border-color: rgba(147, 197, 253, .4); color: #bfdbfe; }
+/* Con y sin compañeros clave */
+.__C__ .fl-cst { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-top: 1.1rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-cst em { font-style: normal; font-size: .72rem; font-weight: 600; letter-spacing: .01em; text-transform: none; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-cs { display: grid; gap: 8px; margin-top: .5rem; }
+.__C__ .fl-csr { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.__C__ .fl-csn { display: flex; flex-direction: column; justify-content: center; padding: .55rem .75rem; border-radius: 12px; background: rgba(255, 255, 255, .06); font-size: .8rem; font-weight: 800; color: #fff; }
+.__C__ .fl-csn small { margin-top: .1rem; font-size: .66rem; font-weight: 600; color: rgba(255, 255, 255, .55); }
+.__C__ .fl-csc { padding: .5rem .6rem; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid transparent; text-align: center; }
+.__C__ .fl-csc.sin { border-color: rgba(251, 191, 36, .45); }
+.__C__ .fl-csc small { display: block; font-size: .6rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-csc b { display: block; margin-top: .1rem; font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1.1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.__C__ .fl-csc.si b { color: #4ade80; } .__C__ .fl-csc.no b { color: #f87171; }
+.__C__ .fl-csc em { font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .6); }
+@media (max-width: 520px) { .__C__ .fl-csr { grid-template-columns: 1fr 1fr; } .__C__ .fl-csn { grid-column: 1 / -1; } }
 /* Local vs visita */
 .__C__ .fl-lvt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-top: 1.1rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
 .__C__ .fl-lvt em { font-style: normal; font-size: .76rem; font-weight: 700; letter-spacing: .02em; text-transform: none; color: rgba(255, 255, 255, .88); }
@@ -1725,7 +1807,9 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
             resumen += (f'<div class="fl-res-nota">Promedio <b>{mu:.1f}</b> {"por encima" if mu > linea else "por debajo" if mu < linea else "en"} '
                         f'de la línea {linea:g}, pero ponderando lo reciente el % es <b>{pp_pond}%</b> (simple {pct}%).</div>')
 
+    chip_racha = _chip_racha(estados)
     resumen += html_local_visita(riv, valores, linea, mas, es_dd)      # dónde se cumple más la línea: de local o de visita
+    resumen += html_con_sin(det_lista, valores, linea, mas, nombre, es_dd)      # con y sin los compañeros clave
 
     # Valor frente a la cuota de la casa (solo si se escribió una cuota)
     valor = ""
@@ -1834,7 +1918,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
   {aviso}
   {nota_filtro}
   <div class="fl-cab"><span>Sus últimos {n} partidos{' · todos los disponibles' if ventana and n < ventana else ''}{leyenda_col}</span>
-    <span class="{'v' if pct >= 50 else 'r'}">{('Hizo doble-doble' if mas else 'No hizo doble-doble') if es_dd else ('Superó' if mas else 'Quedó bajo') + ' la línea'} en {k} de {n_validos}</span></div>
+    <span class="{'v' if pct >= 50 else 'r'}">{('Hizo doble-doble' if mas else 'No hizo doble-doble') if es_dd else ('Superó' if mas else 'Quedó bajo') + ' la línea'} en {k} de {n_validos}{chip_racha}</span></div>
   {leyenda}
   <div class="fl-barras{denso}{clase_sigue}{" apilada" if desglose else ""}" role="group" aria-label="{_e(aria_graf)}"><div class="corte" aria-hidden="true" style="bottom:{corte:.1f}%;--de:{de_corte:.1f}%;--a:{corte:.1f}%"><span class="chip">{t_linea}</span></div>{barras}</div>
   {mins_html}
