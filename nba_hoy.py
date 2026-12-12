@@ -1090,6 +1090,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .rc-p.alto{background:#dcfce7;color:#166534}
 .rc-ver{display:block;margin-top:6px;padding:5px 14px;border-radius:8px;border:1px solid #fcd9a0;background:#fff;font-size:.72rem;font-weight:700;color:#b45309 !important;text-decoration:none !important}
 .rc-v{display:block;margin-top:10px;text-align:center;font-size:.72rem;color:#64748b}
+.rc-mas{display:block;margin-top:12px}
+.rc-mas summary{cursor:pointer;text-align:center;font-size:.76rem;font-weight:700;color:#b45309;list-style:none}
+.rc-mas summary::-webkit-details-marker{display:none}
+.rc-mas[open] summary{margin-bottom:2px}
 
 """
 
@@ -2302,6 +2306,11 @@ def _con_mercado_calc(pr, j, sesgo=0.0):
     casas = ((lt + mkt) / 2, (lt - mkt) / 2) if lt > 0 and mkt is not None else (None, None)     # puntos de cada equipo según las casas
     p["picks_l"], p["picks_v"] = (_cerrar_picks(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     p["corr_l"], p["corr_v"] = _correlados(p["picks_l"], rl), _correlados(p["picks_v"], rv)
+    try:      # todas las líneas en racha, sin filtrar por cuota ni %
+        p["rachas_l"], p["rachas_v"] = (_rachas_equipo(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
+    except Exception:  # noqa: BLE001 — las rachas son un extra: sin ellas la tarjeta sale igual
+        log.exception("no se pudieron calcular las líneas en racha")
+        p["rachas_l"], p["rachas_v"] = [], []
     try:
         p["menos_l"], p["menos_v"] = (_picks_menos(pr.get(k), pts, j.get("props")) for k, pts in zip(("cand_l", "cand_v"), casas))
     except Exception:  # noqa: BLE001 — los «Menos de» son un extra: sin ellos la tarjeta sale igual
@@ -4460,9 +4469,56 @@ def _html_combinada(co, logos=None) -> str:
             f'<span class="cb-q">Cuota<strong>{"" if fin else "~"}{cuota:.2f}</strong></span>{nota}</div>')
 
 
-_RC_MIN_RACHA = 3      # partidos seguidos superando la línea (contando desde el más reciente) para entrar en «Líneas en racha»
-_RC_MIN_CONF = 0.55    # y al menos este % del modelo con esa línea: una racha con probabilidad baja no es un buen pick
-_RC_MAX = 9            # cuántas rachas se muestran (tres filas de tres)
+_RC_MIN_RACHA = 3      # partidos seguidos (desde el más reciente) cumpliendo una línea para que cuente como racha
+_RC_MIN_PARTIDOS = 5   # y partidos mínimos en su historial
+_RC_MAX = 9            # cuántas rachas se ven de entrada (tres filas de tres); el resto queda en «Ver las demás»
+_RC_X_MIN = {"PTS": 10, "REB": 3, "AST": 2, "3PM": 1}   # la línea más baja que se mira de cada estadística: «10+ pts», «3+ reb», «2+ ast», «1+ triple»
+
+
+def _rachas_equipo(cands, pts_casas=None, props=None):
+    """Todas las líneas en racha de un equipo, SIN mirar la cuota ni el %: por cada jugador y estadística, la línea más alta
+    (X+) que lleva cumpliendo _RC_MIN_RACHA partidos seguidos o más. La cuota y el % se calculan igual que en _cerrar_picks.
+
+    Devuelve [{**candidato, linea, conf, cuota, cuota_real, racha, hits, n}], de la racha más larga a la más corta."""
+    casa, props, out = _lineas_casa(), props or {}, []
+    publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
+    for c in cands or []:
+        s, a = c["stat"], c["ana"]
+        vals = a.get("vals") or []
+        if len(vals) < _RC_MIN_PARTIDOS or a.get("p_juega", 1) < 0.5:
+            continue
+        lc = casa.get(normalizar(c["nombre"])) or {}
+        real = (props.get(c.get("jid")) or {}).get(s)
+        if not real and (s not in lc if lc else publicadas[s] >= _CASA_COMPLETA):
+            continue                                         # la casa no ofrece esa estadística para este jugador
+        x_elegida, racha = None, 0
+        for x in range(int(max(vals)), _RC_X_MIN[s] - 1, -1):      # de la línea más alta a la más baja: la primera en racha
+            r = 0
+            for v in reversed(vals):
+                if v >= x:
+                    r += 1
+                else:
+                    break
+            if r >= _RC_MIN_RACHA:
+                x_elegida, racha = x, r
+                break
+        if x_elegida is None:
+            continue
+        linea = x_elegida - 0.5
+        mod = mj.esperado(c["m"], s, pts_casas)
+        paga = _mu_casa(real, s) if real else mod
+        mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG if real else mod
+        conf = min(mj.prob_sobre(mu, s, linea) * a["p_juega"], _CONF_MAX)
+        if real and real["linea"] == linea:
+            cuota, cuota_real = real["mas"], True
+        elif lc.get(s) == linea and lc.get("$" + s):
+            cuota, cuota_real = lc["$" + s], True
+        else:
+            cuota, cuota_real = _cuota_linea(paga, s, linea), False
+        out.append(dict(c, linea=linea, conf=conf, cuota=cuota, cuota_real=cuota_real, racha=racha,
+                        hits=sum(v > linea for v in vals), n=len(vals)))
+    out.sort(key=lambda c: (-c["racha"], -c["conf"]))
+    return out
 
 
 def _cara_rc(nombre, url) -> str:
@@ -4473,47 +4529,40 @@ def _cara_rc(nombre, url) -> str:
 
 
 def _html_rachas(equipos, logos=None, pr=None) -> str:
-    """Panel «Líneas en racha»: los jugadores del partido que vienen superando su línea partido tras partido, de la racha más
-    larga a la más corta. Una línea por jugador (la de su racha más larga). `equipos` = [(sigla, id del equipo, picks)].
-    Cada fila: rostro, nombre, escudo + línea, racha y aciertos en su ventana, cuota de la casa, % del modelo y «Ver»."""
+    """Panel «Líneas en racha»: todas las líneas de jugadores del partido que vienen cumpliéndose partido tras partido, de la racha
+    más larga a la más corta, sin importar su cuota. `equipos` = [(sigla, id del equipo, _rachas_equipo)]. Cada fila: rostro,
+    nombre, escudo + línea, racha y aciertos en su historial, cuota, % del modelo y «Ver». Las primeras _RC_MAX se ven de entrada."""
     logos = logos or {}
-    cand = []
-    for ab, tid, picks in equipos:
+    todas = []
+    for ab, tid, lista in equipos:
         logo = str(logos.get(str(tid), ""))
         esc = (f'<img src="{_e(logo)}" alt="">' if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\")
                else f'<i>{_e(ab)}</i>')
         fotos = _fotos_plantel(tid) if tid else {}
-        mejor = {}
-        for c in picks or []:
-            f = _forma_linea(c)
-            if not f or f["n"] < 5 or f["racha"] < _RC_MIN_RACHA or c["conf"] < _RC_MIN_CONF:
-                continue
-            if _MJ_SOLO_REALES and not c.get("linea_real"):
-                continue
-            clave = (f["racha"], c["conf"])
-            if c["nombre"] not in mejor or clave > mejor[c["nombre"]][0]:
-                mejor[c["nombre"]] = (clave, c, f, esc, fotos.get(normalizar(c["nombre"])))
-        cand += mejor.values()
-    cand.sort(key=lambda x: x[0], reverse=True)
-    filas = ""
-    for _, c, f, esc, foto in cand[:_RC_MAX]:
+        todas += [(c, esc, fotos.get(normalizar(c["nombre"]))) for c in lista or []]
+    todas.sort(key=lambda x: (-x[0]["racha"], -x[0]["conf"]))
+
+    def fila(c, esc, foto):
         etq = _ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))
-        cu = c.get("cuota_casa") or c.get("cuota_est")
-        cuota = (f'<span class="rc-x">Cuota <span class="cu-r">{"" if c.get("cuota_casa") else "~"}{cu:.2f}</span>'
-                 f'{" en " + _e(nba_cuotas.CASA_JUG) if c.get("cuota_casa") else ""}</span>') if cu else ""
-        filas += (
-            f'<span class="rc-f">{_cara_rc(c["nombre"], foto)}'
-            f'<span class="rc-t"><span class="rc-n">{_e(c["nombre"])}</span>'
-            f'<span class="rc-s">{esc}{"~" if c.get("linea_est") else ""}{math.ceil(c["linea"]):.0f}+ {etq}</span>'
-            f'<span class="rc-x">🔥 {f["racha"]} seguidos · cumplido en {f["hits"]} de {f["n"]}</span>{cuota}</span>'
-            f'<span class="rc-pv"><span class="rc-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span>'
-            f'<a class="rc-ver" href="{_e(_url_estadistica(c))}" target="_blank" title="Abrir sus {etq}" '
-            f'aria-label="Ver los datos de {_e(c["nombre"])}: {etq}">Ver</a></span></span>')
+        cuota = (f'<span class="rc-x">Cuota <span class="cu-r">{"" if c["cuota_real"] else "~"}{c["cuota"]:.2f}</span>'
+                 f'{" en " + _e(nba_cuotas.CASA_JUG) if c["cuota_real"] else ""}</span>')
+        return (f'<span class="rc-f">{_cara_rc(c["nombre"], foto)}'
+                f'<span class="rc-t"><span class="rc-n">{_e(c["nombre"])}</span>'
+                f'<span class="rc-s">{esc}{math.ceil(c["linea"]):.0f}+ {etq}</span>'
+                f'<span class="rc-x">🔥 {c["racha"]} seguidos · cumplido en {c["hits"]} de {c["n"]}</span>{cuota}</span>'
+                f'<span class="rc-pv"><span class="rc-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span>'
+                f'<a class="rc-ver" href="{_e(_url_estadistica(c))}" target="_blank" title="Abrir sus {etq}" '
+                f'aria-label="Ver los datos de {_e(c["nombre"])}: {etq}">Ver</a></span></span>')
+
     cab = '<span class="rc-h">Mejores picks de jugadores<strong>Líneas en racha</strong></span>'
-    if not filas:
-        return (f'<div class="rc">{cab}<span class="rc-v">Hoy ningún jugador de este partido supera su línea {_RC_MIN_RACHA} o más partidos '
-                f'seguidos con al menos {_RC_MIN_CONF:.0%} de probabilidad.</span></div>')
-    return f'<div class="rc">{cab}<span class="rc-g">{filas}</span></div>'
+    if not todas:
+        return (f'<div class="rc">{cab}<span class="rc-v">Hoy ningún jugador de este partido lleva su línea {_RC_MIN_RACHA} o más '
+                f'partidos seguidos.</span></div>')
+    cuerpo = f'<span class="rc-g">{"".join(fila(*x) for x in todas[:_RC_MAX])}</span>'
+    if len(todas) > _RC_MAX:
+        cuerpo += (f'<details class="rc-mas"><summary>Ver las {len(todas) - _RC_MAX} restantes</summary>'
+                   f'<span class="rc-g">{"".join(fila(*x) for x in todas[_RC_MAX:])}</span></details>')
+    return f'<div class="rc">{cab}{cuerpo}</div>'
 
 
 def _html_pron(j, pr, logos=None) -> str:
@@ -4592,7 +4641,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-eq der{"" if gana_l else " gana"}"><span class="pr-pts">{pv}</span>{sigla(rv, ml_c[1])}</div></div>'
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
-            f'{_html_rachas([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)}'
+            f'{_html_rachas([(rl, L["id"], pr.get("rachas_l")), (rv, V["id"], pr.get("rachas_v"))], logos, pr)}'
             f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
