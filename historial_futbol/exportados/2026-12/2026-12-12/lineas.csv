@@ -33,43 +33,43 @@
 11:30;Bundesliga (Alemania);Paderborn;Elversberg;1-4;43;22;35;3,49;68;68;60;51;71;83;69;78;85
 11:30;Bundesliga (Alemania);Stuttgart;Union Berlin;2-1;66;18;17;3,68;71;64;63;51;77;87;73;80;86
 12:00;Premier League (Inglaterra);Fulham;Brentford;;33;25;42;2,78;52;56;52;62;51;64;54;71;79
-12:00;Premier League (Inglaterra);Ipswich;Newcastle;;29;24;48;3,0;58;59;48;73;53;64;55;72;79
-12:00;Premier League (Inglaterra);Liverpool;Leeds;;49;24;28;2,98;57;59;53;68;53;67;56;72;79
-12:00;Premiership (Escocia);Dundee United;St Mirren;;57;21;22;3,36;65;63;66;53;72;82;69;78;85
-12:00;Premiership (Escocia);Falkirk;Aberdeen;;39;25;36;2,88;55;58;61;56;57;72;60;71;79
-12:00;Premiership (Escocia);Kilmarnock;Dundee;;52;23;25;2,98;57;58;59;44;60;72;62;74;81
-12:00;Championship (Inglaterra, 2ª);Blackburn;Derby;;46;25;29;2,68;50;53;56;58;48;65;53;69;76
-12:00;Championship (Inglaterra, 2ª);Cardiff;Southampton;;35;22;43;3,59;69;69;67;65;75;87;71;79;86
-12:00;Championship (Inglaterra, 2ª);Charlton;Swansea;;32;26;42;2,67;50;54;54;47;45;55;50;70;77
-12:00;Championship (Inglaterra, 2ª);Portsmouth;Birmingham;;35;27;38;2,5;46;51;50;63;40;50;46;67;75
-12:00;Championship (Inglaterra, 2ª);Sheffield United;Burnley;;54;23;23;2,92;56;56;55;69;53;64;55;72;79
-12:00;Championship (Inglaterra, 2ª);West Ham;Bristol City;;66;20;14;2,93;56;50;62;49;56;67;57;74;81
-12:00;Championship (Inglaterra, 2ª);Wolves;Millwall;;67;19;14;3,05;59;52;61;52;55;69;56;73;81
-12:00;Pro League (Bélgica);Kortrijk;Lommel SK;;47;24;29;2,96;57;59;57;59;59;74;61;74;81
+12:00;Premier League (Inglaterra);Ipswich;Newcastle;0-3;29;24;48;3,0;58;59;48;73;53;64;55;72;79
+12:00;Premier League (Inglaterra);Liverpool;Leeds;0-0;49;24;28;2,98;57;59;53;68;53;67;56;72;79
+12:00;Premiership (Escocia);Dundee United;St Mirren;0-2;57;21;22;3,36;65;63;66;53;72;82;69;78;85
+12:00;Premiership (Escocia);Falkirk;Aberdeen;0-0;39;25;36;2,88;55;58;61;56;57;72;60;71;79
+12:00;Premiership (Escocia);Kilmarnock;Dundee;3-1;52;23;25;2,98;57;58;59;44;60;72;62;74;81
+12:00;Championship (Inglaterra, 2ª);Blackburn;Derby;0-1;46;25;29;2,68;50;53;56;58;48;65;53;69;76
+12:00;Championship (Inglaterra, 2ª);Cardiff;Southampton;4-1;35;22;43;3,59;69;69;67;65;75;87;71;79;86
+12:00;Championship (Inglaterra, 2ª);Charlton;Swansea;1-1;32;26;42;2,67;50;54;54;47;45;55;50;70;77
+12:00;Championship (Inglaterra, 2ª);Portsmouth;Birmingham;0-1;35;27;38;2,5;46;51;50;63;40;50;46;67;75
+12:00;Championship (Inglaterra, 2ª);Sheffield United;Burnley;3-0;54;23;23;2,92;56;56;55;69;53;64;55;72;79
+12:00;Championship (Inglaterra, 2ª);West Ham;Bristol City;2-0;66;20;14;2,93;56;50;62;49;56;67;57;74;81
+12:00;Championship (Inglaterra, 2ª);Wolves;Millwall;1-1;67;19;14;3,05;59;52;61;52;55;69;56;73;81
+12:00;Pro League (Bélgica);Kortrijk;Lommel SK;1-1;47;24;29;2,96;57;59;57;59;59;74;61;74;81
 12:00;Super League (Grecia);Kalamata;Panetolikos;;50;26;24;2,53;46;49;43;71;45;52;51;69;77
-12:00;League One (Inglaterra, 3ª);Bradford;AFC Wimbledon;;66;20;14;2,87;55;49;59;59;46;53;48;71;79
+12:00;League One (Inglaterra, 3ª);Bradford;AFC Wimbledon;2-1;66;20;14;2,87;55;49;59;59;46;53;48;71;79
 12:00;League One (Inglaterra, 3ª);Doncaster;Bromley;;61;21;18;3,04;59;55;60;54;59;70;59;74;81
-12:00;League One (Inglaterra, 3ª);Huddersfield;Leyton Orient;;63;20;16;3,03;58;54;56;47;59;63;57;76;83
+12:00;League One (Inglaterra, 3ª);Huddersfield;Leyton Orient;1-0;63;20;16;3,03;58;54;56;47;59;63;57;76;83
 12:00;League One (Inglaterra, 3ª);Luton;Wigan;;64;20;16;3,06;59;54;57;50;57;65;56;75;82
-12:00;League One (Inglaterra, 3ª);Mansfield;Wycombe;;42;24;34;3,02;58;60;58;57;54;61;55;73;81
-12:00;League One (Inglaterra, 3ª);Milton Keynes Dons;Cambridge;;50;24;26;2,8;53;55;61;42;52;63;54;72;79
-12:00;League One (Inglaterra, 3ª);Notts County;Plymouth;;39;26;35;2,68;50;54;54;69;44;50;48;71;78
+12:00;League One (Inglaterra, 3ª);Mansfield;Wycombe;0-1;42;24;34;3,02;58;60;58;57;54;61;55;73;81
+12:00;League One (Inglaterra, 3ª);Milton Keynes Dons;Cambridge;4-1;50;24;26;2,8;53;55;61;42;52;63;54;72;79
+12:00;League One (Inglaterra, 3ª);Notts County;Plymouth;1-0;39;26;35;2,68;50;54;54;69;44;50;48;71;78
 12:00;League One (Inglaterra, 3ª);Oxford;Blackpool;;62;20;18;3,11;60;56;67;56;65;80;64;75;82
 12:00;League One (Inglaterra, 3ª);Peterboro;Barnsley;;47;23;30;3,3;64;65;63;60;65;75;63;77;84
-12:00;League Two (Inglaterra, 4ª);Barnet;Northampton;;59;23;19;2,74;52;50;56;58;44;48;48;70;78
-12:00;League Two (Inglaterra, 4ª);Bristol Rvs;Accrington;;48;25;27;2,68;50;53;49;68;48;55;51;71;78
+12:00;League Two (Inglaterra, 4ª);Barnet;Northampton;1-0;59;23;19;2,74;52;50;56;58;44;48;48;70;78
+12:00;League Two (Inglaterra, 4ª);Bristol Rvs;Accrington;0-2;48;25;27;2,68;50;53;49;68;48;55;51;71;78
 12:00;League Two (Inglaterra, 4ª);Cheltenham;Crewe;;36;25;38;2,8;53;57;47;62;46;49;49;71;79
-12:00;League Two (Inglaterra, 4ª);Crawley Town;Newport County;;28;25;47;2,81;53;56;51;66;52;65;55;71;79
-12:00;League Two (Inglaterra, 4ª);Exeter;Rochdale;;50;25;25;2,69;50;53;54;51;44;54;49;69;77
-12:00;League Two (Inglaterra, 4ª);Fleetwood Town;Swindon;;58;23;19;2,7;51;50;57;41;49;54;51;72;80
+12:00;League Two (Inglaterra, 4ª);Crawley Town;Newport County;2-2;28;25;47;2,81;53;56;51;66;52;65;55;71;79
+12:00;League Two (Inglaterra, 4ª);Exeter;Rochdale;3-2;50;25;25;2,69;50;53;54;51;44;54;49;69;77
+12:00;League Two (Inglaterra, 4ª);Fleetwood Town;Swindon;2-0;58;23;19;2,7;51;50;57;41;49;54;51;72;80
 12:00;League Two (Inglaterra, 4ª);Oldham;Gillingham;;47;25;28;2,69;51;54;50;59;43;49;48;69;77
-12:00;League Two (Inglaterra, 4ª);Rotherham;Walsall;;38;25;37;2,89;55;58;55;58;54;63;56;72;80
+12:00;League Two (Inglaterra, 4ª);Rotherham;Walsall;0-2;38;25;37;2,89;55;58;55;58;54;63;56;72;80
 12:00;League Two (Inglaterra, 4ª);Salford;Colchester;;58;22;20;3,03;58;57;58;58;52;62;54;72;79
-12:00;League Two (Inglaterra, 4ª);Shrewsbury;Port Vale;;32;27;41;2,48;45;50;46;65;35;36;42;67;75
-12:00;Championship (Escocia, 2ª);Ayr;Livingston;;24;25;50;2,6;48;51;47;61;39;10;43;69;76
-12:00;Championship (Escocia, 2ª);Dunfermline;Stenhousemuir;;69;19;12;2,86;54;46;49;47;45;11;46;72;80
-12:00;Championship (Escocia, 2ª);Inverness C;Queens Park;;73;18;10;2,81;53;42;54;45;45;11;47;71;79
-12:00;Championship (Escocia, 2ª);Raith Rvs;Morton;;60;23;17;2,6;48;46;41;49;41;11;46;69;76
+12:00;League Two (Inglaterra, 4ª);Shrewsbury;Port Vale;2-3;32;27;41;2,48;45;50;46;65;35;36;42;67;75
+12:00;Championship (Escocia, 2ª);Ayr;Livingston;2-0;24;25;50;2,6;48;51;47;61;39;10;43;69;76
+12:00;Championship (Escocia, 2ª);Dunfermline;Stenhousemuir;6-0;69;19;12;2,86;54;46;49;47;45;11;46;72;80
+12:00;Championship (Escocia, 2ª);Inverness C;Queens Park;3-0;73;18;10;2,81;53;42;54;45;45;11;47;71;79
+12:00;Championship (Escocia, 2ª);Raith Rvs;Morton;2-3;60;23;17;2,6;48;46;41;49;41;11;46;69;76
 12:15;La Liga (España);Villarreal;Vallecano;;57;21;22;3,4;66;63;62;64;65;74;64;76;83
 12:15;Segunda División (España);Cadiz;Sabadell;;36;28;36;2,33;41;47;46;81;38;48;46;66;74
 12:30;Eredivisie (Países Bajos);Utrecht;For Sittard;;56;22;22;3,12;60;59;58;48;69;78;69;77;84
