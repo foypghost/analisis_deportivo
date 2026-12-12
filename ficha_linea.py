@@ -1449,6 +1449,11 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
                 else:
                     notas.append(f"Entró {det['cambio']} y no sumó")
             filas.append(f'<div class="tt-v {e}"><span>{hizo}</span>{"".join(f"<em>{_e(x)}</em>" for x in notas if x)}</div>')
+            cd = (det.get("cambio_datos") or {}).get(stat)      # lo que hizo quien entró por él (solo con «Solo lo suyo»: con «Suma su cambio» ya se explica arriba)
+            if not suma_cambio and mas and det.get("cambio") and cd is not None and v <= linea:
+                gana = v + cd > linea
+                filas.append(f'<div class="tt-v {"ok" if gana else "no"}"><span>{"✅ Ganada con su cambio" if gana else "❌ Perdida también con su cambio"}</span>'
+                             f'<em>{_e(det["cambio"])} hizo {cd:g}: {v:g} + {cd:g} = {v + cd:g} (línea {linea:g})</em></div>')
         if tabla:
             filas.append('<div class="tt-p tt-t"><div class="cab"><i></i><span></span><em>1T</em><em>2T</em><b>Total</b></div>' + "".join(
                 f'<div class="{c}{"" if x else " cero"}"><i></i><span>{_e(n_)}</span><em>{a}</em><em>{b}</em><b>{x:g}</b></div>' for n_, c, a, b, x in tabla) + "</div>")

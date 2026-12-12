@@ -126,6 +126,12 @@ def _con_cambio(s, valor, cambio, k):
     return valor + (getattr(cambio, dato) if k < 0 else _mitades(cambio)[0].get(dato, (0, 0))[k])
 
 
+def _datos_cambio(c, k):
+    """Lo que hizo quien entró por el jugador en cada estadística de _SUMAN (en el partido, o solo en el tiempo `k`). {} si no lo cambiaron.
+    Así el recuadro de cada barra dice si con su cambio la línea se ganaba, aunque el filtro esté en «Solo lo suyo»."""
+    return {} if c is None else {s: _con_cambio(s, 0, c, k) for s in _SUMAN}
+
+
 def _detalle(r, stats, equipo, descansos, rojas):
     """Lo que se ve al pasar por una barra, y los datos con que se filtran los partidos. `equipo`: lo que hizo todo su equipo en cada uno;
     `rojas`: {(partido, es de su equipo): minuto de la primera expulsión}."""
@@ -264,7 +270,7 @@ def ficha(mundo, jug):
     simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
     en_cancha = {(r.evento, str(r.jid)): r for r in suyo.itertuples()}
     cambios = [en_cancha.get((r.evento, r.cambio)) for r in d.itertuples()]
-    detalles = [{**det, "cambio": c.jugador if c else ""} for det, c in zip(detalles, cambios)]
+    detalles = [{**det, "cambio": c.jugador if c else "", "cambio_datos": _datos_cambio(c, -1)} for det, c in zip(detalles, cambios)]
     filas, k = {s: [(i, v, None) for i, v in enumerate(vals)] for s, vals in series.items()}, -1
     if any(d.tiempos):
         deporte["control"] = lambda: st.radio("Tiempo", _TIEMPOS, horizontal=True, key="ff_jug_tiempo")
@@ -277,7 +283,7 @@ def ficha(mundo, jug):
             completo = series[elegida]
             nombres = {s: f"{n}, {_EN_TIEMPO[k]}" for s, n in nombres.items()}
             rivales = {s: [rivales[i] for i, _, _ in f] for s, f in filas.items()}
-            detalles = [{**detalles[i], "minutos": contexto[i]["min"],
+            detalles = [{**detalles[i], "minutos": contexto[i]["min"], "cambio_datos": _datos_cambio(cambios[i], k),
                          "notas": {elegida: f"en el {_EN_TIEMPO[k]}, de {completo[i]:g} en todo el partido"}} for i, _, _ in filas[elegida]]
             contexto = [{**contexto[i], "min": m} for i, _, m in filas[elegida]]
             deporte.update(tramo=f"_{k + 1}t", temporada=f"Últ. {len(detalles)}")
