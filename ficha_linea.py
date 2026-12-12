@@ -427,6 +427,45 @@ def _riv_stat(rivales, stat):
     return (rivales.get(stat) if isinstance(rivales, dict) else rivales) or []
 
 
+def _celda_sede(icono, nombre, vals, linea, mas, con_prom, top=False):
+    """Una caja del bloque «Local vs visita»: veces que cumplió la línea en esa sede, barra, % y promedio."""
+    if not vals:
+        return f'<div class="fl-sc vacio"><span>{icono} {nombre}</span><small>sin partidos</small></div>'
+    _, k, n, p = evaluar(vals, linea, mas)
+    prom = f" · promedio {sum(vals) / len(vals):.1f}" if con_prom else ""
+    poco = ' <small class="fl-sp">⚠️ pocos partidos</small>' if len(vals) < 3 else ""
+    return (f'<div class="fl-sc {"si" if p >= 50 else "no"}{" top" if top else ""}"><span>{icono} {nombre}<b>{k}/{n}</b></span>'
+            f'<div class="fl-sb"><i style="width:{p}%"></i></div><small>{p}%{prom}</small>{poco}</div>')
+
+
+def html_local_visita(riv, valores, linea, mas=True, es_dd=False):
+    """Bloque «Local vs visita» de la tarjeta de un jugador: cuántas veces cumple la línea de local y de visita, y dónde rinde mejor.
+    `riv` = una etiqueta por partido («vs LAL» = local, «@ LAL» = visita), alineada con `valores`. "" si no se sabe la sede."""
+    if not riv or len(riv) != len(valores):
+        return ""
+    lados = {"L": [], "V": []}
+    for (corto, _), v in zip(riv, valores):
+        corto = corto.strip().lower()
+        if corto.startswith("@"):
+            lados["V"].append(v)
+        elif corto.startswith("vs"):
+            lados["L"].append(v)
+    if not lados["L"] and not lados["V"]:
+        return ""
+    pl, pv = (evaluar(lados[x], linea, mas)[3] if lados[x] else None for x in "LV")
+    mejor = None
+    if pl is None or pv is None:
+        veredicto = "Solo hay partidos de una sede en esta ventana"
+    elif abs(pl - pv) >= 15:
+        mejor = "L" if pl > pv else "V"
+        veredicto = f'{"🏠 Se cumple más de local" if mejor == "L" else "✈️ Se cumple más de visita"} ({max(pl, pv)}% vs {min(pl, pv)}%)'
+    else:
+        veredicto = f"Rinde parecido en casa y de visita ({pl}% · {pv}%)"
+    return (f'<div class="fl-sd-t"><span>Local vs visita</span><em>{_e(veredicto)}</em></div>'
+            f'<div class="fl-sd">{_celda_sede("🏠", "Local", lados["L"], linea, mas, not es_dd, mejor == "L")}'
+            f'{_celda_sede("✈️", "Visita", lados["V"], linea, mas, not es_dd, mejor == "V")}</div>')
+
+
 def _corto_largo(r):
     """Cada rival es un texto o una pareja (etiqueta corta, nombre completo para el mouse)."""
     return (str(r[0]), str(r[1])) if isinstance(r, (tuple, list)) and len(r) == 2 else (str(r), str(r))
@@ -841,6 +880,20 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-rt.v b { color: #4ade80; } .__C__ .fl-rt.r b { color: #f87171; }
 .__C__ .fl-res-nota { margin-top: .45rem; font-size: .76rem; color: rgba(255, 255, 255, .55); }
 .__C__ .fl-res-nota b { color: rgba(255, 255, 255, .88); }
+/* Local vs visita */
+.__C__ .fl-sd-t { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-top: 1.1rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.__C__ .fl-sd-t em { font-style: normal; font-size: .76rem; font-weight: 700; letter-spacing: .02em; text-transform: none; color: rgba(255, 255, 255, .88); }
+.__C__ .fl-sd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: .5rem; }
+.__C__ .fl-sc { padding: .55rem .75rem; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid transparent; }
+.__C__ .fl-sc.top { border-color: rgba(74, 222, 128, .55); }
+.__C__ .fl-sc > span { display: flex; justify-content: space-between; align-items: baseline; font-size: .7rem; font-weight: 700; color: rgba(255, 255, 255, .62); }
+.__C__ .fl-sc > span b { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-size: 1rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.__C__ .fl-sb { height: 5px; margin: .4rem 0 .3rem; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.__C__ .fl-sb i { display: block; height: 100%; border-radius: 3px; background: #4ade80; }
+.__C__ .fl-sc.no .fl-sb i { background: #f87171; }
+.__C__ .fl-sc small { font-size: .7rem; color: rgba(255, 255, 255, .55); }
+.__C__ .fl-sc small.fl-sp { color: #fbbf24; }
+.__C__ .fl-sc.vacio { opacity: .55; }
 @media (max-width: 520px) { .__C__ .fl-res { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* Etiqueta en el extremo de la línea punteada: la línea actual, sin depender del número grande de arriba */
@@ -1657,6 +1710,8 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
         if pp_pond is not None and (favor != (pp_pond >= 50) or abs(pp_pond - pct) >= 8):
             resumen += (f'<div class="fl-res-nota">Promedio <b>{mu:.1f}</b> {"por encima" if mu > linea else "por debajo" if mu < linea else "en"} '
                         f'de la línea {linea:g}, pero ponderando lo reciente el % es <b>{pp_pond}%</b> (simple {pct}%).</div>')
+
+    resumen += html_local_visita(riv, valores, linea, mas, es_dd)      # dónde se cumple más la línea: de local o de visita
 
     # Valor frente a la cuota de la casa (solo si se escribió una cuota)
     valor = ""
