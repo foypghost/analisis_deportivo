@@ -4472,16 +4472,15 @@ def _html_combinada(co, logos=None) -> str:
 _RC_MIN_RACHA = 3      # partidos seguidos (desde el más reciente) cumpliendo una línea para que cuente como racha
 _RC_MIN_PARTIDOS = 5   # y partidos mínimos en su historial
 _RC_MAX = 9            # cuántas rachas se ven de entrada (tres filas de tres); el resto queda en «Ver las demás»
-_RC_X_MIN = {"PTS": 10, "REB": 3, "AST": 2, "3PM": 1}   # la línea más baja que se mira de cada estadística: «10+ pts», «3+ reb», «2+ ast», «1+ triple»
 
 
 def _rachas_equipo(cands, pts_casas=None, props=None):
-    """Todas las líneas en racha de un equipo, SIN mirar la cuota ni el %: por cada jugador y estadística, la línea más alta
-    (X+) que lleva cumpliendo _RC_MIN_RACHA partidos seguidos o más. La cuota y el % se calculan igual que en _cerrar_picks.
+    """Las líneas en racha de un equipo que la casa de verdad publica (con su cuota real): por cada jugador y estadística, la línea
+    más alta de las que ofrece la casa que lleva cumpliendo _RC_MIN_RACHA partidos seguidos o más. No mira cuán alta o baja es la
+    cuota, pero no entra ninguna cuota estimada. El % se calcula igual que en _cerrar_picks.
 
     Devuelve [{**candidato, linea, conf, cuota, cuota_real, racha, hits, n}], de la racha más larga a la más corta."""
     casa, props, out = _lineas_casa(), props or {}, []
-    publicadas = {s: sum(s in d for d in props.values()) for s in mj.ESTAD}
     for c in cands or []:
         s, a = c["stat"], c["ana"]
         vals = a.get("vals") or []
@@ -4489,34 +4488,29 @@ def _rachas_equipo(cands, pts_casas=None, props=None):
             continue
         lc = casa.get(normalizar(c["nombre"])) or {}
         real = (props.get(c.get("jid")) or {}).get(s)
-        if not real and (s not in lc if lc else publicadas[s] >= _CASA_COMPLETA):
-            continue                                         # la casa no ofrece esa estadística para este jugador
-        x_elegida, racha = None, 0
-        for x in range(int(max(vals)), _RC_X_MIN[s] - 1, -1):      # de la línea más alta a la más baja: la primera en racha
+        ofrecidas = {}                                       # {línea: cuota de «más de»} que la casa publica de este jugador
+        if real:
+            ofrecidas[real["linea"]] = real["mas"]
+        if lc.get(s) and lc.get("$" + s) and (not real or lc[s] <= real["linea"]):      # una guardada que pasa de la de hoy es de otro día
+            ofrecidas.setdefault(lc[s], lc["$" + s])
+        elegida = None
+        for linea in sorted(ofrecidas, reverse=True):          # de la línea más alta a la más baja: la primera en racha
             r = 0
             for v in reversed(vals):
-                if v >= x:
+                if v > linea:
                     r += 1
                 else:
                     break
             if r >= _RC_MIN_RACHA:
-                x_elegida, racha = x, r
+                elegida = (linea, ofrecidas[linea], r)
                 break
-        if x_elegida is None:
+        if elegida is None:
             continue
-        linea = x_elegida - 0.5
+        linea, cuota, racha = elegida
         mod = mj.esperado(c["m"], s, pts_casas)
-        paga = _mu_casa(real, s) if real else mod
-        mu = mod ** (1 - _PESO_CASA_JUG) * paga ** _PESO_CASA_JUG if real else mod
-        conf = min(mj.prob_sobre(mu, s, linea) * a["p_juega"], _CONF_MAX)
-        if real and real["linea"] == linea:
-            cuota, cuota_real = real["mas"], True
-        elif lc.get(s) == linea and lc.get("$" + s):
-            cuota, cuota_real = lc["$" + s], True
-        else:
-            cuota, cuota_real = _cuota_linea(paga, s, linea), False
-        out.append(dict(c, linea=linea, conf=conf, cuota=cuota, cuota_real=cuota_real, racha=racha,
-                        hits=sum(v > linea for v in vals), n=len(vals)))
+        mu = mod ** (1 - _PESO_CASA_JUG) * _mu_casa(real, s) ** _PESO_CASA_JUG if real else mod
+        out.append(dict(c, linea=linea, conf=min(mj.prob_sobre(mu, s, linea) * a["p_juega"], _CONF_MAX), cuota=cuota, cuota_real=True,
+                        racha=racha, hits=sum(v > linea for v in vals), n=len(vals)))
     out.sort(key=lambda c: (-c["racha"], -c["conf"]))
     return out
 
@@ -4544,8 +4538,7 @@ def _html_rachas(equipos, logos=None, pr=None) -> str:
 
     def fila(c, esc, foto):
         etq = _ETQ_STAT.get(c["stat"].upper(), _NOM_STAT.get(c["stat"], c["stat"]))
-        cuota = (f'<span class="rc-x">Cuota <span class="cu-r">{"" if c["cuota_real"] else "~"}{c["cuota"]:.2f}</span>'
-                 f'{" en " + _e(nba_cuotas.CASA_JUG) if c["cuota_real"] else ""}</span>')
+        cuota = f'<span class="rc-x">Cuota <span class="cu-r">{c["cuota"]:.2f}</span> en {_e(nba_cuotas.CASA_JUG)}</span>'
         return (f'<span class="rc-f">{_cara_rc(c["nombre"], foto)}'
                 f'<span class="rc-t"><span class="rc-n">{_e(c["nombre"])}</span>'
                 f'<span class="rc-s">{esc}{math.ceil(c["linea"]):.0f}+ {etq}</span>'
@@ -4556,7 +4549,7 @@ def _html_rachas(equipos, logos=None, pr=None) -> str:
 
     cab = '<span class="rc-h">Mejores picks de jugadores<strong>Líneas en racha</strong></span>'
     if not todas:
-        return (f'<div class="rc">{cab}<span class="rc-v">Hoy ningún jugador de este partido lleva su línea {_RC_MIN_RACHA} o más '
+        return (f'<div class="rc">{cab}<span class="rc-v">Hoy ningún jugador de este partido lleva una línea de la casa {_RC_MIN_RACHA} o más '
                 f'partidos seguidos.</span></div>')
     cuerpo = f'<span class="rc-g">{"".join(fila(*x) for x in todas[:_RC_MAX])}</span>'
     if len(todas) > _RC_MAX:
