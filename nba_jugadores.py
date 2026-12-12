@@ -1317,6 +1317,12 @@ def _poner_proximo_rival(idx, equipo, opciones):
         st.session_state[f"jug_sin_prox_{idx}"] = True
 
 
+def _volver_a_todos(idx):
+    """Callback del botón de retroceso: quita el rival elegido y vuelve a «Todos los equipos»."""
+    st.session_state[f"jug_vs_{idx}"] = ""
+    st.session_state.pop(f"jug_sin_prox_{idx}", None)
+
+
 def _buscador_linea(por_id, elegidos, idx, opciones_rival, equipo=None):
     """Lo que va dentro de la tarjeta de línea: buscador de jugadores + selector de equipo rival, en una sola fila.
 
@@ -1329,8 +1335,15 @@ def _buscador_linea(por_id, elegidos, idx, opciones_rival, equipo=None):
         st.selectbox("Contra el equipo", opciones_rival, key=f"jug_vs_{idx}", label_visibility="collapsed",
                      format_func=lambda a: "Todos los equipos" if not a else _texto_equipo(a))
         if equipo:
-            st.button("⏭️ Próximo rival", key=f"jug_prox_{idx}", use_container_width=True, on_click=_poner_proximo_rival,
-                      args=(idx, equipo, opciones_rival), help="Elige al instante el próximo rival de su equipo según el calendario.")
+            con_rival = bool(st.session_state.get(f"jug_vs_{idx}"))      # con un rival elegido aparece, al lado, el botón para volver a todos
+            b_prox, b_atras = st.columns([3, 2], gap="small") if con_rival else (st.container(), None)
+            with b_prox:
+                st.button("⏭️ Próximo rival", key=f"jug_prox_{idx}", use_container_width=True, on_click=_poner_proximo_rival,
+                          args=(idx, equipo, opciones_rival), help="Elige al instante el próximo rival de su equipo según el calendario.")
+            if b_atras is not None:
+                with b_atras:
+                    st.button("↩️ Todos", key=f"jug_todos_{idx}", use_container_width=True, on_click=_volver_a_todos, args=(idx,),
+                              help="Quita el rival elegido y vuelve a «Todos los equipos».")
             if st.session_state.get(f"jug_sin_prox_{idx}"):
                 st.caption("No encontré un próximo partido en el calendario.")
 
