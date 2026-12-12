@@ -4642,7 +4642,7 @@ def _html_pron(j, pr, logos=None) -> str:
             f'<div class="pr-bar"><i style="width:{pr["p_local"] * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="pr-tiles">{"".join(chips)}</div>'
             f'{_html_rachas([(rl, L["id"], pr.get("rachas_l")), (rv, V["id"], pr.get("rachas_v"))], logos, pr)}'
-            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_picks(_html_picks(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)) + _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
+            f'{_html_contexto(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos, j, _plegar_sim(sj.html(rl, rv, pr, {rl: L["id"], rv: V["id"]}, logos)))}</div>')
 
 
 def _pill_cuota(cuota, fav=False) -> str:
