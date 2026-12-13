@@ -1455,6 +1455,105 @@ _BF_HTML = """<div class="fbf">
   </div>
 </div>"""
 
+# Recuadros de picks con fondo propio, como piezas editoriales: el verde bosque de la cabecera «Próximos partidos» (_CSS_MENU), texto
+# claro, cifras en blanco, la cuota en oro y las barras en menta / oro / coral. Va después de _CSS_SOBRIO y le gana con sus mismos selectores.
+_CSS_TARJETAS = """
+:is(.cr-ana,.pxr-tab) .pr-t{--k-bg:radial-gradient(130% 80% at 100% 0%,rgba(95,211,164,.11) 0%,rgba(95,211,164,0) 55%),linear-gradient(168deg,#134535 0%,#0c3527 52%,#092a1f 100%);
+  --k-t:#f1f7f3;--k-s:#a3c4b4;--k-m:rgba(241,247,243,.64);--k-l:rgba(241,247,243,.12);--k-f:rgba(241,247,243,.06);--k-oro:#ecca7c;--k-ok:#5fd3a4;
+  --k-med:#e6b85c;--k-no:#ff8f78;--k-sombra:inset 0 1px 0 rgba(255,255,255,.07),0 18px 32px -22px rgba(6,38,27,.85);
+  border:1px solid rgba(9,42,31,.9);border-radius:14px;background:var(--k-bg);box-shadow:var(--k-sombra);color:var(--k-t)}
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med){--k-bg:linear-gradient(168deg,#22392f 0%,#1a2e26 55%,#14251f 100%)}
+:is(.cr-ana,.pxr-tab) .pr-t>small{letter-spacing:.1em;color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t>b{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-weight:700;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med)>b{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver{border-color:rgba(241,247,243,.24);background:transparent;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver:hover{border-color:var(--k-oro);background:var(--k-oro);color:#0c3527}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver:focus-visible{outline-color:var(--k-oro)}
+/* franja de arriba (de quién es la línea): más oscura; los escudos, en un círculo blanco para que se vean sobre el verde */
+:is(.cr-ana,.pxr-tab) .pr-t.pr-cv>.pr-amb{border-bottom-color:var(--k-l);background:rgba(0,0,0,.16);color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-amb strong{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-amb i{color:var(--k-t)}
+:is(.cr-ana,.pxr-tab) .pr-t.pr-cv>.pr-amb.eq{border-color:rgba(95,211,164,.22);background:rgba(95,211,164,.13);color:#d9f5e8}
+:is(.cr-ana,.pxr-tab) .pr-amb.eq strong,:is(.cr-ana,.pxr-tab) .pr-amb.eq i{color:#d9f5e8}
+:is(.cr-ana,.pxr-tab) .pr-amb img.pr-esc{box-sizing:border-box !important;width:19px !important;height:19px !important;max-width:19px !important;
+  max-height:19px !important;padding:2px !important;border-radius:50% !important;background:#fff}
+/* probabilidad, confianza y barra */
+:is(.cr-ana,.pxr-tab) .pr-t em{color:var(--k-m)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hp strong{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-weight:700;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hp .pr-hp-t{color:var(--k-m)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc::before{background:rgba(241,247,243,.4)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.alta::before{background:var(--k-ok);box-shadow:0 0 0 3px rgba(95,211,164,.18)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.media::before{background:var(--k-med);box-shadow:0 0 0 3px rgba(230,184,92,.18)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.baja::before{background:var(--k-no);box-shadow:0 0 0 3px rgba(255,143,120,.18)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar{background:rgba(241,247,243,.12)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar i{background:linear-gradient(90deg,#2b9c6f,var(--k-ok))}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hx{color:rgba(241,247,243,.88)}
+/* cifras: celdas de cristal; la cuota, en oro */
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf,:is(.cr-ana,.pxr-tab) .pr-t:not(.med) em .pr-hfs:not(.sin)>.pr-hf:not(:last-child){background:var(--k-f);box-shadow:inset 0 0 0 1px rgba(241,247,243,.08)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf>i{color:var(--k-m)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf>span{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-weight:700;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child{background:rgba(236,202,124,.12);box-shadow:inset 0 0 0 1px rgba(236,202,124,.3)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child>span{color:var(--k-oro)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child>i{color:rgba(236,202,124,.78)}
+/* historial: rótulo y barras en menta / oro / coral sobre una pista clara */
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh{color:rgba(241,247,243,.5)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh::after{background:var(--k-l)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf i{color:rgba(241,247,243,.76)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf span{color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr{--c:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr.mid{--c:var(--k-med)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr.lo{--c:var(--k-no)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr::before{background:linear-gradient(90deg,var(--c) var(--r),rgba(241,247,243,.13) var(--r))}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary::after{border-color:rgba(241,247,243,.5)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:hover i,:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx[open]>summary i{color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:hover::after{border-color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:focus-visible{outline-color:var(--k-oro)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd{background:rgba(0,0,0,.2)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs>span{color:var(--k-no)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs.ok>span{color:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i span{color:var(--k-m)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i .pr-vs{color:rgba(241,247,243,.45)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i .pr-rv{color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hesc{border-radius:50%;background:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hesc img{transform:scale(.78)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hn{background:var(--k-f);color:rgba(241,247,243,.86)}
+:is(.cr-ana,.pxr-tab) .fx-por{color:var(--k-m)}
+/* partido ya jugado o en vivo: el mismo fondo, con la raya de color a la izquierda */
+:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin),:has(>.pr-vivo)){background:var(--k-bg)}
+:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.si),:has(>.pr-vivo.si)){border-color:rgba(95,211,164,.5);box-shadow:inset 3px 0 0 var(--k-ok),var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.no),:has(>.pr-vivo.no)){border-color:rgba(255,143,120,.5);box-shadow:inset 3px 0 0 var(--k-no),var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac){border-color:rgba(236,202,124,.45);box-shadow:inset 3px 0 0 var(--k-oro),var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac.lig){border-color:rgba(95,220,202,.45);box-shadow:inset 3px 0 0 #5fdcca,var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.si,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin.si{color:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.no,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin.no{color:var(--k-no)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.rac{color:var(--k-oro)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.rac.lig{color:#5fdcca}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.rac2{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-vivo{border-color:var(--k-l);background:rgba(0,0,0,.2)}
+:is(.cr-ana,.pxr-tab) .pr-t .pr-vivo .pr-vm{color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t .pr-vivo .pr-vp{color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t .pr-vivo:is(.si,.sube) .pr-vp{color:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t .pr-vivo:is(.no,.baja) .pr-vp{color:var(--k-no)}
+/* mejores picks de jugadores: tarjetas de cristal sobre el verde */
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f{border-color:rgba(241,247,243,.08);background:var(--k-f)}
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f:hover{border-color:rgba(241,247,243,.18);background:rgba(241,247,243,.1)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-fc{background:rgba(241,247,243,.1);box-shadow:0 0 0 1px rgba(241,247,243,.16);color:var(--k-s)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-n{color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-s{color:rgba(241,247,243,.88)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-x,:is(.cr-ana,.pxr-tab) .pr-t em .mj-ab,:is(.cr-ana,.pxr-tab) .pr-t em .mj-v{color:var(--k-m)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ls{border-radius:50%;background:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ls img{transform:scale(.78)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-weight:700;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p.alto{color:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p[style]{--c:var(--k-med)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p.alto[style]{--c:var(--k-ok)}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p[style]::after{background:linear-gradient(90deg,var(--c) var(--r),rgba(241,247,243,.14) var(--r))}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ver{border-color:rgba(241,247,243,.24);background:transparent;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ver:hover{border-color:var(--k-oro);background:var(--k-oro);color:#0c3527}
+"""
+
 _BQ_CSS = """
 .fbq{position:relative;scroll-margin-top:72px;font-size:1rem;line-height:1.3}
 .fbq [hidden]{display:none !important}
@@ -4380,7 +4479,7 @@ def _buscar_y_ordenar(filas):
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
-    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_SOBRIO}{_CSS_MENU}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_SOBRIO}{_CSS_TARJETAS}{_CSS_MENU}</style>", unsafe_allow_html=True)
     if st.session_state.get("fut_prox_dia") not in DIAS:
         st.session_state.pop("fut_prox_dia", None)
     _ir_al_partido()   # equipo recién tocado: a la pestaña de su partido (antes de dibujar las pestañas)
