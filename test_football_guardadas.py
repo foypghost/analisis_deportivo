@@ -750,3 +750,25 @@ def test_jugador_abre_lo_que_trae_el_boton_ver():
     ss, qp = _abrir_jug("123-83-tiros-1.5", {"fut_jug_url_leida": True, "ff_jug_sel": ("123", "83")})
     assert qp and "ff_j123_stat" not in ss                                                 # se lee una sola vez
     assert not _abrir_jug("123-83-tiros-1.5", {"fut_jug_url_leida": True, "ff_jug_sel": ("7", "83")})[1]   # cambió de jugador
+
+def test_rachas_de_los_equipos_del_dia():
+    """«Rachas de equipos»: la línea que cada equipo viene cumpliendo, sin repetir la que otra más fuerte ya dice."""
+    dias = pd.date_range("2026-09-01", periods=10, freq="7D")
+    t = pd.DataFrame([{"Equipo": "Rayo", "Date": d, "GF": 2, "GC": 1, "Condicion": "Local" if i % 2 else "Visita"} for i, d in enumerate(dias)]
+                     + [{"Equipo": "Celta", "Date": d, "GF": int(i < 5), "GC": 0, "Condicion": "Visita" if i % 2 else "Local"} for i, d in enumerate(dias)])
+
+    def fila(liga, espn, celta_estimado=False):
+        def equipo(nombre, abbr):
+            return {"nombre": nombre, "abbr": abbr, "logo": "https://a.espncdn.com/x.png", "fd": nombre}
+        return {"liga": liga, "espn": espn, "t": t, "clave_t": ("prueba rachas", len(t)), "hora": pd.Timestamp("2026-12-13 18:00", tz=fp.ZONA),
+                "p": {"id": espn, "local": equipo("Rayo", "RAY"), "visita": {**equipo("Celta", "CEL"), "estimado": celta_estimado}}}
+    r = fp._rachas_equipos([fila("LaLiga (España)", "esp.1"), fila("Champions League", "uefa.champions")])
+    assert [(x["lado"], fp._num_racha(x)) for x in r["gana"]] == [("l", "10+")]        # el torneo internacional no cuenta
+    assert "g1" not in r and r["g2"][0]["lado"] == "l"                              # «marca gol» ya lo dice «marca 2 o más»
+    assert [x["lado"] for x in r["invicto"]] == ["v"] and r["sin_ganar"][0]["n"] == 5  # Celta: 5 empates al final, ninguna derrota
+    assert "invicto" not in fp._rachas_equipos([fila("LaLiga (España)", "esp.1", celta_estimado=True)])
+    html = fp._rachas_eq_html(r)
+    assert "Rachas de equipos" in html and ">10+<" in html and "Gana" in html and "Rayo" in html and "contra Celta, 18:00" in html
+    assert fp._rachas_eq_html({}) == "" and fp._rachas_equipos([{"t": None}]) == {}
+    tablas = fp._rachas_tablas_html(fp._orden_lineas(r))
+    assert 'title="En racha"' in tablas and "Favorito" not in tablas and "Portería a cero" in tablas

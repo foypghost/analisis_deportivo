@@ -2704,15 +2704,15 @@ def _fila_guardada(f, con_analisis, e=None):
 # y como cada sección va en un fragmento, abrir o cerrar solo vuelve a dibujar esa sección.
 # ---------------------------------------------------------------------------
 _CSS_PLEGABLE = """
-[class*="st-key-fut_pl_caja_"]{position:relative;gap:0 !important;margin:2px 0 12px}
+[class*="st-key-fut_pl_caja_"]{position:relative;gap:0 !important;margin:2px 0 12px;container-type:inline-size}
 .pl-h{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:#fff;border:1px solid #e2e8f4;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -24px rgba(30,41,90,.5);transition:border-color .18s,box-shadow .18s,background .18s}
 .pl-ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;font-size:1.1rem;
   background:linear-gradient(135deg,#eaf5ef,#d9ece2);border:1px solid #b9dac9}
-.pl-tx{min-width:0;flex:1}
+.pl-tx{min-width:150px;flex:1 1 200px}      /* el título no se aplasta: antes se esconden las etiquetas */
 .pl-tx b{display:block;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
 .pl-tx small{display:block;margin-top:2px;font-size:.78rem;font-weight:500;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pl-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto;min-width:0;max-height:28px;overflow:hidden}   /* una sola fila: las que no caben no se ven */
 .pl-chips span{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;
   white-space:nowrap}
 .pl-flecha{display:flex;align-items:center;gap:6px;flex:none;padding:7px 14px;border-radius:10px;font-size:.78rem;font-weight:800;
@@ -2733,6 +2733,7 @@ _CSS_PLEGABLE = """
 [class*="st-key-fut_pl_cuerpo_"]{margin:-6px 0 14px;padding:16px 16px 6px;border:1px solid #b9dac9;border-top:0;border-radius:0 0 16px 16px;
   background:rgba(248,250,255,.85)}
 [class*="st-key-fut_pl_cuerpo_"] .cr-tabs{margin-bottom:10px}
+@container(max-width:620px){.pl-chips{display:none}}
 @media(max-width:640px){.pl-chips{display:none}.pl-h{padding:12px 14px;gap:10px}}
 """
 
@@ -2768,6 +2769,24 @@ def _seccion_lineas(filas):
         return
     with st.container(key="fut_pl_cuerpo_lineas"):
         st.markdown(_resumen_html(filas, solo_tablas=True), unsafe_allow_html=True)
+
+
+@_fragmento
+def _seccion_rachas(filas):
+    """«Rachas de equipos» plegada: por cada línea, los equipos del día que más partidos seguidos la llevan cumpliendo."""
+    lineas = _orden_lineas(_rachas_equipos(filas))
+    if not lineas:
+        return
+    n_eq = len({(x["f"]["p"].get("id"), x["lado"]) for _, xs in lineas for x in xs})
+    if not _plegable("rachas_eq", "🔥", "Rachas de equipos", "Las líneas que cada equipo viene cumpliendo partido tras partido, de la racha más larga a la más corta",
+                     tuple(_LINEAS_RACHA[k][0] for k, _ in lineas[:4]) + (_pl(n_eq, "equipo", "equipos"),)):
+        return
+    with st.container(key="fut_pl_cuerpo_rachas_eq"):
+        st.markdown(_rachas_tablas_html(lineas), unsafe_allow_html=True)
+        st.caption(f"Partidos seguidos, contando desde el último, en que el equipo cumplió la línea: {fa._RACHA_MIN} o más, o "
+                   f"{fa._RACHA_SEDE_MIN} o más en la sede en que juega hoy (de local o de visita). Salen de sus últimos {fa._HIST_N} partidos de "
+                   f"liga: «{fa._HIST_N}+» quiere decir que la cumplió en todos. ★ marca el equipo en racha. Una racha no asegura el próximo "
+                   "partido: es una pista para leer junto a la simulación.")
 
 
 @_fragmento
@@ -3444,6 +3463,17 @@ _CSS_MENU = """
 .fpm-r .txt{min-width:0;font-size:.84rem;font-weight:600;line-height:1.3;color:var(--m-texto)}
 .fpm-r .txt small{display:block;margin-top:2px;font-size:.75rem;font-weight:400;color:var(--m-suave)}
 @container(max-width:860px){.fpm-r .tira{grid-template-columns:repeat(min(var(--n,4),2),minmax(0,1fr))}}
+/* rachas de equipos: al final del menú, con los escudos de quienes la llevan */
+.fpm-r.eq{margin-top:26px}
+.fpm-r.eq .ch{cursor:help}
+.fpm-r.eq .num{color:#ff9d76}
+.fpm-r.eq .txt{flex:1}
+.fpm-r.eq .txt small{display:flex;align-items:center;gap:7px;min-width:0}
+.fpm-r .esc{display:inline-flex;flex:none}
+.fpm-r .esc img{width:18px;height:18px;margin-left:-5px;padding:1.5px;border-radius:50%;background:#f1f7f3;object-fit:contain;box-shadow:0 0 0 1.5px #0f3a2b}
+.fpm-r .esc img:first-child{margin-left:0}
+.fpm-r .nom{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@container(max-width:520px){.fpm-r .esc{display:none}.fpm-r .nom{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}   /* celular: el nombre antes que los escudos */
 /* botones del menú: discretos, solo contorno */
 .st-key-fut_px_menu .stButton{display:flex;justify-content:flex-end}
 .st-key-fut_px_menu :is(.st-key-f_actualizar,.st-key-fut_px_vivo_ref){margin-left:auto}
@@ -3606,6 +3636,115 @@ def _aviso_rachas(ligas_hoy=()):
     c_gen = "".join(ficha(r, linea, "", "en todas las ligas juntas") for linea, r in gen)
     c_lig = "".join(ficha(r, linea, f"{_e(_nombre_corto(liga))} · ", f"solo en {_e(liga)}") for (liga, linea), r in lig)
     return fila("Racha general", "Aciertos seguidos en todas las ligas", c_gen, len(gen)) + fila("Racha por liga", "Aciertos seguidos en las ligas de este día", c_lig, len(lig), " rl")
+
+
+# --- Rachas de los equipos del día: qué línea viene cumpliendo cada uno, partido tras partido. Es el mismo cálculo que «Rachas de cada
+# equipo» del análisis completo (football_analisis), hecho para todos los equipos de la pestaña a la vez.
+_LINEAS_RACHA = {    # clave de fa._RACHAS y fa._RACHAS_STATS: (cómo se lee como línea, icono, color de su tabla)
+    "g2": ("Marca 2 o más goles", "⚽", "#4f46e5"), "g1": ("Marca gol", "⚽", "#6366f1"),
+    "gana": ("Gana", "🏆", "#f59e0b"), "invicto": ("Sin perder", "🛡️", "#10b981"),
+    "pierde": ("Pierde", "📉", "#ef4444"), "sin_ganar": ("Sin ganar", "➖", "#94a3b8"),
+    "cero": ("Portería a cero", "🧤", "#0ea5e9"), "ambos": ("Ambos anotan", "🤝", "#14b8a6"),
+    "m25": ("Más de 2.5 goles", "📈", "#4f46e5"), "m15": ("Más de 1.5 goles", "📈", "#6366f1"),
+    "u15": ("Menos de 1.5 goles", "🧊", "#64748b"), "u25": ("Menos de 2.5 goles", "🧊", "#64748b"),
+    "c10": ("Más de 9.5 córners", "🚩", "#f97316"), "t5": ("Más de 4.5 tarjetas", "🟨", "#eab308"),
+}
+_MEMO_RACHA_EQ: dict = {}    # (tabla, equipo, ¿local?) -> sus rachas: no se recalculan en cada vuelta de la página
+
+
+def _rachas_de(t, clave_t, fd, local):
+    """[(seguidos, clave de la línea, sede o "", ¿llega al primero de los cargados?)] de un equipo, como en el análisis: sus últimos
+    fa._HIST_N partidos de liga. Si la racha llega al primero de ellos puede ser más larga: se muestra «20+»."""
+    k = (clave_t, fd, local)
+    if k not in _MEMO_RACHA_EQ:
+        if len(_MEMO_RACHA_EQ) > 5000:
+            _MEMO_RACHA_EQ.clear()
+        h = fa.filas_equipo(t, fd)
+        misma = sum((r.get("Condicion") == "Local") == local for r in h)
+        clave_de = {txt: c for c, txt, _, _ in (*fa._RACHAS, *fa._RACHAS_STATS) if c in _LINEAS_RACHA}
+        _MEMO_RACHA_EQ[k] = [(n, clave_de[txt], sede, n >= (misma if sede else len(h)))
+                             for n, txt, sede in fa._rachas_equipo(h, h, local) if txt in clave_de]
+    return _MEMO_RACHA_EQ[k]
+
+
+def _eq_racha(x):
+    return x["f"]["p"]["local" if x["lado"] == "l" else "visita"]
+
+
+def _num_racha(x):
+    return f'{x["n"]}+' if x["tope"] else str(x["n"])
+
+
+def _rachas_equipos(filas):
+    """{clave de la línea: [{n, tope, sede, f, lado}]} de los equipos de `filas` en racha (fa._RACHA_MIN partidos seguidos o más; en la
+    misma sede de hoy, fa._RACHA_SEDE_MIN), de la más larga a la más corta. Sin los torneos internacionales (su historial es solo el del
+    torneo) ni los equipos de historial estimado. Es un extra: si algo falla, {}."""
+    out = {}
+    try:
+        for f in filas:
+            if f.get("t") is None or not f.get("clave_t") or _grupo_comp(f["liga"], f["espn"]) == "inter":
+                continue
+            for lado, ab in (("local", "l"), ("visita", "v")):
+                e = f["p"][lado]
+                if not e.get("fd") or e.get("estimado"):
+                    continue
+                mejor = {}
+                for n, k, sede, tope in _rachas_de(f["t"], f["clave_t"], e["fd"], lado == "local"):
+                    if k not in mejor or n > mejor[k]["n"]:      # la general y la de su sede: queda la más larga
+                        mejor[k] = {"n": n, "tope": tope, "sede": sede, "f": f, "lado": ab}
+                for k, x in mejor.items():
+                    out.setdefault(k, []).append(x)
+        for xs in out.values():
+            xs.sort(key=lambda x: (-x["n"], not x["tope"], x["f"]["hora"], str(_eq_racha(x)["nombre"])))
+    except Exception:  # noqa: BLE001
+        log.exception("cartelera: no se pudieron calcular las rachas de los equipos")
+        return {}
+    return out
+
+
+def _orden_lineas(rachas):
+    """[(clave, equipos)] de las líneas con algún equipo en racha: primero la racha más larga; a igual largo, la que llevan más equipos."""
+    orden = list(_LINEAS_RACHA)
+    return sorted(((k, xs) for k, xs in rachas.items() if xs and k in _LINEAS_RACHA),
+                  key=lambda kv: (-kv[1][0]["n"], not kv[1][0]["tope"], -len(kv[1]), orden.index(kv[0])))
+
+
+def _rachas_eq_html(rachas, quien="entre los equipos de este día", cargando=False, n_max=8):
+    """Tira «Rachas de equipos» del menú: una ficha por línea, con la racha más larga delante y los equipos que la vienen cumpliendo
+    (el detalle de cada uno, al pasar el mouse). \"\" si no hay ninguna."""
+    lineas = _orden_lineas(rachas)[:n_max]
+    if not lineas:
+        return ""
+
+    def detalle(x):
+        rival = x["f"]["p"]["visita" if x["lado"] == "l" else "local"]["nombre"]
+        return f'{_eq_racha(x)["nombre"]} {_num_racha(x)}{" " + x["sede"] if x["sede"] else ""} (contra {rival}, {x["f"]["hora"]:%H:%M})'
+    fichas = ""
+    for k, xs in lineas:
+        linea = _LINEAS_RACHA[k][0]
+        escudos = "".join(f'<img src="{_e(u)}" alt="">' for u in (_logo_ok(_eq_racha(x).get("logo")) for x in xs[:3]) if u)
+        escudos = f'<span class="esc">{escudos}</span>' if escudos else ""
+        lider = xs[0]      # el del número; en la misma sede de hoy, se dice
+        nombres = (_e(str(_eq_racha(lider)["nombre"])) + (f' ({_e(lider["sede"])})' if lider["sede"] else "")
+                   + (f" y {len(xs) - 1} más" if len(xs) > 1 else ""))
+        tip = f"{linea}. Partidos seguidos: " + " · ".join(map(detalle, xs[:10])) + (f" y {len(xs) - 10} más" if len(xs) > 10 else "")
+        fichas += (f'<div class="ch" title="{_e(tip)}"><span class="num">{_num_racha(xs[0])}</span><div class="txt">{_e(linea)}'
+                   f'<small>{escudos}<span class="nom">{nombres}</span></small></div></div>')
+    nota = f"Partidos seguidos cumpliéndola, {quien}" + (". Faltan ligas por cargar" if cargando else "")
+    return (f'<div class="fpm-r eq"><div class="cab"><b>Rachas de equipos</b>{_e(nota)}</div>'
+            f'<div class="tira" style="--n:{min(4, len(lineas))}">{fichas}</div></div>')
+
+
+def _rachas_tablas_html(lineas, n_top=5):
+    """Una tabla por línea con los equipos que más partidos seguidos la llevan cumpliendo (★ = el equipo en racha)."""
+    tablas = []
+    for k, xs in lineas:
+        linea, ico, color = _LINEAS_RACHA[k]
+        items = [(x["f"], _num_racha(x), _barra1(min(100, 5 * x["n"])), x["lado"],
+                  f'{_eq_racha(x)["nombre"]}: {_num_racha(x)} partidos seguidos' + (f' {x["sede"]}' if x["sede"] else ""))
+                 for x in xs[:n_top]]
+        tablas.append(_tabla_top(ico, linea, color, items, n_top, chip=_pl(len(xs), "equipo", "equipos")))
+    return f'<div class="cr-tabs">{"".join(tablas)}</div>'.replace('title="Favorito"', 'title="En racha"')
 
 
 def _titulo_menu(texto):
@@ -4153,6 +4292,7 @@ def proximos_todas():
                                          nojuega="No está jugando ahora" if en_vivo else "No juega este día", lugar_favs=acciones)
         if crudos:
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
+            rachas_eq = st.empty()   # «Rachas de equipos»: se completa cuando ya están las tablas de las ligas
         else:
             titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
                                          "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
@@ -4270,6 +4410,13 @@ def proximos_todas():
                           "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])), "sin_mapas": bool(bajando or sin_mapas),
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
+    try:
+        quien = ("en este partido" if len(filas) == 1 else "en estos partidos") if eq else "en las competiciones elegidas" if sel else \
+            "entre los equipos en juego" if en_vivo else "entre los equipos de este día"
+        rachas_eq.markdown(_rachas_eq_html(_rachas_equipos(filas), quien, bool(pend)), unsafe_allow_html=True)
+    except Exception:  # noqa: BLE001 - es un extra: el menú sale igual sin ella
+        log.exception("cartelera: no se pudo dibujar «Rachas de equipos»")
+
     def al_final():
         """Con la página ya dibujada: guardar las líneas del día (Historial → «📋 Líneas guardadas»; en vivo no) y esperar lo que falta."""
         if not en_vivo and not bajando:
@@ -4288,6 +4435,7 @@ def proximos_todas():
     # --- resumen "de un vistazo" y tablas con las líneas del día
     st.markdown(_resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
     _seccion_lineas(filas)   # plegada: se abre con su franja
+    _seccion_rachas(filas)
 
     _seccion_mercados(filas, None if en_vivo or bajando else dia)
 
