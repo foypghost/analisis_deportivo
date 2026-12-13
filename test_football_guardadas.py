@@ -772,3 +772,16 @@ def test_rachas_de_los_equipos_del_dia():
     assert fp._rachas_eq_html({}) == "" and fp._rachas_equipos([{"t": None}]) == {}
     tablas = fp._rachas_tablas_html(fp._orden_lineas(r))
     assert 'title="En racha"' in tablas and "Favorito" not in tablas and "Portería a cero" in tablas
+
+
+def test_los_titulos_se_muestran_sin_emoji():
+    """Al mostrar el análisis se quita el emoji del principio de los títulos de los recuadros y de las secciones, y el de las rachas. Lo
+    guardado no cambia, y los ✓/✗ de los resultados y las tarjetas del árbitro siguen."""
+    html = ('<div class="pr-t med pr-cv"><small>🟨 Pick tarjetas</small><b>▼ Menos 3.5</b><span class="pr-fin si">✓ Hubo 3 tarjetas</span><em></em></div>'
+            '<details class="plg "><summary>🛡️ Emparejamientos probables</summary><span>🟨 4 🟥 1</span></details>'
+            '<span class="mj-x" style="display:block">🔥 5 seguidos · cumplido en 9 de 10</span><span class="pr-fin rac lig">🔥 Racha general 6 seguidas</span>')
+    v = fp._sin_iconos(html)
+    assert "<small>Pick tarjetas</small>" in v and "<summary>Emparejamientos probables</summary>" in v
+    assert '">5 seguidos' in v and '">Racha general' in v
+    assert "✓ Hubo 3 tarjetas" in v and "🟨 4 🟥 1" in v
+    assert fp._RE_RECUADRO.search(html)[1] == "🟨 Pick tarjetas" and fp._sin_iconos(v) == v

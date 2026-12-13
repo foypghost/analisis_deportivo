@@ -897,45 +897,43 @@ COPA_LIGAS = {
 
 _CSS_CARTELERA = """
 /* ---- resumen «de un vistazo» y tablas de líneas ---- */
-.cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:2px 0 20px}
-.cr-dato{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;min-height:112px;
-  background:#fff;border:1px solid #e2e8f4;border-radius:16px;padding:13px 15px 12px 18px;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5);transition:transform .18s,box-shadow .18s,border-color .18s}
-.cr-dato::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#1c8a63)}
-.cr-dato:hover{transform:translateY(-1px);border-color:#b9dac9;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(18,104,74,.45)}
-.cr-dato small{display:flex;align-items:center;gap:7px;font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#64748b}
-.cr-dato small em,.cr-th em{font-style:normal;font-size:.95rem;letter-spacing:0}
-.cr-num{font-size:2.1rem;line-height:1;font-weight:800;letter-spacing:-.03em;color:#0f172a}
-.cr-dato .sub{display:block;font-size:.76rem;color:var(--c,#1c8a63);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:2px 0 22px;background:#fff;border:1px solid #e1e8e4;border-radius:12px;
+  overflow:hidden}
+/* cada dato traza su raya de arriba y de la izquierda; las de los bordes las recorta la caja, así las divisiones salen bien con 4, 2 o 1 por fila */
+.cr-dato{display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:0;min-height:106px;padding:16px 20px 15px;
+  box-shadow:-1px 0 0 #e1e8e4,0 -1px 0 #e1e8e4}
+.cr-dato small{display:block;font-size:.68rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:#5c6c63}
+.cr-dato small em,.cr-th em{display:none}
+.cr-num{font-size:2rem;line-height:1;font-weight:600;letter-spacing:-.03em;color:#14241c;font-variant-numeric:tabular-nums}
+.cr-dato .sub{display:block;font-size:.78rem;font-weight:500;color:#5c6c63;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cr-par{display:flex;align-items:center;gap:6px;min-width:0}
-.cr-par b{font-size:.84rem;font-weight:800;color:#0f172a;white-space:nowrap}
-.cr-par b.dim{color:#64748b;font-weight:700}
-.cr-par i{font-style:normal;font-size:.62rem;font-weight:800;color:#cbd5e1;padding:0 1px}
-.cr-fav{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:-2px;border-radius:50%;background:#fef3c7;
-  color:#d97706;font-size:.62rem;line-height:1;flex:none;box-shadow:0 0 0 1px rgba(217,119,6,.25)}
-.cr-dato .cr-fav{width:20px;height:20px;font-size:.74rem}
+.cr-par b{font-size:.84rem;font-weight:600;color:#14241c;white-space:nowrap}
+.cr-par b.dim{color:#8a968f;font-weight:500}
+.cr-par i{font-style:normal;font-size:.64rem;font-weight:500;color:#a3aea8;padding:0 1px}
+.cr-fav{flex:none;margin-left:-2px;color:#12684a;font-size:.66rem;line-height:1}
+.cr-dato .cr-fav{font-size:.74rem}
 .cr-esc{width:22px;height:22px;flex:none;object-fit:contain}
-.cr-esc.ph{display:grid;place-items:center;border-radius:50%;background:#f1f5f9;border:1px solid #e2e8f0;color:#64748b;font-size:.5rem;font-weight:800}
+.cr-esc.ph{display:grid;place-items:center;border-radius:50%;background:#eef3f0;color:#5c6c63;font-size:.5rem;font-weight:700}
 .cr-dato .cr-par{gap:8px}
-.cr-dato .cr-par b{font-size:1.12rem;letter-spacing:-.01em}
-.cr-dato .cr-esc{width:32px;height:32px}.cr-dato .cr-esc.ph{font-size:.62rem}
+.cr-dato .cr-par b{font-size:1.06rem;letter-spacing:-.01em}
+.cr-dato .cr-esc{width:28px;height:28px}.cr-dato .cr-esc.ph{font-size:.6rem}
 .cr-dato .cr-par i{font-size:.7rem}
+@media(max-width:640px){.cr-dato{min-height:0;gap:9px;padding:13px 16px 12px}.cr-num{font-size:1.7rem}}
 .cr-sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;margin:4px 0 10px}
-.cr-sec-t{font-size:1.05rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
-.cr-sec-s{font-size:.8rem;color:#64748b;font-weight:500}
+.cr-sec-t{font-size:1.02rem;font-weight:600;letter-spacing:-.01em;color:#14241c}
+.cr-sec-s{font-size:.8rem;color:#5c6c63;font-weight:400}
 .cr-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin:0 0 22px}
-.cr-t{background:#fff;border:1px solid #e2e8f4;border-top:3px solid var(--c,#1c8a63);border-radius:16px;padding:12px 14px 4px;min-width:0;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -22px rgba(30,41,90,.5)}
-.cr-th{display:flex;align-items:center;gap:8px;padding-bottom:8px;font-size:.84rem;font-weight:800;color:#0f172a}
-.cr-chip{font-size:.64rem;font-weight:800;letter-spacing:.01em;padding:2px 8px;border-radius:99px;background:#f8fafc;border:1px solid #e2e8f0;color:var(--c,#475569);white-space:nowrap}
-.cr-th span{margin-left:auto;font-size:.6rem;letter-spacing:.09em;text-transform:uppercase;color:#94a3b8;font-weight:800}
-.cr-r{display:grid;grid-template-columns:20px minmax(0,1fr) auto 38px;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eef2f8}
-.cr-n{display:grid;place-items:center;width:20px;height:20px;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:.68rem;font-weight:800}
-.cr-r.top .cr-n{background:var(--c,#1c8a63);color:#fff}
-.cr-v{display:flex;align-items:center;justify-content:flex-end;gap:8px}
-.cr-v b{min-width:36px;text-align:right;font-size:.9rem;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}
-.cr-b{flex:none;display:flex;width:42px;height:6px;border-radius:99px;background:#e8edf6;overflow:hidden}
-.cr-b i{display:block;height:100%;background:var(--c,#1c8a63)}
+.cr-t{background:#fff;border:1px solid #e1e8e4;border-radius:12px;padding:14px 16px 6px;min-width:0}
+.cr-th{display:flex;align-items:center;gap:8px;padding-bottom:10px;font-size:.88rem;font-weight:600;color:#14241c}
+.cr-chip{font-size:.66rem;font-weight:600;padding:2px 8px;border-radius:6px;background:#f2f5f3;color:#5c6c63;white-space:nowrap}
+.cr-th span{margin-left:auto;font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;color:#8a968f;font-weight:600}
+.cr-r{display:grid;grid-template-columns:16px minmax(0,1fr) auto 38px;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #edf1ee}
+.cr-n{color:#a3aea8;font-size:.74rem;font-weight:500;font-variant-numeric:tabular-nums}
+.cr-r.top .cr-n{color:#14241c;font-weight:700}
+.cr-v{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.cr-v b{min-width:36px;text-align:right;font-size:.88rem;font-weight:600;color:#14241c;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cr-b{flex:none;display:flex;width:44px;height:4px;border-radius:99px;background:#e9efeb;overflow:hidden}
+.cr-b i{display:block;height:100%;background:#12684a}
 .cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-h.si,.pxr-fin .si,.pr-fin.si{color:#12684a}.cr-h.no,.pxr-fin .no,.pr-fin.no{color:#b42318}
 /* ---- las líneas que mejor van: una sola tabla, con las mismas columnas para todas ---- */
@@ -955,8 +953,8 @@ _CSS_CARTELERA = """
 .ra-v{font-size:.98rem;font-weight:800}.ra .si{color:#12684a}.ra .no{color:#b42318}
 .ra-d{margin:2px 0 12px;padding:10px 14px;border-radius:10px;background:#f6faf8;line-height:1.45}
 .ra-p{display:grid;grid-template-columns:14px 46px minmax(0,1.5fr) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:5px 0;border-top:1px solid #e1e8e4}
-.rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}.rc-c{display:inline-flex;align-items:baseline;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid #f3d9a8;background:#fffaf0;font-size:.82rem;line-height:1.3;color:#7c4a03}
-.rc-c b{font-weight:800;color:#b45309}.rc-c i{font-style:normal;font-size:.74rem;color:#92712f}.rc-n{font-size:.84rem;color:#64748b}
+.rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}.rc-c{display:inline-flex;align-items:baseline;gap:6px;padding:5px 11px;border-radius:8px;border:1px solid #e1e8e4;background:#fff;font-size:.8rem;line-height:1.3;color:#34443b}
+.rc-c b{font-weight:700;color:#12684a}.rc-c i{font-style:normal;font-size:.72rem;color:#8a968f}.rc-n{font-size:.84rem;color:#5c6c63}
 .ra-cnt{margin:8px 0 2px;font-size:.78rem;color:#5c6c63}.ra-sc{max-height:440px;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}
 .ra-corte{margin:6px 0 2px;padding:3px 0;border-top:2px dashed #d97706;font-size:.74rem;font-weight:700;color:#b45309}
 .ra-p:first-of-type{margin-top:8px}.ra-p :is(time,em){font-style:normal;color:#5c6c63}
@@ -1033,9 +1031,9 @@ _CSS_CARTELERA = """
 .pxr-fin{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding-top:12px;border-top:1px solid var(--l);font-size:.84rem;font-weight:600}
 .pr-fin{display:block;margin:2px 0 6px;font-size:.84rem;font-weight:700}
 .pr-t em .pr-fin{margin:3px 0 0;font-size:.72rem;line-height:1.3;word-spacing:0;color:#5c6c63}.pr-t em .pr-fin.si{color:#12684a}.pr-t em .pr-fin.no{color:#b42318}
-.pr-t:has(>.pr-fin.si){background:#f1faf5;border-color:#b5dcc8;border-left-color:#12684a}.pr-t:has(>.pr-fin.no){background:#fef5f4;border-color:#f3c9c4;border-left-color:#b42318}
-.pr-fin.rac{color:#b45309}.pr-fin.rac.lig{color:#0f766e}.pr-fin.rac2{margin:-4px 0 6px;font-size:.72rem;font-weight:500;color:#7a6a4f}.pr-fin.rac2.lig{color:#4f7a75}
-.pr-t:has(>.pr-fin.rac.lig){background:#f0fdfa;border-color:#99e6d8;border-left-color:#0d9488}.pr-t:has(>.pr-fin.rac){background:#fffaf0;border-color:#f3d9a8;border-left-color:#d97706}
+.pr-t:has(>.pr-fin.si){background:#f6faf8;border-color:#cfe3d8;box-shadow:inset 3px 0 0 #12684a}.pr-t:has(>.pr-fin.no){background:#fdf7f6;border-color:#efd6d2;box-shadow:inset 3px 0 0 #b42318}
+.pr-fin.rac{color:#8a6a2a}.pr-fin.rac.lig{color:#2f7d73}.pr-fin.rac2{margin:-4px 0 6px;font-size:.72rem;font-weight:500;color:#7d7462}.pr-fin.rac2.lig{color:#55786f}
+.pr-t:has(>.pr-fin.rac.lig){background:#f6faf9;border-color:#cfe3df;box-shadow:inset 3px 0 0 #2f7d73}.pr-t:has(>.pr-fin.rac){background:#fcfaf5;border-color:#ebe0c8;box-shadow:inset 3px 0 0 #b58a3c}
 /* una tarjeta solo muestra un análisis: si quedó uno viejo de antes de actualizar la app, se oculta */
 [class*="st-key-fut_px_fila_"]>:has(.cr-ana):has(~ * .cr-ana){display:none !important}
 .pxr-tab{padding-top:16px;border-top:1px solid #e1e8e4;content-visibility:auto;contain-intrinsic-size:auto 300px}
@@ -1101,6 +1099,122 @@ header[data-testid="stHeader"]{background:#fbfdfc !important}
 [class*="st-key-fut_px_orden"] [data-baseweb="select"]>div{min-height:44px;border-radius:12px;background:#fff;border-color:#d5dcea;transition:border-color .15s,box-shadow .15s}
 [class*="st-key-fut_px_ligas"] [data-baseweb="select"]>div:focus-within,[class*="st-key-fut_px_eq1"] [data-baseweb="select"]>div:focus-within,
 [class*="st-key-fut_px_orden"] [data-baseweb="select"]>div:focus-within{border-color:#1c8a63 !important;box-shadow:0 0 0 3px rgba(28,138,99,.18) !important}
+"""
+
+
+# Análisis abierto y recuadros guardados, en la misma línea que la cartelera: tarjetas blancas con borde fino, un solo color (el verde de la
+# marca), cifras en gris oscuro y sin emojis ni fondos de color. Va después de fa.CSS (lo comparte con la NBA y el tenis, que no cambian).
+_CSS_SOBRIO = """
+html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main{scrollbar-color:#a9b8b0 #eef2ef !important}
+::-webkit-scrollbar-track{background:#eef2ef !important}
+::-webkit-scrollbar-thumb{background:#a9b8b0 !important;border-color:#eef2ef !important}::-webkit-scrollbar-thumb:hover{background:#8a9c92 !important}
+/* pronóstico: marcador simulado */
+.cr-ana .pr{margin-top:0;padding-top:2px;border-top:0}
+.cr-ana .pr-eq b{font-size:.78rem;font-weight:600;letter-spacing:.06em;color:#5c6c63}
+.cr-ana .pr-pts{font-size:1.9rem;font-weight:600;letter-spacing:-.02em;color:#a3aea8}
+.cr-ana .pr-mid{font-size:.64rem;font-weight:500;letter-spacing:.08em;color:#8a968f}
+.cr-ana .pr-mid strong{margin:3px 0 2px;font-size:.95rem;font-weight:600;letter-spacing:-.01em;color:#14241c}
+/* «Cuota ~1.45 | Cuota ~2»: control segmentado gris; el lado elegido, en blanco */
+.cr-ana .fx-c2>summary{margin:6px auto 14px;padding:3px;border:0;border-radius:9px;background:#edf1ee}
+.cr-ana .fx-c2>summary span{padding:6px 18px;border-radius:7px;font-size:.76rem;font-weight:600;color:#5c6c63}
+.cr-ana .fx-c2:not([open])>summary .a,.cr-ana .fx-c2[open]>summary .b{background:#fff;color:#14241c;box-shadow:0 1px 2px rgba(20,36,28,.14)}
+.cr-ana .fx-c2:not([open])>summary:hover .b,.cr-ana .fx-c2[open]>summary:hover .a{background:transparent;color:#14241c}
+.cr-ana .fx-c2>summary:focus-visible{outline-color:#12684a}
+.cr-ana .fx-c2-n{color:#8a968f}
+/* recuadros de picks */
+:is(.cr-ana,.pxr-tab) .pr-tiles{gap:10px}
+:is(.cr-ana,.pxr-tab) .pr-t{padding:14px 16px;border:1px solid #e1e8e4;border-radius:12px;background:#fff;text-align:left;line-height:1.25}
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med){background:#fafbfa}
+:is(.cr-ana,.pxr-tab) .pr-t>small{font-size:.64rem;font-weight:600;letter-spacing:.08em;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t>b{margin:5px 0 0;font-size:1.12rem;font-weight:600;letter-spacing:-.01em;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med)>b{color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t.pr-cv{justify-content:flex-start;column-gap:10px}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver{margin-left:auto;min-height:26px;padding:0 12px;border:1px solid #d6e0da;border-radius:7px;background:#fff;font-size:.7rem;
+  font-weight:600;color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver:hover{background:#12684a;border-color:#12684a;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-ver:focus-visible{outline-color:#12684a}
+/* de quién es la línea: la fila de arriba, con la etiqueta a la izquierda y los escudos a la derecha */
+:is(.cr-ana,.pxr-tab) .pr-t.pr-cv>.pr-amb{flex:1 0 calc(100% + 32px);justify-content:flex-start;gap:2px 8px;margin:-14px -16px 12px;padding:9px 16px;
+  border-bottom:1px solid #edf1ee;border-radius:11px 11px 0 0;background:transparent;font-size:.72rem;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-amb strong{font-weight:600;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-amb i{margin-left:auto;font-weight:500;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-amb u{opacity:.55}
+:is(.cr-ana,.pxr-tab) .pr-t.pr-cv>.pr-amb.eq{border-color:#e3ece7;background:#f4f8f6;color:#0c3527}
+:is(.cr-ana,.pxr-tab) .pr-amb.eq strong,:is(.cr-ana,.pxr-tab) .pr-amb.eq i{color:#0c3527}
+/* probabilidad, confianza (un punto de color y texto) y barra */
+:is(.cr-ana,.pxr-tab) .pr-t em{font-size:.7rem;line-height:1.6;letter-spacing:0;word-spacing:0;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hp{justify-content:flex-start;column-gap:6px;margin-top:4px}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hp strong{font-size:1.65rem;font-weight:600;letter-spacing:-.02em;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hp .pr-hp-t{font-size:.7rem;font-weight:500;color:#8a968f}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hcw{margin:7px 0 0;text-align:left}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc{display:inline-flex;align-items:center;gap:6px;padding:0;border-radius:0;background:none;font-size:.62rem;font-weight:600;
+  letter-spacing:.07em;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#a3aea8}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.alta::before{background:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.media::before{background:#c49a3c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.baja::before{background:#b42318}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar{height:4px;margin:10px 0;background:#e9efeb}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar i{background:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hx{margin:0 0 8px;text-align:left;font-size:.72rem;font-weight:500;color:#34443b}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs{padding-top:8px;border-top:1px solid #edf1ee}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin{padding-top:0;border-top:0}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf i{font-weight:400;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf span{font-weight:600;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs>span{color:#b42318}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs.ok>span{color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i span{font-weight:500;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i .pr-rv{font-weight:600;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh{margin:12px 0 2px;text-align:left;font-size:.6rem;font-weight:600;color:#8a968f}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary i::before{color:#8a968f}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd{border-left-color:#e1e8e4}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hn{background:#f2f5f3;font-weight:500;color:#34443b}
+:is(.cr-ana,.pxr-tab) .fx-por{text-align:left;color:#8a968f}
+/* en vivo: cómo va la línea, con la misma raya fina que los resultados */
+:is(.cr-ana,.pxr-tab) .pr-t>.pr-vivo{border-color:#e1e8e4;text-align:left}
+:is(.cr-ana,.pxr-tab) .pr-t .pr-vivo .pr-vm{justify-content:flex-start}
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-vivo.si){background:#f6faf8;border-color:#cfe3d8;box-shadow:inset 3px 0 0 #12684a}
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-vivo.no){background:#fdf7f6;border-color:#efd6d2;box-shadow:inset 3px 0 0 #b42318}
+/* mejores picks de jugadores: una lista limpia, con el % a la derecha */
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-c{gap:0 36px;margin-top:10px}
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f{align-items:center;gap:12px;padding:11px 0;border-top:1px solid #edf1ee}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-fc{width:34px;height:34px;line-height:34px;background:#eef3f0;box-shadow:0 0 0 1px #e1e8e4;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-fc img{width:34px !important;height:34px !important}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-n{font-size:.82rem;font-weight:600;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-s{font-size:.72rem;font-weight:500;color:#34443b}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-x{color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p{min-width:0;padding:0;border-radius:0;background:none;font-size:1rem;font-weight:600;color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p.alto{color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-pv{align-items:flex-end;gap:6px}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ver{min-height:24px;padding:0 10px;border-color:#d6e0da;border-radius:7px;font-size:.68rem;font-weight:600;color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-ver:hover{background:#12684a;border-color:#12684a;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-v{text-align:left;color:#8a968f}
+/* secciones plegables del análisis (contexto, árbitro, rachas…) */
+.cr-ana .cx.cxp{margin-top:18px;padding:0;border:0;border-radius:0;background:none}
+.cr-ana .plg{margin-top:8px;border:1px solid #e1e8e4;border-radius:12px;background:#fff}
+.cr-ana .cxp>.plg:first-child{margin-top:0}
+.cr-ana .plg>summary{padding:15px 18px;background:#fff;font-size:.9rem;font-weight:600;letter-spacing:-.005em;text-transform:none;color:#14241c}
+.cr-ana .plg>summary:hover{background:#fafbfa;color:#14241c}
+.cr-ana .plg>summary::after{width:7px;height:7px;margin:-4px 4px 0 0;border-right:1.5px solid #5c6c63;border-bottom:1.5px solid #5c6c63}
+.cr-ana .plg[open]>summary{border-bottom:1px solid #edf1ee;color:#14241c}
+.cr-ana .plg[open]>summary::after{margin-top:4px}
+.cr-ana .plg>.cx-grid,.cr-ana .plg>.cx-grid.cfg{background:#f6f8f7}
+.cr-ana .cx-h{color:#34443b;border-bottom-color:#edf1ee}
+.cr-ana .cx-b.cf{--l:#12684a;--v:#b58a3c;--x:#d5ddd8;border-color:#e1e8e4;box-shadow:none;color:#34443b}
+.cr-ana .cf-h b{font-weight:600;color:#14241c}
+.cr-ana .cf-fo div,.cr-ana .ar-d div{background:#f3f6f4}
+.cr-ana .cf-fo .g{background:#e6f2ec}.cr-ana .cf-fo .g b{color:#12684a}
+.cr-ana .cf-fo .p{background:#f9e9e7}.cr-ana .cf-fo .p b{color:#b42318}
+.cr-ana .cf-cal i{background:#edf1ee}.cr-ana .cf-cal i.on{background:var(--c)}
+.cr-ana .cf-me i{background:#14241c}
+.cr-ana .ar-b i{background:#a9c7b7}.cr-ana .ar-b .r i{background:linear-gradient(0deg,#a9c7b7 62%,#b42318 62%)}
+.cr-ana .ar-l.hoy{background:#eef5f1}.cr-ana .ar-l>div i{background:#12684a}
+.cr-ana .fx-emp strong,.cr-ana .fx-marc b{color:#14241c}
+.cr-ana .fx-marc div{background:#f3f6f4;border-color:#e1e8e4;color:#5c6c63}
+.cr-ana .fx-tb td.g{color:#12684a}
+.cr-ana .fx-rot{background:#f2f5f3;color:#5c6c63}
+.cr-ana .bx-n .bx-pos{background:#eef3f0;color:#34443b}
+@media(max-width:640px){:is(.cr-ana,.pxr-tab) .pr-t{padding:12px 13px}
+  :is(.cr-ana,.pxr-tab) .pr-t.pr-cv>.pr-amb{flex-basis:calc(100% + 26px);margin:-12px -13px 10px;padding:8px 13px}}
 """
 
 
@@ -1809,8 +1923,8 @@ def _barra1(pct):
 
 
 def _barra3(a, b, c):
-    return (f'<span class="cr-b"><i style="width:{a}%;background:#4f46e5"></i><i style="width:{b}%;background:#cbd5e1"></i>'
-            f'<i style="width:{c}%;background:#f59e0b"></i></span>')
+    return (f'<span class="cr-b"><i style="width:{a}%;background:#12684a"></i><i style="width:{b}%;background:#d5ddd8"></i>'
+            f'<i style="width:{c}%;background:#b58a3c"></i></span>')
 
 
 def _fila_top(i, f, valor, barra, lado=None, extra="", real=None):
@@ -2186,9 +2300,19 @@ def _cuotas_html(p):
             + c(p["visita"]["abbr"], cv, bool(cl and cv and cv < cl)) + "</div>")
 
 
+# el emoji con que empiezan los títulos de los recuadros y de las secciones, y el de las rachas: se quita solo al mostrarlos (lo guardado no
+# cambia; _RE_RECUADRO y _marcar_lineas siguen leyendo los títulos como siempre)
+_RE_ICONO = re.compile(r'(<div class="pr-t [^"]*"><small>|<details class="plg[^"]*"><summary>|<span class="mj-x"[^>]*>|<span class="pr-fin rac[^"]*">)'
+                       r'[\U0001F000-\U0001FAFF\u2600-\u26FF\u2B50]\uFE0F?\s*')
+
+
+def _sin_iconos(html):
+    return _RE_ICONO.sub(r"\1", html)
+
+
 def _analisis_html(p, html):
     """El análisis completo, como se ve dentro de la tarjeta del partido."""
-    return f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{html}</div></details></div>'
+    return f'<div class="cr-ana"><details class="gm" open><summary>{_cuotas_html(p)}</summary><div class="gm-b">{_sin_iconos(html)}</div></details></div>'
 
 
 _RE_RECUADRO = re.compile(r'<div class="pr-t [^"]*"><small>(.*?)</small><b>(.*?)</b>', re.S)
@@ -2696,7 +2820,7 @@ def _fila_guardada(f, con_analisis, e=None):
             html = _marcar_lineas(html, p, e)
             with st.container(key=f"fut_prox_fila_{p['id']}"):      # con esta clave toma los estilos del análisis
                 st.markdown(_analisis_html({**p, "cuotas": (e or {}).get("cuotas")}, html) if abierto
-                            else f'<div class="pxr-tab"><div class="pr-tiles">{html}</div></div>', unsafe_allow_html=True)
+                            else f'<div class="pxr-tab"><div class="pr-tiles">{_sin_iconos(html)}</div></div>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2705,36 +2829,33 @@ def _fila_guardada(f, con_analisis, e=None):
 # ---------------------------------------------------------------------------
 _CSS_PLEGABLE = """
 [class*="st-key-fut_pl_caja_"]{position:relative;gap:0 !important;margin:2px 0 12px;container-type:inline-size}
-.pl-h{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:#fff;border:1px solid #e2e8f4;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -24px rgba(30,41,90,.5);transition:border-color .18s,box-shadow .18s,background .18s}
-.pl-ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;font-size:1.1rem;
-  background:linear-gradient(135deg,#eaf5ef,#d9ece2);border:1px solid #b9dac9}
+.pl-h{display:flex;align-items:center;gap:18px;min-height:64px;padding:13px 20px;border-radius:12px;background:#fff;border:1px solid #e1e8e4;
+  transition:border-color .16s,background .16s}
+.pl-ic{display:none}
 .pl-tx{min-width:150px;flex:1 1 200px}      /* el título no se aplasta: antes se esconden las etiquetas */
-.pl-tx b{display:block;font-size:1rem;font-weight:800;letter-spacing:-.01em;color:#0f172a}
-.pl-tx small{display:block;margin-top:2px;font-size:.78rem;font-weight:500;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto;min-width:0;max-height:28px;overflow:hidden}   /* una sola fila: las que no caben no se ven */
-.pl-chips span{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:700;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;
-  white-space:nowrap}
-.pl-flecha{display:flex;align-items:center;gap:6px;flex:none;padding:7px 14px;border-radius:10px;font-size:.78rem;font-weight:800;
-  color:#12684a;background:#eaf5ef;transition:background .18s,color .18s}
-.pl-flecha i{display:inline-block;font-style:normal;transition:transform .25s}
-.pl-h.on{border-color:#b9dac9;border-bottom-left-radius:6px;border-bottom-right-radius:6px}
-.pl-h.on .pl-flecha{background:#12684a;color:#fff}
-.pl-h.on .pl-flecha i{transform:rotate(180deg)}
-[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h{border-color:#8cc5a8;box-shadow:0 1px 2px rgba(15,23,42,.04),0 18px 30px -20px rgba(18,104,74,.45)}
-[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h:not(.on) .pl-flecha{background:#d9ece2}
+.pl-tx b{display:block;font-size:.98rem;font-weight:600;letter-spacing:-.01em;color:#14241c}
+.pl-tx small{display:block;margin-top:3px;font-size:.78rem;font-weight:400;color:#5c6c63;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-chips{display:flex;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto;min-width:0;max-height:20px;overflow:hidden}   /* una sola fila: las que no caben no se ven */
+.pl-chips span{font-size:.74rem;font-weight:500;line-height:20px;color:#8a968f;white-space:nowrap}
+.pl-chips span+span::before{content:"·";margin:0 8px;color:#c4cdc8}
+.pl-flecha{display:flex;align-items:center;gap:9px;flex:none;height:28px;padding-left:18px;border-left:1px solid #e1e8e4;font-size:.8rem;font-weight:600;
+  color:#12684a}
+.pl-flecha i{display:block;width:7px;height:7px;font-size:0;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);
+  transition:transform .2s}
+.pl-h.on{border-color:#cfdad4;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.pl-h.on .pl-flecha i{transform:translateY(2px) rotate(225deg)}
+[class*="st-key-fut_pl_caja_"]:has(button:hover) .pl-h{border-color:#c2d2c9;background:#fbfcfb}
 /* el botón real ocupa toda la franja, invisible: toda la franja es clicable y accesible con el teclado */
 [class*="st-key-fut_pl_btn_"]{position:absolute !important;inset:0;margin:0 !important;z-index:2}
 [class*="st-key-fut_pl_btn_"] .stButton,[class*="st-key-fut_pl_btn_"] [data-testid="stButton"],
 [class*="st-key-fut_pl_btn_"] button{width:100% !important;height:100% !important;min-height:0 !important}
 [class*="st-key-fut_pl_btn_"] button{opacity:0;cursor:pointer;border:0 !important}
-[class*="st-key-fut_pl_btn_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #1c8a63 !important;
-  outline-offset:2px;border-radius:16px !important;color:transparent !important}
-[class*="st-key-fut_pl_cuerpo_"]{margin:-6px 0 14px;padding:16px 16px 6px;border:1px solid #b9dac9;border-top:0;border-radius:0 0 16px 16px;
-  background:rgba(248,250,255,.85)}
+[class*="st-key-fut_pl_btn_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #12684a !important;
+  outline-offset:2px;border-radius:12px !important;color:transparent !important}
+[class*="st-key-fut_pl_cuerpo_"]{margin:-12px 0 14px;padding:18px 18px 8px;border:1px solid #cfdad4;border-top:0;border-radius:0 0 12px 12px;background:#fbfcfb}
 [class*="st-key-fut_pl_cuerpo_"] .cr-tabs{margin-bottom:10px}
 @container(max-width:620px){.pl-chips{display:none}}
-@media(max-width:640px){.pl-chips{display:none}.pl-h{padding:12px 14px;gap:10px}}
+@media(max-width:640px){.pl-chips{display:none}.pl-h{gap:12px;padding:12px 14px}.pl-flecha{padding-left:12px}}
 """
 
 
@@ -4223,7 +4344,7 @@ def _buscar_y_ordenar(filas):
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
-    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_MENU}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_SOBRIO}{_CSS_MENU}</style>", unsafe_allow_html=True)
     if st.session_state.get("fut_prox_dia") not in DIAS:
         st.session_state.pop("fut_prox_dia", None)
     _ir_al_partido()   # equipo recién tocado: a la pestaña de su partido (antes de dibujar las pestañas)
