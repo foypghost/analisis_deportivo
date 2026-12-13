@@ -22,8 +22,8 @@
 10:00;I-League (India);Samaleswari SC;Shillong Lajong FC;;29;25;45;2,72;51;54;70;78;;;;;
 10:30;Eredivisie (Países Bajos);Groningen;Feyenoord;;32;22;46;3,49;68;68;79;86;55;40;73;80;71
 10:30;Eredivisie (Países Bajos);Willem II;Den Haag;;34;24;42;3,0;58;60;74;81;56;46;65;80;67
-10:30;Bundesliga (Austria);Grazer AK;Sturm Graz;;22;23;55;2,98;57;57;73;81;;;;;
-10:30;Bundesliga (Austria);Salzburg;Wolfsberger AC;;78;13;8;3,72;72;54;81;87;;;;;
+10:30;Bundesliga (Austria);Grazer AK;Sturm Graz;;22;23;55;2,98;57;57;73;81;63;59;64;76;
+10:30;Bundesliga (Austria);Salzburg;Wolfsberger AC;;78;13;8;3,72;72;54;81;87;57;48;72;68;
 11:00;Premier League (Inglaterra);Arsenal;Bournemouth;;56;23;21;2,8;53;53;71;79;47;65;47;54;50
 11:00;Premier League (Inglaterra);Brighton;Everton;;57;23;20;2,87;55;54;73;80;55;58;56;70;57
 11:00;Premier League (Inglaterra);Sunderland;Nott'm Forest;;27;27;46;2,34;41;46;65;73;44;64;37;55;46
@@ -37,14 +37,14 @@
 11:30;Bundesliga (Alemania);Mainz;Freiburg;;40;25;35;2,9;55;59;73;80;47;57;54;61;57
 12:00;Premiership (Escocia);Hearts;Motherwell;;65;19;16;3,3;64;58;77;84;61;55;67;75;65
 12:00;Pro League (Bélgica);Club Brugge;Westerlo;;79;12;9;4,24;80;62;85;91;66;42;84;90;76
-12:00;Super League (Grecia);Atromitos;Olympiakos;;14;21;65;2,7;51;45;70;78;42;72;46;48;50
+12:00;Super League (Grecia);Atromitos;Olympiakos;;14;21;65;2,7;51;45;70;78;43;72;46;48;50
 12:00;Copa de la Liga (Escocia);Hibernian;Rangers;;18;21;60;3,0;58;55;74;82;64;61;69;78;69
 12:15;La Liga (España);La Coruna;Ath Bilbao;;30;25;45;2,74;52;55;70;77;56;68;51;58;54
 12:15;Segunda División (España);Granada;Girona;;34;27;39;2,54;47;52;68;76;45;83;48;60;54
 12:30;Primeira Liga (Portugal);Casa Pia;Nacional;;43;27;30;2,44;44;49;66;74;49;73;41;50;48
 12:30;Primeira Liga (Portugal);Moreirense;Famalicao;;32;28;40;2,39;43;48;65;73;40;74;33;35;40
 12:45;Eredivisie (Países Bajos);AZ Alkmaar;Nijmegen;;57;21;22;3,38;66;63;79;85;56;54;66;68;63
-13:00;Süper Lig (Turquía);Fenerbahce;Trabzonspor;;56;21;24;3,47;67;65;79;86;58;58;76;84;72
+13:00;Süper Lig (Turquía);Fenerbahce;Trabzonspor;;56;21;24;3,47;67;65;79;86;58;57;76;84;72
 13:00;Bundesliga (Austria);LASK;Austria Vienna;;68;18;14;3,28;64;56;76;83;;;;;
 13:00;Eliteserien (Noruega);Bodo/Glimt;Sarpsborg 08;;86;9;5;4,32;80;54;86;92;;;;;
 13:00;Eliteserien (Noruega);Fredrikstad;Molde;;32;20;48;3,96;76;74;83;89;;;;;
@@ -65,7 +65,7 @@
 14:30;Segunda División (España);Cordoba;Castellon;;37;23;39;3,23;63;64;76;83;51;85;59;57;57
 14:30;Segunda División (España);Mallorca;Burgos;;55;26;20;2,35;42;44;65;73;47;76;38;50;47
 14:30;Pro League (Bélgica);Mechelen;St. Gilloise;;14;19;68;3,04;59;51;74;81;55;57;57;67;58
-14:30;Super League (Grecia);PAOK;Panathinaikos;;34;26;40;2,7;51;55;71;79;47;75;53;58;55
+14:30;Super League (Grecia);PAOK;Panathinaikos;;34;26;40;2,7;51;55;71;79;46;75;50;57;55
 15:00;Primeira Liga (Portugal);Guimaraes;Alverca;;49;25;26;2,63;49;52;69;77;48;72;44;51;48
 15:15;Pro League (Bélgica);Gent;St Truiden;;42;25;34;2,92;56;59;73;80;53;55;55;66;57
 15:30;Bundesliga (Alemania);Werder Bremen;Leverkusen;;28;21;51;3,67;71;69;80;87;61;55;78;88;74
@@ -86,6 +86,6 @@
 18:30;LigaPro (Ecuador);Universidad Católica (Quito);Liga de Quito;;25;24;50;2,76;52;54;70;78;47;59;45;52;48
 19:00;Liga 1 (Perú);Alianza Lima;Universitario;;48;26;26;2,55;47;51;67;75;42;70;43;55;50
 20:00;Primera Nacional (Argentina, 2ª);Colón (Santa Fe);Deportivo Madryn;;49;30;21;1,87;29;34;57;65;;76;;;
-20:30;Primera A (Colombia);Independiente Santa Fe;Atlético Bucaramanga;;48;27;26;2,43;44;48;69;77;46;72;49;58;55
+20:30;Primera A (Colombia);Independiente Santa Fe;Atlético Bucaramanga;;48;27;25;2,37;42;47;69;77;46;72;49;58;55
 21:00;Liga Nacional (Guatemala);Antigua GFC;Xelajú MC;;35;27;38;2,45;44;50;66;74;;;;;
-23:07;Liga MX (México);Guadalajara Chivas;Cruz Azul;;45;25;30;2,7;51;54;73;81;;;;;
+23:07;Liga MX (México);Guadalajara Chivas;Cruz Azul;;45;25;30;2,7;51;54;73;81;54;69;56;68;
