@@ -384,6 +384,15 @@ body [data-baseweb="popover"] [role="option"] * { color: #1e293b !important; }
 body [data-baseweb="popover"] [role="option"] { border-bottom: 1px solid rgba(99, 102, 241, .14) !important; }
 body [data-baseweb="popover"] [role="option"]:hover, body [data-baseweb="popover"] [role="option"][aria-selected="true"],
 body [data-baseweb="popover"] li:hover { background: #c7d2fe !important; background-color: #c7d2fe !important; }
+/* Selectores nuevos de Streamlit (react-aria): la opción por la que pasas con las flechas o el ratón lleva data-focused (o data-hovered)
+   y la elegida data-selected. El fondo transparente de arriba borraba el resaltado propio de Streamlit y al bajar no se veía dónde ibas. */
+body [data-testid="stSelectboxVirtualDropdown"] [role="option"] { border-bottom: 1px solid rgba(99, 102, 241, .10) !important; transition: background-color .12s ease; }
+body [data-testid="stSelectboxVirtualDropdown"] [role="option"]:is([data-hovered="true"], :hover) { background: #dde3fb !important; background-color: #dde3fb !important; }
+body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-focused="true"] {
+  background: #c7d2fe !important; background-color: #c7d2fe !important; box-shadow: inset 3px 0 0 var(--indigo, #4f46e5) !important;
+}
+body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-selected="true"],
+body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-selected="true"] * { font-weight: 700 !important; color: #3730a3 !important; }
 [data-testid="stNumberInput"] button:hover, [data-testid="stNumberInput"] button:focus { background: var(--indigo) !important; color: #fff !important; }
 /* El rojo por defecto de Streamlit (sliders, interruptores, casillas) se gira al índigo de la marca */
 .stProgress > div > div > div > div { background-image: linear-gradient(90deg, var(--indigo), var(--violeta), var(--oro)); }

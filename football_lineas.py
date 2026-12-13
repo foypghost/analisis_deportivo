@@ -1487,6 +1487,21 @@ _CSS_LINEAS = """
 [data-testid="stMain"] [class*="st-key-ff_mercado_"] .react-aria-ComboBox button{padding:0 12px !important;background:transparent !important;color:#8a968f !important}
 [data-testid="stMain"] [class*="st-key-ff_mercado_"] .react-aria-ComboBox button:hover{color:#14241c !important}
 [data-testid="stMain"] [class*="st-key-ff_mercado_"] [data-baseweb="select"] *{font-size:.93rem;color:#14241c}
+/* lista del mercado (va fuera de la página, por eso no lleva stMain): panel blanco con borde fino. Al bajar con las flechas (o pasar el
+   ratón) la opción activa se pinta de verde claro con una raya verde a la izquierda; la elegida va en verde con una marca a la derecha */
+html body [data-testid="stSelectboxVirtualDropdown"]{background:#fff !important;background-color:#fff !important;border:1px solid #dfe7e2 !important;border-radius:12px !important;
+  box-shadow:0 18px 38px -16px rgba(20,36,28,.3),0 2px 6px rgba(20,36,28,.06) !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="listbox"]{padding:4px !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"]{margin:1px 0;padding:0 36px 0 6px !important;border:0 !important;border-radius:8px;box-shadow:none !important;cursor:pointer;
+  transition:background-color .12s ease}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"] [data-item-hl]{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif !important;font-size:.9rem !important;font-weight:500 !important;
+  color:#34443b !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"]:is([data-hovered="true"],:hover){background:#f3f6f4 !important;background-color:#f3f6f4 !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-focused="true"]{background:#e4f0e9 !important;background-color:#e4f0e9 !important;box-shadow:inset 3px 0 0 #12684a !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-focused="true"] [data-item-hl]{color:#14241c !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-selected="true"],html body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-selected="true"] [data-item-hl]{font-weight:600 !important;color:#12684a !important}
+html body [data-testid="stSelectboxVirtualDropdown"] [role="option"][data-selected="true"]::after{content:"";position:absolute;top:50%;right:16px;width:5px;height:10px;margin-top:-7px;
+  border-right:2px solid #12684a;border-bottom:2px solid #12684a;transform:rotate(45deg)}
 [data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputField"]{padding-left:14px !important;background:transparent !important;
   font-size:.95rem !important;font-weight:600;color:#14241c !important;font-variant-numeric:tabular-nums}
 [data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]){
