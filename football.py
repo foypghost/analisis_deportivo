@@ -294,32 +294,11 @@ def _resumen_modelo(m: np.ndarray) -> dict:
 
 
 # ================================================================ vistas: Equipos
-FILAS_COMPARATIVA = [  # (nombre, columna, ¿más es mejor? None = sin líder)
-    ("Puntos por partido", "Puntos", True), ("Goles a favor", "GF", True), ("Goles en contra", "GC", False),
-    ("Goles del partido", "Total", None), ("Tiros", "Tiros", True), ("Tiros a puerta", "TP", True),
-    ("Córners", "Corners", True), ("Faltas", "Faltas", False), ("Amarillas", "Amarillas", False),
-    ("Portería en cero %", "ArcoEnCero", True), ("Más de 2.5 goles %", "Over25", None), ("Ambos anotan %", "BTTS", None)]
-
-
-def _comparativa(a, b, sa, sb, titulo):
-    filas = []
-    for nombre, col, mejor in FILAS_COMPARATIVA:
-        va, vb = sa[col].astype(float).mean(), sb[col].astype(float).mean()
-        if pd.isna(va) and pd.isna(vb):
-            continue
-        k = 100 if col in ("ArcoEnCero", "Over25", "BTTS") else 1
-        lider = "—"
-        if mejor is not None and pd.notna(va) and pd.notna(vb) and round(va, 2) != round(vb, 2):
-            lider = a if (va > vb) == mejor else b
-        filas.append({titulo: nombre, a: round(va * k, 2), b: round(vb * k, 2), "Líder": lider})
-    return pd.DataFrame(filas)
-
-
 # ---------------------------------------------------------------- Líneas
 def vista_lineas(liga):
     """Líneas de equipos con escudos, igual que la NBA (ver football_lineas.py)."""
     import football_lineas  # aquí dentro para no crear una importación circular
-    football_lineas.render(liga, _comparativa)
+    football_lineas.render(liga)
 
 
 def vista_proximos(liga):

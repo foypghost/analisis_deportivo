@@ -1,8 +1,8 @@
 """Tenis · Líneas: el mismo cuadro que la NBA y el fútbol, pero para jugadores.
 
 Elige un jugador (o dos para compararlos), un mercado y una línea: mira cuántas veces la cumplió en sus últimos 5 a 25
-partidos o en sus enfrentamientos directos. Incluye tarjetas con una barra por partido, comparativa, historial entre
-ambos, perfil por superficie y líneas con racha del cruce.
+partidos o en sus enfrentamientos directos. Incluye tarjetas con una barra por partido, historial entre
+ambos y perfil por superficie.
 
 Datos: tennis-data.co.uk (ATP y WTA, partidos completados de los últimos años; no incluye aces ni dobles faltas).
 Es autocontenido: no usa ficha_equipos.py ni los módulos de tenis anteriores.
@@ -84,12 +84,6 @@ MERCADOS_T = {
     },
 }
 MERCADOS = {nombre: m for grupo in MERCADOS_T.values() for nombre, m in grupo.items()}
-
-# (nombre, dato, ¿del partido entero? True = una sola línea para los dos jugadores; False = una por jugador,
-#  mínimo posible, máximo posible a mejor de 3). Se descartan las líneas que no se pueden fallar (Más de 1.5 sets, Menos de 3.5 sets).
-MERCADOS_RACHA = [("Total de games", "gtot", True, 12, None), ("Games", "gw", False, 0, None),
-                  ("Total de games del 1.er set", "g1tot", True, 6, 13), ("Total de sets", "stot", True, 2, 3),
-                  ("Total de tie-breaks", "tb", True, 0, 3)]
 
 VERDE, ROJO, AMBAR = "#16a34a", "#dc2626", "#d97706"
 PALETA = ["#1d4ed8", "#b91c1c", "#15803d", "#a16207", "#7e22ce", "#0e7490", "#be185d", "#374151"]
@@ -670,7 +664,7 @@ def _tarjeta(jug, serie, m, linea, lado, etiqueta, h2h=False):
 
 
 # ---------------------------------------------------------------------------
-# Comparativa, perfil e historial
+# Perfil e historial
 # ---------------------------------------------------------------------------
 def _prom(serie, clave):
     v = _valores(serie, clave)
@@ -680,19 +674,6 @@ def _prom(serie, clave):
 def _pct_si(serie, clave):
     v = _valores(serie, clave)
     return None if not v else round(100 * sum(x > 0 for x in v) / len(v))
-
-
-def _comparativa(nom_a, nom_b, sa, sb, titulo):
-    def col(s):
-        rk = [g["rank_riv"] for g in s if g["rank_riv"] is not None and not pd.isna(g["rank_riv"])]
-        f = lambda x, d=1: "—" if x is None else f"{x:.{d}f}"          # noqa: E731
-        p = lambda x: "—" if x is None else f"{x}%"                     # noqa: E731
-        return [str(len(s)), p(_pct_si(s, "gana")), f(_prom(s, "gw")), f(_prom(s, "gl")), f(_prom(s, "gtot")), f(_prom(s, "sw")),
-                p(_pct_si(s, "gana_1s")), p(_pct_si(s, "decisivo")), p(_pct_si(s, "hay_tb")), f(_prom(s, "tb"), 2),
-                f(mean(rk), 0) if rk else "—"]
-    filas = ["Partidos analizados", "Victorias (%)", "Games ganados", "Games recibidos", "Games totales del partido", "Sets ganados",
-             "Gana el 1.er set (%)", "Va a set decisivo (%)", "Partidos con tie-break (%)", "Tie-breaks por partido", "Ranking medio del rival"]
-    return pd.DataFrame({titulo: filas, nom_a: col(sa), nom_b: col(sb)})
 
 
 def _perfil(rows, nombre):
@@ -721,103 +702,6 @@ def _historial(rows, a, b):
     return pd.DataFrame({"Fecha": d.Date.dt.strftime("%d/%m/%Y"), "Torneo": d.Torneo, "Superficie": d.Superficie, "Ronda": d.Ronda,
                          "Ganó": [a if g else b for g in d.Gana],
                          f"Marcador (visto desde {a})": [" ".join(f"{x}-{y}" for x, y in s) for s in d.Sets]})
-
-
-# ---------------------------------------------------------------------------
-# Líneas con racha del cruce
-# ---------------------------------------------------------------------------
-def _mejor_linea(series, vh, lado, minimo, piso=0, techo=None):
-    """La línea más exigente de `lado` que se cumplió al menos `minimo` de las veces en los recientes (series) y en el cara a cara (vh)."""
-    todos = [v for s in series for v in s]
-    if not todos:
-        return None
-    lo, hi = math.floor(min(todos)) - 0.5, math.floor(max(todos)) + 1.5
-    lineas = [lo + i for i in range(int(hi - lo) + 1) if lo + i >= piso + 0.5 and (techo is None or lo + i <= techo - 0.5)]
-    if not lineas:
-        return None
-    ok = (lambda v, L: v > L) if lado == "Más de" else (lambda v, L: v < L)
-    elegida = None
-    for L in (lineas if lado == "Más de" else reversed(lineas)):
-        kr = sum(ok(v, L) for v in todos)
-        hr = kr / len(todos)
-        kh = sum(ok(v, L) for v in vh)
-        hh = kh / len(vh) if len(vh) >= 2 else None
-        if hr >= minimo and (hh is None or hh >= minimo):
-            elegida = {"L": L, "kr": kr, "nr": len(todos), "hr": hr, "kh": kh, "nh": len(vh), "hh": hh,
-                       "racha": min(_racha(s, lambda v, L=L: ok(v, L)) for s in series if s)}
-        elif elegida:
-            break
-    return elegida
-
-
-def _picks_racha(a, b, ra, rb, ha, hb, minimo):
-    filas = []
-    for nombre, clave, partido, piso, techo in MERCADOS_RACHA:
-        if partido:
-            grupos = [(nombre, [_valores(ra, clave), _valores(rb, clave)], _valores(ha, clave))]
-        else:
-            grupos = [(f'{nombre} de {x["nombre"]}', [_valores(r, clave)], _valores(h, clave))
-                      for x, r, h in ((a, ra, ha), (b, rb, hb))]
-        for etq, series, vh in grupos:
-            series = [s for s in series if s]
-            if not series:
-                continue
-            esperado = mean([v for s in series for v in s])
-            if len(vh) >= 2:
-                esperado = (esperado + mean(vh)) / 2
-            for lado in ("Más de", "Menos de"):
-                r = _mejor_linea(series, vh, lado, minimo, piso, techo)
-                if not r:
-                    continue
-                filas.append({"Mercado": etq, "Apuesta": lado, "Línea": r["L"],
-                              "Recientes": f'{r["kr"]}/{r["nr"]} · {round(100 * r["hr"])}%',
-                              "Cara a cara": "sin cruces" if r["hh"] is None else f'{r["kh"]}/{r["nh"]} · {round(100 * r["hh"])}%',
-                              "Racha actual": r["racha"], "Esperado": round(esperado, 1), "Holgura": round(abs(esperado - r["L"]), 1),
-                              "_score": (r["hr"] + (r["hh"] if r["hh"] is not None else r["hr"])) / 2})
-    df = pd.DataFrame(filas)
-    if not df.empty:
-        df = df.sort_values(["_score", "Racha actual", "Holgura"], ascending=[False, False, True]).drop(columns="_score").reset_index(drop=True)
-    # games esperados: lo que anota cada uno cruzado con lo que concede el otro
-    proy = None
-    if all(_valores(s, k) for s in (ra, rb) for k in ("gw", "gl")):
-        ga = mean([mean(_valores(ra, "gw")), mean(_valores(rb, "gl"))])
-        gb = mean([mean(_valores(rb, "gw")), mean(_valores(ra, "gl"))])
-        h2h = mean(_valores(ha, "gtot")) if len(_valores(ha, "gtot")) >= 2 else None
-        proy = {"a": ga, "b": gb, "total": ga + gb, "h2h": h2h}
-    return proy, df
-
-
-def _seccion_racha(a, b, ra, rb, ha, hb):
-    st.markdown("#### 🔥 Líneas con racha del cruce")
-    minimo = st.slider("Mínimo de cumplimiento", 60, 100, 80, 5, format="%d%%", key="tl_racha_min",
-                       help="Busca la línea más exigente que cumplieron al menos este % de las veces, tanto en los partidos "
-                            "recientes como en los enfrentamientos directos.") / 100
-    proy, df = _picks_racha(a, b, ra, rb, ha, hb, minimo)
-    if proy:
-        c1, c2, c3 = st.columns(3)
-        c1.metric(f"{a['nombre']} esperado", f"{proy['a']:.1f} games", help="Promedio entre lo que gana y lo que concede el rival.")
-        c2.metric(f"{b['nombre']} esperado", f"{proy['b']:.1f} games")
-        c3.metric("Total esperado", f"{proy['total']:.1f} games",
-                  None if proy["h2h"] is None else f"cara a cara: {proy['h2h']:.1f}", delta_color="off")
-        tot = [v for s in (ra, rb) for v in _valores(s, "gtot")]
-        if tot:
-            central = _medio(proy["total"] if proy["h2h"] is None else (proy["total"] + proy["h2h"]) / 2)
-            mas = round(100 * sum(v > central for v in tot) / len(tot))
-            menos = 100 - mas
-            lean = "Más de" if mas >= 60 else "Menos de" if menos >= 60 else None
-            st.markdown(f"**Línea central {central:g} games:** Más de {mas}% · Menos de {menos}% (partidos recientes de ambos). "
-                        + (f"👉 Inclinación: **{lean}**." if lean else "Sin ventaja clara: está parejo."))
-    if df.empty:
-        st.info(f"Ninguna línea llega al {round(minimo * 100)}% en recientes y cara a cara a la vez. Baja el mínimo o cambia la ventana.")
-        return
-    st.dataframe(df, hide_index=True, use_container_width=True, column_config={
-        "Línea": st.column_config.NumberColumn(format="%.1f"),
-        "Racha actual": st.column_config.NumberColumn(help="Partidos seguidos cumpliéndola, desde el más reciente (el menor de los dos jugadores en los mercados del partido)."),
-        "Esperado": st.column_config.NumberColumn(help="Promedio del mercado (recientes y cara a cara)."),
-        "Holgura": st.column_config.NumberColumn(help="Distancia entre la línea y el promedio: más holgura = más margen de seguridad.")})
-    st.caption("Son líneas históricas «seguras» (las más exigentes que se cumplieron con esa frecuencia). "
-               "No es una predicción ni garantiza el resultado.")
-
 
 
 # ---------------------------------------------------------------------------
@@ -1097,9 +981,6 @@ def render():
         st.button("🤖 Autoanálisis de todas las líneas", key="tl_auto_dis", disabled=True,
                   help="Elige un Jugador B para comparar y activar el autoanálisis.")
     if dos:
-        st.markdown("#### Comparativa")
-        st.dataframe(_comparativa(nom_a, nom_b, sa, sb, "Promedio (enfrentamientos directos)" if h2h else f"Promedio (últimos {ventana})"),
-                     hide_index=True, use_container_width=True)
         hist = _historial(rows, nom_a, nom_b)
         with st.expander(f"⚔️ Historial entre ambos ({len(hist)} partidos cargados)"):
             if hist.empty:
@@ -1108,14 +989,6 @@ def render():
                 ganados = int(rows[(rows.Jugador == nom_a) & (rows.Rival == nom_b)].Gana.sum())
                 st.markdown(f"**{nom_a} {ganados} – {len(hist) - ganados} {nom_b}**")
                 st.dataframe(hist, hide_index=True, use_container_width=True)
-        with st.spinner("Calculando líneas con racha..."):
-            n_rec = ventana if isinstance(ventana, int) else 10
-            ra = sa if not h2h else _serie(_ventana(rows, nom_a, n_rec, None, sup, mejor))
-            rb = sb if not h2h else _serie(_ventana(rows, nom_b, n_rec, None, sup, mejor))
-            ha = sa if h2h else _serie(_ventana(rows, nom_a, 25, nom_b))
-            hb = sb if h2h else _serie(_ventana(rows, nom_b, 25, nom_a))
-        if ra and rb:
-            _seccion_racha(jug_a, jug_b, ra, rb, ha, hb)
 
     with st.expander("📋 Perfil por superficie y forma reciente"):
         for jug in [jug_a] + ([jug_b] if dos else []):

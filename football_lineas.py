@@ -1,10 +1,10 @@
-"""Fútbol · Líneas: el mismo cuadro que la NBA (escudos, tarjetas con una barra por partido, comparativa y líneas con racha).
+"""Fútbol · Líneas: el mismo cuadro que la NBA (escudos y tarjetas con una barra por partido).
 
 Reutiliza las tarjetas y los cálculos de ficha_equipos.py (NBA), así que se ven y se calculan igual.
 Datos: los partidos de la liga ya cargada (football-data.co.uk, `liga.t`). Escudos: ESPN, cruzados por nombre; si un
 equipo no aparece allí, se dibuja una insignia con sus iniciales.
 
-Se usa desde football.py:  football_lineas.render(liga, comparativa)
+Se usa desde football.py:  football_lineas.render(liga)
 """
 import base64
 import requests
@@ -157,12 +157,6 @@ _CON_SI_NO = {"btts_o25": _sino("btts_o25_no", "AMBOS ANOTAN O +2.5", "No", "No 
 GRUPOS_SELECCIONES = ("⚽ Goles", "🆚 Resultado")   # las selecciones solo traen el marcador final (sin tiempos, tiros ni córners)
 TOP_ELO = 32                                         # escudos de la pestaña «Mejores por Elo»; las demás se ven por región o en la búsqueda
 MEJORES = "⭐ Mejores por Elo"
-
-# (nombre, clave, ¿del partido entero? True = una sola línea para los dos equipos; False = una por equipo)
-MERCADOS_RACHA = [("Total de goles", "total", True), ("Goles", "pf", False), ("Córners", "corners", False),
-                  ("Tiros", "tiros", False), ("Tiros a puerta", "tp", False), ("Córners totales", "corners_tot", True),
-                  ("Faltas", "faltas", False), ("Tarjetas amarillas", "amarillas", False),
-                  ("Fueras de juego", "fj", False), ("Fueras de juego totales", "fj_tot", True)]
 
 # Columna de la tabla por equipo (liga.t) que alimenta cada dato de la tarjeta
 CAMPOS = {"pf": "GF", "pc": "GC", "total": "Total", "margen": "Margen", "tiros": "Tiros", "tiros_riv": "TirosRival", "tp": "TP",
@@ -634,76 +628,6 @@ def _serie(d, abbr):
         g["desc"] = None if pd.isna(desc) else int(desc)
         out.append(g)
     return out
-
-
-# ---------------------------------------------------------------------------
-# Líneas con racha del cruce
-# ---------------------------------------------------------------------------
-def _picks_racha(a, b, ra, rb, ha, hb, minimo):
-    """(proyección, línea central del total, DataFrame de líneas con racha). Misma lógica que la NBA, con mercados de fútbol."""
-    filas = []
-    for nombre, clave, partido in MERCADOS_RACHA:
-        if partido:
-            grupos = [(nombre, [fe._valores(ra, clave), fe._valores(rb, clave)], fe._valores(ha, clave))]
-        else:
-            grupos = [(f'{nombre} {x["abbr"] or x["nombre"]}', [fe._valores(r, clave)], fe._valores(h, clave))
-                      for x, r, h in ((a, ra, ha), (b, rb, hb))]
-        for etq, series, vh in grupos:
-            series = [s for s in series if s]
-            if not series:
-                continue
-            esperado = mean([v for s in series for v in s])
-            if len(vh) >= 2:
-                esperado = (esperado + mean(vh)) / 2
-            for lado in ("Más de", "Menos de"):
-                r = fe._mejor_linea(series, vh, lado, minimo)
-                if not r:
-                    continue
-                filas.append({"Mercado": etq, "Apuesta": lado, "Línea": r["L"],
-                              "Recientes": f'{r["kr"]}/{r["nr"]} · {round(100 * r["hr"])}%',
-                              "Cara a cara": "sin cruces" if r["hh"] is None else f'{r["kh"]}/{r["nh"]} · {round(100 * r["hh"])}%',
-                              "Racha actual": r["racha"], "Esperado": round(esperado, 1),
-                              "Holgura": round(abs(esperado - r["L"]), 1),
-                              "_score": (r["hr"] + (r["hh"] if r["hh"] is not None else r["hr"])) / 2})
-    df = pd.DataFrame(filas)
-    if not df.empty:
-        df = df.sort_values(["_score", "Racha actual", "Holgura"], ascending=[False, False, True]).drop(columns="_score").reset_index(drop=True)
-    proy = fe._proyeccion(ra, rb, ha)
-    central = None
-    tot = [fe._valores(ra, "total"), fe._valores(rb, "total")]
-    if proy and all(tot):
-        central = fe._medio(proy["total"] if proy["h2h"] is None else (proy["total"] + proy["h2h"]) / 2)
-        central = (central, *fe._inclinacion(tot, fe._valores(ha, "total"), central))
-    return proy, central, df
-
-
-def _seccion_racha(eq_a, eq_b, ra, rb, ha, hb):
-    st.markdown("#### 🔥 Líneas con racha del cruce")
-    minimo = st.slider("Mínimo de cumplimiento", 60, 100, 80, 5, format="%d%%", key="ff_racha_min",
-                       help="Busca la línea más exigente que cumplieron al menos este % de las veces, tanto en los partidos "
-                            "recientes como en los enfrentamientos directos.") / 100
-    proy, central, df = _picks_racha(eq_a, eq_b, ra, rb, ha, hb, minimo)
-    if proy:
-        c1, c2, c3 = st.columns(3)
-        c1.metric(f"{eq_a['abbr']} esperado", f"{proy['a']:.1f} goles", help="Promedio entre lo que anota y lo que recibe el rival.")
-        c2.metric(f"{eq_b['abbr']} esperado", f"{proy['b']:.1f} goles")
-        c3.metric("Total esperado", f"{proy['total']:.1f} goles",
-                  None if proy["h2h"] is None else f"cara a cara: {proy['h2h']:.1f}", delta_color="off")
-    if central:
-        linea, mas, menos = central
-        lean = "Más de" if mas >= 60 and mas > menos else "Menos de" if menos >= 60 and menos > mas else None
-        txt = f"**Línea central {linea:g}:** Más de {mas}% · Menos de {menos}% (recientes y cara a cara mezclados). "
-        st.markdown(txt + (f"👉 Inclinación: **{lean}**." if lean else "Sin ventaja clara: está parejo."))
-    if df.empty:
-        st.info(f"Ninguna línea llega al {round(minimo * 100)}% en recientes y cara a cara a la vez. Baja el mínimo o cambia la ventana.")
-        return
-    st.dataframe(df, hide_index=True, use_container_width=True, column_config={
-        "Línea": st.column_config.NumberColumn(format="%.1f"),
-        "Racha actual": st.column_config.NumberColumn(help="Partidos seguidos cumpliéndola, desde el más reciente (el menor de los dos equipos en el total)."),
-        "Esperado": st.column_config.NumberColumn(help="Promedio del mercado (recientes y cara a cara)."),
-        "Holgura": st.column_config.NumberColumn(help="Distancia entre la línea y el promedio: más holgura = más margen de seguridad.")})
-    st.caption("Son líneas históricas «seguras» (las más exigentes que se cumplieron con esa frecuencia). "
-               "No es una predicción ni garantiza el resultado.")
 
 
 # ---------------------------------------------------------------------------
@@ -2335,8 +2259,8 @@ def _abrir_enlace(por_id):
         ss["ff_lado"] = "Más de" if lado == "mas" else "Menos de"
 
 
-def render(liga, comparativa, jugador=False):
-    """`liga` = la Liga cargada por football.py. `comparativa` = football._comparativa (tabla de promedios A vs B).
+def render(liga, jugador=False):
+    """`liga` = la Liga cargada por football.py.
     `jugador=True` muestra la pantalla de un jugador en vez de la de equipos (ver render_jugador)."""
     modo_jugador = jugador
     if jugador:
@@ -2533,19 +2457,6 @@ def render(liga, comparativa, jugador=False):
 
     _boton_auto(eq_a, eq_b, grupos_f, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t_h2h, abbr)
 
-    if idb:
-        st.markdown("#### Comparativa")
-        st.dataframe(comparativa(eq_a["nombre"], eq_b["nombre"], da, db,
-                                 "Promedio (enfrentamientos directos)" if h2h else f"Promedio (últimos {ventana})"),
-                     hide_index=True, use_container_width=True)
-        with st.spinner("Calculando líneas con racha..."):
-            n_rec = ventana if isinstance(ventana, int) else 10
-            ra = sa if not h2h else _serie(recientes(eq_a, n_rec, sede_a), abbr)
-            rb = sb if not h2h else _serie(recientes(eq_b, n_rec, sede_b), abbr)
-            ha = sa if h2h else _serie(_ventana(t_h2h, eq_a["nombre"], 25, eq_b["nombre"]), abbr)
-            hb = sb if h2h else _serie(_ventana(t_h2h, eq_b["nombre"], 25, eq_a["nombre"]), abbr)
-        if ra and rb:
-            _seccion_racha(eq_a, eq_b, ra, rb, ha, hb)
     st.caption("La frecuencia es histórica (cuántas veces cumplieron la línea), no una predicción del partido. "
                "El hándicap del Equipo B es el opuesto al del A. Verde más intenso = superó la línea por más margen. "
                + ("Las banderas vienen de flagcdn.com; si un país no está en la tabla, se muestra una insignia con sus iniciales." if nacional else
