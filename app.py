@@ -15,9 +15,11 @@ Este archivo solo arma el menú y enruta a cada página:
   movimiento.py  animaciones, interacciones, sonidos y celebración de goles
   rueda.py       clic con la ruedita en el menú, las pestañas y las ligas: abre en pestaña nueva
   avisos.py / avisos_pagina.py   avisos escritos por ti («Courtois lleva 2 atajadas»), también al celular
+  turbo.py / memoria.py   descargas guardadas en disco · memoria bajo el límite de Streamlit Cloud
 """
 import streamlit as st
 
+import memoria  # noqa: F401  (que la app no pase del límite de memoria de Streamlit Cloud; antes que los demás módulos)
 import turbo  # noqa: F401  (guarda en disco lo descargado; debe ir antes que los demás módulos)
 
 # set_page_config debe ser lo PRIMERO que Streamlit ejecuta, por eso va antes de importar los módulos.

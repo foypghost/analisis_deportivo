@@ -1078,7 +1078,7 @@ def _agenda_equipo(liga, team_id):
     return eventos[-MAX_PJ:]
 
 
-@st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=60)   # cada equipo ~1-2 MB en memoria: con 150 llegaba a cientos de MB
 def _cargar_jugadores(liga, team_id, recientes=0):
     """DataFrame con una fila por jugador y partido (los del equipo: propio=True; los rivales de esos partidos: propio=False) + diagnóstico.
     Con `recientes`, en vez de los de esa liga, los últimos N partidos oficiales del equipo en todas las competiciones.

@@ -80,15 +80,18 @@ _CERROJOS: dict = {}
 
 
 VIEJO_MEMO = 1800   # segundos extra en que un dato vencido aún se sirve al instante mientras se renueva por detrás
+MAX_MEMO = 260      # datos guardados como máximo (con todas las ligas de «Próximos» son unos 150): cada combinación de temporadas suma uno
 
 
 def _guardar_memo(clave, ttl, valor):
-    """Guarda `clave` y borra lo que ya venció del todo, para que la memoria no crezca sin parar."""
+    """Guarda `clave` y borra lo que ya venció del todo y, si aún sobran, lo que vence antes: la memoria no crece sin parar."""
     ahora = time.time()
     with _MEMO_LOCK:
         for k in [k for k, v in _MEMO.items() if ahora > v[0] + VIEJO_MEMO]:
             del _MEMO[k]
         _MEMO[clave] = (ahora + ttl, valor)
+        for k in sorted(_MEMO, key=lambda k: _MEMO[k][0])[:max(len(_MEMO) - MAX_MEMO, 0)]:
+            del _MEMO[k]
 
 
 def _renovar_memo(clave, ttl, fn):

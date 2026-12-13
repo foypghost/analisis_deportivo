@@ -33,6 +33,8 @@ from pathlib import Path
 import pandas as pd
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+import memoria
+
 try:  # Streamlit solo hace falta para la pantalla; el render funciona sin él
     import streamlit as st
 except Exception:  # noqa: BLE001
@@ -927,7 +929,7 @@ def _render_escena(ff, c, e, g0, ruta, avance):
     tmp = Path(str(ruta) + ".part.mp4")
     log = open(str(ruta) + ".log", "wb")
     cmd = [ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{c.W}x{c.H}", "-r", str(FPS), "-i", "-",
-           "-an", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
+           "-an", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast",
            "-crf", "21", "-maxrate", "9M", "-bufsize", "18M", "-r", str(FPS), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
     try:
@@ -1041,6 +1043,7 @@ def crear_video(datos, narrar=False, voz="es-MX-JorgeNeural", progreso=None):
         return {"bytes": datos_mp4, "duracion": c.total, "narracion": motor, "avisos": avisos}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        memoria.soltar_imagenes()   # las capas guardadas para dibujar el video pesan cientos de MB: no se quedan en memoria
 
 
 def duracion_estimada(datos):
