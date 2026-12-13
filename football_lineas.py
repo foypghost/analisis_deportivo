@@ -495,7 +495,20 @@ def _contexto_equipo(serie):
     return f'<div class="fl-sub">Contexto del equipo</div><div class="fl-stats">{"".join(tiles)}</div>'
 
 
-def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo):
+def _con_escudos(serie, catalogo):
+    """La serie con el escudo de cada rival (`rival_logo`) para dibujarlo bajo su barra: el que trajo ESPN y, si no vino
+    (partidos de football-data o de selecciones), el del equipo del catálogo de la liga con ese nombre o alias."""
+    por_nombre = {}
+    for e in catalogo or []:
+        if e.get("logo"):
+            for x in (e.get("nombre"), *(e.get("alias") or [])):
+                if x:
+                    por_nombre.setdefault(_n(x), e["logo"])
+    return [g if g.get("rival_logo") else dict(g, rival_logo=por_nombre.get(_n(g.get("rival") or ""), "")) for g in serie]
+
+
+def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None):
+    serie = _con_escudos(serie, catalogo)
     eq2 = dict(eq, logo=eq.get("logo") or "")
     html = fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h,
                        ctx=_ctx_futbol(serie, bajas, proximo, h2h), rival=_rival_futbol(m, rival, proximo))
@@ -610,9 +623,10 @@ def _serie(d, abbr):
         ra = ra if isinstance(ra, str) and ra else abbr.get(r["Rival"], r["Rival"][:3].upper())
         local = r["Condicion"] == "Local"
         neutral = bool(r.get("Neutral"))   # cancha neutral (selecciones): ni local ni visita
+        logo = r.get("RivalLogo")   # escudo del rival tal como lo trae ESPN ("" o NaN si el partido vino de otra fuente)
         g = {"fecha": r["Date"].isoformat(), "dia": r["Date"].date(), "rival": r["Rival"], "ot": False,
              "sede": "neutral" if neutral else "home" if local else "away",
-             "rival_abbr": ra,
+             "rival_abbr": ra, "rival_logo": logo if isinstance(logo, str) else "",
              "etq": f'{"vs" if local or neutral else "@"} {ra}'}
         datos = {k: r.get(col) for k, col in CAMPOS.items()}
         datos.update(_derivados(r))
@@ -2462,7 +2476,7 @@ def render(liga, jugador=False):
         etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
         try:
             html = _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, ln, h2h, None if h2h else rival,
-                                   _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximos.get(eq["id"]))
+                                   _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximos.get(eq["id"]), catalogo=todos)
         except Exception as e:  # noqa: BLE001  (un dato raro no debe dejar la pantalla sin análisis)
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
             col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)

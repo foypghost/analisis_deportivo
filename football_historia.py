@@ -79,7 +79,7 @@ def historia(eq, serie, m, umbral, lado, mercado, sede=None, hand=None, h2h=Fals
         nombre=eq["nombre"], stat=nombre_m, stat_txt=nombre_m, lado=lado, linea=umbral, valores=vals,
         estados=["ok" if c else "no" for c in est.cumple], pct=est.pct, k=k, n_validos=n,
         rivales=[g.get("etq", "") for g in datos],
-        escudos=[buscar(g.get("rival"), g.get("rival_abbr")) for g in datos],
+        escudos=[_https(g.get("rival_logo")) or buscar(g.get("rival"), g.get("rival_abbr")) for g in datos],
         descansos=[g.get("desc") for g in datos], sede_l=[{"home": "vs", "away": "@"}.get(g.get("sede")) for g in datos],
         logo_url=_https(eq.get("logo")), sigla=eq.get("abbr", ""), equipo=True,
         proximo=prox, proximo_logo_url=prox_logo,

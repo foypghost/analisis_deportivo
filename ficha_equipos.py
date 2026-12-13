@@ -874,6 +874,30 @@ def _html_permite(est, mercado, umbral, lado, rival, etiqueta="", hand=None):
             f'<div class="fx-p-cruce">{cruce}</div>{nota}</div>')
 
 
+def _logo_seguro(url):
+    """URL de escudo apta para un <img>: https o insignia SVG en base64, sin comillas ni paréntesis. "" si no sirve."""
+    url = url if isinstance(url, str) else ""
+    ok = url.startswith("https://") or url.startswith("data:image/svg+xml;base64,")
+    return url if ok and not any(c in url for c in "\"'()<> \\") else ""
+
+
+def _etiquetas_rival(juegos):
+    """Fila bajo las barras: el escudo pequeño de cada rival (`rival_logo`) y debajo «vs LIV» / «@ LIV».
+    Si ningún partido trae escudo, solo el texto de siempre; si faltan algunos, un círculo vacío los mantiene alineados."""
+    logos = [_logo_seguro(g.get("rival_logo")) for g in juegos]
+    if not any(logos):
+        return "".join(f'<span>{_e(g["etq"])}</span>' for g in juegos)
+
+    def texto(etq):   # «vs» / «@» aparte: si la fila es angosta (móvil) se oculta y queda la sigla; la sede ya la dice la V / L de la barra
+        m = re.match(r"^(vs|@)\s+(.+)$", etq)
+        return f"<small>{_e(m.group(1))} </small>{_e(m.group(2))}" if m else _e(etq)
+    return "".join(
+        f'<span class="fx-rv" title="{_e(str(g.get("rival") or g["etq"]))}">'
+        + (f'<img src="{_e(u)}" alt="" loading="lazy">' if u else '<em aria-hidden="true"></em>')
+        + f'<i>{texto(str(g["etq"]))}</i></span>'
+        for g, u in zip(juegos, logos))
+
+
 def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival=None):
     """Arma la tarjeta con los números de `est`. `juegos` y `vals` son los partidos que tienen dato de este mercado."""
     n, k, pct = est.n, est.k, est.pct
@@ -884,7 +908,7 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
     aviso = f'<div class="fl-aviso">⚠️ Muestra pequeña ({n} partidos): tómalo con cautela.</div>' if n < 8 else ""
     denso = " denso" if n > 10 else ""
     # con muchos partidos las etiquetas de rival no caben: quedan en el texto que sale al pasar el mouse
-    riv = ('<div class="fl-riv' + denso + '">' + "".join(f'<span>{_e(g["etq"])}</span>' for g in juegos) + "</div>") if n <= 15 else ""
+    riv = ('<div class="fl-riv' + denso + '">' + _etiquetas_rival(juegos) + "</div>") if n <= 15 else ""
     ventana_txt = f"{n} enfrentamientos directos" if h2h else f"últimos {n} partidos"
     if modo == "ganador":
         tag, grande = mercado.tag, mercado.grande
@@ -1044,6 +1068,19 @@ _CSS_MEJORAS = """
   text-shadow:none;pointer-events:none;writing-mode:horizontal-tb !important;text-orientation:mixed !important;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .fl.eq .fl-b.loc::before{content:"L";background:#0284c7}
 .fl.eq .fl-b.vis::before{content:"V";background:#ea580c}
+.fl.eq .fl-riv:has(.fx-rv){align-items:flex-start;margin-top:8px;container-type:inline-size}
+.fl.eq .fl-riv .fx-rv i small{font-size:inherit}
+@container (max-width:400px){.fl.eq .fl-riv .fx-rv i small{display:none}}
+@container (max-width:470px){.fl.eq .fl-riv.denso .fx-rv i small{display:none}}
+.fl.eq .fl-riv span.fx-rv{display:flex;flex-direction:column;align-items:center;gap:4px;overflow:visible}
+.fl.eq .fl-riv .fx-rv img,.fl.eq .fl-riv .fx-rv em{flex:none;width:20px;height:20px;box-sizing:border-box;padding:2px;border-radius:50%;
+  object-fit:contain;background:rgba(255,255,255,.94);box-shadow:0 2px 6px rgba(2,6,23,.45);transition:transform .15s}
+.fl.eq .fl-riv .fx-rv em{background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.fl.eq .fl-riv .fx-rv:hover img{transform:translateY(-1px) scale(1.12)}
+.fl.eq .fl-riv .fx-rv i{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-style:normal}
+.fl.eq .fl-riv.denso .fx-rv img,.fl.eq .fl-riv.denso .fx-rv em{width:15px;height:15px;padding:1px}
+@media (max-width:640px){.fl.eq .fl-riv .fx-rv img,.fl.eq .fl-riv .fx-rv em{width:16px;height:16px;padding:1.5px}
+  .fl.eq .fl-riv.denso .fx-rv img,.fl.eq .fl-riv.denso .fx-rv em{width:13px;height:13px;padding:1px}}
 .fl.eq .fl-b.ot::after{top:24px !important}
 .fl.eq .fl-b.ot{outline:2px solid #a78bfa !important;outline-offset:1px;box-shadow:0 0 14px rgba(167,139,250,.65) !important}
 .fl.eq .fl-b.ot::after{content:"OT";position:absolute;top:4px;left:50%;transform:translateX(-50%);padding:1px 6px;border-radius:99px;

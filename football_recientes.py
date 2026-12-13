@@ -121,6 +121,14 @@ def _num(v):
         return np.nan
 
 
+def _logo(t):
+    """Escudo del equipo tal como lo trae ESPN (nunca uno armado con su número: los equipos sin escudo dan 404). "" si no hay."""
+    t = t if isinstance(t, dict) else {}
+    logos = t.get("logos") or []
+    url = t.get("logo") or (logos[0].get("href") if logos and isinstance(logos[0], dict) else "")
+    return url if isinstance(url, str) and url.startswith("https://") else ""
+
+
 def _minutos_de(comp):
     """Minuto (entero, sin el tiempo añadido) de cada gol de un partido, leído de los eventos de ESPN."""
     out = []
@@ -174,7 +182,8 @@ def _agenda(espn_id, anio):
                         "torneo": lg.get("abbreviation") or lg.get("name") or "", "neutral": bool(comp.get("neutralSite")),
                         "penales": "PEN" in str(est.get("name") or "").upper(), "gl": int(gl), "gv": int(gv),
                         **{k: {"id": str((c.get("team") or {}).get("id")), "abbr": (c.get("team") or {}).get("abbreviation") or "",
-                               "nombre": (c.get("team") or {}).get("displayName") or "?"} for k, c in (("local", loc), ("visita", vis))}})
+                               "nombre": (c.get("team") or {}).get("displayName") or "?", "logo": _logo(c.get("team"))}
+                           for k, c in (("local", loc), ("visita", vis))}})
         return out
     hoy = pd.Timestamp.today()
     cerrada = anio < hoy.year - (hoy.month <= 7)      # hasta julio, la temporada europea que empezó el año pasado sigue en juego
@@ -334,7 +343,8 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
         a, b = st_.get(eid, {}), st_.get(rv["id"], {})
         fecha = pd.to_datetime(e["fecha"], utc=True, errors="coerce")
         filas.append({"Date": fecha.tz_localize(None) if pd.notna(fecha) else pd.NaT, "Temporada": "ESPN", "Equipo": nombre_equipo,
-                      "Rival": rv["nombre"], "RivalAbbr": rv["abbr"], "Condicion": "Local" if es_local else "Visita",
+                      "Rival": rv["nombre"], "RivalAbbr": rv["abbr"], "RivalLogo": rv.get("logo") or "",
+                      "Condicion": "Local" if es_local else "Visita",
                       "Neutral": e["neutral"], "GF": gf, "GC": gc, "GF1T": np.nan, "GC1T": np.nan,
                       "Tiros": a.get("Tiros", np.nan), "TirosRival": b.get("Tiros", np.nan),
                       "TP": a.get("TP", np.nan), "TPRival": b.get("TP", np.nan),
