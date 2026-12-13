@@ -98,4 +98,4 @@ def boton(key, eq, serie, m, umbral, lado, mercado, sede=None, hand=None, h2h=Fa
     except Exception:  # noqa: BLE001
         h = None
     if h is not None:
-        historia_ig.boton(key, h)
+        historia_ig.boton(key, h, etiqueta=":material/photo_camera: Historia")

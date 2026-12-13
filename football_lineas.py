@@ -462,12 +462,21 @@ def _contexto_equipo(serie):
     gan = sum(g["pf"] > g["pc"] for g in cm)
     emp = sum(g["pf"] == g["pc"] for g in cm)
     cero = sum(g["pc"] == 0 for g in cm)
-    tiles = [fe._tile("⚽ Goles a favor", f'{mean(g["pf"] for g in cm):.1f}', "", "Promedio de goles anotados en estos partidos."),
-             fe._tile("🧤 Goles en contra", f'{mean(g["pc"] for g in cm):.1f}', "", "Promedio de goles recibidos en estos partidos."),
-             fe._tile("📊 Récord (G-E-P)", f"{gan}-{emp}-{len(cm) - gan - emp}", "pos" if gan / len(cm) >= 0.5 else "neg", "Ganados, empatados y perdidos."),
-             fe._tile("🧱 Portería a cero", f"{cero}/{len(cm)} · {round(100 * cero / len(cm))}%", "pos" if cero / len(cm) >= 0.5 else "neg",
+    tiles = [fe._tile("Goles a favor", f'{mean(g["pf"] for g in cm):.1f}', "", "Promedio de goles anotados en estos partidos."),
+             fe._tile("Goles en contra", f'{mean(g["pc"] for g in cm):.1f}', "", "Promedio de goles recibidos en estos partidos."),
+             fe._tile("Récord (G-E-P)", f"{gan}-{emp}-{len(cm) - gan - emp}", "pos" if gan / len(cm) >= 0.5 else "neg", "Ganados, empatados y perdidos."),
+             fe._tile("Portería a cero", f"{cero}/{len(cm)} · {round(100 * cero / len(cm))}%", "pos" if cero / len(cm) >= 0.5 else "neg",
                       "Partidos en que no recibió goles.")]
     return f'<div class="fl-sub">Contexto del equipo</div><div class="fl-stats">{"".join(tiles)}</div>'
+
+
+_RE_EMOJIS_TODOS = re.compile(r"[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F?[ \u00a0]?")
+
+
+def _tarjeta_sobria(html):
+    """La tarjeta de la NBA con la clase «fq» (estilo claro de fútbol, ver _CSS_TARJETA) y sin emojis. Solo cambia cómo se ve: los números
+    y los textos son los mismos (las flechas de la tendencia, ↑ ↓ →, no son emojis y se quedan)."""
+    return _RE_EMOJIS_TODOS.sub("", html.replace('<div class="fl eq"', '<div class="fl eq fq"', 1))
 
 
 def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo):
@@ -478,7 +487,7 @@ def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, baja
     if extra and html.rstrip().endswith("</div>"):
         i = html.rstrip().rfind("</div>")
         html = html[:i] + extra + html[i:]
-    return html
+    return _tarjeta_sobria(html)
 
 
 def _ventana(t, equipo, n, rival=None, sede=None):
@@ -908,12 +917,12 @@ def _autoanalisis_ui(eq_a, eq_b, grupos, sa, sb, ha, hb, base_txt):
 def _boton_auto(eq_a, eq_b, grupos, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t, abbr):
     par = (eq_a["id"], eq_b["id"] if eq_b else None)
     b1, b2, _ = st.columns([2, 1, 3])
-    texto = "🤖 Autoanálisis de todas las líneas" if eq_b else "🤖 Autoanálisis del equipo y sus rivales"
+    texto = ":material/query_stats: Autoanálisis de todas las líneas" if eq_b else ":material/query_stats: Autoanálisis del equipo y sus rivales"
     if b1.button(texto, key="ff_auto_btn", use_container_width=True,
                  help="Revisa todas las líneas: si el equipo las cumple y si también las cumplieron sus rivales."
                       + (" Con dos equipos, además dice quién tiene las mejores estadísticas en cada línea." if eq_b else "")):
         st.session_state["ff_auto_par"] = par
-    if st.session_state.get("ff_auto_par") == par and b2.button("✖ Ocultar", key="ff_auto_off", use_container_width=True):
+    if st.session_state.get("ff_auto_par") == par and b2.button(":material/close: Ocultar", key="ff_auto_off", use_container_width=True):
         st.session_state["ff_auto_par"] = None
     if st.session_state.get("ff_auto_par") != par:
         return
@@ -928,7 +937,7 @@ def _boton_auto(eq_a, eq_b, grupos, sa, sb, h2h, ventana, recientes, sede_a, sed
             ha = sa if h2h else _serie(_ventana(t, eq_a["nombre"], 25, eq_b["nombre"]), abbr)
             hb = sb if h2h else _serie(_ventana(t, eq_b["nombre"], 25, eq_a["nombre"]), abbr)
             base = f"últimos {n_rec} partidos de cada uno + cruces"
-    st.markdown("#### 🤖 Autoanálisis")
+    st.markdown("#### Autoanálisis")
     _autoanalisis_ui(eq_a, eq_b, grupos, ra, rb, ha, hb, base)
 
 
@@ -1458,8 +1467,241 @@ def _buscadores_clasico(todos, actual):
 # ---------------------------------------------------------------------------
 _PK_MAX = 120   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
 
+# Tarjeta de resultados de fútbol: es la de la NBA (ficha_equipos._tarjeta) con la clase «fq», que la pasa a superficie blanca, un solo
+# verde para «se cumplió», rojo apagado para «no» y dorado apagado para la línea; sin degradados, brillos, pulsos ni tarjetas que se
+# levantan. Todas las reglas llevan «.fl.eq.fq» delante: le ganan a estilos.py («.fl.eq») y a ficha_equipos._CSS_MEJORAS sin tocar la NBA.
+_CSS_TARJETA = """
+.fl.eq.fq{--fx-ok:#12684a;--fx-no:#b42318;--fx-mid:#b58a3c;--fx-mute:#5c6c63;grid-template-columns:52px 1fr;column-gap:14px;
+  padding:20px 22px 18px;border-radius:14px;color:#14241c;background:#fff;border:1px solid #e1e8e4;box-shadow:0 1px 2px rgba(20,36,28,.04);
+  animation:none;transition:none}
+.fl.eq.fq:hover{transform:none;box-shadow:0 1px 2px rgba(20,36,28,.04)}
+.fl.eq.fq::before{display:none}
+.fl.eq.fq>.fl-logo{width:52px !important;height:52px !important;max-width:52px;max-height:52px;padding:7px;background:#fff;
+  border:1px solid #e1e8e4;box-shadow:none;transition:none}
+.fl.eq.fq:hover>.fl-logo{transform:none}
+.fl.eq.fq>.fl-nombre{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.35rem;font-weight:700;line-height:1.15;
+  letter-spacing:-.015em;text-transform:none;color:#14241c}
+.fl.eq.fq>.fl-ctx{margin-top:3px;font-size:.82rem;color:#5c6c63}
+/* línea elegida y porcentaje */
+.fl.eq.fq .fl-fila{align-items:center;margin-top:18px;padding:16px 18px;border-radius:12px;background:#f6f8f7;border:1px solid #edf1ee}
+.fl.eq.fq .fl-tag,.fl.eq.fq .fl-tag.si,.fl.eq.fq .fl-tag.no{padding:0;border:0;border-radius:0;background:none;font-size:.68rem;font-weight:600;
+  letter-spacing:.08em;color:#5c6c63}
+.fl.eq.fq .fl-linea{margin-top:6px;font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:2.6rem;font-weight:700;line-height:1;
+  letter-spacing:-.03em;color:#14241c}
+.fl.eq.fq .fx-anillo{width:92px;height:92px;animation:none}
+.fl.eq.fq .fx-anillo i{background:conic-gradient(var(--fx-c) calc(var(--fx-p) * 1%),#e3e9e5 0);filter:none;
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px))}
+.fl.eq.fq .fx-anillo b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.45rem;font-weight:700;letter-spacing:-.02em}
+.fl.eq.fq .fx-anillo b small{margin-top:3px;font-size:.66rem;font-weight:500;letter-spacing:0;color:#5c6c63}
+.fl.eq.fq .fx-resumen,.fl.eq.fq .fx-resumen.v,.fl.eq.fq .fx-resumen.r{margin:14px 0 2px;padding:0;border:0;border-radius:0;background:none;
+  font-size:.86rem;font-weight:600;letter-spacing:0;color:#34443b;animation:none}
+.fl.eq.fq .fx-resumen::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;vertical-align:1px;background:#8a968f}
+.fl.eq.fq .fx-resumen.v::before{background:#12684a}
+.fl.eq.fq .fx-resumen.r::before{background:#b42318}
+/* barras por partido */
+.fl.eq.fq .fl-barras{height:180px;margin-top:14px;padding:8px 2px 0;border-bottom:1px solid #d5ddd8;
+  background:repeating-linear-gradient(180deg,#eef2ef 0 1px,transparent 1px 25%)}
+.fl.eq.fq .fl-barras .corte{border-top:2px dashed #a37a34;opacity:1}
+.fl.eq.fq .fl-barras .corte::after{top:-5px;width:8px;height:8px;background:#a37a34}
+.fl.eq.fq .fl-b{border-radius:5px 5px 0 0;background:#f0d5d1;color:#8f2a20;font-weight:600;transition:none}
+.fl.eq.fq .fl-b.ok{background:#12684a;color:#fff}
+.fl.eq.fq .fl-b:hover,.fl.eq.fq .fl-b:not(.ok):hover{filter:brightness(.94);transform:none;box-shadow:none}
+.fl.eq.fq .fl-b.loc::before,.fl.eq.fq .fl-b.vis::before{width:15px;height:15px;font-size:.56rem;font-weight:700;color:#34443b;
+  background:rgba(255,255,255,.94);box-shadow:none}
+.fl.eq.fq .fl-b .mk{box-shadow:0 0 0 2px #fff}
+.fl.eq.fq .fl-b .mk.a{background:#b58a3c}
+.fl.eq.fq .fl-b .mk.r{background:#b42318}
+.fl.eq.fq .fl-b.ot{outline:1.5px solid #8a968f !important;box-shadow:none !important}
+.fl.eq.fq .fl-b.ot::after{background:#5c6c63}
+.fl.eq.fq .fl-riv span{color:#8a968f}
+.fl.eq.fq .fl-leyenda{color:#5c6c63}
+.fl.eq.fq .fl-leyenda i{background:#b58a3c}
+.fl.eq.fq .fl-leyenda i.r{background:#b42318}
+.fl.eq.fq .fl-leyenda i.o{background:transparent;box-shadow:inset 0 0 0 2px #8a968f}
+/* ficha al pasar el mouse por una barra */
+.fl.eq.fq .fx-tip{background:#fff;border:1px solid #e1e8e4;box-shadow:0 10px 28px -8px rgba(20,36,28,.22);color:#34443b}
+.fl.eq.fq .fx-tip-t{color:#14241c}
+.fl.eq.fq .fx-tip-f{color:#8a968f}
+.fl.eq.fq .fx-tip-v{font-weight:700;color:#14241c}
+.fl.eq.fq .fx-tip-c{border-top-color:#edf1ee;color:#5c6c63}
+/* local vs visita y rivales en que no se cumplió */
+.fl.eq.fq .fx-titulo{margin:22px 0 10px;font-size:.68rem;font-weight:700;letter-spacing:.08em;color:#5c6c63;animation:none}
+.fl.eq.fq .fx-titulo em{font-size:.78rem;font-weight:600;color:#34443b}
+.fl.eq.fq .fx-sedes,.fl.eq.fq .fx-nota{animation:none}
+.fl.eq.fq .fx-sede{padding:11px 13px 12px;border-radius:10px;background:#fff;border:1px solid #e1e8e4;transition:none}
+.fl.eq.fq .fx-sede:hover{transform:none;border-color:#e1e8e4}
+.fl.eq.fq .fx-sede.top{background:#f4f8f6;border-color:#cfe3d8}
+.fl.eq.fq .fx-sede.top:hover{border-color:#cfe3d8}
+.fl.eq.fq .fx-sede.top.no,.fl.eq.fq .fx-sede.top.no:hover{background:#fdf6f5;border-color:#f0d5d1}
+.fl.eq.fq .fx-sede .fx-t{font-size:.66rem;font-weight:700;letter-spacing:.07em;color:#5c6c63}
+.fl.eq.fq .fx-sede b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.1rem;font-weight:700;color:#14241c}
+.fl.eq.fq .fx-sede .fx-bar{height:4px;background:#edf1ee}
+.fl.eq.fq .fx-sede .fx-bar i{background:#12684a}
+.fl.eq.fq .fx-sede.no .fx-bar i{background:#b42318}
+.fl.eq.fq .fx-sede small{color:#5c6c63}
+.fl.eq.fq .fx-sede small.fx-poco{color:#8a6a2a}
+.fl.eq.fq .fx-sede.vacio em{color:#8a968f}
+.fl.eq.fq .fx-nota{color:#8a968f}
+.fl.eq.fq .fx-nota b{color:#34443b}
+.fl.eq.fq .fx-fallos{margin:16px 0 4px}
+.fl.eq.fq .fx-fallos-t{font-size:.68rem;font-weight:700;letter-spacing:.08em;color:#5c6c63}
+.fl.eq.fq .fx-fallos-t em{color:#8a968f}
+.fl.eq.fq .fx-fallos.ok{font-size:.82rem;font-weight:600;color:#12684a}
+.fl.eq.fq .fx-chip,.fl.eq.fq .fx-chip.no{padding:3px 10px;border-radius:6px;font-size:.72rem;font-weight:500;color:#34443b;background:#fff;
+  border:1px solid #e1e8e4;transition:none}
+.fl.eq.fq .fx-chip:hover{transform:none;background:#fff}
+.fl.eq.fq .fx-chip.hoy,.fl.eq.fq .fx-chip.hoy:hover{color:#12684a;background:#e9f3ee;border-color:#cfe3d8}
+/* rival frente a esta línea */
+.fl.eq.fq .fx-permite,.fl.eq.fq .fx-permite.ok,.fl.eq.fq .fx-permite.no{margin:18px 0 4px;padding:14px 16px;border-radius:10px;background:#fff;
+  border:1px solid #e1e8e4;box-shadow:inset 3px 0 0 #b58a3c;animation:none}
+.fl.eq.fq .fx-permite.ok{box-shadow:inset 3px 0 0 #12684a}
+.fl.eq.fq .fx-permite.no{box-shadow:inset 3px 0 0 #b42318}
+.fl.eq.fq .fx-p-cab{font-size:.72rem;font-weight:700;letter-spacing:.06em;color:#14241c}
+.fl.eq.fq .fx-p-cab em{padding:2px 9px;border-radius:6px;font-size:.68rem;font-weight:600;letter-spacing:.01em;text-transform:none;
+  background:#f7f1e4;color:#8a6a2a}
+.fl.eq.fq .fx-permite.ok .fx-p-cab em{background:#e9f3ee;color:#12684a}
+.fl.eq.fq .fx-permite.no .fx-p-cab em{background:#fbeceb;color:#b42318}
+.fl.eq.fq .fx-p-cuerpo b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.7rem;font-weight:700;letter-spacing:-.02em}
+.fl.eq.fq .fx-p-cuerpo span{color:#5c6c63}
+.fl.eq.fq .fx-p-cruce{font-size:.82rem;font-weight:600;color:#14241c}
+.fl.eq.fq .fx-p-nota{color:#8a968f}
+/* próximo partido y bajas */
+.fl.eq.fq .fl-hoy{margin-top:18px;padding:12px 14px;border-radius:10px;font-size:.82rem;line-height:1.8;color:#34443b;background:#f6f8f7;
+  border:1px solid #edf1ee}
+.fl.eq.fq .fl-hoy b{color:#14241c}
+.fl.eq.fq .fl-hoy .tag{color:#8a6a2a;background:#f7f1e4;border-color:#eadbb8}
+.fl.eq.fq .fl-hoy .chip{border-radius:6px;color:#9b2c22;background:#fbeceb;border-color:#f0d5d1}
+.fl.eq.fq .fl-hoy .chip.dud{color:#8a6a2a;background:#f7f1e4;border-color:#eadbb8}
+/* cuadros de estadísticas y de contexto */
+.fl.eq.fq .fl-stats{gap:8px;margin-top:14px}
+.fl.eq.fq .fl-st{padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #e1e8e4;transition:none}
+.fl.eq.fq .fl-st:hover{transform:none;background:#fff}
+.fl.eq.fq .fl-st small{margin-bottom:4px;font-size:.6rem;font-weight:600;letter-spacing:.07em;color:#5c6c63}
+.fl.eq.fq .fl-st b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.15rem;font-weight:700;letter-spacing:-.01em;color:#14241c}
+.fl.eq.fq .fl-st b.pos{color:#12684a}
+.fl.eq.fq .fl-st b.neg{color:#b42318}
+.fl.eq.fq .fl-sub{margin-top:22px;font-size:.68rem;font-weight:700;letter-spacing:.08em;color:#5c6c63}
+.fl.eq.fq .fl-sub::after{background:#e1e8e4}
+.fl.eq.fq .fl-aviso{border-radius:10px;color:#7a5a1c;background:#fbf6ec;border:1px solid #eadbb8}
+@media(max-width:720px){
+  .fl.eq.fq{grid-template-columns:44px 1fr;column-gap:12px;padding:16px 14px}
+  .fl.eq.fq>.fl-logo{width:44px !important;height:44px !important;max-width:44px;max-height:44px;padding:6px}
+  .fl.eq.fq>.fl-nombre{font-size:1.15rem}
+  .fl.eq.fq .fl-fila{padding:14px}
+  .fl.eq.fq .fl-linea{font-size:2.1rem}
+  .fl.eq.fq .fx-anillo{width:80px;height:80px}}
+"""
+
+
+_RE_EMOJI = re.compile(r"^[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F?\s*")
+
+
+def sin_emoji(texto):
+    """El texto sin el emoji del principio («🟨 Disciplina» -> «Disciplina»). Solo para mostrarlo: el valor elegido sigue siendo el de
+    siempre (las claves de session_state, ENLACES y la dirección no cambian)."""
+    return _RE_EMOJI.sub("", str(texto))
+
+
+# Página «Líneas de equipos»: cabecera con el botón de actualizar, selectores de equipo, categorías como pestañas con subrayado y el resto de
+# opciones como controles segmentados grises (el elegido en blanco). Un solo acento, el verde de la marca, y sin emojis. Se inyecta solo
+# aquí: los radios de las demás páginas siguen con el estilo general (diseno.py, efectos.py, pulido.py).
+_CSS_LINEAS = """
+.flx-cab{padding:2px 0 0;margin-bottom:14px}
+.flx-tit{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.9rem;font-weight:700;line-height:1.15;letter-spacing:-.025em;color:#14241c}
+.flx-sub{max-width:760px;margin:8px 0 0 !important;font-size:.92rem;line-height:1.55;color:#5c6c63}
+[data-testid="stMain"] .st-key-f_actualizar button{min-height:40px !important;border:1px solid #d6e0da !important;border-radius:10px !important;background:#fff !important;
+  color:#34443b !important;box-shadow:none !important}
+[data-testid="stMain"] .st-key-f_actualizar button p{font-size:.84rem !important;font-weight:600 !important;white-space:nowrap}
+@media(min-width:641px){
+  [data-testid="stMain"] [data-testid="stHorizontalBlock"]:has(.st-key-f_actualizar)>[data-testid="stColumn"]:first-child{flex:1 1 0 !important;width:auto !important;min-width:0 !important}
+  [data-testid="stMain"] [data-testid="stHorizontalBlock"]:has(.st-key-f_actualizar)>[data-testid="stColumn"]:last-child{flex:0 0 172px !important;width:172px !important;
+    min-width:172px !important}}
+[data-testid="stMain"] .st-key-f_actualizar button:hover{border-color:#12684a !important;background:#fff !important;color:#12684a !important}
+[data-testid="stMain"] .st-key-f_actualizar button:focus-visible{outline:2px solid #12684a !important;outline-offset:2px}
+/* etiquetas de los campos: pequeñas, en versalitas y gris */
+.pk-rot,[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no,[class*="st-key-ff_mercado_"],[class*="st-key-ff_l5_"],
+  [class*="st-key-ff_l_"]) [data-testid="stWidgetLabel"] p{margin:0 0 2px !important;font-size:.7rem !important;font-weight:600 !important;letter-spacing:.07em;
+  text-transform:uppercase;color:#5c6c63 !important}
+/* selectores de equipo: el escudo a la izquierda, el nombre alineado a la izquierda y la flecha a la derecha */
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:52px;border:1px solid #dfe7e2 !important;border-radius:10px !important;
+  background-color:#fff !important;background-position:14px center !important;box-shadow:none !important;padding-right:14px !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]>div{width:100%;justify-content:space-between !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]>div>div:first-child{flex:1 1 auto;min-width:0;justify-content:flex-start !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"] p{font-size:.95rem !important;font-weight:600 !important;color:#14241c !important;text-align:left !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]{color:#8a968f !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#12684a !important;background-color:#fff !important}
+[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]:focus-visible{outline:2px solid #12684a !important;outline-offset:2px}
+[data-testid="stMain"] [class*="st-key-pkw_b"] [data-testid="stPopoverButton"]:not([style*="background-image"]) p{color:#5c6c63 !important;font-weight:500 !important}
+/* radios de esta página: sin el circulito; el input oculto de cada opción queda dentro de su opción (en móvil no ensancha la página) */
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
+  [data-testid="stRadioOption"]>div>div:not([data-testid="stMarkdownContainer"]){display:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
+  :is([role="radiogroup"],[data-testid="stRadioOption"]){position:relative !important}
+/* categorías (Goles, Resultado, Tiempos…): pestañas de texto con un subrayado verde bajo la elegida */
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"]{display:flex !important;flex-wrap:wrap !important;gap:0 28px !important;
+  width:100% !important;padding:0 !important;border:0 !important;border-bottom:1px solid #e1e8e4 !important;border-radius:0 !important;background:none !important;
+  box-shadow:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label{margin:0 0 -1px !important;padding:11px 0 12px !important;border:0 !important;
+  border-bottom:2px solid transparent !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;transform:none !important;
+  animation:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label p{font-size:.93rem !important;font-weight:500 !important;
+  color:#5c6c63 !important;white-space:nowrap}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:hover p{color:#14241c !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){border-bottom-color:#12684a !important;
+  background:transparent !important;box-shadow:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked) p{color:#14241c !important;font-weight:600 !important}
+/* partidos, sede y apuesta: control segmentado gris; el elegido en blanco */
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"]{display:inline-flex !important;flex-wrap:wrap !important;
+  gap:2px !important;width:fit-content !important;max-width:100%;padding:3px !important;border:0 !important;border-radius:10px !important;background:#edf1ee !important;
+  box-shadow:none !important}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label{margin:0 !important;padding:7px 16px !important;
+  border:0 !important;border-radius:8px !important;background:transparent !important;box-shadow:none !important;transform:none !important;animation:none !important}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label p{font-size:.86rem !important;
+  font-weight:500 !important;color:#5c6c63 !important;white-space:nowrap}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:hover p{color:#14241c !important}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked){background:#fff !important;
+  box-shadow:0 1px 2px rgba(20,36,28,.14),0 0 0 1px rgba(20,36,28,.04) !important}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked) p{color:#14241c !important;
+  font-weight:600 !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
+  [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #12684a !important;outline-offset:2px}
+/* mercado y línea: campos blancos con borde fino; al enfocarlos, el borde verde (y sin el contorno general dentro del campo) */
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] :is(.react-aria-ComboBox>[role="group"],[data-baseweb="select"]>div),
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputContainer"]{min-height:46px;border:1px solid #dfe7e2 !important;
+  border-radius:10px !important;background:#fff !important;box-shadow:none !important}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] :is(.react-aria-ComboBox>[role="group"],[data-baseweb="select"]>div):hover,
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputContainer"]:hover{border-color:#b9c9c0 !important}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] :is(.react-aria-ComboBox>[role="group"],[data-baseweb="select"]>div):focus-within,
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputContainer"]:focus-within{border-color:#12684a !important;
+  box-shadow:0 0 0 3px rgba(18,104,74,.12) !important}
+[data-testid="stMain"] :is([class*="st-key-ff_mercado_"],[class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) :is(input,button){outline:none !important}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] input{padding-left:14px !important;background:transparent !important;font-size:.93rem !important;font-weight:500;
+  color:#14241c !important;cursor:pointer}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] .react-aria-ComboBox button{padding:0 12px !important;background:transparent !important;color:#8a968f !important}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] .react-aria-ComboBox button:hover{color:#14241c !important}
+[data-testid="stMain"] [class*="st-key-ff_mercado_"] [data-baseweb="select"] *{font-size:.93rem;color:#14241c}
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputField"]{padding-left:14px !important;background:transparent !important;
+  font-size:.95rem !important;font-weight:600;color:#14241c !important;font-variant-numeric:tabular-nums}
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]){
+  margin:6px 3px;border-radius:7px !important;background:transparent !important;color:#5c6c63 !important}
+[data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]):hover{
+  background:#edf1ee !important;color:#14241c !important}
+@media(max-width:640px){.flx-tit{font-size:1.55rem}
+  [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"]{flex-wrap:nowrap !important;gap:0 22px !important;overflow-x:auto;
+    scrollbar-width:none}
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"]{display:flex !important;width:100% !important}
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no),
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [data-testid="stRadio"]{width:100% !important}
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"]>div{flex:1 1 auto}
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label{display:flex !important;width:100%;
+    justify-content:center;padding:8px 12px !important}
+  [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label>div{justify-content:center}}
+"""
+
+
 _CSS_PICKER = """
-.pk-rot{font-size:.8rem;font-weight:600;color:#475569;margin:0 0 .25rem}
+.pk-rot{margin:0 0 .35rem}
 [class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:46px;width:100%;border-radius:12px !important;border:1px solid #dbe4de !important;
   background-color:#fff !important;background-repeat:no-repeat !important;background-position:12px center !important;background-size:26px 26px !important;
   padding:4px 36px 4px 16px !important;justify-content:flex-start !important;text-align:left !important;font-weight:600;box-shadow:none;
@@ -1617,14 +1859,17 @@ def render(liga, comparativa, jugador=False):
     if jugador:
         _seccion_jugador()   # buscador de todos los jugadores: no usa Equipo A/B ni la liga cargada
         return
-    else:
-        st.title("🎯 Líneas de equipos")
-        st.caption("Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos 5 a 25 partidos "
-                   "o en sus enfrentamientos directos.")
+    import football as _fb   # aquí dentro: football importa football_lineas
+    st.markdown(f"<style>{_CSS_LINEAS}</style>", unsafe_allow_html=True)
+    c_tit, c_act = st.columns([5, 1.3], vertical_alignment="bottom")
+    c_tit.markdown('<div class="flx-cab"><div class="flx-tit" role="heading" aria-level="1">Líneas de equipos</div>'
+                   '<p class="flx-sub">Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos '
+                   '5 a 25 partidos o en sus enfrentamientos directos.</p></div>', unsafe_allow_html=True)
+    c_act.button(":material/refresh: Actualizar datos", on_click=_fb._actualizar, use_container_width=True, key="f_actualizar",
+                 help=_fb.AYUDA_ACTUALIZAR)
     actual = st.session_state.get("f_liga")
     with st.spinner("Cargando equipos y selecciones de todas las ligas..."):
         try:
-            import football as _fb   # aquí dentro: football importa football_lineas
             unis = _fb.universos(actual, liga)
         except Exception:  # noqa: BLE001
             unis = {actual: liga}
@@ -1647,14 +1892,14 @@ def render(liga, comparativa, jugador=False):
     t_h2h = t if misma else None
     grupos_f = {k: v for k, v in MERCADOS_F.items() if not nacional or k in GRUPOS_SELECCIONES}
     grupo = st.radio("Tipo de mercado", list(grupos_f), horizontal=True, key="ff_grupo_mercado_sel" if nacional else "ff_grupo_mercado",
-                     label_visibility="collapsed")
+                     label_visibility="collapsed", format_func=sin_emoji)
     opciones_m = list(grupos_f[grupo])   # en el orden definido (los sí/no van juntos), no alfabético
     if st.session_state.get(f"ff_mercado_{grupo}") not in opciones_m:
         st.session_state.pop(f"ff_mercado_{grupo}", None)
     mercado = st.selectbox("Mercado", opciones_m, key=f"ff_mercado_{grupo}")
     ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb and misma else [])
     ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="ff_ventana",
-                       format_func=lambda v: "⚔️ Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
+                       format_func=lambda v: "Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
     h2h = ventana == "h2h"
     if idb:   # los dos equipos de local, o los dos de visita
         sedes = {"Todos los partidos": (None, None), "🏠 A y B de local": ("Local", "Local"),
@@ -1662,6 +1907,7 @@ def render(liga, comparativa, jugador=False):
     else:
         sedes = {"Todos los partidos": (None, None), "🏠 Solo de local": ("Local", None), "✈️ Solo de visita": ("Visita", None)}
     sede_a, sede_b = sedes[st.radio("Sede de los partidos", list(sedes), horizontal=True, key=f"ff_sede_{'par' if idb else 'uno'}",
+                                    format_func=sin_emoji,
                                     help="Filtra los partidos analizados: por ejemplo, cómo rinde un equipo solo cuando juega en casa. "
                                          "Se toman los últimos N de esa sede (sin los de cancha neutral).")]
 
@@ -1671,7 +1917,7 @@ def render(liga, comparativa, jugador=False):
     if clave_dc in ("dc_1x", "dc_x2") and not h2h:
         forzada = "Local" if clave_dc == "dc_1x" else "Visita"
         sede_a, sede_b = forzada, (forzada if idb else None)
-        st.caption(f"{'🏠' if forzada == 'Local' else '✈️'} Este mercado solo cuenta partidos de {forzada.lower()}: se toman los últimos "
+        st.caption(f"Este mercado solo cuenta partidos de {forzada.lower()}: se toman los últimos "
                    f"{ventana} partidos de {forzada.lower()} de cada equipo (se ignora la sede elegida arriba).")
 
     if h2h and misma and not ctx_a["nacional"]:
@@ -1727,7 +1973,7 @@ def render(liga, comparativa, jugador=False):
         u = serie[-1] if serie else None
         return f"**{eq['nombre']}**: {u['dia']:%d/%m/%Y} {u['etq']} ({u['pf']}-{u['pc']})" if u else f"**{eq['nombre']}**: sin partidos"
 
-    st.caption("📌 Último partido cargado · " + " · ".join(
+    st.caption("Último partido cargado · " + " · ".join(
         [_ultimo(eq_a, _serie(recientes(eq_a, 1), abbr))]
         + ([_ultimo(eq_b, _serie(recientes(eq_b, 1), abbr))] if idb else []))
         + (". Resultados de selecciones según el filtro de arriba (amistosos y torneos)." if nacional else
@@ -1735,7 +1981,7 @@ def render(liga, comparativa, jugador=False):
            ". ESPN no respondió: solo partidos de liga (football-data.co.uk), sin Champions ni copas.")))
     if h2h:
         u = sa[-1]
-        st.caption(f"⚔️ Último cruce: {u['dia']:%d/%m/%Y} · {eq_a['abbr']} {u['pf']} – {u['rival_abbr']} {u['pc']}"
+        st.caption(f"Último cruce: {u['dia']:%d/%m/%Y} · {eq_a['abbr']} {u['pf']} – {u['rival_abbr']} {u['pc']}"
                    f" ({'ganó' if u['pf'] > u['pc'] else 'empató' if u['pf'] == u['pc'] else 'perdió'} {eq_a['abbr']}, "
                    f"{'local' if u['sede'] == 'home' else 'cancha neutral' if u['sede'] == 'neutral' else 'visita'}).")
     m = MERCADOS[mercado]
@@ -1777,21 +2023,22 @@ def render(liga, comparativa, jugador=False):
         opuesta = "Visita" if clave_dc == "dc_1x" else "Local"
         riv_a, riv_b = _serie(recientes(eq_a, ventana, opuesta), abbr), _serie(recientes(eq_b, ventana, opuesta), abbr)
         cards = [(eq_a, sa, linea, sede_a, (eq_b, riv_b)), (eq_b, sb, linea_b, sede_b, (eq_a, riv_a))]
-    st.markdown(f"<style>{fe._CSS_MEJORAS}</style>", unsafe_allow_html=True)   # retoques de la tarjeta de la NBA (una vez por pantalla)
+    # retoques de la tarjeta de la NBA y, encima, el estilo claro de fútbol (una vez por pantalla)
+    st.markdown(f"<style>{fe._CSS_MEJORAS}{_CSS_TARJETA}</style>", unsafe_allow_html=True)
     proximos = {}
     if not h2h:
         for u in dict.fromkeys(e["_u"] for e in (eq_a, eq_b) if e):
             proximos.update(_proximos_de(ctxs[u]["liga_espn"], [e for e in (eq_a, eq_b) if e and e["_u"] == u]))
     for col_i, (col, (eq, serie, ln, sede, rival)) in enumerate(zip(st.columns(len(cards)), cards)):
         umbral = -ln if modo == "handicap" else abs(ln)
-        # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
-        etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
+        # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · de local · últimos 5 partidos»
+        etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · de local", "Visita": " · de visita"}.get(sede, "")
         try:
             html = _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, ln, h2h, None if h2h else rival,
                                    _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximos.get(eq["id"]))
         except Exception as e:  # noqa: BLE001  (un dato raro no debe dejar la pantalla sin análisis)
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
-            col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)
+            col.markdown(_tarjeta_sobria(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h)), unsafe_allow_html=True)
             continue
         with col:   # 📸 imagen para historias (mismo diseño que en Jugadores y NBA)
             football_historia.boton(f"ff_{eq['id']}_{col_i}", eq, serie, m, umbral, lado, mercado, sede, hand=ln, h2h=h2h,

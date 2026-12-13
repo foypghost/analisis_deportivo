@@ -5,6 +5,7 @@ Un grupo (Equipos) con sus vistas. Datos: football-data.co.uk (resultados, tiros
 """
 import io
 import math
+import re
 import threading
 import time
 from collections import namedtuple
@@ -449,12 +450,15 @@ def _actualizar():
     st.session_state.pop(_CLAVE_TS, None)
 
 
+AYUDA_ACTUALIZAR = "Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora."
+
+
 def _barra_datos():
     """Misma barra que la NBA: cuándo se cargaron los datos + botón para actualizarlos."""
     ts = st.session_state.get(_CLAVE_TS)
     _, c2 = st.columns([5, 2], vertical_alignment="center")   # solo el botón: sin el texto «Datos al…»
-    c2.button("🔄 Actualizar datos", on_click=_actualizar, use_container_width=True, key="f_actualizar",
-              help="Vuelve a descargar los partidos y marcadores. Los archivos de football-data.co.uk se guardan 1 hora.")
+    c2.button(":material/refresh: Actualizar datos", on_click=_actualizar, use_container_width=True, key="f_actualizar",
+              help=AYUDA_ACTUALIZAR)
 
 
 def _cargar_selecciones(columna):
@@ -737,7 +741,8 @@ def _cargar_liga():
 
 def _cargar_liga_unica():
     """Para «Líneas»: sin selector de liga ni de temporadas. Se carga la liga principal con las temporadas por defecto; los equipos
-    de las demás ligas y selecciones los trae el catálogo del propio buscador."""
+    de las demás ligas y selecciones los trae el catálogo del propio buscador. El botón «Actualizar datos» lo pone la cabecera de
+    «Líneas», al lado del título (football_lineas.render); aquí solo si algo falla."""
     liga_n = next(iter(LIGAS))
     st.session_state["f_liga"] = liga_n
     liga, avisos = _liga_europa(liga_n, tuple(_temporadas_por_defecto()))
@@ -748,7 +753,6 @@ def _cargar_liga_unica():
         st.error("No hay datos para mostrar.")
         return None
     st.session_state.setdefault(_CLAVE_TS, pd.Timestamp.now(tz=ZONA))
-    _barra_datos()
     return liga
 
 
@@ -769,8 +773,8 @@ def render():
     if nombre not in VISTAS[grupo]:
         nombre = next(iter(VISTAS[grupo]))
         st.session_state[f"sl_f_vista_{grupo}"] = nombre
-    pulido.cabecera("Fútbol", nombre)   # migas de pan: dónde estás
-    if nombre != PROXIMOS:   # en Próximos la cabecera propia ya separa (y el botón de actualizar va junto al título)
+    pulido.cabecera("Fútbol", re.sub(r"^[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F?\s*", "", nombre))   # migas de pan, sin el emoji
+    if nombre not in (PROXIMOS, LINEAS):   # Próximos y Líneas tienen su propia cabecera, con el botón de actualizar junto al título
         st.divider()
     diag.marca("Cabecera, fondo y selector de vista")
     if nombre == JUGADOR:   # el buscador de jugadores no usa la liga ni las temporadas

@@ -139,3 +139,15 @@ def test_minutos_segun_cambios_y_expulsion():
     assert fli._tramo({"subbedIn": True, "subbedOut": True, "plays": [jugada("46'", "substitution"), jugada("80'", "substitution")]}) == [46, 80, False]
     assert fli._tramo({"starter": True, "plays": [jugada("44'", "redCard")]}) == [0, 44, True]
     assert fli._tramo({"subbedIn": True}) is None
+
+
+def test_la_tarjeta_de_futbol_es_clara_y_sin_emojis():
+    html = ('\n<div class="fl eq" style="--tc:#123"><div class="fl-ctx">Goles · 🏠 de local · últimos 5 partidos</div>'
+            '<span class="fx-tip-r ok">✅ Cumple · +1.0 vs la línea</span><div class="fl-st"><small>⏱️ Back-to-back</small><b>↑ +0.9</b></div>'
+            '<div class="fx-titulo"><em>✈️ Se cumple más de visita (60% vs 40%)</em></div><div class="fl-hoy">📅 <b>Próximo</b></div></div>')
+    out = fli._tarjeta_sobria(html)
+    assert out.count('<div class="fl eq fq" style="--tc:#123">') == 1          # la clase del estilo claro de fútbol
+    assert "Goles · de local · últimos 5 partidos" in out and ">Cumple · +1.0 vs la línea<" in out
+    assert "<small>Back-to-back</small>" in out and "<em>Se cumple más de visita (60% vs 40%)</em>" in out and "><b>Próximo</b>" in out
+    assert "↑ +0.9" in out                                                     # las flechas de la tendencia no son emojis: se quedan
+    assert not fli._RE_EMOJIS_TODOS.search(out)

@@ -1672,9 +1672,10 @@ def _contenido(key, png, archivo, historia, todas):
                                    mime="application/zip", key=f"{key}_ig_dlz", use_container_width=True)
 
 
-def boton(key, historia: Historia, todas=None):
-    """Botón «📸 Historia». `todas` = función sin argumentos que devuelve la lista de Historia de todas las estadísticas."""
-    if not st.button("📸 Historia", key=f"{key}_ig", use_container_width=True,
+def boton(key, historia: Historia, todas=None, etiqueta="📸 Historia"):
+    """Botón «📸 Historia». `todas` = función sin argumentos que devuelve la lista de Historia de todas las estadísticas.
+    `etiqueta` = texto del botón (fútbol · Líneas lo pone sin emoji, con un icono de Material)."""
+    if not st.button(etiqueta, key=f"{key}_ig", use_container_width=True,
                      help="Crea una imagen vertical (1080 × 1920) de esta estadística para subir a historias de Instagram."):
         return
     st.session_state.pop(f"{key}_ig_zip", None)
