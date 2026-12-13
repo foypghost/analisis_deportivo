@@ -139,3 +139,57 @@ def test_minutos_segun_cambios_y_expulsion():
     assert fli._tramo({"subbedIn": True, "subbedOut": True, "plays": [jugada("46'", "substitution"), jugada("80'", "substitution")]}) == [46, 80, False]
     assert fli._tramo({"starter": True, "plays": [jugada("44'", "redCard")]}) == [0, 44, True]
     assert fli._tramo({"subbedIn": True}) is None
+
+
+def test_selector_busca_por_otros_nombres_y_en_espanol():
+    eq = {"nombre": "Ath Madrid", "_nacional": False, "abbr": "ATM", "alias": ["Atlético Madrid", "Atlético"]}
+    alias = fli._alias_busqueda(eq).split("|")
+    assert "Atlético Madrid" in alias and "ATM" in alias and "Atlético de Madrid Atleti" in alias
+    assert "Spain" in fli._alias_busqueda({"nombre": "España", "_nacional": True, "abbr": "ESP"}).split("|")
+    # un alias en español no se pega a otro club que solo comparte una palabra
+    assert "Inter de Milán" not in fli._alias_busqueda({"nombre": "Inter Turku", "_nacional": False, "abbr": "INT"})
+
+
+def test_selector_logo_en_corto():
+    assert fli._logo_compacto({"logo": "https://a.espncdn.com/i/teamlogos/soccer/500/359.png"}) == "e:359.png"
+    assert fli._logo_compacto({"logo": "https://images.fotmob.com/image_resources/logo/teamlogo/10156.png"}) == "f:10156.png"
+    assert fli._logo_compacto({"logo": "https://flagcdn.com/w160/es.png"}) == "b:es.png"
+    assert fli._logo_compacto({"logo": "data:image/svg+xml;base64,AAAA"}) == ""        # insignia: el selector dibuja las iniciales
+    assert fli._logo_compacto({"logo": 'https://x.com/a"b.png'}) == ""                 # URL rara: no entra
+
+
+def test_selector_elegir_al_visitante_como_local_los_intercambia():
+    import types
+    ss = {"fe_a": "arsenal", "fe_b": "chelsea", "ff_selector": {"local": "chelsea"}}
+    st_real, fli.st = fli.st, types.SimpleNamespace(session_state=ss)
+    try:
+        _intercambios(ss)
+    finally:
+        fli.st = st_real
+
+
+def _intercambios(ss):
+    fli._elegido_selector("local")
+    assert (ss["fe_a"], ss["fe_b"]) == ("chelsea", "arsenal")
+    ss["ff_selector"] = {"visita": ""}            # «Quitar el equipo visitante»
+    fli._elegido_selector("visita")
+    assert ss["fe_b"] is None
+    ss["ff_selector"] = {"local": None}           # el evento era del otro campo: no toca nada
+    fli._elegido_selector("local")
+    assert ss["fe_a"] == "chelsea"
+    ss.update(fe_b="arsenal")
+    fli._intercambiar_selector()
+    assert (ss["fe_a"], ss["fe_b"]) == ("arsenal", "chelsea")
+
+
+def test_ligas_de_fotmob_en_formato_football_data():
+    import football_espn
+    bloque = {"partidos": [("2026-12-12T14:00:00Z", "Dinamo Zagreb", "10156", "Hajduk Split", "10155", 2.0, 1.0, "999")],
+              "equipos": {}, "temporadas": []}
+    fila = football_espn._filas_fotmob(bloque, "europea")[0]
+    assert fila["HomeTeam"] == "Dinamo Zagreb" and fila["FTHG"] == 2 and fila["FTAG"] == 1
+    assert fila["Temporada"] == "2026/27" and fila["EventoESPN"] == "fm999"
+    assert np.isnan(fila["HC"]) and np.isnan(fila["HTHG"])        # FotMob no trae córners ni el 1.er tiempo: «sin datos»
+    assert football_espn._filas_fotmob(bloque, "anual")[0]["Temporada"] == "2026"
+    assert "cro.1" in football_espn.FOTMOB and "Premier Liga (Rusia)" in football_espn.LIGAS_ESPN
+

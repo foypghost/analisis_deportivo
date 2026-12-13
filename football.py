@@ -40,7 +40,7 @@ LIGAS_AMERICA = {"Liga Argentina": "ARG", "Brasileirão (Brasil)": "BRA", "MLS (
                  # más ligas populares (archivos /new/ de football-data.co.uk: solo resultados, sin tiros ni córners)
                  "Bundesliga (Austria)": "AUT", "Superliga (Dinamarca)": "DNK", "Super League (Suiza)": "SWZ",
                  "Eliteserien (Noruega)": "NOR", "Allsvenskan (Suecia)": "SWE", "Ekstraklasa (Polonia)": "POL",
-                 "Liga I (Rumania)": "ROU", "Premier Liga (Rusia)": "RUS", "J1 League (Japón)": "JPN",
+                 "Liga I (Rumania)": "ROU", "J1 League (Japón)": "JPN",   # Rusia pasó a ESPN (football_espn.LIGAS_ESPN)
                  "Super League (China)": "CHN", "Premier Division (Irlanda)": "IRL", "Veikkausliiga (Finlandia)": "FIN"}
 # Ligas que football-data.co.uk no trae (Chile, Israel, Colombia, Arabia Saudita…): se arman con los marcadores de ESPN
 LIGAS_ESPN = {nombre: cod for nombre, (cod, _tipo) in football_espn.LIGAS_ESPN.items()}

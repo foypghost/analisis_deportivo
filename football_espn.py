@@ -13,15 +13,17 @@ así el resto de la app (Elo, tabla por equipo, Líneas, Próximos) no cambia.
 ESPN rechaza los rangos de fechas (error 400), pero entrega un año entero en una sola petición: cada liga son 3 (una por año), que
 se guardan 24 h. Entre medias solo se renueva el mes en curso.
 """
+import json
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
 
-from common import get_json
+from common import get_bytes, get_json
 
 ESPN_SCORE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
 
@@ -45,6 +47,8 @@ LIGAS_ESPN = {
     "HNL (Croacia)": ("cro.1", "europea"), "Chance Liga (Rep. Checa)": ("cze.1", "europea"),
     "First Division (Chipre)": ("cyp.1", "europea"), "SuperLiga (Serbia)": ("srb.1", "europea"),
     "Premier League (Ucrania)": ("ukr.1", "europea"),
+    # football-data.co.uk dejó de actualizar Rusia en agosto de 2026; ESPN la tiene al día (y con tiros, córners y tarjetas)
+    "Premier Liga (Rusia)": ("rus.1", "europea"),
     # Asia, Oceanía y África
     "Saudi Pro League (Arabia Saudita)": ("ksa.1", "europea"), "K League 1 (Corea del Sur)": ("kor.1", "anual"),
     "A-League (Australia)": ("aus.1", "europea"), "Stars League (Catar)": ("qat.1", "europea"),
@@ -66,6 +70,14 @@ TORNEOS_ESPN = {
 }
 TODAS = {**LIGAS_ESPN, **TORNEOS_ESPN}
 
+# Ligas que ESPN dejó de cubrir (su API responde «400» o ya no trae partidos): los resultados se leen de la página de la liga en FotMob,
+# que publica la temporada en curso y las anteriores completas. Solo trae el marcador final: tiros, córners, faltas, tarjetas y goles del
+# 1.er tiempo quedan vacíos y la tarjeta dice «sin datos» en esos mercados. Código de la liga -> su número en FotMob.
+FOTMOB = {"uru.2": 9122, "chi.2": 9126, "ger.3": 208, "cro.1": 252, "cze.1": 122, "srb.1": 182, "ukr.1": 441, "kor.1": 9080,
+          "qat.1": 535, "uae.1": 538, "egy.1": 519, "mar.1": 530, "isr.1": 127, "cyp.1": 136}
+FOTMOB_LIGA = "https://www.fotmob.com/leagues/{id}"
+ESCUDO_FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/{id}.png"
+
 DIAS_HISTORIA = 2 * 365 + 60  # algo más de dos temporadas: la actual y la anterior completas
 
 _STATS = {"totalShots": "S", "shotsOnTarget": "ST", "wonCorners": "C", "foulsCommitted": "F",
@@ -75,6 +87,7 @@ _lock = threading.Lock()
 _cache: dict = {}
 # ESPN (Akamai) bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 3 en vuelo para TODAS las ligas
 _turno = threading.BoundedSemaphore(3)
+_turno_fm = threading.BoundedSemaphore(2)   # lo mismo con FotMob: páginas grandes, de a dos
 
 
 def limpiar_cache():
@@ -223,19 +236,102 @@ def _bloque(slug, tipo, fechas, ttl):
     return valor
 
 
+def _pagina_fotmob(lid, temporada=None):
+    """Lo que trae dentro la página de una liga en FotMob (la temporada en curso o la pedida). Lanza error si no se puede leer."""
+    url = FOTMOB_LIGA.format(id=int(lid)) + (f"?season={quote(str(temporada), safe='')}" if temporada else "")
+    with _turno_fm:
+        estado, cuerpo = get_bytes(url, timeout=20)
+        time.sleep(0.3)
+    m = re.search(r'__NEXT_DATA__"[^>]*>(.*?)</script>', cuerpo.decode("utf-8", "replace"), re.S) if estado == 200 else None
+    if not m:
+        raise RuntimeError(f"FotMob no devolvió la liga {lid}")
+    return json.loads(m[1])["props"]["pageProps"]
+
+
+def _temporada_fotmob(lid, temporada, ttl):
+    """{"partidos": [(fecha UTC, local, id local, visita, id visita, goles local, goles visita, id del partido)], "equipos": {nombre: id},
+    "temporadas": [...]} de una temporada de la liga en FotMob (None = la que está en curso). None si FotMob falló."""
+    clave = ("fm", int(lid), temporada)
+    vigente, valor = _guardado(clave)
+    if vigente:
+        return valor
+    try:
+        pp = _pagina_fotmob(lid, temporada)
+        partidos, equipos = [], {}
+        for x in (pp.get("fixtures") or {}).get("allMatches") or []:
+            loc, vis, est = x.get("home") or {}, x.get("away") or {}, x.get("status") or {}
+            for t in (loc, vis):
+                if t.get("name") and t.get("id"):
+                    equipos[str(t["name"])] = str(t["id"])
+            if not est.get("finished") or est.get("cancelled") or est.get("awarded"):
+                continue   # por jugar, suspendido o dado por la mesa (ese 3-0 no se jugó)
+            g = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(est.get("scoreStr") or ""))
+            if g and est.get("utcTime") and loc.get("name") and vis.get("name"):
+                partidos.append((str(est["utcTime"]), str(loc["name"]), str(loc.get("id")), str(vis["name"]), str(vis.get("id")),
+                                 float(g[1]), float(g[2]), str(x.get("id"))))
+        valor = {"partidos": partidos, "equipos": equipos, "temporadas": [str(s) for s in pp.get("allAvailableSeasons") or []]}
+    except Exception:  # noqa: BLE001
+        valor = None
+    with _lock:
+        _cache[clave] = (time.time() + (ttl if valor is not None else 120), valor)
+    return valor
+
+
+def _filas_fotmob(bloque, tipo):
+    """Los partidos de una temporada de FotMob en el formato de football-data (sin tiros, córners, faltas ni tarjetas)."""
+    filas = []
+    for utc, loc, id_l, vis, id_v, gl, gv, mid in bloque["partidos"]:
+        fecha = pd.to_datetime(utc, utc=True, errors="coerce")
+        if pd.isna(fecha):
+            continue
+        fecha = fecha.tz_localize(None)
+        fila = {"Date": fecha, "Temporada": _temporada(fecha, tipo), "EventoESPN": f"fm{mid}", "HomeTeam": loc, "AwayTeam": vis,
+                "HomeId": f"fm{id_l}", "AwayId": f"fm{id_v}", "Neutral": False, "FTHG": gl, "FTAG": gv, "HTHG": np.nan, "HTAG": np.nan}
+        for p in "HA":
+            for col in _STATS.values():
+                fila[p + col] = np.nan
+        filas.append(fila)
+    return filas
+
+
+def _bloques_fotmob(lid, tipo, desde):
+    """Partidos (formato football-data) de la temporada en curso y de las anteriores que hagan falta para llegar a `desde`."""
+    actual = _temporada_fotmob(lid, None, 1800)
+    if actual is None:
+        raise RuntimeError(f"FotMob no respondió para la liga {lid}")
+    bloques = [_filas_fotmob(actual, tipo)]
+    for t in actual["temporadas"][1:4]:   # [0] es la que está en curso
+        if any(f["Date"] < desde for b in bloques for f in b):
+            break
+        previa = _temporada_fotmob(lid, t, 86400)
+        if previa is not None:
+            bloques.append(_filas_fotmob(previa, tipo))
+    return bloques
+
+
+def equipos_fotmob(lid):
+    """{nombre del equipo: su número en FotMob} de la temporada en curso de una liga de FotMob ({} si no responde). Sirve para los escudos."""
+    bloque = _temporada_fotmob(lid, None, 1800)
+    return dict(bloque["equipos"]) if bloque else {}
+
+
 def bajar_liga(slug, tipo="europea", dias=DIAS_HISTORIA):
-    """DataFrame en formato football-data (sin limpiar) con las últimas ~2 temporadas. Lanza error si ESPN no responde."""
+    """DataFrame en formato football-data (sin limpiar) con las últimas ~2 temporadas. Lanza error si ESPN (o FotMob, para las ligas de
+    FOTMOB) no responde."""
     hoy = pd.Timestamp.today().normalize()
     desde = hoy - pd.Timedelta(days=dias)
-    anios = [str(a) for a in range(hoy.year, desde.year - 1, -1)]
-    ya_estaba = _guardado((slug, anios[0]))[0]
-    bloques = [_bloque(slug, tipo, anios[0], 86400)]
-    if bloques[0] is None:   # sin el año en curso la liga saldría desactualizada: mejor reintentar luego (y no pedir los demás años)
-        raise RuntimeError(f"ESPN no respondió para {slug}")
-    with ThreadPoolExecutor(3) as ex:
-        bloques += ex.map(lambda a: _bloque(slug, tipo, a, 86400), anios[1:])
-    if ya_estaba:   # el año viene de la memoria: se renueva solo lo más reciente
-        bloques += [_bloque(slug, tipo, m, 900) for m in sorted({f"{hoy - pd.Timedelta(days=d):%Y%m}" for d in (0, 2)})]
+    if slug in FOTMOB:
+        bloques = _bloques_fotmob(FOTMOB[slug], tipo, desde)
+    else:
+        anios = [str(a) for a in range(hoy.year, desde.year - 1, -1)]
+        ya_estaba = _guardado((slug, anios[0]))[0]
+        bloques = [_bloque(slug, tipo, anios[0], 86400)]
+        if bloques[0] is None:   # sin el año en curso la liga saldría desactualizada: mejor reintentar luego (y no pedir los demás años)
+            raise RuntimeError(f"ESPN no respondió para {slug}")
+        with ThreadPoolExecutor(3) as ex:
+            bloques += ex.map(lambda a: _bloque(slug, tipo, a, 86400), anios[1:])
+        if ya_estaba:   # el año viene de la memoria: se renueva solo lo más reciente
+            bloques += [_bloque(slug, tipo, m, 900) for m in sorted({f"{hoy - pd.Timedelta(days=d):%Y%m}" for d in (0, 2)})]
     filas = [f for b in bloques if b for f in b if f["Date"] >= desde]
     if not filas:
         return pd.DataFrame()

@@ -16,6 +16,7 @@ import threading
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from html import escape as _e
 from statistics import mean, median
 
@@ -26,6 +27,7 @@ import diag
 import estilos
 import confederaciones
 import ficha_equipos as fe
+import football_bajas
 import football_espn
 import football_recientes as fr
 import football_rostros
@@ -209,6 +211,8 @@ ALIAS = {
     "inter": "internazionale", "milan": "ac milan", "paris sg": "paris saint germain", "st etienne": "saint etienne",
     "sp lisbon": "sporting cp", "sp braga": "braga", "porto": "fc porto", "psv": "psv eindhoven", "az": "az alkmaar",
     "nijmegen": "nec nijmegen", "zwolle": "pec zwolle", "waalwijk": "rkc waalwijk", "sittard": "fortuna sittard",
+    "los angeles galaxy": "la galaxy", "aarhus": "agf", "fc copenhagen": "kobenhavn", "hamkam": "hamarkameratene",
+    "buyuksehyr": "basaksehir",
 }
 UMBRAL_NOMBRE = 0.78
 
@@ -290,7 +294,9 @@ def _insignia(nombre, color):
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
 def _equipos_liga(nombres, liga_espn):
-    """Lista de equipos [{id, nombre, abbr, logo, color}] con escudo de ESPN cuando se encuentra (si no, insignia)."""
+    """Lista de equipos [{id, nombre, abbr, logo, color, espn_id, alias}]. El escudo sale de ESPN; si ESPN no tiene el equipo (o ya no cubre
+    la liga), de FotMob; y si tampoco, una insignia con las iniciales. `alias` son los otros nombres del equipo en ESPN o FotMob
+    («Manchester United» para «Man United»): el buscador los usa."""
     espn = []
     for codigo in ([liga_espn] + LIGA_VECINA.get(liga_espn, [])) if liga_espn else []:
         try:
@@ -298,6 +304,8 @@ def _equipos_liga(nombres, liga_espn):
         except Exception:  # noqa: BLE001
             continue
     asignado = _emparejar(nombres, espn)
+    sin_escudo = tuple(n for n in nombres if not (asignado.get(n) or {}).get("logo") and _n(n) not in ESCUDO_FIJO)
+    fotmob = _escudos_fotmob(liga_espn, sin_escudo) if sin_escudo else {}
     out, vistos = [], set()
     for nombre in nombres:
         e = asignado.get(nombre)
@@ -307,14 +315,37 @@ def _equipos_liga(nombres, liga_espn):
         vistos.add(ident)
         base = PALETA_INSIGNIA[zlib.crc32(nombre.encode()) % len(PALETA_INSIGNIA)]
         color = fe._color_equipo(e) if e else "#16a34a"
-        logo = (e or {}).get("logo") or _insignia(nombre, base)
+        nombre_fm, id_fm = fotmob.get(nombre, (None, None))
+        logo = (e or {}).get("logo") or (football_espn.ESCUDO_FOTMOB.format(id=id_fm) if id_fm else "") or _insignia(nombre, base)
         abbr = (e or {}).get("abbr") or _n(nombre)[:3].upper()
         espn_id = (e or {}).get("espn_id")
         fijo = ESCUDO_FIJO.get(_n(nombre))
         if fijo:   # escudo fijo: manda sobre lo que devuelva ESPN
             abbr, logo, espn_id = fijo[0], URL_ESCUDO.format(id=fijo[1]), fijo[1]
-        out.append({"id": ident, "nombre": nombre, "abbr": abbr, "logo": logo, "color": color, "espn_id": espn_id})
+        alias = [x for x in dict.fromkeys([*((e or {}).get("nombres") or [])[:2], nombre_fm]) if x and _n(x) != _n(nombre)]
+        out.append({"id": ident, "nombre": nombre, "abbr": abbr, "logo": logo, "color": color, "espn_id": espn_id, "alias": alias})
     return out
+
+
+def _escudos_fotmob(liga_espn, nombres):
+    """{nombre: (nombre en FotMob, número del equipo en FotMob)} de los equipos que ESPN no trae. Cada equipo de FotMob se usa una sola vez
+    (gana el nombre más parecido). {} si la liga no está en FotMob o FotMob no responde."""
+    lid = football_espn.FOTMOB.get(liga_espn) or football_bajas.LIGAS.get(liga_espn)
+    if not lid:
+        return {}
+    try:
+        fm = football_espn.equipos_fotmob(lid)
+    except Exception:  # noqa: BLE001
+        return {}
+    pares = sorted(((football_bajas._parecido(n, x), n, x) for n in nombres for x in fm), reverse=True)
+    res, usados = {}, set()
+    for p, n, x in pares:
+        if p < 0.85:
+            break
+        if n not in res and x not in usados:
+            res[n] = (x, fm[x])
+            usados.add(x)
+    return res
 
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=150)
@@ -1453,11 +1484,6 @@ def _buscadores_clasico(todos, actual):
     return por_id
 
 
-# ---------------------------------------------------------------------------
-# Selector de equipos con escudos: botón que abre un panel con buscador, filtro de liga y lista alfabética con escudo
-# ---------------------------------------------------------------------------
-_PK_MAX = 120   # filas que se dibujan a la vez (el resto se alcanza escribiendo en el buscador)
-
 _RE_EMOJI = re.compile(r"^[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F?\s*")
 
 
@@ -1484,19 +1510,11 @@ _CSS_LINEAS = """
 [data-testid="stMain"] .st-key-f_actualizar button:hover{border-color:#12684a !important;background:#fff !important;color:#12684a !important}
 [data-testid="stMain"] .st-key-f_actualizar button:focus-visible{outline:2px solid #12684a !important;outline-offset:2px}
 /* etiquetas de los campos: pequeñas, en versalitas y gris */
-.pk-rot,[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no,[class*="st-key-ff_mercado_"],[class*="st-key-ff_l5_"],
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no,[class*="st-key-ff_mercado_"],[class*="st-key-ff_l5_"],
   [class*="st-key-ff_l_"]) [data-testid="stWidgetLabel"] p{margin:0 0 2px !important;font-size:.7rem !important;font-weight:600 !important;letter-spacing:.07em;
   text-transform:uppercase;color:#5c6c63 !important}
-/* selectores de equipo: el escudo a la izquierda, el nombre alineado a la izquierda y la flecha a la derecha */
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:52px;border:1px solid #dfe7e2 !important;border-radius:10px !important;
-  background-color:#fff !important;background-position:14px center !important;box-shadow:none !important;padding-right:14px !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]>div{width:100%;justify-content:space-between !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]>div>div:first-child{flex:1 1 auto;min-width:0;justify-content:flex-start !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"] p{font-size:.95rem !important;font-weight:600 !important;color:#14241c !important;text-align:left !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]{color:#8a968f !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#12684a !important;background-color:#fff !important}
-[data-testid="stMain"] [class*="st-key-pkw_"] [data-testid="stPopoverButton"]:focus-visible{outline:2px solid #12684a !important;outline-offset:2px}
-[data-testid="stMain"] [class*="st-key-pkw_b"] [data-testid="stPopoverButton"]:not([style*="background-image"]) p{color:#5c6c63 !important;font-weight:500 !important}
+/* selector de equipos: su panel queda por encima de lo que sigue (cada bloque de la página tiene su propia capa por la animación de entrada) */
+[data-testid="stMain"] .st-key-ff_selector{position:relative;z-index:60 !important}
 /* radios de esta página: sin el circulito; el input oculto de cada opción queda dentro de su opción (en móvil no ensancha la página) */
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
   [data-testid="stRadioOption"]>div>div:not([data-testid="stMarkdownContainer"]){display:none !important}
@@ -1564,28 +1582,6 @@ _CSS_LINEAS = """
 """
 
 
-_CSS_PICKER = """
-.pk-rot{margin:0 0 .35rem}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"]{min-height:46px;width:100%;border-radius:12px !important;border:1px solid #dbe4de !important;
-  background-color:#fff !important;background-repeat:no-repeat !important;background-position:12px center !important;background-size:26px 26px !important;
-  padding:4px 36px 4px 16px !important;justify-content:flex-start !important;text-align:left !important;font-weight:600;box-shadow:none;
-  transition:border-color .15s}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"]:hover{border-color:#16a34a !important}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"] > div{justify-content:flex-start !important;width:100%}
-[class*="st-key-pkw_"] [data-testid="stPopoverButton"] p{text-align:left !important;margin:0}
-[class*="st-key-pkr_"] button{display:flex !important;justify-content:flex-start !important;text-align:left !important;min-height:40px;
-  width:100%;margin:0;padding:4px 10px 4px 46px !important;border-radius:10px !important;border:none !important;box-shadow:none !important;
-  background-color:transparent !important;background-repeat:no-repeat !important;background-position:10px center !important;
-  background-size:24px 24px !important;font-weight:500}
-[class*="st-key-pkr_"] button > div{justify-content:flex-start !important}
-[class*="st-key-pkr_"] button:hover{background-color:#f1f5f2 !important}
-[class*="st-key-pkr_"] button:disabled{opacity:.4}
-[class*="st-key-pkr_"][class*="_sel"] button{background-color:#e8f6ed !important;font-weight:700}
-.pk-liga{margin:10px 4px 2px;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
-.pk-vacio{padding:16px 8px;text-align:center;color:#94a3b8;font-size:.88rem}
-"""
-
-
 def _url_escudo(e):
     """URL del escudo apta para meterla en CSS; None si no es segura."""
     url = str((e or {}).get("logo", ""))
@@ -1593,77 +1589,700 @@ def _url_escudo(e):
     return url if ok and not any(c in url for c in "\"'()<> ") else None
 
 
-def _elegir_pk(clave_id, eid):
-    """Callback de una fila: el equipo elegido pasa a ser el local (fe_a) o el visitante (fe_b; None = sin visitante)."""
-    st.session_state[clave_id] = eid
+# ---------------------------------------------------------------------------
+# Selector de equipos: un componente propio (st.components.v2) con los dos campos, «Equipo local» y «Equipo visitante». Todo el filtrado
+# se hace en el navegador: los resultados cambian con cada letra, sin esperar al servidor.
+#   · Busca por el nombre de la tabla, por el completo de ESPN o FotMob («Man United» -> «Manchester United»), por la abreviatura, por el
+#     nombre en español de algunos clubes («Estrella Roja», «Bayern Múnich») y por la liga o el país («chile»). Sin tildes y aceptando
+#     alguna letra mal puesta («barcelna»).
+#   · Cada fila dice de qué liga es el equipo: así se distinguen «Liverpool» (Inglaterra) y «Liverpool» (Uruguay).
+#   · Teclado: ↑ ↓ para moverse, Enter para elegir, Esc para cerrar. Elegir como local al que ya es visitante los intercambia.
+# ---------------------------------------------------------------------------
+_PREFIJOS_LOGO = (("e:", "https://a.espncdn.com/i/teamlogos/soccer/500/"), ("f:", football_espn.ESCUDO_FOTMOB.split("{")[0]),
+                  ("b:", "https://flagcdn.com/w160/"))
+
+# Nombres en español (o apodos) de clubes conocidos, para el buscador: nombre normalizado del equipo (o uno de sus alias) -> otros nombres
+_ALIAS_ES = {
+    "bayern munich": "Bayern Múnich", "napoli": "Nápoles", "marseille": "Olympique de Marsella", "lyon": "Olympique de Lyon",
+    "paris sg": "PSG Paris Saint-Germain", "paris saint germain": "PSG", "ath madrid": "Atlético de Madrid Atleti",
+    "atletico madrid": "Atlético de Madrid Atleti", "ath bilbao": "Athletic de Bilbao", "athletic club": "Athletic de Bilbao",
+    "sp lisbon": "Sporting de Lisboa", "sporting cp": "Sporting de Lisboa", "porto": "Oporto", "fc porto": "Oporto",
+    "benfica": "Benfica de Lisboa", "inter": "Inter de Milán", "internazionale": "Inter de Milán", "milan": "Milán", "ac milan": "Milán",
+    "juventus": "Juve", "tottenham": "Spurs", "tottenham hotspur": "Spurs", "wolves": "Wolverhampton", "mgladbach": "Gladbach",
+    "borussia monchengladbach": "Gladbach", "crvena zvezda": "Estrella Roja de Belgrado", "fk crvena zvezda": "Estrella Roja de Belgrado",
+    "red star belgrade": "Estrella Roja de Belgrado", "partizan beograd": "Partizán de Belgrado", "partizan": "Partizán de Belgrado",
+    "sparta prague": "Sparta de Praga", "slavia prague": "Slavia de Praga", "dynamo kyiv": "Dinamo de Kiev",
+    "shakhtar donetsk": "Shajtar Donetsk", "zenit": "Zenit de San Petersburgo", "zenit st petersburg": "Zenit de San Petersburgo",
+    "spartak moscow": "Spartak de Moscú", "cska moscow": "CSKA de Moscú", "dinamo zagreb": "Dinamo de Zagreb", "hajduk split": "Hajduk",
+    "al ahly sc": "Al Ahly de El Cairo", "al ahly": "Al Ahly de El Cairo", "zamalek": "Zamalek de El Cairo", "zamalek sc": "Zamalek de El Cairo",
+    "celtic": "Celtic de Glasgow", "rangers": "Rangers de Glasgow", "ajax": "Ajax de Ámsterdam", "psv eindhoven": "PSV",
+}
+_INGLES_DE = {es: en for en, (es, _iso, _cod) in selecciones.PAISES.items()}   # selecciones: también se encuentran por su nombre en inglés
 
 
-def _panel_equipos(lado, clave_id, candidatos, bloqueado, con_ninguno):
-    """Panel de un selector: un buscador y UNA lista alfabética con todos los equipos (sin separar por ligas)."""
+def _liga_visible(e):
+    return "Selecciones nacionales" if e["_nacional"] else sin_emoji(e["_u"])
+
+
+def _logo_compacto(e):
+    """El escudo en corto para el selector («e:359.png» = ESPN, «f:…» = FotMob, «b:es.png» = bandera; "" = iniciales): la lista tiene más
+    de mil equipos y así pesa la mitad."""
+    url = _url_escudo(e) or ""
+    if url.startswith("data:"):
+        return ""
+    for corto, largo in _PREFIJOS_LOGO:
+        if url.startswith(largo):
+            return corto + url[len(largo):]
+    return url
+
+
+def _alias_busqueda(e):
+    """Los otros nombres por los que se puede buscar un equipo, separados por «|»."""
+    n = _n(e["nombre"])
+    otros = [*(e.get("alias") or []), ALIAS.get(n, ""), _INGLES_DE.get(e["nombre"], "") if e["_nacional"] else "", e.get("abbr") or ""]
+    otros += [_ALIAS_ES[x] for x in dict.fromkeys([n, *(_n(a) for a in otros if a)]) if x in _ALIAS_ES]
+    return "|".join(dict.fromkeys(x for x in otros if x and _n(x) != n))
+
+
+def _elegido_selector(evento):
+    """Callback del selector: el equipo elegido pasa a ser el local (fe_a) o el visitante (fe_b; "" = sin visitante)."""
     ss = st.session_state
-    q = st.text_input("Buscar", key=f"pk_q_{lado}", placeholder="Buscar equipo…", label_visibility="collapsed")
-    busca = normalizar(q).split() if q else []
-    filas = [e for e in candidatos if all(t in normalizar(f"{e['nombre']} {e.get('abbr') or ''} {e['_u']}") for t in busca)]
-    filas.sort(key=lambda e: normalizar(e["nombre"]))
-    total = len(filas)
-    filas = filas[:_PK_MAX]
-    elegido = ss.get(clave_id)
-    reglas = []
-    with st.container(height=340, border=False):
-        if con_ninguno and elegido is not None:
-            st.button("✕  Quitar equipo visitante", key=f"pkq_{lado}", on_click=_elegir_pk, args=(clave_id, None), use_container_width=True)
-        if not filas:
-            st.markdown('<div class="pk-vacio">No hay equipos con ese nombre.</div>', unsafe_allow_html=True)
-        for e in filas:
-            k = f"pkr_{lado}_{e['_i']}" + ("_sel" if e["id"] == elegido else "")
-            st.button(e["nombre"], key=k, on_click=_elegir_pk, args=(clave_id, e["id"]), use_container_width=True,
-                      disabled=e["id"] == bloqueado, help=e["_u"])   # la liga solo se ve al pasar el mouse
-            url = _url_escudo(e)
-            if url:
-                reglas.append(f'.st-key-{k} button{{background-image:url("{url}") !important}}')
-        if total > len(filas):
-            st.caption(f"Mostrando {len(filas)} de {total}. Escribe para afinar la búsqueda.")
-    if reglas:
-        st.markdown("<style>" + "".join(reglas) + "</style>", unsafe_allow_html=True)
+    v = (ss.get("ff_selector") or {}).get(evento)
+    if v is None:
+        return
+    v = str(v) or None
+    if evento == "visita":
+        ss["fe_b"] = v
+    elif v:
+        if v == ss.get("fe_b"):   # el visitante pasa a local: se intercambian
+            ss["fe_b"] = ss.get("fe_a")
+        ss["fe_a"] = v
 
 
-def _buscadores(todos, actual):
-    """Dos selectores («Equipo local» y «Equipo visitante») con escudos, buscador y orden alfabético. Devuelve por_id."""
-    if not hasattr(st, "popover"):   # Streamlit antiguo: se usan los desplegables de siempre
+def _intercambiar_selector():
+    ss = st.session_state
+    if ss.get("fe_b"):
+        ss["fe_a"], ss["fe_b"] = ss["fe_b"], ss["fe_a"]
+
+
+def _nada():
+    """Callback vacío: el evento solo pide volver a dibujar la página (p. ej. para traer las ligas que terminaron de cargar)."""
+
+
+_CSS_SELECTOR = r"""
+.tp{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:12px;align-items:end;
+  font-family:'Plus Jakarta Sans','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:#14241c;-webkit-font-smoothing:antialiased}
+.tp *{box-sizing:border-box}
+.tp-col{position:relative;min-width:0}
+.tp-rot{margin:0 0 6px;font-size:.7rem;font-weight:600;line-height:1.3;letter-spacing:.07em;text-transform:uppercase;color:#5c6c63}
+.tp-rot span{color:#8a968f}
+.tp-btn{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:9px 14px;
+  border:1px solid #dfe7e2;border-radius:10px;background:#fff;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tp-btn:hover{border-color:#b9c9c0}
+.tp-btn:focus-visible{outline:2px solid #12684a;outline-offset:2px}
+.tp-col.abierto .tp-btn{border-color:#12684a;box-shadow:0 0 0 3px rgba(18,104,74,.12)}
+.tp-esc,.tp-esc-f{display:grid;place-items:center;overflow:hidden}
+.tp-esc{flex:0 0 34px;width:34px;height:34px}
+.tp-esc-f{flex:0 0 26px;width:26px;height:26px}
+.tp-esc img,.tp-esc-f img{width:100%;height:100%;object-fit:contain}
+.tp .ini{border-radius:50%;background:#edf1ee;color:#34443b;font-size:.66rem;font-weight:700;letter-spacing:.02em}
+.tp-esc.ini{font-size:.76rem}
+.tp-esc.vacio{border:1px dashed #c9d5ce;border-radius:50%;color:#8a968f}
+.tp-tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tp-nom,.tp-lg{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tp-btn .tp-nom{font-size:.98rem;font-weight:600;line-height:1.3}
+.tp-btn .tp-lg{font-size:.76rem;line-height:1.3;color:#8a968f}
+.tp-btn.vacio .tp-nom{font-weight:500;color:#5c6c63}
+.tp-flecha{flex:0 0 18px;width:18px;height:18px;color:#8a968f;transition:transform .15s}
+.tp-col.abierto .tp-flecha{transform:rotate(180deg)}
+.tp-cambiar{all:unset;box-sizing:border-box;display:grid;place-items:center;width:36px;height:36px;margin-bottom:11px;border:1px solid #dfe7e2;
+  border-radius:50%;background:#fff;color:#5c6c63;cursor:pointer;transition:border-color .15s,color .15s}
+.tp-cambiar:hover{border-color:#12684a;color:#12684a}
+.tp-cambiar:focus-visible{outline:2px solid #12684a;outline-offset:2px}
+.tp-cambiar[hidden]{display:grid;visibility:hidden}
+.tp-cambiar svg{width:16px;height:16px}
+.tp-panel{position:absolute;z-index:1000;top:calc(100% + 6px);left:0;right:0;min-width:300px;padding:10px;border:1px solid #e1e8e4;
+  border-radius:12px;background:#fff;box-shadow:0 18px 40px -12px rgba(20,36,28,.24),0 2px 6px rgba(20,36,28,.06)}
+.tp-panel[hidden]{display:none}
+.tp-filtros{display:flex;gap:8px}
+.tp-buscar{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 8px 0 11px;border:1px solid #e1e8e4;
+  border-radius:9px;background:#f6f8f7;cursor:text;transition:border-color .15s,background .15s,box-shadow .15s}
+.tp-buscar:focus-within{border-color:#12684a;background:#fff;box-shadow:0 0 0 3px rgba(18,104,74,.10)}
+.tp-buscar>svg{flex:0 0 16px;width:16px;height:16px;color:#8a968f}
+.tp-buscar input{all:unset;flex:1 1 auto;min-width:0;font-size:.92rem;line-height:1.4;color:#14241c}
+.tp-buscar input::placeholder{color:#8a968f;opacity:1}
+.tp-borrar{all:unset;display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;border-radius:50%;color:#5c6c63;cursor:pointer}
+.tp-borrar[hidden]{display:none}
+.tp-borrar:hover{background:#e7ece9;color:#14241c}
+.tp-borrar svg{width:14px;height:14px}
+.tp-liga{flex:0 1 auto;width:auto;max-width:42%;height:40px;padding:0 30px 0 11px;border:1px solid #e1e8e4;border-radius:9px;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%238a968f'%3E%3Cpath d='M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z'/%3E%3C/svg%3E") no-repeat right 9px center/16px;
+  -webkit-appearance:none;appearance:none;font:inherit;font-size:.84rem;color:#34443b;text-overflow:ellipsis;cursor:pointer}
+.tp-liga:hover{border-color:#b9c9c0}
+.tp-liga:focus-visible{outline:none;border-color:#12684a;box-shadow:0 0 0 3px rgba(18,104,74,.10)}
+.tp-meta{display:flex;justify-content:space-between;gap:10px;margin:9px 4px 3px;font-size:.74rem;line-height:1.4;color:#8a968f}
+.tp-meta .carga{color:#a37a34}
+.tp-lista{max-height:min(360px,52vh);margin:0 -4px;padding:0 4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  scrollbar-color:#cfd9d3 transparent}
+.tp-cab{position:sticky;top:0;z-index:1;padding:10px 8px 5px;background:#fff;font-size:.66rem;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;color:#8a968f}
+.tp-fila{display:flex;align-items:center;gap:11px;min-height:42px;padding:6px 8px;border-radius:8px;cursor:pointer}
+.tp-fila.activo{background:#f2f5f3}
+.tp-fila .tp-nom{font-size:.9rem;font-weight:500;line-height:1.35;color:#14241c}
+.tp-fila .tp-lg{font-size:.74rem;line-height:1.35;color:#8a968f}
+.tp-fila mark{background:none;color:inherit;font-weight:700}
+.tp-fila.sel .tp-nom{font-weight:600}
+.tp-ok{flex:0 0 18px;width:18px;height:18px;color:#12684a}
+.tp-nota{flex:0 0 auto;font-size:.72rem;color:#8a968f}
+.tp-quitar .tp-nom{color:#b42318}
+.tp-quitar .tp-esc-f{color:#b42318}
+.tp-quitar .tp-esc-f svg{width:18px;height:18px}
+.tp-vacio{padding:26px 12px;text-align:center;font-size:.86rem;line-height:1.5;color:#5c6c63}
+.tp-vacio b{display:block;margin-bottom:3px;font-weight:600;color:#14241c}
+.tp-pie{display:flex;gap:14px;margin:8px 4px 0;padding-top:8px;border-top:1px solid #edf1ee;font-size:.7rem;color:#8a968f}
+.tp-pie kbd{display:inline-block;min-width:18px;margin-right:4px;padding:0 4px;border:1px solid #e1e8e4;border-radius:4px;background:#f6f8f7;
+  font:inherit;font-size:.68rem;line-height:16px;text-align:center;color:#5c6c63}
+@media (hover:none){.tp-pie{display:none}}
+@media (max-width:640px){
+  .tp{grid-template-columns:minmax(0,1fr);row-gap:10px}
+  .tp-cambiar{justify-self:end;width:32px;height:32px;margin:-2px 2px -6px}
+  .tp-cambiar[hidden]{display:none}
+  .tp-panel{min-width:0}
+  .tp-pie{display:none}
+}
+"""
+
+_JS_SELECTOR = r"""
+const ESPN = "https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/";
+const ESPN_DIRECTO = "https://a.espncdn.com/i/teamlogos/soccer/500/";
+const FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/";
+const BANDERA = "https://flagcdn.com/w80/";
+const LETRAS = {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th", "ə": "e"};
+const SOBRAN = new Set(["fc", "cf", "sc", "ac", "afc", "cd", "ca", "club", "de", "the", "fk", "nk", "sk", "if", "bk", "sv"]);
+const MAX_RESULTADOS = 80;
+const SVG = (d, extra) => `<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" ${extra || ""}>${d}</svg>`;
+const ICONO = {
+  flecha: SVG('<path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z"/>', 'class="tp-flecha"'),
+  lupa: SVG('<path fill-rule="evenodd" d="M8.5 3a5.5 5.5 0 1 0 3.4 9.8l3.4 3.4a1 1 0 0 0 1.4-1.4l-3.4-3.4A5.5 5.5 0 0 0 8.5 3zM5 8.5a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/>'),
+  cruz: SVG('<path d="M5.3 5.3a1 1 0 0 1 1.4 0L10 8.6l3.3-3.3a1 1 0 1 1 1.4 1.4L11.4 10l3.3 3.3a1 1 0 0 1-1.4 1.4L10 11.4l-3.3 3.3a1 1 0 0 1-1.4-1.4L8.6 10 5.3 6.7a1 1 0 0 1 0-1.4z"/>'),
+  ok: SVG('<path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0z"/>', 'class="tp-ok"'),
+  cambiar: SVG('<path d="M13.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 1 1-1.4-1.4L14.6 7H6a1 1 0 0 1 0-2h8.6l-1.3-1.3a1 1 0 0 1 0-1.4zM6.7 10.3a1 1 0 0 1 0 1.4L5.4 13H14a1 1 0 1 1 0 2H5.4l1.3 1.3a1 1 0 1 1-1.4 1.4l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.4 0z"/>'),
+  mas: SVG('<path d="M10 4a1 1 0 0 1 1 1v4h4a1 1 0 1 1 0 2h-4v4a1 1 0 1 1-2 0v-4H5a1 1 0 1 1 0-2h4V5a1 1 0 0 1 1-1z"/>'),
+};
+
+function letra(ch) {
+  const c0 = ch.toLowerCase();
+  if ((c0 >= "a" && c0 <= "z") || (c0 >= "0" && c0 <= "9")) return c0;
+  const c = (LETRAS[c0] || c0).normalize("NFD").replace(/[̀-ͯ]/g, "");
+  return /^[a-z0-9]+$/.test(c) ? c : " ";
+}
+
+// el texto normalizado (minúsculas, sin tildes ni signos) y, por cada letra suya, la posición de la letra original
+function conMapa(s) {
+  const orig = Array.from(String(s || ""));
+  let n = "";
+  const mapa = [];
+  orig.forEach((ch, i) => { for (const x of letra(ch)) { n += x; mapa.push(i); } });
+  return { n, mapa, orig };
+}
+const norm = (s) => conMapa(s).n.replace(/\s+/g, " ").trim();
+const palabras = (s) => norm(s).split(" ").filter(Boolean);
+
+// ¿a y b se parecen con como mucho `max` letras de diferencia (cambiadas, de más o de menos)?
+function casi(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let menor = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < menor) menor = cur[j];
+    }
+    if (menor > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+
+function puntosEn(t, lista, igual, empieza, contiene) {
+  let mejor = 0;
+  for (const w of lista) {
+    const p = w === t ? igual : w.startsWith(t) ? empieza : (t.length >= 3 && w.includes(t)) ? contiene : 0;
+    if (p > mejor) mejor = p;
+  }
+  return mejor;
+}
+
+// cuánto se parece un equipo a lo buscado (0 = no sale). El nombre y sus otros nombres (alias) pesan igual: a igual puntaje gana la
+// liga que va antes en la lista (las grandes). La liga o el país solo cuentan con la palabra exacta («chile», «inglaterra»).
+// `aprox` = aceptar palabras con alguna letra distinta (solo se usa si lo exacto no encontró nada).
+function puntuar(eq, tokens, frase, aprox) {
+  let total = 0;
+  eq.porNombre = true;   // ¿todo lo buscado está en el nombre? (desempata: «real» -> Real Madrid antes que Betis, que es «Real Betis»)
+  for (const t of tokens) {
+    const pn = puntosEn(t, eq.nw, 10, 8, 4), pa = puntosEn(t, eq.aw, 10, 8, 3);
+    let p = Math.max(pn, pa);
+    if (pn < p) eq.porNombre = false;
+    if (!p && eq.lw.includes(t)) p = 3;
+    if (!p && aprox && t.length >= 4) {
+      const max = t.length >= 7 ? 2 : 1;
+      for (const w of eq.todas) {
+        if (w.length >= 3 && (casi(t, w, max) || (w.length > t.length && casi(t, w.slice(0, t.length), max)))) { p = 2; break; }
+      }
+    }
+    if (!p) return 0;
+    total += p;
+  }
+  if (eq.nn === frase || eq.an.includes(frase)) total += 12;
+  else if (eq.nn.startsWith(frase) || eq.an.some((a) => a.startsWith(frase))) total += 6;
+  return total;
+}
+
+// el nombre con lo buscado en negrita (con nodos de texto: el nombre viene de fuera y no se mete como HTML)
+function resaltar(nombre, tokens) {
+  const { n, mapa, orig } = conMapa(nombre);
+  const marca = new Array(orig.length).fill(false);
+  for (const t of tokens) {
+    let i = -1;
+    for (let k = n.indexOf(t); k !== -1; k = n.indexOf(t, k + 1)) {
+      if (k === 0 || n[k - 1] === " ") { i = k; break; }
+      if (i === -1) i = k;
+    }
+    for (let j = i; i !== -1 && j < i + t.length; j++) marca[mapa[j]] = true;
+  }
+  const frag = document.createDocumentFragment();
+  let buf = "", dentro = false;
+  const volcar = () => {
+    if (!buf) return;
+    if (dentro) { const m = document.createElement("mark"); m.textContent = buf; frag.appendChild(m); }
+    else frag.appendChild(document.createTextNode(buf));
+    buf = "";
+  };
+  orig.forEach((ch, i) => { if (marca[i] !== dentro) { volcar(); dentro = marca[i]; } buf += ch; });
+  volcar();
+  return frag;
+}
+
+function siglas(nombre) {
+  const ps = palabras(nombre).filter((w) => !SOBRAN.has(w));
+  const a = ps[0] || "?";
+  return (a[0] + (ps[1] ? ps[1][0] : a[1] || "")).toUpperCase();
+}
+
+function urlLogo(c) {
+  if (!c) return "";
+  const r = c.slice(2);
+  if (c.startsWith("e:")) return ESPN + r + "&w=64&h=64";
+  if (c.startsWith("f:")) return FOTMOB + r;
+  if (c.startsWith("b:")) return BANDERA + r;
+  return c.startsWith("https://") ? c : "";
+}
+
+function escudo(eq, clase) {
+  const caja = document.createElement("span");
+  caja.className = clase;
+  const iniciales = () => { caja.replaceChildren(document.createTextNode(siglas(eq.nombre))); caja.classList.add("ini"); };
+  const url = urlLogo(eq.logo);
+  if (!url) { iniciales(); return caja; }
+  const img = document.createElement("img");
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.onerror = () => {
+    if (eq.logo.startsWith("e:") && !img.dataset.directo) { img.dataset.directo = "1"; img.src = ESPN_DIRECTO + eq.logo.slice(2); return; }
+    iniciales();
+  };
+  img.src = url;
+  caja.appendChild(img);
+  return caja;
+}
+
+function crear(raiz) {
+  const S = { data: { local: null, visita: null, pendientes: [] }, equipos: [], porId: new Map(), ligas: [], firma: "",
+              abierto: null, q: "", liga: "", activo: -1, items: [], refresco: 0, enviar: () => {} };
+  const caja = document.createElement("div");
+  caja.className = "tp";
+  caja.innerHTML = `
+    <div class="tp-col" data-lado="local">
+      <div class="tp-rot" id="tp-rot-local">Equipo local</div>
+      <button type="button" class="tp-btn" aria-haspopup="listbox" aria-expanded="false" aria-describedby="tp-rot-local"></button>
+    </div>
+    <button type="button" class="tp-cambiar" title="Intercambiar local y visitante" aria-label="Intercambiar local y visitante" hidden>${ICONO.cambiar}</button>
+    <div class="tp-col" data-lado="visita">
+      <div class="tp-rot" id="tp-rot-visita">Equipo visitante <span>(opcional)</span></div>
+      <button type="button" class="tp-btn" aria-haspopup="listbox" aria-expanded="false" aria-describedby="tp-rot-visita"></button>
+    </div>
+    <div class="tp-panel" hidden>
+      <div class="tp-filtros">
+        <label class="tp-buscar">${ICONO.lupa}<input type="text" placeholder="Buscar equipo, liga o país…" autocomplete="off"
+          autocapitalize="off" spellcheck="false" aria-label="Buscar equipo" aria-controls="tp-lista" aria-autocomplete="list">
+          <button type="button" class="tp-borrar" aria-label="Borrar la búsqueda" hidden>${ICONO.cruz}</button></label>
+        <select class="tp-liga" aria-label="Filtrar por liga"></select>
+      </div>
+      <div class="tp-meta" aria-live="polite"><span class="cuenta"></span><span class="carga"></span></div>
+      <div class="tp-lista" id="tp-lista" role="listbox" aria-label="Equipos"></div>
+      <div class="tp-pie"><span><kbd>↑</kbd><kbd>↓</kbd>moverse</span><span><kbd>Enter</kbd>elegir</span><span><kbd>Esc</kbd>cerrar</span></div>
+    </div>`;
+  raiz.appendChild(caja);
+  const $ = (sel) => caja.querySelector(sel);
+  const col = (lado) => $(`.tp-col[data-lado="${lado}"]`);
+  const btn = (lado) => col(lado).querySelector(".tp-btn");
+  const panel = $(".tp-panel"), input = $(".tp-buscar input"), borrar = $(".tp-borrar"), selLiga = $(".tp-liga"), lista = $(".tp-lista");
+  const cambiar = $(".tp-cambiar");
+  S.caja = caja;
+
+  function preparar(equipos, ligas) {
+    const firma = `${equipos.length}|${ligas.length}|${(equipos[0] || [])[0]}|${(equipos[equipos.length - 1] || [])[0]}`;
+    if (firma === S.firma) return;
+    S.firma = firma;
+    S.ligas = ligas;
+    const lw = ligas.map(palabras);
+    S.equipos = equipos.map(([id, nombre, liga, logo, alias, nac]) => {
+      const nn = norm(nombre), nw = nn.split(" ").filter(Boolean);
+      const ao = String(alias || "").split("|").filter((a) => norm(a)), an = ao.map(norm), aw = an.join(" ").split(" ").filter(Boolean);
+      return { id: String(id), nombre: String(nombre), liga, logo: String(logo || ""), nac: !!nac, nn, nw, ao, an, aw, lw: lw[liga] || [],
+               todas: nw.concat(aw) };
+    });
+    S.porId = new Map(S.equipos.map((e) => [e.id, e]));
+  }
+
+  function candidatos(lado) {
+    if (lado === "local") return S.equipos;
+    const loc = S.porId.get(S.data.local);
+    return S.equipos.filter((e) => e.id !== S.data.local && (!loc || e.nac === loc.nac));   // no se mezclan clubes con selecciones
+  }
+
+  function pintarBotones() {
+    for (const lado of ["local", "visita"]) {
+      const b = btn(lado), eq = S.porId.get(S.data[lado] || "");
+      b.replaceChildren();
+      const tx = document.createElement("span");
+      tx.className = "tp-tx";
+      const nom = document.createElement("span");
+      nom.className = "tp-nom";
+      if (eq) {
+        b.appendChild(escudo(eq, "tp-esc"));
+        nom.textContent = eq.nombre;
+        const lg = document.createElement("span");
+        lg.className = "tp-lg";
+        lg.textContent = S.ligas[eq.liga] || "";
+        tx.append(nom, lg);
+      } else {
+        const v = document.createElement("span");
+        v.className = "tp-esc vacio";
+        v.innerHTML = ICONO.mas;
+        b.appendChild(v);
+        nom.textContent = "Elegir un equipo para comparar";
+        tx.appendChild(nom);
+      }
+      b.classList.toggle("vacio", !eq);
+      b.setAttribute("aria-label", (lado === "local" ? "Equipo local: " : "Equipo visitante: ") + (eq ? eq.nombre : "ninguno"));
+      b.appendChild(tx);
+      b.insertAdjacentHTML("beforeend", ICONO.flecha);
+    }
+    cambiar.hidden = !S.data.visita;
+  }
+
+  function llenarLigas(lado) {
+    const vistas = new Set(candidatos(lado).map((e) => e.liga));
+    selLiga.replaceChildren(new Option("Todas las ligas", ""));
+    S.ligas.forEach((nombre, i) => { if (vistas.has(i)) selLiga.appendChild(new Option(nombre, String(i))); });
+    if (S.liga !== "" && !vistas.has(+S.liga)) S.liga = "";
+    selLiga.value = S.liga;
+  }
+
+  function fila(clase, id) {
+    const f = document.createElement("div");
+    f.className = "tp-fila" + (clase ? " " + clase : "");
+    f.setAttribute("role", "option");
+    f.id = "tp-op-" + S.items.length;
+    f.dataset.id = id;
+    S.items.push(f);
+    return f;
+  }
+
+  function pintarLista(conservar) {
+    const lado = S.abierto;
+    if (!lado) return;
+    const tokens = palabras(S.q), frase = tokens.join(" ");
+    let cands = candidatos(lado);
+    if (S.liga !== "") cands = cands.filter((e) => e.liga === +S.liga);
+    const elegido = S.data[lado];
+    const frag = document.createDocumentFragment();
+    const scroll = lista.scrollTop;
+    S.items = [];
+    let total, grupos = 0;
+    if (tokens.length) {
+      let r = [];
+      for (const e of cands) { const p = puntuar(e, tokens, frase, false); if (p) r.push([p, e, e.porNombre]); }
+      S.aprox = !r.length;
+      if (S.aprox) for (const e of cands) { const p = puntuar(e, tokens, frase, true); if (p) r.push([p, e, e.porNombre]); }
+      r.sort((a, b) => b[0] - a[0] || a[1].liga - b[1].liga || b[2] - a[2] || a[1].nn.localeCompare(b[1].nn));
+      total = r.length;
+      for (const [, e, porNombre] of r.slice(0, MAX_RESULTADOS)) frag.appendChild(filaEquipo(e, tokens, porNombre ? true : comoSeLlama(e, tokens), elegido, lado));
+    } else {
+      total = cands.length;
+      if (lado === "visita" && S.data.visita) {
+        const f = fila("tp-quitar", "");
+        const ic = document.createElement("span");
+        ic.className = "tp-esc-f";
+        ic.innerHTML = ICONO.cruz;
+        const tx = document.createElement("span");
+        tx.className = "tp-tx";
+        tx.innerHTML = '<span class="tp-nom">Quitar el equipo visitante</span>';
+        f.append(ic, tx);
+        frag.appendChild(f);
+      }
+      const ref = S.porId.get(S.data.local);
+      const porLiga = new Map();
+      for (const e of cands) { if (!porLiga.has(e.liga)) porLiga.set(e.liga, []); porLiga.get(e.liga).push(e); }
+      const orden = [...porLiga.keys()].sort((a, b) => (ref ? (b === ref.liga) - (a === ref.liga) : 0) || a - b);
+      grupos = orden.length;
+      for (const g of orden) {
+        if (S.liga === "") {
+          const c = document.createElement("div");
+          c.className = "tp-cab";
+          c.textContent = S.ligas[g];
+          frag.appendChild(c);
+        }
+        for (const e of porLiga.get(g).sort((a, b) => a.nn.localeCompare(b.nn))) frag.appendChild(filaEquipo(e, null, false, elegido, lado));
+      }
+    }
+    if (!S.items.length) {
+      const v = document.createElement("div");
+      v.className = "tp-vacio";
+      const b = document.createElement("b");
+      b.textContent = tokens.length ? `No hay equipos con «${S.q.trim()}».` : "No hay equipos en esta liga.";
+      v.append(b, document.createTextNode(S.liga !== "" ? "Prueba con «Todas las ligas»." : "Revisa cómo se escribe o busca por la liga o el país."));
+      frag.appendChild(v);
+    }
+    lista.replaceChildren(frag);
+    const cuenta = $(".tp-meta .cuenta");
+    if (tokens.length) {
+      cuenta.textContent = !total ? "" : (total === 1 ? "1 equipo" : total > MAX_RESULTADOS
+        ? `${total} equipos · se muestran los ${MAX_RESULTADOS} más parecidos` : `${total} equipos`) + (S.aprox ? " con un nombre parecido" : "");
+    } else {
+      cuenta.textContent = `${total.toLocaleString("es")} equipos` + (grupos > 1 ? ` · ${grupos} ligas` : "");
+    }
+    const pend = S.data.pendientes || [];
+    const carga = $(".tp-meta .carga");
+    carga.textContent = pend.length ? `Cargando ${pend.length === 1 ? "1 liga más" : pend.length + " ligas más"}…` : "";
+    carga.title = pend.join(" · ");
+    if (conservar) {
+      lista.scrollTop = scroll;
+      marcar(Math.min(S.activo, S.items.length - 1), false);
+    } else {
+      lista.scrollTop = 0;
+      const i = tokens.length ? 0 : S.items.findIndex((f) => f.dataset.id === (elegido || "\u0000"));
+      marcar(i, true, true);
+    }
+  }
+
+  function filaEquipo(e, tokens, conLiga, elegido, lado) {
+    const f = fila(e.id === elegido ? "sel" : "", e.id);
+    f.appendChild(escudo(e, "tp-esc-f"));
+    const tx = document.createElement("span");
+    tx.className = "tp-tx";
+    const nom = document.createElement("span");
+    nom.className = "tp-nom";
+    nom.appendChild(tokens ? resaltar(e.nombre, tokens) : document.createTextNode(e.nombre));
+    tx.appendChild(nom);
+    if (conLiga) {   // true = la liga; un texto = el otro nombre con que se encontró y la liga («Real Betis · La Liga (España)»)
+      const lg = document.createElement("span");
+      lg.className = "tp-lg";
+      lg.textContent = (typeof conLiga === "string" ? conLiga + " · " : "") + (S.ligas[e.liga] || "");
+      tx.appendChild(lg);
+    }
+    f.appendChild(tx);
+    if (e.id === elegido) {
+      f.setAttribute("aria-selected", "true");
+      f.insertAdjacentHTML("beforeend", ICONO.ok);
+    } else if (lado === "local" && e.id === S.data.visita) {
+      const n = document.createElement("span");
+      n.className = "tp-nota";
+      n.textContent = "Es el visitante · se intercambian";
+      f.appendChild(n);
+    }
+    return f;
+  }
+
+  // el otro nombre (alias) que contiene lo buscado, para mostrarlo bajo el nombre; true si no hay uno que valga la pena
+  function comoSeLlama(e, tokens) {
+    const i = e.an.findIndex((a) => a.length > 3 && tokens.every((t) => a.split(" ").some((w) => w.startsWith(t) || (t.length >= 3 && w.includes(t)))));
+    return i === -1 ? true : e.ao[i];
+  }
+
+  function marcar(i, desplazar, centrar) {
+    if (S.items[S.activo]) S.items[S.activo].classList.remove("activo");
+    S.activo = i;
+    const f = S.items[i];
+    if (!f) { input.removeAttribute("aria-activedescendant"); return; }
+    f.classList.add("activo");
+    input.setAttribute("aria-activedescendant", f.id);
+    if (desplazar) {
+      if (centrar) lista.scrollTop = Math.max(0, f.offsetTop - lista.clientHeight / 2 + f.offsetHeight / 2);
+      else f.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function abrir(lado, texto) {
+    if (S.abierto === lado) { cerrar(true); return; }
+    if (S.abierto) cerrar(false);
+    S.abierto = lado;
+    S.q = texto || "";
+    S.liga = "";
+    col(lado).appendChild(panel);
+    col(lado).classList.add("abierto");
+    btn(lado).setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    input.value = S.q;
+    borrar.hidden = !S.q;
+    llenarLigas(lado);
+    pintarLista(false);
+    requestAnimationFrame(() => input.focus({ preventScroll: true }));
+    if (window.matchMedia("(max-width: 640px)").matches) col(lado).scrollIntoView({ block: "start", behavior: "smooth" });
+    if ((S.data.pendientes || []).length && Date.now() - S.refresco > 5000) {   // hay ligas cargándose: se piden de nuevo los equipos
+      S.refresco = Date.now();
+      S.enviar("refrescar", S.refresco);
+    }
+  }
+
+  function cerrar(foco) {
+    const lado = S.abierto;
+    if (!lado) return;
+    S.abierto = null;
+    panel.hidden = true;
+    col(lado).classList.remove("abierto");
+    btn(lado).setAttribute("aria-expanded", "false");
+    if (foco) btn(lado).focus({ preventScroll: true });
+  }
+
+  function elegir(lado, id) {
+    const d = S.data;
+    if (lado === "local") {
+      if (!id || id === d.local) { cerrar(true); return; }
+      const nuevo = S.porId.get(id), vis = S.porId.get(d.visita || "");
+      if (id === d.visita) d.visita = d.local;                               // el visitante pasa a local: se intercambian
+      else if (vis && nuevo && vis.nac !== nuevo.nac) d.visita = null;       // no se mezclan clubes con selecciones
+      d.local = id;
+    } else {
+      if ((id || null) === (d.visita || null)) { cerrar(true); return; }
+      d.visita = id || null;
+    }
+    cerrar(true);
+    pintarBotones();
+    S.enviar(lado, id || "");
+  }
+
+  function mover(paso) {
+    if (!S.items.length) return;
+    marcar(Math.max(0, Math.min(S.items.length - 1, (S.activo < 0 ? (paso > 0 ? -1 : 0) : S.activo) + paso)), true, false);
+  }
+
+  for (const lado of ["local", "visita"]) {
+    const b = btn(lado);
+    b.addEventListener("click", () => abrir(lado));
+    b.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); abrir(lado); }
+      else if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.trim()) { ev.preventDefault(); abrir(lado, ev.key); }
+    });
+  }
+  cambiar.addEventListener("click", () => {
+    const d = S.data;
+    if (!d.visita) return;
+    [d.local, d.visita] = [d.visita, d.local];
+    cerrar(false);
+    pintarBotones();
+    S.enviar("intercambiar", Date.now());
+  });
+  input.addEventListener("input", () => { S.q = input.value; borrar.hidden = !S.q; pintarLista(false); });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); mover(ev.key === "ArrowDown" ? 1 : -1); }
+    else if (ev.key === "PageDown" || ev.key === "PageUp") { ev.preventDefault(); mover(ev.key === "PageDown" ? 8 : -8); }
+    else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const f = S.items[S.activo] || (S.items.length === 1 ? S.items[0] : null);
+      if (f) elegir(S.abierto, f.dataset.id);
+    } else if (ev.key === "Escape") { ev.preventDefault(); if (S.q) { input.value = S.q = ""; borrar.hidden = true; pintarLista(false); } else cerrar(true); }
+  });
+  caja.addEventListener("focusout", (ev) => { if (S.abierto && ev.relatedTarget && !caja.contains(ev.relatedTarget)) cerrar(false); });
+  borrar.addEventListener("click", () => { input.value = S.q = ""; borrar.hidden = true; pintarLista(false); input.focus(); });
+  selLiga.addEventListener("change", () => { S.liga = selLiga.value; pintarLista(false); input.focus({ preventScroll: true }); });
+  selLiga.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); cerrar(true); } });
+  lista.addEventListener("click", (ev) => { const f = ev.target.closest(".tp-fila"); if (f && S.abierto) elegir(S.abierto, f.dataset.id); });
+  lista.addEventListener("mousemove", (ev) => {
+    const f = ev.target.closest(".tp-fila");
+    const i = f ? S.items.indexOf(f) : -1;
+    if (i !== -1 && i !== S.activo) marcar(i, false);
+  });
+  lista.addEventListener("mousedown", (ev) => { if (ev.target.closest(".tp-fila")) ev.preventDefault(); });   // el foco se queda en el buscador
+  const fuera = (ev) => {
+    if (!caja.isConnected) { document.removeEventListener("pointerdown", fuera, true); return; }
+    if (S.abierto && !ev.composedPath().includes(caja)) cerrar(false);
+  };
+  document.addEventListener("pointerdown", fuera, true);
+
+  S.actualizar = (data) => {
+    preparar(Array.isArray(data.equipos) ? data.equipos : [], Array.isArray(data.ligas) ? data.ligas : []);
+    S.data = { local: data.local == null ? null : String(data.local), visita: data.visita == null ? null : String(data.visita),
+               pendientes: Array.isArray(data.pendientes) ? data.pendientes : [] };
+    pintarBotones();
+    if (S.abierto) { llenarLigas(S.abierto); pintarLista(true); }
+  };
+  return S;
+}
+
+export default function (component) {
+  const { data, parentElement, setTriggerValue } = component;
+  let S = parentElement.__tp;
+  if (!S || !S.caja.isConnected) {
+    S = crear(parentElement);
+    parentElement.__tp = S;
+  }
+  S.enviar = setTriggerValue;
+  S.actualizar(data || {});
+}
+"""
+
+_SELECTOR: dict = {}
+
+
+def _selector():
+    """El componente del selector de equipos (se registra una vez por proceso). Lanza error si Streamlit no tiene componentes v2."""
+    if "c" not in _SELECTOR:
+        import streamlit.components.v2 as cv2
+        _SELECTOR["c"] = cv2.component("scoreline_selector_equipos", css=_CSS_SELECTOR, js=_JS_SELECTOR)
+    return _SELECTOR["c"]
+
+
+def _buscadores(todos, actual, pendientes=()):
+    """«Equipo local» y «Equipo visitante» (ver el componente arriba). `pendientes` = ligas que aún se están cargando: el selector lo dice
+    y, al abrirlo, vuelve a pedir la lista para que aparezcan sus equipos. Devuelve por_id."""
+    try:
+        comp = _selector()
+    except Exception:  # noqa: BLE001 - Streamlit sin componentes v2: los desplegables de siempre
         return _buscadores_clasico(todos, actual)
     ss = st.session_state
-    for i, e in enumerate(todos):
-        e["_i"] = i                  # índice estable para las claves de los botones (los id pueden traer caracteres raros)
     por_id = {e["id"]: e for e in todos}
     primero = next((e["id"] for e in todos if e["_u"] == actual), todos[0]["id"])
-    ss.setdefault("fe_a", primero)
-    ss.setdefault("fe_b", None)
-    if ss["fe_a"] not in por_id:
+    if ss.get("fe_a") not in por_id:   # p. ej. quedó guardado un equipo de otra liga o de la NBA
         ss["fe_a"] = primero
-    local = por_id[ss["fe_a"]]
-    b = por_id.get(ss["fe_b"])
+    ss.setdefault("fe_b", None)
+    local, b = por_id[ss["fe_a"]], por_id.get(ss["fe_b"])
     if b is None or b["id"] == local["id"] or b["_nacional"] != local["_nacional"]:   # no se mezclan clubes con selecciones
         ss["fe_b"] = None
-    local, b = por_id[ss["fe_a"]], por_id.get(ss["fe_b"])
-    st.markdown(f"<style>{_CSS_PICKER}</style>", unsafe_allow_html=True)
-    estilo_trigger = []
-    c1, c2 = st.columns(2)
-    for col, lado, clave_id, titulo, eq, cands, bloq, ninguno in (
-            (c1, "a", "fe_a", "Equipo local", local, todos, ss["fe_b"], False),
-            (c2, "b", "fe_b", "Equipo visitante (opcional)", b,
-             [e for e in todos if e["_nacional"] == local["_nacional"] and e["id"] != local["id"]], None, True)):
-        with col:
-            st.markdown(f'<div class="pk-rot">{titulo}</div>', unsafe_allow_html=True)
-            with st.container(key=f"pkw_{lado}"):
-                cands2 = [dict(e, _u=("Selecciones nacionales" if e["_nacional"] else e["_u"])) for e in cands]
-                with st.popover(eq["nombre"] if eq else "Sin equipo visitante", use_container_width=True):
-                    _panel_equipos(lado, clave_id, cands2, bloq if lado == "a" else None, ninguno)
-            url = _url_escudo(eq)
-            if url:
-                estilo_trigger.append(f'.st-key-pkw_{lado} [data-testid="stPopoverButton"]{{background-image:url("{url}") !important;'
-                                      f'padding-left:48px !important}}')
-    if estilo_trigger:
-        st.markdown("<style>" + "".join(estilo_trigger) + "</style>", unsafe_allow_html=True)
+    ligas, pos, filas = [], {}, []
+    for e in todos:
+        liga = _liga_visible(e)
+        if liga not in pos:
+            pos[liga] = len(ligas)
+            ligas.append(liga)
+        filas.append([e["id"], e["nombre"], pos[liga], _logo_compacto(e), _alias_busqueda(e), int(bool(e["_nacional"]))])
+    comp(key="ff_selector", data={"equipos": filas, "ligas": ligas, "local": ss["fe_a"], "visita": ss["fe_b"], "pendientes": list(pendientes)},
+         on_local_change=partial(_elegido_selector, "local"), on_visita_change=partial(_elegido_selector, "visita"),
+         on_intercambiar_change=_intercambiar_selector, on_refrescar_change=_nada)
     return por_id
 
 
@@ -1745,7 +2364,11 @@ def render(liga, comparativa, jugador=False):
     diag.marca("Lista de equipos (todas las ligas y selecciones)")
     st.markdown(_css_escudos([]), unsafe_allow_html=True)   # estilos base de las tarjetas
     _abrir_enlace({e["id"]: e for e in todos})
-    por_id = _buscadores(todos, actual)
+    try:   # ligas de ESPN/FotMob que todavía se están bajando: el selector lo dice y las trae al abrirlo
+        pendientes = [sin_emoji(c) for c in _fb.espn_sin_probar(list(_fb.LIGAS_ESPN)) if c not in unis]
+    except Exception:  # noqa: BLE001
+        pendientes = []
+    por_id = _buscadores(todos, actual, pendientes)
     diag.marca("Buscadores de equipos")
     ida, idb = st.session_state["fe_a"], st.session_state["fe_b"]
     eq_a, eq_b = por_id[ida], (por_id[idb] if idb else None)
