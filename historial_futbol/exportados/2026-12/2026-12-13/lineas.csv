@@ -58,8 +58,8 @@
 13:15;Serie B (Italia);Avellino;Empoli;4-3;56;24;20;2,65;49;50;70;78;52;53;51;69;56
 13:30;Premier League (Inglaterra);Coventry;Aston Villa;0-6;26;23;51;3,02;58;59;74;81;53;59;60;74;61
 13:30;Bundesliga (Alemania);Hoffenheim;Bayern Munich;3-1;28;20;52;3,81;73;71;81;88;62;50;77;85;72
-14:00;Serie A (Italia);Parma;Fiorentina;;20;23;57;2,81;53;53;72;80;53;45;58;72;61
-14:00;Super League (Grecia);AEK;Volos NFC;;83;12;5;3,45;67;43;79;86;51;66;66;65;61
+14:00;Serie A (Italia);Parma;Fiorentina;1-0;20;23;57;2,81;53;53;72;80;53;45;58;72;61
+14:00;Super League (Grecia);AEK;Volos NFC;4-0;83;12;5;3,45;67;43;79;86;51;66;66;65;61
 14:00;Primera División (Costa Rica);Cartaginés;Sporting San José;;52;24;24;2,77;52;54;72;80;;;;;
 14:30;La Liga (España);Sociedad;Getafe;;62;22;17;2,76;52;49;71;79;54;68;55;64;57
 14:30;Segunda División (España);Cordoba;Castellon;;37;24;39;3,16;61;63;76;83;51;85;59;57;57
@@ -70,9 +70,9 @@
 15:15;Pro League (Bélgica);Gent;St Truiden;;39;24;36;3,0;58;60;73;80;53;55;55;66;57
 15:30;Bundesliga (Alemania);Werder Bremen;Leverkusen;;27;21;52;3,63;70;68;80;87;61;55;78;88;74
 15:30;Serie B (Italia);Modena;Catanzaro;;63;21;16;2,89;55;51;73;80;49;63;54;68;57
-16:00;Premier League (Inglaterra);Crystal Palace;Man United;;30;23;46;3,11;60;61;77;84;60;64;68;79;66
-16:00;Eredivisie (Países Bajos);Ajax;Cambuur;;74;14;12;4,03;77;64;82;88;61;42;78;81;72
-16:00;LigaPro (Ecuador);Independiente del Valle;Barcelona SC;;63;21;16;2,96;57;52;76;83;52;56;58;65;57
+16:00;Premier League (Inglaterra);Crystal Palace;Man United;;31;24;46;3,08;59;61;77;84;60;64;68;79;66
+16:00;Eredivisie (Países Bajos);Ajax;Cambuur;;74;14;11;4,03;77;63;82;88;61;42;78;81;72
+16:00;LigaPro (Ecuador);Independiente del Valle;Barcelona SC;;62;21;17;2,93;56;52;76;83;52;56;58;65;57
 16:45;Serie A (Italia);Napoli;Milan;;44;25;31;2,83;54;57;71;78;48;48;52;61;55
 16:45;Ligue 1 (Francia);Lyon;Marseille;;43;25;32;2,84;54;57;73;80;53;66;59;66;61
 17:00;La Liga (España);Real Madrid;Osasuna;;84;11;6;3,79;73;49;81;87;60;56;73;75;67
@@ -83,7 +83,7 @@
 18:00;Liga Nacional (Honduras);Club Deportivo Marathón;FC Motagua;;47;24;28;2,85;54;57;72;79;;;;;
 18:00;Copa Chile;Colo Colo;Universidad de Chile;;39;26;35;2,62;49;53;75;82;54;77;50;61;60
 18:30;LigaPro (Ecuador);Macará;Aucas;;29;27;44;2,37;42;47;68;76;43;55;37;45;48
-18:30;LigaPro (Ecuador);Universidad Católica (Quito);Liga de Quito;;30;25;44;2,74;52;55;70;78;47;61;46;53;48
+18:30;LigaPro (Ecuador);Universidad Católica (Quito);Liga de Quito;;31;25;44;2,74;52;55;70;78;47;61;46;53;48
 19:00;Liga 1 (Perú);Alianza Lima;Universitario;;48;26;26;2,55;47;51;67;75;42;70;43;55;50
 20:00;Primera Nacional (Argentina, 2ª);Colón (Santa Fe);Deportivo Madryn;;49;30;21;1,87;29;34;57;65;;76;;;
 20:30;Primera A (Colombia);Independiente Santa Fe;Atlético Bucaramanga;;47;27;26;2,36;42;46;69;77;45;72;43;56;55
