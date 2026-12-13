@@ -299,6 +299,19 @@ def _asignar(partidos, nombres, liga_espn):
     casado = fl._emparejar(nombres, espn)                      # {nombre football-data: equipo ESPN}
     inv = {e["espn_id"]: nombre for nombre, e in casado.items()}
     ids = {e["nombre"]: e for e in fl._equipos_liga(nombres, liga_espn)}
+    for e in ids.values():   # escudo de cada equipo por nombre: el historial de los recuadros lo dibuja junto a cada rival
+        if e.get("logo"):
+            fa.ESCUDOS[fl._n(e["nombre"])] = e["logo"]
+            for x in e.get("alias") or []:
+                fa.ESCUDOS.setdefault(fl._n(x), e["logo"])
+    for codigo in ([liga_espn] + fl.LIGA_VECINA.get(liga_espn, [])) if liga_espn else []:
+        try:   # y los de ESPN de la liga y su vecina (ascendidos y descendidos): _equipos_liga ya los pidió, no se pide nada nuevo
+            for e in fl._equipos_espn(codigo):
+                for x in (e.get("nombres") or [])[:3] if e.get("logo") else []:
+                    if x:
+                        fa.ESCUDOS.setdefault(fl._n(x), e["logo"])
+        except Exception:  # noqa: BLE001 - sin escudo el historial muestra las iniciales
+            continue
     for p in partidos:
         for lado in ("local", "visita"):
             e = p[lado]
@@ -1519,6 +1532,41 @@ _CSS_TARJETAS = """
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hesc img{transform:scale(.78)}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hn{background:var(--k-f);color:rgba(241,247,243,.86)}
 :is(.cr-ana,.pxr-tab) .fx-por{color:var(--k-m)}
+/* historial desplegable («En partidos de…»): no se selecciona al tocar rápido. Cada partido en columnas (escudo · sede · rival · fecha ·
+   ícono y resultado) que comparten el ancho en toda la lista (subgrid): todo queda alineado. En una lista angosta, solo ícono y cifra */
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary{cursor:pointer}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx .pr-hdd{display:flex;flex-direction:column;margin:4px 0 8px;padding:2px 0;border-radius:10px;container-type:inline-size;
+  background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px rgba(241,247,243,.06);overflow:hidden}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs{display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:30px;padding:4px 10px;
+  line-height:1.2;font-size:.68rem;transition:background .15s}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs+.pr-hf.pr-hs{border-top:1px solid rgba(241,247,243,.06)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs:hover{background:rgba(241,247,243,.045)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>i{display:grid;grid-template-columns:18px auto minmax(0,1fr) auto;align-items:center;column-gap:7px;
+  flex:1 1 auto;min-width:0;white-space:nowrap}
+@supports (grid-template-columns:subgrid){
+  :is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx .pr-hdd{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;column-gap:7px}
+  :is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs{display:grid;grid-column:1/-1;grid-template-columns:subgrid}
+  :is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>i{display:contents}}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-hesc{grid-column:1;position:relative;display:block;width:18px;height:18px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);overflow:hidden}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-hesc img{position:absolute;left:0;top:0;width:18px !important;height:18px !important;min-width:0 !important;
+  max-width:none !important;max-height:none !important;margin:0 !important;padding:0 !important;border-radius:0 !important;object-fit:contain;
+  transform:scale(.76)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-hesc.vacio{background:rgba(241,247,243,.1);box-shadow:inset 0 0 0 1px rgba(241,247,243,.16)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-vs{grid-column:2;display:flex;align-items:center;justify-content:center;min-width:20px;height:15px;
+  padding:0 3px;box-sizing:border-box;border-radius:4px;font-size:.54rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  color:rgba(241,247,243,.62);background:rgba(241,247,243,.08)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-rv{grid-column:3;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:#fff}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs i .pr-fd{grid-column:4;margin:0;font-size:.62rem;font-weight:500;color:rgba(241,247,243,.5);
+  font-variant-numeric:tabular-nums}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>span{grid-column:5;display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;flex:none;
+  max-width:none;font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>span b{font-weight:700;color:inherit}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>span small{font-size:inherit;font-weight:600;letter-spacing:0;text-transform:none;color:inherit;opacity:.85}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>span .pr-ico{flex:none;width:13px;height:13px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+@container (max-width:340px){:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs>span small{display:none}}
+@media(max-width:640px){:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs{padding:4px 8px}}
 /* partido ya jugado o en vivo: el mismo fondo, con la raya de color a la izquierda */
 :is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin),:has(>.pr-vivo)){background:var(--k-bg)}
 :is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.si),:has(>.pr-vivo.si)){border-color:rgba(95,211,164,.5);box-shadow:inset 3px 0 0 var(--k-ok),var(--k-sombra)}

@@ -764,7 +764,7 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .pr-t em .pr-hc.alta{background:#dcfce7;color:#166534}.pr-t em .pr-hc.media{background:#fef3c7;color:#92400e}.pr-t em .pr-hc.baja{background:#fee2e2;color:#991b1b}
 .pr-t em .pr-hh{display:block;margin:10px 0 2px;font-size:.58rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#a8a29e;word-spacing:0}
 .pr-t em .pr-hfs.sin{border-top:0;padding-top:0}
-.pr-t em .pr-hdx{display:block}
+.pr-t em .pr-hdx{display:block;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .pr-t em .pr-hdx>summary{cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
 .pr-t em .pr-hdx>summary::-webkit-details-marker{display:none}
 .pr-t em .pr-hdx>summary i::before{content:"\\25B8";display:inline-block;width:11px;margin-right:2px;font-size:.62rem;color:#d97706;transition:transform .15s}
@@ -2739,25 +2739,59 @@ def _cuota_total(j, mas):
     return (f'{cu.get("prov")}: {"más" if mas else "menos"} de {float(j["linea_total"]):g}', c) if c else None
 
 
+# Ícono del mercado junto al resultado de cada partido del historial (fútbol): tarjetas, pelota, banderín de córner, diana y remate.
+_SVG_ICO = '<svg class="pr-ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">{}</svg>'
+_ICONO_HIST = {k: _SVG_ICO.format(v) for k, v in {
+    "gol": '<circle cx="8" cy="8" r="6.9" fill="#fff" stroke="#1e293b" stroke-width="1"/>'
+           '<path d="M8 4.7l3 2.2-1.15 3.55h-3.7L5 6.9z" fill="#1e293b"/>'
+           '<path d="M8 4.7V1.2M11 6.9l3.3-1.1M9.85 10.45l2.05 2.85M6.15 10.45l-2.05 2.85M5 6.9L1.7 5.8" stroke="#1e293b" stroke-width="1"/>',
+    "tarjeta": '<rect x="2.6" y="2.6" width="7.4" height="10.4" rx="1.3" fill="#ef4444" transform="rotate(-12 6.3 7.8)"/>'
+               '<rect x="6" y="2.4" width="7.4" height="10.4" rx="1.3" fill="#facc15" transform="rotate(9 9.7 7.6)"/>',
+    "corner": '<path d="M4.2 14.6V1.6" stroke="#e2e8f0" stroke-width="1.5" stroke-linecap="round"/>'
+              '<path d="M4.9 2h8.4l-2.3 3.1 2.3 3.1H4.9z" fill="#fb923c"/>',
+    "puerta": '<circle cx="8" cy="8" r="6.6" fill="#fff"/><circle cx="8" cy="8" r="4.6" fill="#ef4444"/>'
+              '<circle cx="8" cy="8" r="2.6" fill="#fff"/><circle cx="8" cy="8" r="1.1" fill="#ef4444"/>',
+    "remate": '<path d="M1.2 6.2h4M.8 9h3.6M1.6 11.8h3" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round"/>'
+              '<circle cx="10.4" cy="8.6" r="4.9" fill="#fff" stroke="#1e293b" stroke-width="1"/>'
+              '<path d="M10.4 6.2l2.1 1.5-.8 2.5H9.1l-.8-2.5z" fill="#1e293b"/>',
+}.items()}
+
+
+def _escudo_ok(url):
+    """URL de escudo apta para un <img>: https o insignia SVG en base64, sin comillas ni paréntesis."""
+    url = str(url or "")
+    return (url.startswith("https://") or url.startswith("data:image/svg+xml;base64,")) and not any(ch in url for ch in "\"'()<> \\")
+
+
 def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a cara", expl="", ids=None, logos=None, casa=None):
     """Cuerpo ordenado de un pick: probabilidad grande con etiqueta de confianza y barra, filas etiqueta/valor y cuotas.
 
     `casa` = (texto, cuota) de la línea que publica la casa; la del pick es otra línea, más fácil, y su cuota se estima desde esa."""
     p = max(0.0, min(1.0, a["p"]))
     def _item(d):
-        """Un partido donde falló: [escudo] vs/@ RIVAL · fecha  →  resultado."""
+        """Un partido donde falló: [escudo] vs/@ RIVAL · fecha  →  [ícono] resultado.
+
+        d = (fecha, resultado, rival, id del rival, ¿en casa?, ¿acertó?, escudo, ícono); los dos últimos son opcionales (los trae el
+        fútbol): con escudo directo no hace falta el id, y sin escudo queda un hueco del mismo tamaño para que las filas sigan alineadas."""
         fecha, res = d[0], d[1]
         rv_ab = d[2] if len(d) > 2 else ""
         rid = (d[3] if len(d) > 3 and d[3] else (ids or {}).get(rv_ab))
         casa = d[4] if len(d) > 4 else None
         acierto = len(d) > 5 and d[5]
-        logo = str((logos or {}).get(str(rid), "")) if rid else ""
-        esc_ = (f'<span class="pr-hesc"><img src="{_e(logo)}" alt=""></span>'
-                if logo.startswith("https://") and not any(ch in logo for ch in "\"'()<> \\") else "")
-        quien = (f'<span class="pr-vs">{"vs" if casa else "@"}</span><span class="pr-rv">{_e(rv_ab)}</span>' if rv_ab else "")
+        logo = str(d[6]) if len(d) > 6 and d[6] else (str((logos or {}).get(str(rid), "")) if rid else "")
+        esc_ = (f'<span class="pr-hesc"><img src="{_e(logo)}" alt="" loading="lazy"></span>' if _escudo_ok(logo)
+                else '<span class="pr-hesc vacio"></span>' if len(d) > 6 else "")
+        ico = _ICONO_HIST.get(d[7], "") if len(d) > 7 else ""
+        quien = (f'<span class="pr-vs">{"vs" if casa else "@"}</span><span class="pr-rv" title="{_e(rv_ab)}">{_e(rv_ab)}</span>' if rv_ab else "")
         cuando = f'<span class="pr-fd">{_e(fecha)}</span>' if fecha else ""
         izq = esc_ + quien + cuando or '<span class="pr-fd">Partido</span>'
-        return f'<span class="pr-hf pr-hs{" ok" if acierto else ""}"><i>{izq}</i><span>{_e(res)}</span></span>'
+        if not ico:
+            return f'<span class="pr-hf pr-hs{" ok" if acierto else ""}"><i>{izq}</i><span>{_e(res)}</span></span>'
+        # con ícono: la cifra aparte de la palabra («14» · «córners»), para que en una tarjeta angosta quede solo ícono y cifra
+        m = re.fullmatch(r"(\d+(?:-\d+)?) (.+)", str(res))
+        valor = f"<b>{_e(m[1])}</b> <small>{_e(m[2])}</small>" if m else f"<b>{_e(res)}</b>"   # el espacio, por si falta el estilo
+        return (f'<span class="pr-hf pr-hs pr-hi{" ok" if acierto else ""}"><i>{izq}</i>'
+                f'<span title="{_e(res)}">{ico}{valor}</span></span>')
 
     def medida(v):
         """Las filas «12 de 20» llevan la proporción (--r) y su nivel para dibujar debajo una barra fina (el fútbol la usa; la NBA no

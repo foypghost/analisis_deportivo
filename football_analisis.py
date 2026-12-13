@@ -180,9 +180,28 @@ def _fecha(r):
     return f"{f:%d/%m/%y}" if f is not None and not pd.isna(f) else ""
 
 
-def _detalle(filas, texto):
-    """Partidos donde la línea falló, en el formato del desplegable de la tarjeta (fecha, resultado, rival, id, ¿en casa?)."""
-    return [(_fecha(r), texto(r), str(r.get("Rival", ""))[:14], "", r.get("Condicion") == "Local") for r in reversed(filas)]
+# Escudos de los equipos por nombre (football-data, normalizado con fl._n). Los deja football_proximos._asignar al emparejar el calendario
+# con ESPN (fl._equipos_liga ya los tiene guardados): así el historial de los recuadros dibuja el escudo de cada rival sin pedir nada más.
+ESCUDOS: dict = {}
+
+
+def _escudo_rival(r):
+    """Escudo del rival de una fila del historial: el que trajo ESPN, el de su liga o, si no se conoce, un círculo con sus iniciales."""
+    logo = r.get("RivalLogo")
+    if isinstance(logo, str) and logo:
+        return logo
+    nombre = str(r.get("Rival") or "").strip()
+    if not nombre:
+        return ""
+    return ESCUDOS.get(fl._n(nombre)) or fl._insignia(nombre, fl._color_eq(nombre))
+
+
+def _detalle(filas, texto, icono="gol"):
+    """Partidos donde la línea falló, en el formato del desplegable de la tarjeta (nba_hoy._sub_pick): fecha, resultado, rival, id,
+    ¿en casa?, ¿acertó?, escudo del rival e ícono del mercado («gol», «tarjeta», «corner», «puerta» o «remate»). El nombre va entero:
+    si no cabe, la tarjeta lo corta con «…»."""
+    return [(_fecha(r), texto(r), str(r.get("Rival", "")), "", r.get("Condicion") == "Local", False, _escudo_rival(r), icono)
+            for r in reversed(filas)]
 
 
 def _tasa(filas, cumple, casa_hoy):
@@ -1274,6 +1293,7 @@ _CONTEOS = {   # conteos del partido: columnas, líneas posibles y cómo se nomb
                "varios": "faltas", "art": "las", "esperadas": "Faltas esperadas", "icono": "🦵"},
 }
 _EXTRA = ("tp", "tiros")
+_ICONO_CONTEO = {"tarjetas": "tarjeta", "corners": "corner", "tp": "puerta", "tiros": "remate"}     # ícono del historial (nba_hoy._ICONO_HIST)
 # Ya no son pick (pedido del usuario, 10 dic 2026): ni recuadro, ni línea recordada, ni historial. Siguen en _CONTEOS porque el simulador usa
 # cuántas faltas se esperan para su box score.
 _SIN_RECUADRO = ("faltas",)
@@ -1373,9 +1393,10 @@ def linea_tarjetas_equipo(pr):
     def cumple(col):
         return lambda r: (_val(r, col) > a["v"]) == a["mas"]
     a["filas"] = [(f'Lo cumplió {a["eq"]}', f'{sum(map(cumple("Tarjetas"), mios))} de {len(mios)}',
-                   _detalle([r for r in mios if not cumple("Tarjetas")(r)], lambda r: f'{_val(r, "Tarjetas"):.0f} tarjetas')),
+                   _detalle([r for r in mios if not cumple("Tarjetas")(r)], lambda r: _plural(round(_val(r, "Tarjetas")), "tarjeta"), "tarjeta")),
                   (f'Rivales de {pr["rv"] if local else pr["rl"]}', f'{sum(map(cumple("TarjetasRival"), suyos))} de {len(suyos)}',
-                   _detalle([r for r in suyos if not cumple("TarjetasRival")(r)], lambda r: f'{_val(r, "TarjetasRival"):.0f} tarjetas'))]
+                   _detalle([r for r in suyos if not cumple("TarjetasRival")(r)], lambda r: _plural(round(_val(r, "TarjetasRival")), "tarjeta"),
+                            "tarjeta"))]
     h2h = [r for r in pr["h2h"] if _total_de(r, _CONTEOS["tarjetas"]["cols"]) is not None]      # del lado del local
     if h2h:
         a["filas"].append(("Cara a cara", f'{sum(map(cumple("Tarjetas" if local else "TarjetasRival"), h2h))} de {len(h2h)}'))
@@ -1425,7 +1446,8 @@ def _linea_remates_equipo(pr, clave):
 
     def fila(titulo, filas, c):
         fallos = [r for r in filas if (_val(r, c) > a["v"]) != a["mas"]]
-        return titulo, f"{len(filas) - len(fallos)} de {len(filas)}", _detalle(fallos, lambda r: f"{_val(r, c):.0f} {corto}")
+        texto = (lambda r: f"{_val(r, c):.0f} {corto}") if clave == "tp" else (lambda r: _plural(round(_val(r, c)), "remate"))
+        return titulo, f"{len(filas) - len(fallos)} de {len(filas)}", _detalle(fallos, texto, "puerta" if clave == "tp" else "remate")
     a["filas"] = [fila(f'Lo cumplió {a["eq"]}', mios, col), fila(f'Rivales de {pr["rv"] if local else pr["rl"]}', suyos, col + "Rival")]
     h2h = [r for r in pr["h2h"] if _total_de(r, _CONTEOS[clave]["cols"]) is not None]      # del lado del local
     if h2h:
@@ -1481,9 +1503,11 @@ def linea_conteo(pr, clave, c2=False):
     if not h2h and pr.get("fuente_st") == "espn":   # cruces directos dentro de los partidos de ESPN
         h2h = [r for r in hists[0] if str(r.get("Rival") or "").lower() == str(pr.get("nom_v") or "").lower()][-10:]
     filas = []
+    uno_varios = ("a puerta", "a puerta") if clave == "tp" else (c["uno"], c["varios"])     # «5 a puerta»: la diana ya dice que son remates
     for ab, h in zip((pr["rl"], pr["rv"]), hists):
         filas.append((f"En partidos de {ab}", f"{sum(map(cumple, h))} de {len(h)}",
-                      _detalle([r for r in h if not cumple(r)], lambda r: f'{_total_de(r, c["cols"]):.0f} {c["varios"]}')))
+                      _detalle([r for r in h if not cumple(r)], lambda r: _plural(round(_total_de(r, c["cols"])), *uno_varios),
+                               _ICONO_CONTEO.get(clave, ""))))
     if h2h:
         filas.append(("Cara a cara", f"{sum(map(cumple, h2h))} de {len(h2h)}"))
     if clave == "tarjetas" and arb is not None:
