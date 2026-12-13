@@ -1317,6 +1317,8 @@ _BQ_CSS = """
 .fbq .fbq-icono svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .fbq .fbq-entrada{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;background:transparent;box-shadow:none;
   font:inherit;font-size:.95rem;font-weight:500;color:#f1f7f3;caret-color:#0f7a4f;text-overflow:ellipsis}
+.fbq .fbq-entrada:is(:focus,:focus-visible){outline:none !important}   /* el foco se ve en la caja entera, no en el texto (efectos.py pone un marco a todo) */
+.fbq .fbq-caja:has(.fbq-entrada:focus-visible){border-color:#fff;box-shadow:0 0 0 3px rgba(241,247,243,.2)}
 .fbq .fbq-entrada::placeholder{color:rgba(241,247,243,.66);opacity:1}
 .fbq.con-equipo .fbq-entrada{font-weight:700;color:#fff}
 .fbq.abierto .fbq-entrada{font-weight:500;color:#10241b}
