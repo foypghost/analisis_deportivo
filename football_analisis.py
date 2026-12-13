@@ -10,6 +10,7 @@ Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dat
 """
 import logging
 import math
+import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from html import escape as _e
@@ -1022,6 +1023,44 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 .fx-c2-v{grid-column:1/-1;padding:14px;font-size:.74rem;line-height:1.45;color:#64748b;text-align:center}
 @media (pointer:coarse){.fx-c2>summary span{padding:9px 18px}}
 @media (prefers-reduced-motion:reduce){.fx-c2>summary span{transition:none}}
+/* «⭐ Lo más seguro contra este rival» (_html_segura): arriba de los recuadros, con su mismo verde bosque */
+.fx-seg{margin:2px 0 14px;padding:16px 18px 13px;border:1px solid rgba(9,42,31,.9);border-radius:16px;color:#f1f7f3;font-variant-numeric:tabular-nums;
+  background:radial-gradient(110% 90% at 0% 0%,rgba(236,202,124,.15) 0%,rgba(236,202,124,0) 55%),linear-gradient(168deg,#134535 0%,#0c3527 52%,#092a1f 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 18px 32px -22px rgba(6,38,27,.85)}
+.fx-seg-h{display:flex;flex-direction:column;gap:3px;margin-bottom:12px}
+.fx-seg-h b{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:1rem;font-weight:700;letter-spacing:-.01em;color:#fff}
+.fx-seg-h span{font-size:.72rem;line-height:1.45;color:rgba(241,247,243,.66)}
+.fx-seg-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px}
+.fx-seg-c{display:flex;flex-direction:column;gap:9px;min-width:0;padding:13px 14px 12px;border-radius:12px;background:rgba(241,247,243,.06);
+  box-shadow:inset 0 0 0 1px rgba(241,247,243,.09)}
+.fx-seg-c>small{font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ecca7c}
+.fx-seg-l{display:flex;align-items:center;gap:10px;min-width:0}
+.fx-seg-l strong{flex:1;min-width:0;font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:1.02rem;font-weight:700;line-height:1.25;color:#fff;
+  overflow-wrap:anywhere}
+.fx-seg-l strong i{display:block;margin-top:2px;font-family:'Inter',sans-serif;font-style:normal;font-size:.72rem;font-weight:500;color:#a3c4b4}
+.fx-seg-pc{flex:none;text-align:right;line-height:1}
+.fx-seg-pc b{display:block;font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:1.65rem;font-weight:700;color:#5fd3a4}
+.fx-seg-pc i{font-style:normal;font-size:.6rem;letter-spacing:.04em;color:rgba(241,247,243,.6)}
+.fx-seg-f{display:flex;flex-wrap:wrap;gap:5px}
+.fx-seg-f span{display:inline-flex;align-items:baseline;gap:4px;padding:3px 9px;border-radius:99px;background:rgba(241,247,243,.08);font-size:.68rem;
+  line-height:1.35;color:rgba(241,247,243,.84)}
+.fx-seg-f span b{font-weight:700;color:#fff;white-space:nowrap}
+.fx-seg-f span::before{font-weight:700}
+.fx-seg-f .si::before{content:"✓";color:#5fd3a4}.fx-seg-f .medio::before{content:"≈";color:#e6b85c}.fx-seg-f .no::before{content:"✗";color:#ff8f78}
+.fx-seg-f .no{background:rgba(255,143,120,.12)}
+.fx-seg-pie{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.68rem;line-height:1.4;color:rgba(241,247,243,.7)}
+.fx-seg-ver{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:26px;padding:0 12px;border:1px solid rgba(241,247,243,.24);
+  border-radius:7px;font-size:.7rem;font-weight:600;color:#fff !important;text-decoration:none !important}
+.fx-seg-ver:hover{border-color:#ecca7c;background:#ecca7c;color:#0c3527 !important}
+.fx-seg-ver:focus-visible{outline:2px solid #ecca7c;outline-offset:2px}
+.fx-seg-alt{padding-top:8px;border-top:1px solid rgba(241,247,243,.1);font-size:.66rem;line-height:1.45;color:rgba(241,247,243,.6)}
+.fx-seg-v{font-size:.76rem;line-height:1.45;color:rgba(241,247,243,.72)}
+.fx-seg-n{display:block;margin-top:10px;font-size:.64rem;line-height:1.45;color:rgba(241,247,243,.5)}
+.fx-seg-cara .mj-fc{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;overflow:hidden;background:rgba(241,247,243,.1);
+  box-shadow:0 0 0 1px rgba(241,247,243,.18);font-size:.7rem;font-weight:700;color:#a3c4b4}
+.fx-seg-cara .mj-fc img{width:38px !important;height:38px !important;object-fit:cover}
+@media (pointer:coarse){.fx-seg-ver{min-height:32px;padding:0 14px}}
+@media (max-width:640px){.fx-seg{padding:14px 13px 12px}.fx-seg-pc b{font-size:1.4rem}}
 """
 
 
@@ -1527,9 +1566,9 @@ def linea_conteo(pr, clave, c2=False):
     return a
 
 
-def _recuadro_conteo(p, pr, clave, c2=False):
+def _recuadro_conteo(p, pr, clave, c2=False, cands=None):
     """El recuadro de un conteo del partido. Los de _EXTRA (remates) y los de cuota ~2 (`c2`) solo salen si son pick: sin datos o sin
-    pick no se muestran."""
+    pick no se muestran. En `cands` (si se pasa) queda el pick para «Lo más seguro contra este rival» (_html_segura)."""
     if clave in _SIN_RECUADRO:
         return ""
     c = _CONTEOS[clave]
@@ -1552,7 +1591,10 @@ def _recuadro_conteo(p, pr, clave, c2=False):
     if not es_pick:
         cuerpo += f'<span class="fx-por">Sin pick: {_SIN_PICK}</span>'
     rot = f'{c["icono"]} Pick {c["rot"]}' if es_pick else f'{c["icono"]} {c["rot"]} · sin pick'
-    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, _url_lineas(p, pr, clave, a),
+    ver = _url_lineas(p, pr, clave, a)
+    if es_pick and not c2 and cands is not None:
+        cands.append(_candidato(f'{c["icono"]} {c["rot"].capitalize()} del partido', _txt_linea(a), a, ver, clave))
+    return _tile("med" if es_pick else "", rot, f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}', cuerpo, ver,
                  _vivo_conteo(p, clave, a), _de_quien(p, pr))
 
 
@@ -1572,7 +1614,7 @@ def _bloque_c2(p, pr):
             f'menos la cuota estimada de cada recuadro.</span><div class="pr-tiles fx-c2t">{tiles}</div></details>')
 
 
-def _recuadro_resultado(p, pr, sub):
+def _recuadro_resultado(p, pr, sub, cands=None):
     """Recuadro de doble oportunidad o empate no válido (pick_resultado); "" si no hay pick."""
     a = pick_resultado(pr)
     if not a:
@@ -1599,11 +1641,15 @@ def _recuadro_resultado(p, pr, sub):
 
         def nulo(i, j):
             return i == j
-    return _tile("med", rot, val, sub(a, filas, expl), _url_lineas(p, pr, que, a), _vivo_goles(p, pr, a["p"], None, cumple, nulo),
+    ver = _url_lineas(p, pr, que, a)
+    if cands is not None:
+        cands.append(_candidato("🆚 Resultado del partido", f"{rl} o {rv} (sin empate)" if k == "12" else f"{eq} o empate" if k in ("1X", "X2")
+                                else f"{eq} gana (empate no válido)", a, ver, "resultado"))
+    return _tile("med", rot, val, sub(a, filas, expl), ver, _vivo_goles(p, pr, a["p"], None, cumple, nulo),
                  _de_quien(p, pr, titulo="Resultado del partido"))
 
 
-def _recuadro_remates_eq(p, pr, clave, sub):
+def _recuadro_remates_eq(p, pr, clave, sub, cands=None):
     """Recuadro de remates a puerta («tp») o de remates totales («tiros») de un solo equipo; "" si no hay pick."""
     a = linea_tp_equipo(pr) if clave == "tp" else linea_tiros_equipo(pr)
     if not a:
@@ -1612,13 +1658,18 @@ def _recuadro_remates_eq(p, pr, clave, sub):
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si {a["eq"]} hace {n} {uno if n == 1 else varios} o {"más" if a["mas"] else "menos"}' + ("" if clave == "tp" else " (a puerta y fuera)")
     rot, que = ("🎯 Pick remates a puerta de un equipo", "tpeq") if clave == "tp" else ("👟 Pick remates totales de un equipo", "tiroseq")
+    ver = _url_lineas(p, pr, que, a)
+    if cands is not None:
+        cands.append(_candidato(f'{"🎯 Remates a puerta" if clave == "tp" else "👟 Remates"} de {a["eq"]}', _txt_linea(a), a, ver, clave + "_eq"))
     return _tile("med", rot, f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
-                 sub(a, [(f'{varios.capitalize()} esperados de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, que, a),
+                 sub(a, [(f'{varios.capitalize()} esperados de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), ver,
                  _vivo_remates_eq(p, pr, clave, a), _de_quien(p, pr, a["eq"]))
 
 
-def _recuadros(p, pr):
+def _recuadros(p, pr, cands=None):
+    """Los recuadros del análisis. En `cands` (si se pasa una lista) quedan sus picks para «Lo más seguro contra este rival»."""
     ids, logos = _ids(pr, p), _logos(p)
+    cands = [] if cands is None else cands
 
     def sub(a, filas, expl):
         return nh._sub_pick(a, filas, a.get("etq"), a.get("filas"), expl=expl, ids=ids, logos=logos)
@@ -1628,8 +1679,8 @@ def _recuadros(p, pr):
 
     def poner(orden, html):
         tiles.append((orden, html))
-    poner(10, _recuadro_conteo(p, pr, "tarjetas"))
-    poner(20, _recuadro_conteo(p, pr, "corners"))
+    poner(10, _recuadro_conteo(p, pr, "tarjetas", cands=cands))
+    poner(20, _recuadro_conteo(p, pr, "corners", cands=cands))
     gl, gv = (_vivo(p) or {}).get("goles") or (0, 0)       # en vivo, el marcador de ahora (para ver si ya se decidió la línea)
     a, motivo = pick_total(pr)
     if a:      # sin pick también se muestra la línea más probable, sin etiqueta de confianza
@@ -1638,12 +1689,15 @@ def _recuadros(p, pr):
                      [("Goles simulados", str(sum(pr["marcador_sim"]))), ("Línea casas", f"{float(lt):g}" if lt else "sin dato")],
                      f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"} entre los dos equipos')
         x, mas = a["v"], a["mas"]
+        if not motivo:
+            cands.append(_candidato("⚽ Goles del partido", _txt_linea(a), a, _url_lineas(p, pr, "total", a), "total"))
         poner(30, _tile("" if motivo else "med", "Total · sin pick" if motivo else "Pick total", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            cuerpo + (f'<span class="fx-por">Sin pick: {motivo}</span>' if motivo else ""), _url_lineas(p, pr, "total", a),
                            _vivo_goles(p, pr, a["p"], mas if gl + gv > x else None, lambda i, j: (i + j > x) == mas), _de_quien(p, pr)))
     a = pick_equipo_05(pr)
     if a:
         marco = (gl if a["eq"] == pr["rl"] else gv) > 0
+        cands.append(_candidato(f'⚽ Goles de {a["eq"]}', "Marca (más de 0.5)", a, _url_lineas(p, pr, "equipo", a), "equipo05"))
         poner(31, _tile("med", "Pick goles de un equipo", f'{_esc(p, pr, a["eq"])} ▲ Más 0.5',
                            sub(a, [], f'Se cumple si {a["eq"]} marca 1 gol o más'), _url_lineas(p, pr, "equipo", a),
                            _vivo_goles(p, pr, a["p"], True if marco else None,
@@ -1653,30 +1707,33 @@ def _recuadros(p, pr):
         n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
         expl = (f'Se cumple si {a["eq"]} recibe {n} tarjeta{"" if n == 1 else "s"} o {"más" if a["mas"] else "menos"} (amarillas y rojas)' if n
                 else f'Se cumple si {a["eq"]} no recibe tarjetas')
+        cands.append(_candidato(f'🟨 Tarjetas de {a["eq"]}', _txt_linea(a), a, _url_lineas(p, pr, "tarjetaseq", a), "tarjetas_eq"))
         poner(11, _tile("med", "🟨 Pick tarjetas de un equipo", f'{_esc(p, pr, a["eq"])} {"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            sub(a, [(f'Tarjetas esperadas de {a["eq"]}', f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "tarjetaseq", a),
                            _vivo_tarjetas_eq(p, pr, a), _de_quien(p, pr, a["eq"])))
-    poner(51, _recuadro_remates_eq(p, pr, "tp", sub))
+    poner(51, _recuadro_remates_eq(p, pr, "tp", sub, cands))
     a = pick_ambos(pr)
     if a["es_pick"]:
         si = a["si"]
+        cands.append(_candidato("⚽ Ambos anotan", "Sí" if si else "No", a, _url_lineas(p, pr, "ambossi" if si else "ambosno"), "ambos"))
         poner(33, _tile("med", "Pick ambos anotan", f'Ambos anotan: {"Sí" if a["si"] else "No"}',
                            sub(a, [], "Se cumple si los dos marcan" if a["si"] else "Se cumple si al menos uno no marca"),
                            _url_lineas(p, pr, "ambossi" if a["si"] else "ambosno"),
                            _vivo_goles(p, pr, a["p"], si if gl and gv else None, lambda i, j: (i > 0 and j > 0) == si),
                            _de_quien(p, pr, titulo="Los dos equipos")))
-    poner(34, _recuadro_resultado(p, pr, sub))
+    poner(34, _recuadro_resultado(p, pr, sub, cands))
     a = pick_primer_tiempo(pr)
     if a:
         n = math.floor(a["v"]) + a["mas"]
         expl = (f'Se cumple si hay {_n_goles(n)} o {"más" if a["mas"] else "menos"} entre los dos antes del descanso' if n
                 else "Se cumple si no hay goles antes del descanso")
+        cands.append(_candidato("⏱️ Goles del 1.er tiempo", _txt_linea(a), a, _url_lineas(p, pr, "primertiempo", a), "1t"))
         poner(32, _tile("med", "Pick goles 1.er tiempo", f'{"▲ Más" if a["mas"] else "▼ Menos"} {a["v"]:g}',
                            sub(a, [("Goles esperados al descanso", f'{a["esperado"]:.1f}')], expl), _url_lineas(p, pr, "primertiempo", a),
                            _vivo_1t(p, pr, a), _de_quien(p, pr, titulo="Total del 1.er tiempo")))
-    poner(50, _recuadro_conteo(p, pr, "tp"))
-    poner(60, _recuadro_conteo(p, pr, "tiros"))
-    poner(61, _recuadro_remates_eq(p, pr, "tiros", sub))
+    poner(50, _recuadro_conteo(p, pr, "tp", cands=cands))
+    poner(60, _recuadro_conteo(p, pr, "tiros", cands=cands))
+    poner(61, _recuadro_remates_eq(p, pr, "tiros", sub, cands))
     if "esperados" not in pr:
         poner(90, _tile("med fx-jug", "Mejores picks de jugadores", "En racha · titulares oficiales" if pr.get("once") else "Líneas en racha",
                            _mejores_jugadores(p, pr)))
@@ -2330,6 +2387,185 @@ def _arbitro_o_nada(p, pr):
         return ""
 
 
+# ---------------------------------------------------------------------------
+# Lo más seguro contra este rival (pedido del usuario, 13 dic 2026)
+# ---------------------------------------------------------------------------
+# De todos los picks del análisis (los recuadros: pagan de 1.37 a 1.55 con al menos un 60 %) y de los de jugadores, el que tiene más a su
+# favor contra el rival de hoy. El % del modelo ya junta la fuerza de los dos, la sede, las bajas, el árbitro, el derbi, el guion y las
+# cuotas de las casas; aquí se le suma lo que dicen los partidos de esa misma línea: cuántas veces la cumplió el equipo, cuántas se la
+# permitió el rival y el cara a cara (en jugadores: sus últimos partidos de titular y los que jugó contra este rival). El modelo vale
+# _PESO_MODELO partidos: medido con partidos pasados, el historial solo no acierta más que el modelo, así que el modelo manda y el
+# historial desempata y baja a los que tienen algo en contra.
+_PESO_MODELO = 20          # jugadores: partidos que «vale» el % del modelo frente a sus últimos partidos y lo que hizo ante el rival
+_PESO_H2H = 0.5            # cada cruce directo pesa la mitad: son pocos y de otras temporadas
+_RE_DE = re.compile(r"(\d+) de (\d+)")
+# Línea del partido: cuánto acierta cada mercado por encima (+) o por debajo (−) de lo que dice el modelo. Medido el 13 dic 2026 con
+# 75.966 picks de 8.748 partidos de 19 ligas (2025-26 y 2026-27), cada uno con lo que se sabía antes. Elegir por el % del modelo así
+# corregido acertó el 69,4–70,0 % (corrección aprendida en una temporada y probada en la otra), frente al 68,3 % del % sin corregir, el
+# 67,6 % de juntarlo con el historial (equipo, rival y cara a cara, como en los jugadores) y el 66,4 % de un pick cualquiera. Lo que
+# cumplió cada equipo no mejoró la elección (la empeoró con cualquier peso), por eso en la línea del partido se muestra pero no cambia el %.
+# En jugadores (526 partidos de 4 ligas) juntar el modelo con sus partidos acertó lo mismo que el modelo solo (74 % y 73 %): se queda.
+_SESGO_MERCADO = {"tarjetas": 0.005, "corners": -0.004, "tp": 0.010, "tiros": -0.006, "total": 0.002, "equipo05": 0.008,
+                  "tarjetas_eq": 0.007, "ambos": -0.011, "resultado": 0.027, "1t": 0.002, "tp_eq": -0.002, "tiros_eq": -0.037}
+
+
+def _txt_linea(a):
+    return f'{"Más" if a["mas"] else "Menos"} de {a["v"]:g}'
+
+
+def _evidencias(filas):
+    """[(de dónde, aciertos, partidos)] de las filas «k de n» del historial de un pick: el equipo, su rival y el cara a cara."""
+    out = []
+    for f in filas or []:
+        m = _RE_DE.fullmatch(str(f[1]).strip()) if len(f) > 1 else None
+        if m and int(m[2]) > 0:
+            out.append((str(f[0]), int(m[1]), int(m[2])))
+    return out
+
+
+def _confianza(p, evid, peso=_PESO_MODELO):
+    """El % del modelo con el historial sumado: el modelo vale `peso` partidos y cada partido del historial, uno (un cruce directo, medio)."""
+    k = n = 0.0
+    for de, si, total in evid:
+        w = _PESO_H2H if de == "Cara a cara" else 1.0
+        k, n = k + w * si, n + w * total
+    return (peso * p + k) / (peso + n)
+
+
+def _candidato(mercado, linea, a, ver, clave=""):
+    """Un pick de los recuadros para «Lo más seguro contra este rival». `clave` es su mercado en _SESGO_MERCADO: «conf» es el % del modelo
+    corregido con lo que acierta ese mercado. El historial («evid») solo se muestra."""
+    s = _SESGO_MERCADO.get(clave, 0.0)
+    return {"mercado": mercado, "linea": linea, "p": a["p"], "cuota": a.get("cuota"), "evid": _evidencias(a.get("filas")), "ver": ver,
+            "clave": clave, "sesgo": s, "conf": min(max(a["p"] + s, 0.0), 0.99)}
+
+
+def _cuota_jugador(c):
+    """La cuota de la casa si la publica; si no, la estimada (como en el recuadro de jugadores)."""
+    return c.get("cuota") or 1 / (max(c["conf"], 0.05) * _COMISION_J)
+
+
+def _jugadores_seguros(pr):
+    """(los que pagan entre _CUOTA_MIN y _CUOTA_MAX, todos) de los picks del recuadro de jugadores, con su confianza contra este rival:
+    {c, lado, evid, conf, p}. Los que son duda, solo si no hay otros."""
+    out = []
+    for c, lado in elegir_jugadores(pr):
+        evid = []
+        try:
+            k, n = (int(x) for x in str(c.get("hit") or "0/0").split("/"))
+        except ValueError:
+            k = n = 0
+        if n:
+            evid.append(("Sus últimos partidos", k, n))
+        if c.get("rival") and c["rival"][1]:
+            evid.append((f'Ante {pr["rv" if lado == "l" else "rl"]}', int(c["rival"][0]), int(c["rival"][1])))
+        out.append({"c": c, "lado": lado, "evid": evid, "conf": _confianza(c["conf"], evid), "p": c["conf"]})
+    out = [x for x in out if not x["c"].get("riesgo")] or out
+    return [x for x in out if _CUOTA_MIN <= round(_cuota_jugador(x["c"]), 2) <= _CUOTA_MAX], out
+
+
+def _el_mejor(cands, clave, vistas, llave):
+    """El de más confianza. El ya mostrado (vistas[llave]) sigue arriba mientras se vea con el mismo % que el mejor: así no salta de una
+    línea a otra con cada recarga, y debajo («Le siguen») nunca aparece uno con más %."""
+    if not cands:
+        return None
+    mejor = max(cands, key=lambda c: (round(c["conf"], 4), c["p"]))
+    if vistas is not None:
+        fijo = next((c for c in cands if clave(c) == vistas.get(llave)), None)
+        if fijo is not None and round(fijo["conf"] * 100) >= round(mejor["conf"] * 100):
+            mejor = fijo
+        vistas[llave] = clave(mejor)
+    return mejor
+
+
+def _tono_dato(tasa):
+    return "si" if tasa >= 0.6 else "medio" if tasa >= 0.5 else "no"
+
+
+def _datos_html(datos):
+    """Los factores de un pick: ✓ a favor, ≈ a medias, ✗ en contra."""
+    return "".join(f'<span class="{cls}">{_e(txt)} <b>{_e(val)}</b></span>' for txt, val, cls in datos)
+
+
+def _resumen_datos(datos):
+    a_favor = sum(cls == "si" for *_, cls in datos)
+    contra = [txt for txt, _, cls in datos if cls == "no"]
+    if a_favor == len(datos):
+        return f"Todo a favor: {a_favor} de {len(datos)}"
+    return f"{a_favor} de {len(datos)} a favor" + (f' · en contra: {", ".join(contra)}' if contra else "")
+
+
+def _caja_segura(rot, titulo, sub, conf, datos, pie, ver, siguen, cara="", etq="confianza"):
+    boton = (f'<a class="fx-seg-ver" href="{_e(ver)}" target="_blank" rel="noopener" title="Revisar esta línea" '
+             f'aria-label="Ver {_e(titulo)}">Ver</a>' if ver else "")
+    return (f'<div class="fx-seg-c"><small>{_e(rot)}</small>'
+            f'<div class="fx-seg-l">{cara}<strong>{_e(titulo)}<i>{_e(sub)}</i></strong>'
+            f'<span class="fx-seg-pc"><b>{conf:.0%}</b><i>{_e(etq)}</i></span></div>'
+            f'<div class="fx-seg-f">{_datos_html(datos)}</div>'
+            f'<div class="fx-seg-pie"><span>{_e(pie)}</span>{boton}</div>'
+            + (f'<div class="fx-seg-alt">Le siguen: {_e(siguen)}</div>' if siguen else "") + "</div>")
+
+
+def _html_segura(p, pr, cands):
+    """«⭐ Lo más seguro contra este rival»: de todos los picks del partido, el más probable según el modelo corregido por mercado
+    (_SESGO_MERCADO), y de los de jugadores, el de más confianza (_confianza: el modelo con sus partidos). Con cada factor a la vista y los
+    que le siguen. Va arriba de los recuadros."""
+    vistas = pr.get("vistas")
+    a = _el_mejor(cands, lambda c: [c["mercado"], c["linea"]], vistas, "_segura")
+    if a:
+        datos = [("Modelo", f'{a["p"]:.0%}', "si" if _llega(a["p"]) else "medio")]
+        s = a.get("sesgo") or 0.0
+        if abs(s) >= 0.005:
+            datos.append(("Este tipo de línea", f'acierta {abs(s) * 100:.1f} pts {"más" if s > 0 else "menos"}'.replace(".", ","),
+                          "si" if s > 0 else "no"))
+        datos += [(de, f"{si} de {n}", _tono_dato(si / n)) for de, si, n in a["evid"]]
+        pie = _resumen_datos(datos) + (f' · cuota estimada {a["cuota"]:.2f}' if a.get("cuota") else "")
+        siguen = " · ".join(f'{c["mercado"]}: {c["linea"]} ({c["conf"]:.0%})'
+                            for c in sorted((c for c in cands if c is not a), key=lambda c: -c["conf"])[:3])
+        eq = _caja_segura("Línea del partido", a["linea"], a["mercado"], a["conf"], datos, pie, a["ver"], siguen, etq="probabilidad")
+    else:
+        eq = (f'<div class="fx-seg-c"><small>Línea del partido</small><span class="fx-seg-v">Hoy ninguna línea del partido paga entre '
+              f'{_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f} con al menos un {_P_MIN_PICK:.0%}.</span></div>')
+    js, todos_j = _jugadores_seguros(pr)
+    j = _el_mejor(js, lambda x: [str(x["c"]["k"]), x["c"]["stat"], x["c"]["linea"]], vistas, "_segura_j")
+    if j:
+        c, lado = j["c"], j["lado"]
+        ab, rival = pr["r" + lado], pr["rv" if lado == "l" else "rl"]
+        datos = [("Modelo y casa" if c.get("cuota") else "Modelo", f'{c["conf"]:.0%}', "si" if c["conf"] >= _P_MIN_PICK else "medio")]
+        datos += [(de, f"{si} de {n}", _tono_dato(si / n)) for de, si, n in j["evid"]]
+        if c.get("racha", 0) >= 3:
+            datos.append(("Racha", f'{c["racha"]} seguidos', "si"))
+        f_r = float(c.get("fr") or 1.0)
+        if abs(f_r - 1) >= 0.03:
+            datos.append((f"{rival} permite", f'{f_r - 1:+.0%} de {c["texto"]}', "si" if f_r > 1 else "no"))
+        if pr.get("once"):
+            datos.append(("Alineación", "titular confirmado", "si"))
+        cuota = c.get("cuota")
+        pie = _resumen_datos(datos) + (f" · cuota {cuota:.2f} en {CASA}" if cuota else
+                                        f' · cuota ~{1 / (max(c["conf"], 0.05) * _COMISION_J):.2f} (estimada)')
+        siguen = " · ".join(f'{x["c"]["nombre"]}: {_minimo(x["c"])} ({x["conf"]:.0%})'
+                            for x in sorted((x for x in js if x is not j), key=lambda x: -x["conf"])[:2])
+        cara = f'<span class="fx-seg-cara">{nh._cara_mj(c["nombre"], _foto(pr, c["k"]))}</span>'
+        jug = _caja_segura("Jugador", f'{c["nombre"]} · {_minimo(c)}', f"{ab} · contra {rival}", j["conf"], datos, pie,
+                           _url_jugador(c, _ids(pr, p)[ab]), siguen, cara)
+    elif todos_j:      # hay picks de jugadores, pero ninguno paga lo que se pide: el más probable, solo como referencia
+        x = max(todos_j, key=lambda x: x["conf"])
+        motivo = (f"Ningún pick de jugador paga entre {_CUOTA_MIN:.2f} y {_CUOTA_MAX:.2f}. Fuera de ese rango, el más probable: "
+                  f'{x["c"]["nombre"]} · {_minimo(x["c"])} ({x["conf"]:.0%}, cuota ~{_cuota_jugador(x["c"]):.2f}).')
+        jug = f'<div class="fx-seg-c"><small>Jugador</small><span class="fx-seg-v">{_e(motivo)}</span></div>'
+    else:
+        motivo = ("Cargando los jugadores…" if pr.get("en_camino") else
+                  "Activa «Datos de jugadores» (o ESPN no entregó alineaciones de estos equipos)." if not pr.get("con_picks") else
+                  "Ningún titular habitual viene en racha con una línea.")
+        jug = f'<div class="fx-seg-c"><small>Jugador</small><span class="fx-seg-v">{_e(motivo)}</span></div>'
+    return (f'<div class="fx-seg"><div class="fx-seg-h"><b>⭐ Lo más seguro contra este rival</b><span>De todas las líneas del análisis, la '
+            f'más probable: el modelo (fuerza de los dos, sede, bajas, árbitro y cuotas) corregido con lo que acierta cada tipo de línea. '
+            f'Debajo, lo que cumple cada equipo, lo que permite el rival y el cara a cara.</span></div><div class="fx-seg-g">{eq}{jug}</div>'
+            f'<span class="fx-seg-n">Medido en 8.748 partidos pasados de 19 ligas: elegir así acertó el 69–70 %, frente al 66 % de un pick '
+            f'cualquiera. Lo que cumplió cada equipo se muestra, pero no cambia el %: sumarlo empeoraba la elección. En jugadores sí cuenta: '
+            f'la confianza junta el modelo con sus partidos (el modelo pesa como {_PESO_MODELO}). No es una garantía.</span></div>')
+
+
 def pronostico_html(p, pr):
     """Todo lo que se ve al abrir la tarjeta de un partido. Con pr["en_camino"], solo lo que no depende de los jugadores."""
     rl, rv = pr["rl"], pr["rv"]
@@ -2343,6 +2579,9 @@ def pronostico_html(p, pr):
         centro = f'Gana {rl if gana == "l" else rv} · {max(pl, pv):.0%}'
     m = abs(pr["margen"])
     fuerza = "Muy parejo" if m < 0.3 else "Ligera ventaja" if m < 0.7 else "Ventaja clara" if m < 1.2 else "Amplia ventaja"
+    cands = []
+    tiles = _recuadros(p, pr, cands)
+    seguro = _html_segura(p, pr, cands)
     secciones = _contexto(p, pr) + _arbitro_o_nada(p, pr) + _rachas_o_nada(p, pr)
     if not pr.get("en_camino"):
         secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_simulacion(p, pr)
@@ -2352,4 +2591,4 @@ def pronostico_html(p, pr):
             f'<div class="pr-eq der{" gana" if gana == "v" else ""}"><span class="pr-pts">{gv}</span><span class="pr-sg"><b>{_e(rv)}</b></span></div></div>'
             f'<div class="pr-bar"><i style="width:{pl * 100:.1f}%"></i><i class="x" style="width:{px * 100:.1f}%"></i><i class="v" style="flex:1"></i></div>'
             f'<div class="fx-leg"><span>{_e(rl)} {pl:.0%}</span><span>Empate {px:.0%}</span><span>{_e(rv)} {pv:.0%}</span></div>'
-            f'{_bloque_c2(p, pr)}<div class="pr-tiles">{_recuadros(p, pr)}</div><div class="cx cxp">{secciones}</div></div>')
+            f'{seguro}{_bloque_c2(p, pr)}<div class="pr-tiles">{tiles}</div><div class="cx cxp">{secciones}</div></div>')

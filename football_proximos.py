@@ -1487,7 +1487,9 @@ _CSS_TARJETAS = """
   --k-t:#f1f7f3;--k-s:#a3c4b4;--k-m:rgba(241,247,243,.64);--k-l:rgba(241,247,243,.12);--k-f:rgba(241,247,243,.06);--k-oro:#ecca7c;--k-ok:#5fd3a4;
   --k-med:#e6b85c;--k-no:#ff8f78;--k-sombra:inset 0 1px 0 rgba(255,255,255,.07),0 18px 32px -22px rgba(6,38,27,.85);
   border:1px solid rgba(9,42,31,.9);border-radius:14px;background:var(--k-bg);box-shadow:var(--k-sombra);color:var(--k-t)}
-:is(.cr-ana,.pxr-tab) .pr-t:not(.med){--k-bg:linear-gradient(168deg,#22392f 0%,#1a2e26 55%,#14251f 100%)}
+/* los «sin pick» (sin .med): _CSS_SOBRIO les pone un fondo casi blanco con un selector más fuerte; sin repetir aquí el fondo, el texto claro
+   quedaba sobre blanco y el recuadro se veía vacío */
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med){--k-bg:linear-gradient(168deg,#22392f 0%,#1a2e26 55%,#14251f 100%);background:var(--k-bg)}
 :is(.cr-ana,.pxr-tab) .pr-t>small{letter-spacing:.1em;color:var(--k-s)}
 :is(.cr-ana,.pxr-tab) .pr-t>b{font-family:'Plus Jakarta Sans','Inter',sans-serif;font-weight:700;color:#fff}
 :is(.cr-ana,.pxr-tab) .pr-t:not(.med)>b{color:var(--k-s)}
@@ -1581,8 +1583,9 @@ _CSS_TARJETAS = """
 @media(max-width:640px){:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd .pr-hf.pr-hs{padding:4px 8px}}
 /* partido ya jugado o en vivo: el mismo fondo, con la raya de color a la izquierda */
 :is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin),:has(>.pr-vivo)){background:var(--k-bg)}
-:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.si),:has(>.pr-vivo.si)){border-color:rgba(95,211,164,.5);box-shadow:inset 3px 0 0 var(--k-ok),var(--k-sombra)}
-:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.no),:has(>.pr-vivo.no)){border-color:rgba(255,143,120,.5);box-shadow:inset 3px 0 0 var(--k-no),var(--k-sombra)}
+/* con el fondo aquí también: en vivo, con la línea ya decidida, _CSS_SOBRIO (:has(>.pr-vivo.si/.no)) le ganaba con un fondo claro */
+:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.si),:has(>.pr-vivo.si)){border-color:rgba(95,211,164,.5);background:var(--k-bg);box-shadow:inset 3px 0 0 var(--k-ok),var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.no),:has(>.pr-vivo.no)){border-color:rgba(255,143,120,.5);background:var(--k-bg);box-shadow:inset 3px 0 0 var(--k-no),var(--k-sombra)}
 :is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac){border-color:rgba(236,202,124,.45);box-shadow:inset 3px 0 0 var(--k-oro),var(--k-sombra)}
 :is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac.lig){border-color:rgba(95,220,202,.45);box-shadow:inset 3px 0 0 #5fdcca,var(--k-sombra)}
 :is(.cr-ana,.pxr-tab) .pr-t>.pr-fin,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin{color:var(--k-s)}

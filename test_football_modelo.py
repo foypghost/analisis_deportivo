@@ -560,3 +560,59 @@ if __name__ == "__main__":
         if nombre.startswith("test_"):
             f()
             print("ok", nombre)
+
+
+def test_lo_mas_seguro_contra_este_rival():
+    """«⭐ Lo más seguro contra este rival» (13 dic 2026): de los picks del partido, el más probable con el % del modelo corregido por lo que
+    acierta cada mercado (el historial se muestra, pero no cambia el %: medido, empeoraba la elección); en jugadores, la confianza junta el
+    modelo (vale 20 partidos) con sus últimos partidos y los que jugó contra este rival. Va fuera de la tabla de recuadros: no cambia lo que
+    se guarda ni lo que leen los avisos."""
+    import football_proximos as fp
+    filas = [("En partidos de AAA", "18 de 20", []), ("En partidos de BBB", "19 de 20", []), ("Cara a cara", "2 de 4"),
+             ("Árbitro: X", "10% más tarjetas"), ("Gana AAA", "45%"), ("Fuente", "ESPN · todas las competiciones")]
+    ev = fa._evidencias(filas)
+    assert ev == [("En partidos de AAA", 18, 20), ("En partidos de BBB", 19, 20), ("Cara a cara", 2, 4)]
+    assert abs(fa._confianza(0.7, ev) - (20 * 0.7 + 18 + 19 + 1) / (20 + 20 + 20 + 2)) < 1e-9
+    # el historial de A es malo y el de B muy bueno, pero no cambia el %: arriba queda A, que es la que el modelo ve más probable
+    a = fa._candidato("🚩 Córners del partido", "Más de 8.5", {"p": .70, "cuota": 1.40, "filas": [("En partidos de AAA", "5 de 20"),
+                                                                                              ("En partidos de BBB", "6 de 20")]}, "?lin=a", "corners")
+    b = fa._candidato("⚽ Goles del partido", "Más de 1.5", {"p": .64, "cuota": 1.50, "filas": [("En partidos de AAA", "19 de 20"),
+                                                                                         ("En partidos de BBB", "18 de 20")]}, "?lin=b", "total")
+    assert abs(a["conf"] - .696) < 1e-9 and a["evid"] == [("En partidos de AAA", 5, 20), ("En partidos de BBB", 6, 20)]
+    # los remates de un equipo aciertan menos de lo que dice el modelo; el resultado, más
+    c = fa._candidato("👟 Remates de AAA", "Más de 12.5", {"p": .71, "cuota": 1.39, "filas": []}, "", "tiros_eq")
+    r = fa._candidato("🆚 Resultado del partido", "AAA o empate", {"p": .68, "cuota": 1.40, "filas": []}, "", "resultado")
+    vistas = {}
+    assert fa._el_mejor([a, b, c], lambda c: [c["mercado"], c["linea"]], vistas, "_segura") is a and vistas["_segura"] == ["🚩 Córners del partido", "Más de 8.5"]
+    assert fa._el_mejor([a, b, c, r], lambda c: [c["mercado"], c["linea"]], {}, "_segura") is r
+    casi = {**b, "conf": a["conf"] + 0.004}       # otro con el mismo % a la vista (70 %): no salta
+    assert fa._el_mejor([a, casi], lambda c: [c["mercado"], c["linea"]], vistas, "_segura") is a
+    mas = {**b, "conf": a["conf"] + 0.01}         # uno que ya se ve con más (71 %): pasa arriba
+    assert fa._el_mejor([a, mas], lambda c: [c["mercado"], c["linea"]], vistas, "_segura") is mas and vistas["_segura"] == [b["mercado"], b["linea"]]
+    # jugadores: el que es duda no entra; contra este rival pesa lo que hizo ante él
+    def jug(nombre, k, conf, hit, rival, riesgo=False, cuota=1.45):
+        return {"nombre": nombre, "k": k, "stat": "tiros", "texto": "tiros", "linea": 1.5, "conf": conf, "hit": hit, "rival": rival,
+                "racha": 6, "fr": 1.12, "riesgo": riesgo, "cuota": cuota}
+    pr = _pr(h_l=_filas(gf=2, gc=1), h_v=_filas(gf=1, gc=2))
+    pr.update(vistas={}, fotos={}, con_picks=True, picks_l=[jug("Duda", "1", .80, "12/12", None, riesgo=True), jug("Uno", "2", .70, "9/12", (0, 3)),
+                                                            jug("Fácil", "4", .90, "12/12", (3, 3), cuota=None)],   # cuota ~1.00: no entra
+              picks_v=[jug("Otro", "3", .66, "11/12", (3, 3))])
+    pr["marcador_sim"] = fa.marcador_simulado(pr)
+    p = {"id": "x", "local": {"espn_id": "10", "nombre": "A", "abbr": "AAA", "logo": ""}, "visita": {"espn_id": "20", "nombre": "B", "abbr": "BBB", "logo": ""}}
+    cands = []
+    tiles = fa._recuadros(p, pr, cands)
+    assert cands and all(c["p"] >= .6 and 1.37 <= round(c["cuota"], 2) <= 1.55 for c in cands)
+    assert all(c["clave"] in fa._SESGO_MERCADO for c in cands)       # cada recuadro dice su mercado
+    assert tiles == fa._recuadros(p, pr)                  # los recuadros no cambian
+    html = fa._html_segura(p, pr, cands)
+    mejor = max(cands, key=lambda c: c["conf"])
+    assert "Lo más seguro contra este rival" in html and html.count('class="fx-seg-c"') == 2
+    assert "<i>probabilidad</i>" in html and "<i>confianza</i>" in html      # la del partido es un %; la del jugador, con sus partidos
+    assert f'{mejor["linea"]}<i>{mejor["mercado"]}</i>' in html.replace("&amp;", "&")
+    assert "Otro · 2+ tiros" in html and "Ante AAA <b>3 de 3</b>" in html and "AAA permite <b>+12% de tiros</b>" in html
+    assert "Duda" not in html and "Fácil" not in html and "cuota 1.45 en" in html
+    solo = fa._html_segura(p, {**pr, "vistas": {}, "picks_l": [jug("Fácil", "4", .90, "12/12", (3, 3), cuota=None)], "picks_v": []}, cands)
+    assert "Ningún pick de jugador paga entre 1.37 y 1.55" in solo and "Fácil · 2+ tiros" in solo
+    assert not fp._RE_RECUADRO.findall(html) and not fp._RE_JUGADOR.findall(html) and "pr-tiles" not in html
+    vacio = fa._html_segura(p, {**pr, "picks_l": [], "picks_v": [], "en_camino": True}, [])
+    assert "Hoy ninguna línea del partido paga entre 1.37 y 1.55" in vacio and "Cargando los jugadores" in vacio
