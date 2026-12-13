@@ -629,7 +629,8 @@ def test_cada_recuadro_lleva_ver_que_abre_su_linea_en_lineas():
     a, b = [], []
     fp._marcar_lineas(html, fin, lineas=a)
     fp._marcar_lineas(sin_ids, fin, lineas=b)
-    assert a == b and len(a) == 5
+    assert a == b and len(a) == 6           # con el 1X2 calibrado (13 dic 2026) entra también «sin empate»: 2-0, se cumple
+    assert next(x for x in a if x["tabla"] == "Doble oportunidad")["ok"] is True
 
     # pick de la visita: CEL va de Equipo A
     p = {"local": {"id": "barcelona"}, "visita": {"id": "celta"}}

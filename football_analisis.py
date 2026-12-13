@@ -147,6 +147,7 @@ def anclar(pr, p):
     pr["p_l"], pr["p_x"], pr["p_v"] = _uno_x_dos(pr["m"])
     pr["btts"] = _suma(pr["m"], lambda i, j: i > 0 and j > 0)
     pr["m_casas"] = pr["l_casas"] = None
+    pr["ml_casas"] = _ml_sin_margen(cuotas)          # para la cuota estimada del recuadro de resultado
     if tm is not None or mm is not None:
         t_ = tm if tm is not None else pr["total_modelo"]
         s_ = mm if mm is not None else pr["ll_modelo"] - pr["lv_modelo"]
@@ -399,12 +400,45 @@ def pick_ambos(pr):
 # Medido con 2.750 partidos de 7 ligas con cuotas (2025-26), cada uno con lo que se sabía antes: acierta el 68 % con cuota estimada 1.44
 # (0,6 picks por partido; los empates del «no válido» no cuentan). Con las cuotas reales de las casas pagaba 1.39 de media.
 _RESULTADOS = ("1X", "X2", "12", "L", "V")      # L y V: empate no válido con el local o con la visita
+# Calibración del 1X2 (13 dic 2026), medida con 8.749 partidos de 19 ligas (2025-26 y 2026-27), cada uno con lo que se sabía antes: el
+# reparto de goles daba 24,0 % de empates (hubo 25,9 %) y se quedaba corto con el favorito (lo que daba 70 % pasaba el 73 %). Por eso el
+# recuadro prometía 66 % y acertaba casi el 69 %, pero con una cuota estimada que la casa no pagaba (la de arriba: 1.44 estimada, 1.39 real).
+# «Gana o empata» de cada lado se corrige con logit(p') = a·logit(p) + b y el resto sale de ahí (empate = 1X + X2 − 1). La cuota estimada sale
+# de las cuotas 1X2 de las casas sin su margen cuando ESPN las publica. Aprendido en una temporada y probado en la otra: promete 68 % y acierta
+# el 67–67,5 %, ya con la cuota que de verdad paga la casa.
+_CAL_1X2 = {"1X": (1.20, -0.06), "X2": (1.25, -0.04)}
+
+
+def _calibrar(p, ab):
+    p = min(max(p, 1e-6), 1 - 1e-6)
+    return 1 / (1 + math.exp(-(ab[0] * math.log(p / (1 - p)) + ab[1])))
+
+
+def uno_x_dos_calibrado(pl, px, pv):
+    """(local, empate, visita) corregidos con _CAL_1X2."""
+    a, b = _calibrar(pl + px, _CAL_1X2["1X"]), _calibrar(px + pv, _CAL_1X2["X2"])
+    e, l, v = max(a + b - 1, 0.02), max(1 - b, 0.01), max(1 - a, 0.01)
+    s = l + e + v
+    return l / s, e / s, v / s
+
+
+def _resultados_de(pl, px, pv):
+    sin_empate = max(pl + pv, 1e-9)
+    return {"1X": pl + px, "X2": px + pv, "12": pl + pv, "L": pl / sin_empate, "V": pv / sin_empate}
 
 
 def _p_resultados(m):
-    pl, px, pv = _uno_x_dos(m)
-    sin_empate = max(pl + pv, 1e-9)
-    return {"1X": pl + px, "X2": px + pv, "12": pl + pv, "L": pl / sin_empate, "V": pv / sin_empate}
+    """Probabilidad de cada resultado (_RESULTADOS) con el 1X2 calibrado del reparto de goles `m`."""
+    return _resultados_de(*uno_x_dos_calibrado(*_uno_x_dos(m)))
+
+
+def _ml_sin_margen(cuotas):
+    """(local, empate, visita) de las cuotas 1X2 de las casas sin su margen; None si falta alguna."""
+    ml = [((cuotas or {}).get("ml") or {}).get(k) for k in ("local", "empate", "visita")]
+    if not all(isinstance(c, (int, float)) and c > 1 for c in ml):
+        return None
+    inv = [1 / c for c in ml]
+    return tuple(x / sum(inv) for x in inv)
 
 
 def _gana(r):
@@ -422,7 +456,8 @@ def _sin_empates(filas):
 def pick_resultado(pr):
     """Doble oportunidad o empate no válido: el más probable de los que pagan entre _CUOTA_MIN y _CUOTA_MAX. None si ninguno llega al
     mínimo. {k: "1X" | "X2" | "12" | "L" | "V", eq: sigla del equipo elegido ("" en 12), p, cuota, filas, etq}."""
-    p, c = _p_resultados(pr["m"]), _p_resultados(pr["m_casas"] or pr["m"])
+    p = _p_resultados(pr["m"])
+    c = _resultados_de(*pr["ml_casas"]) if pr.get("ml_casas") else _p_resultados(pr["m_casas"] or pr["m"])
     a = _elegir(pr, "resultado", [{"mas": k, "v": 0, "p": p[k], "cuota": 1 / (max(c[k], 0.01) * _COMISION)} for k in _RESULTADOS])
     if not a or not _llega(a["p"]):
         return None
@@ -1465,7 +1500,7 @@ def _linea_remates_eq(pr, clave, esperados):
     ops = []
     for eq, e in zip((pr["rl"], pr["rv"]), esperados):
         for x in lineas:
-            q = fm.prob_mas(clave, e, x)
+            q = fm.prob_mas_equipo(clave, e, x)
             ops += [{"eq": eq, "v": x, "mas": mas, "p": p, "cuota": 1 / (max(p, 0.01) * _COMISION), "esperado": e} for mas, p in ((True, q), (False, 1 - q))]
     a = _elegir(pr, mercado, ops)
     return {**a, "etq": _etiqueta(a["p"]), "filas": []} if a and _llega(a["p"]) else None
@@ -1507,8 +1542,8 @@ def linea_tp_equipo(pr):
 
 
 def linea_tiros_equipo(pr):
-    """Remates (a puerta y fuera) de un solo equipo. Medido con partidos pasados acierta el 65 % (ver football_modelo.reparto): algo menos
-    que las tarjetas de un equipo."""
+    """Remates (a puerta y fuera) de un solo equipo. Acertaba el 63–65 % prometiendo 68 %; con la corrección de football_modelo._REMATES_EQ
+    (13 dic 2026: el local remata más, diferencias más marcadas y más variación) promete 68 % y acierta el 68–70 %."""
     return _linea_remates_equipo(pr, "tiros")
 
 
@@ -1524,7 +1559,7 @@ def _vivo_remates_eq(p, pr, clave, a):
     que = f'{_e(a["eq"])} {_van(n, uno, varios)}'
     if n > a["v"]:
         return _franja_vivo(v, que, a["mas"])
-    sobre = fm.prob_mas_en_vivo(clave, a["esperado"], n, fm.parte_que_queda(clave, v["min"], v["tiempo"]), a["v"])
+    sobre = fm.prob_mas_en_vivo(clave, a["esperado"], n, fm.parte_que_queda(clave, v["min"], v["tiempo"]), a["v"], fm.disp_equipo(clave))
     return _franja_vivo(v, que, ahora=sobre if a["mas"] else 1 - sobre, antes=a["p"])
 
 
@@ -1620,7 +1655,8 @@ def _recuadro_resultado(p, pr, sub, cands=None):
     if not a:
         return ""
     k, rl, rv, eq = a["k"], pr["rl"], pr["rv"], a["eq"]
-    filas = [(f"Gana {rl}", f'{pr["p_l"]:.0%}'), ("Empate", f'{pr["p_x"]:.0%}'), (f"Gana {rv}", f'{pr["p_v"]:.0%}')]
+    gl_, ge_, gv_ = uno_x_dos_calibrado(*_uno_x_dos(pr["m"]))      # los mismos % con los que se eligió el pick
+    filas = [(f"Gana {rl}", f'{gl_:.0%}'), ("Empate", f'{ge_:.0%}'), (f"Gana {rv}", f'{gv_:.0%}')]
     nulo = None
     if k == "12":
         rot, val, expl, que = "Pick doble oportunidad", f"{_e(rl)} o {_e(rv)}", "Se cumple si no terminan empatados", "sinempate"
@@ -2400,13 +2436,14 @@ _PESO_MODELO = 20          # jugadores: partidos que «vale» el % del modelo fr
 _PESO_H2H = 0.5            # cada cruce directo pesa la mitad: son pocos y de otras temporadas
 _RE_DE = re.compile(r"(\d+) de (\d+)")
 # Línea del partido: cuánto acierta cada mercado por encima (+) o por debajo (−) de lo que dice el modelo. Medido el 13 dic 2026 con
-# 75.966 picks de 8.748 partidos de 19 ligas (2025-26 y 2026-27), cada uno con lo que se sabía antes. Elegir por el % del modelo así
-# corregido acertó el 69,4–70,0 % (corrección aprendida en una temporada y probada en la otra), frente al 68,3 % del % sin corregir, el
-# 67,6 % de juntarlo con el historial (equipo, rival y cara a cara, como en los jugadores) y el 66,4 % de un pick cualquiera. Lo que
-# cumplió cada equipo no mejoró la elección (la empeoró con cualquier peso), por eso en la línea del partido se muestra pero no cambia el %.
+# 75.645 picks de 8.748 partidos de 19 ligas (2025-26 y 2026-27), cada uno con lo que se sabía antes, ya con los remates de un equipo
+# (football_modelo._REMATES_EQ) y el resultado (_CAL_1X2) calibrados: antes de eso los remates de un equipo prometían 3,7 puntos de más y
+# el resultado 2,7 de menos. Elegir por el % así corregido acertó el 67,9–69,6 % (aprendido en una temporada y probado en la otra), frente
+# al 68,0–68,6 % del % sin corregir y el 66,9 % de un pick cualquiera. Juntarlo con lo que cumplió cada equipo (equipo, rival y cara a
+# cara, como en los jugadores) acertó menos que el modelo solo con cualquier peso: en la línea del partido se muestra, pero no cambia el %.
 # En jugadores (526 partidos de 4 ligas) juntar el modelo con sus partidos acertó lo mismo que el modelo solo (74 % y 73 %): se queda.
 _SESGO_MERCADO = {"tarjetas": 0.005, "corners": -0.004, "tp": 0.010, "tiros": -0.006, "total": 0.002, "equipo05": 0.008,
-                  "tarjetas_eq": 0.007, "ambos": -0.011, "resultado": 0.027, "1t": 0.002, "tp_eq": -0.002, "tiros_eq": -0.037}
+                  "tarjetas_eq": 0.007, "ambos": -0.011, "resultado": -0.002, "1t": 0.002, "tp_eq": -0.002, "tiros_eq": 0.007}
 
 
 def _txt_linea(a):
@@ -2561,8 +2598,8 @@ def _html_segura(p, pr, cands):
     return (f'<div class="fx-seg"><div class="fx-seg-h"><b>⭐ Lo más seguro contra este rival</b><span>De todas las líneas del análisis, la '
             f'más probable: el modelo (fuerza de los dos, sede, bajas, árbitro y cuotas) corregido con lo que acierta cada tipo de línea. '
             f'Debajo, lo que cumple cada equipo, lo que permite el rival y el cara a cara.</span></div><div class="fx-seg-g">{eq}{jug}</div>'
-            f'<span class="fx-seg-n">Medido en 8.748 partidos pasados de 19 ligas: elegir así acertó el 69–70 %, frente al 66 % de un pick '
-            f'cualquiera. Lo que cumplió cada equipo se muestra, pero no cambia el %: sumarlo empeoraba la elección. En jugadores sí cuenta: '
+            f'<span class="fx-seg-n">Medido en 8.748 partidos pasados de 19 ligas: elegir así acertó entre el 68 y el 70 %, frente al 67 % de '
+            f'un pick cualquiera. Lo que cumplió cada equipo se muestra, pero no cambia el %: sumarlo empeoraba la elección. En jugadores sí cuenta: '
             f'la confianza junta el modelo con sus partidos (el modelo pesa como {_PESO_MODELO}). No es una garantía.</span></div>')
 
 

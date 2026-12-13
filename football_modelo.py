@@ -298,10 +298,33 @@ def reparto(h_l, h_v, col, media_liga):
 
     Tarjetas de un equipo, medido con 1.500 picks de las 5 ligas con tarjetas y cuotas (2025-26), cada partido con lo que se sabía antes y
     la regla de los picks (cuota estimada de 1.37 a 1.55, al menos 60 %): acierta el 67 % con cuota estimada 1.43, entre el 66 y el 70 % en
-    cada liga, y lo que promete (67 %) es lo que acierta. Con córners (63 %) y remates (65 %) de un equipo no llega: no se usan."""
+    cada liga, y lo que promete (67 %) es lo que acierta. Con córners (63 %) y remates (65 %) de un equipo no llega: no se usan.
+
+    Remates («Tiros»): se corrige con _REMATES_EQ (el local remata más y las diferencias son más marcadas)."""
     a = math.sqrt(_media_col(h_l, col, True, media_liga) * _media_col(h_v, col + "Rival", False, media_liga))
     b = math.sqrt(_media_col(h_v, col, False, media_liga) * _media_col(h_l, col + "Rival", True, media_liga))
-    return a / (a + b) if a + b > 0 else 0.5
+    s = a / (a + b) if a + b > 0 else 0.5
+    if col == "Tiros":
+        s = min(max(0.5 + _REMATES_EQ["local"] + _REMATES_EQ["k"] * (s - 0.5), 0.15), 0.85)
+    return s
+
+
+# Remates (a puerta y fuera) de UN equipo. Medido el 13 dic 2026 con 8.352 partidos de 19 ligas (2025-26 y 2026-27), cada uno con lo que se
+# sabía antes: reparto() dejaba al local con el 50 % de los remates del partido y en realidad hace el 55 %, las diferencias entre los dos
+# equipos son el doble de marcadas y cada equipo varía más que el total. El pick prometía 68 % y acertaba el 63–65 %; con esto (aprendido en
+# una temporada y probado en la otra) promete 68 % y acierta el 68–70 %. Los remates a puerta de un equipo ya acertaban lo que prometían.
+_REMATES_EQ = {"local": 0.04, "k": 1.9, "disp": 0.05}
+_DISP_EQ = {"tiros": _REMATES_EQ["disp"]}
+
+
+def disp_equipo(clave):
+    """Variación de `clave` (tiros, tp, tarjetas…) para UN equipo: la propia si está medida; si no, la del total del partido."""
+    return _DISP_EQ.get(clave, _CONTEO[clave]["disp"])
+
+
+def prob_mas_equipo(clave, media_, x):
+    """P(lo de un equipo > x)."""
+    return _sobre(media_, disp_equipo(clave), x)
 
 
 # En vivo: parte de cada conteo que suele caer en el primer tiempo. En el segundo hay algo más de goles y bastantes más tarjetas; los
@@ -320,15 +343,15 @@ def parte_que_queda(clave, minuto, tiempo):
     return (1 - s) * max(1 - (max(m, 45) - 45) / _DURA[1], 1 / _DURA[1])
 
 
-def prob_mas_en_vivo(clave, media_, n, queda, x):
+def prob_mas_en_vivo(clave, media_, n, queda, x, disp=None):
     """P(total del partido > x) con el partido en juego: ya van `n` y falta `queda` (parte_que_queda).
 
     La media del modelo trae su incertidumbre (la `disp` de prob_mas: una gamma sobre el ritmo del partido). Lo que ya pasó la corrige:
     4 tarjetas en el primer tiempo dicen que este partido es de más tarjetas que lo esperado. Lo que falta sale de una binomial negativa
-    con el ritmo corregido."""
+    con el ritmo corregido. `disp`: la de un solo equipo (disp_equipo), si es lo de uno."""
     if n > x:
         return 1.0
-    r = 1 / _CONTEO[clave]["disp"]
+    r = 1 / (disp or _CONTEO[clave]["disp"])
     forma = r + n
     resto = forma / (r / media_ + 1 - queda) * queda
     return _sobre(resto, 1 / forma, x - n) if resto > 0 else 0.0

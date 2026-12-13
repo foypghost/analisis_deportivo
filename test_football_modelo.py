@@ -365,20 +365,56 @@ def test_tarjetas_de_un_equipo():
 
 def test_resultado_doble_oportunidad_o_empate_no_valido():
     """Más líneas (5 dic 2026), medidas con 2.750 partidos pasados: el recuadro de resultado elige entre 1X, X2, 12 y empate no válido el
-    más probable que paga entre 1.37 y 1.55. Con un favorito claro no hay pick: «gana o empata» paga muy poco."""
+    más probable que paga entre 1.37 y 1.55, con el 1X2 calibrado (13 dic 2026). Si «gana o empata» del favorito paga muy poco, queda
+    «alguno de los dos gana» si paga dentro del rango."""
     def k(ll, lv):
         a = fa.pick_resultado(_pr(ll, lv))
         return a and (a["k"], a["eq"])
     assert [k(1.1, 1.0), k(1.0, 1.1), k(0.9, 0.8), k(1.5, 1.1), k(1.1, 1.5), k(1.3, .6)] == [
-        ("1X", "AAA"), ("X2", "BBB"), ("12", ""), ("L", "AAA"), ("V", "BBB"), None]
+        ("1X", "AAA"), ("12", ""), ("X2", "BBB"), ("L", "AAA"), ("V", "BBB"), ("12", "")]
     a = fa.pick_resultado(_pr(1.1, 1.0))
     assert a["p"] >= .6 and 1.37 <= round(a["cuota"], 2) <= 1.55 and a["filas"][0][:2] == ("No perdió AAA", "20 de 20")
     dnb = fa.pick_resultado(_pr(1.5, 1.1, h_l=_filas(gf=2, gc=1)[:5] + _filas()))
     assert dnb["filas"][0][:2] == ("Ganó AAA (sin contar empates)", "5 de 5")          # los empates no cuentan
-    # con cuotas de las casas, la cuota sale de ellas (como en los demás recuadros)
+    # con cuotas de las casas, la cuota sale de su 1X2 sin margen (la de la matriz pagaba de más)
     casas = fa.anclar({**_pr(1.1, 1.0), "m": fa._matriz(1.1, 1.0)}, {"cuotas": {"ml": {"local": 2.5, "empate": 3.1, "visita": 3.0}}})
     b = fa.pick_resultado(casas)
-    assert casas["l_casas"] and b["k"] == "1X" and abs(b["cuota"] - 1 / (fa._p_resultados(casas["m_casas"])["1X"] * fa._COMISION)) < 1e-9
+    l, e, v = casas["ml_casas"]
+    assert abs(l + e + v - 1) < 1e-9 and abs(l - (1 / 2.5) / (1 / 2.5 + 1 / 3.1 + 1 / 3.0)) < 1e-9
+    assert casas["l_casas"] and b["k"] == "1X" and abs(b["cuota"] - 1 / ((l + e) * fa._COMISION)) < 1e-9
+    assert fa.anclar(_pr(1.1, 1.0), {"cuotas": {"ml": {"local": 2.5, "empate": None, "visita": 3.0}}})["ml_casas"] is None
+
+
+def test_remates_de_un_equipo_y_resultado_calibrados():
+    """13 dic 2026, medido con 8.749 partidos pasados de 19 ligas: los remates de un equipo prometían 68 % y acertaban el 63–65 % (el local
+    remata más, las diferencias son más marcadas y cada equipo varía más que el total), y el 1X2 daba pocos empates y se quedaba corto con el
+    favorito."""
+    filas_l = [{"Condicion": "Local", "Tiros": 15.0, "TirosRival": 10.0}] * 10
+    filas_v = [{"Condicion": "Visita", "Tiros": 15.0, "TirosRival": 10.0}] * 10
+    igual = [{"Condicion": c, "Tiros": 12.0, "TirosRival": 12.0} for c in ("Local", "Visita")] * 5
+    assert abs(fm.reparto(igual, igual, "Tiros", 12.0) - 0.54) < 1e-9            # parejos: el local hace el 54 %
+    assert abs(fm.reparto(igual, igual, "TP", 4.0) - 0.5) < 1e-9                 # los demás conteos, como antes
+    s_t, s_c = fm.reparto(filas_l, filas_v, "Tiros", 12.0), fm.reparto(filas_l, filas_v, "Corners", 12.0)
+    assert s_c == 0.5 and s_t == 0.54
+    def eq(propios, rival, cond):      # remates y remates a puerta con los mismos números: el de remates a puerta no se corrige
+        return [{"Condicion": cond, "Tiros": propios, "TirosRival": rival, "TP": propios, "TPRival": rival}] * 10
+    for (a, b), (c, d) in (((14.0, 11.0), (11.0, 14.0)), ((18.0, 8.0), (8.0, 18.0)), ((10.0, 13.0), (13.0, 10.0))):
+        antes, ahora = fm.reparto(eq(a, b, "Local"), eq(c, d, "Visita"), "TP", 12.0), fm.reparto(eq(a, b, "Local"), eq(c, d, "Visita"), "Tiros", 12.0)
+        assert abs(ahora - min(max(0.54 + 1.9 * (antes - 0.5), 0.15), 0.85)) < 1e-9 and abs(ahora - 0.5) > abs(antes - 0.5)
+    assert fm.disp_equipo("tiros") == 0.05 and fm.disp_equipo("tp") == fm._CONTEO["tp"]["disp"]
+    assert fm.prob_mas_equipo("tp", 4.0, 3.5) == fm.prob_mas("tp", 4.0, 3.5)
+    assert 0.5 < fm.prob_mas_equipo("tiros", 12.0, 9.5) < fm.prob_mas("tiros", 12.0, 9.5)     # más variación: menos seguro
+    assert abs(fm.prob_mas_en_vivo("tiros", 12.0, 0, 1.0, 9.5, fm.disp_equipo("tiros")) - fm.prob_mas_equipo("tiros", 12.0, 9.5)) < 1e-9
+    # 1X2: suma 1, más empates y el favorito un poco más claro
+    for trio in ((0.45, 0.27, 0.28), (0.7, 0.2, 0.1), (0.2, 0.25, 0.55)):
+        l, e, v = fa.uno_x_dos_calibrado(*trio)
+        assert abs(l + e + v - 1) < 1e-9 and min(l, e, v) > 0
+    l, e, v = fa.uno_x_dos_calibrado(0.45, 0.24, 0.31)
+    assert e > 0.24
+    assert fa.uno_x_dos_calibrado(0.62, 0.22, 0.16)[2] < 0.16
+    r = fa._p_resultados(fa._matriz(1.4, 1.0))
+    l, e, v = fa.uno_x_dos_calibrado(*fa._uno_x_dos(fa._matriz(1.4, 1.0)))
+    assert abs(r["1X"] - (l + e)) < 1e-9 and abs(r["L"] - l / (l + v)) < 1e-9
 
 
 def test_los_recuadros_nuevos_y_como_se_marcan():
@@ -579,9 +615,9 @@ def test_lo_mas_seguro_contra_este_rival():
     b = fa._candidato("⚽ Goles del partido", "Más de 1.5", {"p": .64, "cuota": 1.50, "filas": [("En partidos de AAA", "19 de 20"),
                                                                                          ("En partidos de BBB", "18 de 20")]}, "?lin=b", "total")
     assert abs(a["conf"] - .696) < 1e-9 and a["evid"] == [("En partidos de AAA", 5, 20), ("En partidos de BBB", 6, 20)]
-    # los remates de un equipo aciertan menos de lo que dice el modelo; el resultado, más
-    c = fa._candidato("👟 Remates de AAA", "Más de 12.5", {"p": .71, "cuota": 1.39, "filas": []}, "", "tiros_eq")
-    r = fa._candidato("🆚 Resultado del partido", "AAA o empate", {"p": .68, "cuota": 1.40, "filas": []}, "", "resultado")
+    # «ambos anotan» acierta algo menos de lo que dice el modelo; los remates a puerta del partido, algo más
+    c = fa._candidato("⚽ Ambos anotan", "Sí", {"p": .705, "cuota": 1.40, "filas": []}, "", "ambos")
+    r = fa._candidato("🎯 Remates a puerta del partido", "Más de 8.5", {"p": .688, "cuota": 1.40, "filas": []}, "", "tp")
     vistas = {}
     assert fa._el_mejor([a, b, c], lambda c: [c["mercado"], c["linea"]], vistas, "_segura") is a and vistas["_segura"] == ["🚩 Córners del partido", "Más de 8.5"]
     assert fa._el_mejor([a, b, c, r], lambda c: [c["mercado"], c["linea"]], {}, "_segura") is r
