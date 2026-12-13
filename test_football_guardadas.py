@@ -188,7 +188,7 @@ def test_las_ligas_quitadas_no_salen_ni_cuentan():
 
 def test_dice_en_que_ligas_se_acierta_mas():
     def picks(liga, espn, bien, mal, tabla="Goles", pick=True):
-        uno = {"liga": liga, "espn": espn, "tabla": tabla, "linea": "x", "cuota": 1.5, "pick": pick}
+        uno = {"liga": liga, "espn": espn, "tabla": tabla, "linea": "x", "cuota": 1.5, "pick": pick, "partido": "A 1–0 B", "dia": "2026-11-28"}
         return [{**uno, "ok": True}] * bien + [{**uno, "ok": False}] * mal
     premier, liga = "Premier League (Inglaterra)", "LaLiga (España)"
     jugadas = (picks(premier, "eng.1", 4, 2) + picks(premier, "eng.1", 8, 2, "Córners") + picks(liga, "esp.1", 6, 6)
@@ -196,7 +196,8 @@ def test_dice_en_que_ligas_se_acierta_mas():
                + picks("Serie A (Italia)", "ita.1", 7, 3) + picks("Ligue 1 (Francia)", "fra.1", 3, 0) + picks("", "", 5, 0))
     html = fp._ligas_html_de(jugadas)
     assert html.index("<b>Premier League</b>") < html.index("<b>Serie A</b>") < html.index("<b>LaLiga</b>")     # 75 %, 70 %, 50 %
-    assert "la que más acierta es Premier League: 12 de 16 (75%)" in html and "La que menos, LaLiga: 6 de 12 (50%)" in html
+    assert "Con todo lo guardado desde el 28 de noviembre, la que más acierta es Premier League: 12 de 16 (75%)" in html
+    assert "La que menos, LaLiga: 6 de 12 (50%)" in html
     assert "Inglaterra, 12 de 16 picks" in html and "flagcdn.com/w40/gb-eng.png" in html
     assert "+2.0 u" in html and "−3.0 u" in html                         # 12 × 0.5 − 4 y 6 × 0.5 − 6, a cuota 1.5
     premier_html = html[:html.index("<b>Serie A</b>")]
@@ -209,7 +210,7 @@ def test_dice_en_que_ligas_se_acierta_mas():
     fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append(dias) or jugadas
     fp._rachas_html = lambda *a: 1 / 0                                     # si falla un resumen, el otro se ve igual
     try:
-        assert fp._resumen_dia("2026-12-05", {}, {}) == html and pedidos == [30]
+        assert fp._resumen_dia("2026-12-05", {}, {}) == html and pedidos == [None]          # todos los días guardados
     finally:
         fp._jugadas, fp._rachas_html = originales
 
@@ -246,28 +247,26 @@ def _pagina_lineas():
 
 def test_lineas_guardadas_muestra_solo_las_ligas_que_mas_aciertan():
     """14 dic 2026: la página se pegaba con «Las líneas que mejor van», «Líneas del día», «Más mercados» y los partidos con sus recuadros.
-    Queda solo «Las ligas que más aciertan» de los 30 días que acaban en el día elegido."""
+    Queda solo «Las ligas que más aciertan», con todo lo guardado: sin elegir día."""
     from streamlit.testing.v1 import AppTest
-    base = _fila()
-    snap = {"liga": base["liga"], "espn": base["espn"], "hora": "2026-12-05T20:00:00-03:00", "local": base["p"]["local"],
-            "visita": base["p"]["visita"], "sim": base["sim"], "m": base["m"], "fin": {"p90": [2, 0]}}
+    hoy = fp._hoy()
+    dias = [f"{hoy + pd.Timedelta(days=k):%Y-%m-%d}" for k in (1, 0, -1, -2, -3)]      # mañana, hoy y tres días antes
     uno = {"liga": "LaLiga (España)", "espn": "esp.1", "tabla": "Goles", "linea": "Menos de 4.5 goles", "cuota": 1.5, "pick": True,
-           "partido": "Barcelona 2–0 Celta"}
-    jugadas, pedidos = [{**uno, "ok": k < 8} for k in range(10)], []
+           "partido": "Barcelona 2–0 Celta", "dia": dias[-1]}
+    jugadas, pedidos, buscados = [{**uno, "ok": k < 8} for k in range(10)], [], []
     originales = (fp.freg.dias_lineas, fp.freg.cargar, fp.freg.resolver_y_guardar, fp._con_resultados, fp._jugadas)
-    fp.freg.dias_lineas, fp.freg.cargar = lambda: ["2026-12-05", "2026-12-04"], lambda: {}
+    fp.freg.dias_lineas, fp.freg.cargar = lambda: dias, lambda: {}
     fp.freg.resolver_y_guardar = lambda r, forzar=False: r
-    fp._con_resultados = lambda dia: {"7": snap}
-    fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append((dia, dias)) or jugadas
+    fp._con_resultados = lambda dia: buscados.append(dia) or {}
+    fp._jugadas = lambda dia, ps, reg, n=7: pedidos.append((dia, n)) or jugadas
     try:
         at = AppTest.from_function(_pagina_lineas, default_timeout=60)
         at.run()
         textos = [m.value for m in at.markdown]
-        assert not at.exception and at.selectbox[0].label == "Hasta el día" and not at.multiselect and not at.button
-        assert any("Las ligas que más aciertan" in t and "8 de 10" in t for t in textos) and pedidos == [("2026-12-05", 30)]
+        assert not at.exception and not at.selectbox and not at.multiselect and not at.button
+        assert any("Las ligas que más aciertan" in t and "8 de 10" in t for t in textos)
+        assert pedidos == [(dias[1], None)] and buscados == [dias[2], dias[3], dias[1]]      # resultados: los 2 días antes de hoy y hoy
         assert not any("Las líneas que mejor van" in t or 'class="pxr' in t or "pr-tiles" in t for t in textos)
-        at.selectbox[0].select("2026-12-04").run()
-        assert pedidos[-1] == ("2026-12-04", 30)
         jugadas.clear()
         at.run()
         assert not at.exception and "Todavía no hay picks con resultado" in at.info[0].value
@@ -276,6 +275,29 @@ def test_lineas_guardadas_muestra_solo_las_ligas_que_mas_aciertan():
         assert not at.exception and "No se pudo armar" in at.warning[0].value
     finally:
         fp.freg.dias_lineas, fp.freg.cargar, fp.freg.resolver_y_guardar, fp._con_resultados, fp._jugadas = originales
+
+
+def test_las_ligas_cuentan_todos_los_dias_sin_volver_a_leerlos():
+    """Con todos los días guardados, un día cuyo archivo no cambió sale de la caché: no se vuelve a leer del disco en cada clic."""
+    leidos, version = [], {"2026-11-02": 1}
+    originales = (fp.freg.dias_lineas, fp.freg.leer_lineas, fp._version_lineas)
+    fp.freg.dias_lineas = lambda: ["2026-11-04", "2026-11-03", "2026-11-02", "2026-09-01"]
+    fp.freg.leer_lineas = lambda d: leidos.append(d) or {}
+    fp._version_lineas = lambda d: version.get(d)
+    try:
+        fp._jugadas("2026-11-03", {}, {}, None)
+        assert sorted(leidos) == ["2026-09-01", "2026-11-02"]          # todos hasta ese día (no el siguiente); el del día ya viene dado
+        leidos.clear()
+        fp._jugadas("2026-11-03", {}, {}, None)
+        assert leidos == ["2026-09-01"]                                 # el que no cambió, de la caché; sin saber si cambió, se lee
+        version["2026-11-02"], leidos[:] = 2, []
+        fp._jugadas("2026-11-03", {}, {}, None)
+        assert sorted(leidos) == ["2026-09-01", "2026-11-02"]          # llegaron resultados: se vuelve a leer
+        leidos.clear()
+        fp._jugadas("2026-11-03", {}, {})
+        assert leidos == []                                             # «Las líneas que mejor van» sigue con los 7 días
+    finally:
+        fp.freg.dias_lineas, fp.freg.leer_lineas, fp._version_lineas = originales
 
 
 def _eq(i, nombre):

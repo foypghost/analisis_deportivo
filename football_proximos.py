@@ -3288,12 +3288,12 @@ def _con_resultados(dia_txt):
     return todo
 
 
-@st.cache_data(max_entries=60, show_spinner=False)     # 30 días de «Las ligas que más aciertan» más los de otro día elegido
+@st.cache_data(max_entries=1000, show_spinner=False)     # uno por día: «Las ligas que más aciertan» cuenta todos los días guardados
 def _lineas_jugadas(dia_txt, firma, _partidos, _reg):
     """Cada línea de las tablas de ese día (lo que apunta _marcar_lineas) con su partido y su liga, en orden. `firma` cambia cuando llegan
-    resultados."""
+    resultados. `_partidos`: los partidos del día o una función que los lee (así un día que ya está en la caché no se lee del disco)."""
     out = []
-    for pid, d in _partidos.items():
+    for pid, d in (_partidos() if callable(_partidos) else _partidos).items():
         marcador = (d.get("fin") or {}).get("p90")
         if marcador and d.get("hora") and d.get("local"):
             lineas = []
@@ -3310,15 +3310,29 @@ def _en_orden(jugadas):
 
 
 def _jugadas(dia_txt, partidos, reg, dias=7):
-    """Las líneas de las tablas de los `dias` días que acaban en `dia_txt`, de la más vieja a la más nueva. Los días anteriores salen de lo
-    guardado: no se pide nada a ESPN. Las de una liga que ya se quitó de la app no cuentan (sus partidos siguen en el Historial)."""
+    """Las líneas de las tablas de los `dias` días que acaban en `dia_txt` (None: todos los guardados hasta ese día), de la más vieja a la
+    más nueva. Los días anteriores salen de lo guardado: no se pide nada a ESPN y, si su archivo no cambió, ni siquiera se vuelve a leer.
+    Las de una liga que ya se quitó de la app no cuentan (sus partidos siguen en el Historial)."""
     vigentes = {*_competiciones().values(), ""}
-    desde, out = f"{pd.Timestamp(dia_txt) - timedelta(days=dias - 1):%Y-%m-%d}", []
+    desde = "" if dias is None else f"{pd.Timestamp(dia_txt) - timedelta(days=dias - 1):%Y-%m-%d}"
+    jug, out = sum(bool(e.get("jug_ok")) for e in reg.values()), []
     for d in sorted(x for x in freg.dias_lineas() if desde <= x <= dia_txt):
-        ps = partidos if d == dia_txt else freg.leer_lineas(d)
-        firma = sum(bool(x.get("fin")) for x in ps.values()), sum(bool(e.get("jug_ok")) for e in reg.values())
+        version = None if d == dia_txt else _version_lineas(d)
+        if version is None:
+            ps = partidos if d == dia_txt else freg.leer_lineas(d)
+            firma = ("fin", sum(bool(x.get("fin")) for x in ps.values()), jug)
+        else:
+            ps, firma = (lambda d=d: freg.leer_lineas(d)), ("archivo", version, jug)
         out += [j for j in _lineas_jugadas(d, firma, ps, reg) if j["espn"] in vigentes]
     return out
+
+
+def _version_lineas(dia_txt):
+    """Cuándo se escribió por última vez el archivo de ese día (cambia al llegar resultados). None si no se puede saber."""
+    try:
+        return freg._ruta_lineas(dia_txt).stat().st_mtime_ns
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _semana(dia_txt, partidos, reg):
@@ -3423,7 +3437,6 @@ def _rachas_html(dia_txt, partidos, reg):
             'cuota estimada para no perder; en verde, las que lo superan. Una racha no asegura el próximo acierto.</div>')
 
 
-_DIAS_LIGAS = 30      # «Las ligas que más aciertan»: picks de los últimos 30 días
 _MIN_LIGA = 10        # con menos picks una liga no entra en el orden (2 de 2 no dice nada): va al final, aparte
 
 
@@ -3476,9 +3489,10 @@ def _fila_liga(i, liga, js):
             f'<div class="lg-d"><span class="lg-dt">Por mercado, del que más acierta al que menos</span>{pastillas}</div></details>')
 
 
-def _ligas_html_de(jugadas, dias=_DIAS_LIGAS):
+def _ligas_html_de(jugadas):
     """«Las ligas que más aciertan»: cada liga con sus picks (los de los recuadros y los de jugadores, no los «sin pick»), de la que más acierta
-    a la que menos. Las de menos de _MIN_LIGA picks van aparte, al final. "" si no hay picks con resultado."""
+    a la que menos. Cuenta todo lo guardado, no un día ni unos días. Las de menos de _MIN_LIGA picks van aparte, al final. "" si no hay picks
+    con resultado."""
     por = {}
     for j in jugadas:
         if j.get("pick", True) and j.get("liga"):
@@ -3491,13 +3505,15 @@ def _ligas_html_de(jugadas, dias=_DIAS_LIGAS):
     if pocas:
         cuerpo += (f'<div class="lg-pocas"><b>Con menos de {_MIN_LIGA} picks todavía:</b> '
                    + ", ".join(f"{_e(_nombre_corto(liga))} ({_aciertos_de(js)} de {len(js)})" for liga, js in pocas) + "</div>")
+    primero = min((j["dia"] for js in por.values() for j in js if j.get("dia")), default=None)
+    desde = f" desde el {pd.Timestamp(primero).day} de {_MESES_ES[pd.Timestamp(primero).month - 1]}" if primero else ""
     if orden:
         (l1, j1), (l2, j2) = orden[0], orden[-1]
-        resumen = f"En los últimos {dias} días, la que más acierta es {_nombre_corto(l1)}: {_aciertos_de(j1)} de {len(j1)} ({_tasa(j1):.0%})."
+        resumen = f"Con todo lo guardado{desde}, la que más acierta es {_nombre_corto(l1)}: {_aciertos_de(j1)} de {len(j1)} ({_tasa(j1):.0%})."
         if len(orden) > 1:
             resumen += f" La que menos, {_nombre_corto(l2)}: {_aciertos_de(j2)} de {len(j2)} ({_tasa(j2):.0%})."
     else:
-        resumen = f"Ninguna liga llega todavía a {_MIN_LIGA} picks con resultado en los últimos {dias} días."
+        resumen = f"Ninguna liga llega todavía a {_MIN_LIGA} picks con resultado{desde}."
     return (f'<div class="cr-sec"><div class="cr-sec-t">Las ligas que más aciertan</div><div class="cr-sec-s">{_e(resumen)}</div></div>'
             f'<div class="lg">{cuerpo}</div><div class="ra-n">Cuenta los picks de los recuadros y de los jugadores, no las líneas «sin pick». '
             'La raya en cada barra es el acierto que pide la cuota estimada para no perder: en verde, las ligas que lo superan. «u» es lo que '
@@ -3505,8 +3521,8 @@ def _ligas_html_de(jugadas, dias=_DIAS_LIGAS):
 
 
 def _ligas_html(dia_txt, partidos, reg):
-    """_ligas_html_de() con los picks de los _DIAS_LIGAS días que acaban en `dia_txt`."""
-    return _ligas_html_de(_jugadas(dia_txt, partidos, reg, _DIAS_LIGAS))
+    """_ligas_html_de() con todos los picks guardados hasta `dia_txt` (`partidos`: los de ese día, con sus resultados)."""
+    return _ligas_html_de(_jugadas(dia_txt, partidos, reg, None))
 
 
 def resumen_celular(dia_txt):
@@ -3683,10 +3699,13 @@ def _panel_carpeta():
             st.success(f"Listo: {n} días exportados en {freg.carpeta_exportacion()}")
 
 
+_DIAS_RESULTADOS = 3      # «Líneas guardadas» busca los resultados que faltan de hoy y los 2 días guardados anteriores (los de antes ya quedaron)
+
+
 def _historial_lineas():
-    """«📋 Líneas guardadas»: las ligas que más aciertan con los picks guardados de los _DIAS_LIGAS días que acaban en el día elegido.
-    Desde el 14 dic 2026 solo eso: «Las líneas que mejor van», «Líneas del día», «Más mercados» y los partidos con sus recuadros hacían la
-    página muy pesada. Cada partido sigue en «Pronósticos por partido»."""
+    """«📋 Líneas guardadas»: las ligas que más aciertan con todos los picks guardados, sin elegir día. Desde el 14 dic 2026 solo eso:
+    «Las líneas que mejor van», «Líneas del día», «Más mercados» y los partidos con sus recuadros hacían la página muy pesada. Cada partido
+    sigue en «Pronósticos por partido»."""
     if not hasattr(freg, "dias_lineas"):
         st.warning("Esta vista necesita la versión nueva de **football_registro.py**. Reemplázalo y reinicia la app.")
         return
@@ -3694,21 +3713,21 @@ def _historial_lineas():
     if not dias:
         st.info("Todavía no hay líneas guardadas. Se guardan solas cada vez que abres «Hoy» o «Mañana».")
         return
-    c_d, _ = st.columns([2, 3], vertical_alignment="bottom")
-    dia_txt = c_d.selectbox("Hasta el día", dias, format_func=lambda d: _fecha_larga(pd.Timestamp(d).date()), key="fut_hist_lin_dia",
-                            help=f"Cuenta los picks de los {_DIAS_LIGAS} días que terminan ese día.")
+    hoy = f"{_hoy():%Y-%m-%d}"
     with st.spinner("Buscando los resultados…"):
         try:
-            html = _ligas_html(dia_txt, _con_resultados(dia_txt), freg.resolver_y_guardar(freg.cargar()))
+            for d in [x for x in dias if x < hoy][:_DIAS_RESULTADOS - 1]:      # los que terminaron después de la última visita
+                _con_resultados(d)
+            html = _ligas_html(hoy, _con_resultados(hoy), freg.resolver_y_guardar(freg.cargar()))
         except Exception:  # noqa: BLE001
-            log.exception("líneas guardadas: no se pudo armar «Las ligas que más aciertan» del %s", dia_txt)
+            log.exception("líneas guardadas: no se pudo armar «Las ligas que más aciertan»")
             html = None
     if html:
         st.markdown(html, unsafe_allow_html=True)
     elif html is None:
         st.warning("No se pudo armar «Las ligas que más aciertan». Prueba de nuevo en un momento.")
     else:
-        st.info(f"Todavía no hay picks con resultado en los {_DIAS_LIGAS} días que terminan ese día.")
+        st.info("Todavía no hay picks con resultado.")
 
 
 # ---------------------------------------------------------------------------
