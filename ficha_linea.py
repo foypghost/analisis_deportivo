@@ -585,7 +585,8 @@ def render(nombre, foto_url, contexto, series, rivales=None, key="ficha", nombre
               simulación y el nombre de la celda con todos los partidos de `historico`. También "control" (función que dibuja un control
               más, junto a la cuota) y "tramo" (texto que separa la línea y la cuota escritas cuando ese control cambia las series);
               "filtro" (función que dibuja un selector más en la fila de filtros) y "propias" ({estadística: valores}): lo que hizo solo el
-              jugador, cuando `series` suma también a quien entró por él (su nombre va en detalles["cambio"]).
+              jugador, cuando `series` suma también a quien entró por él (su nombre va en detalles["cambio"]); "rejilla" (True: los
+              controles en filas fijas de 2 y 4 columnas, para cuando hay control extra y cada grupo no cabe en una sola línea).
 
     Además de las barras, la tarjeta muestra: el rango probable del porcentaje (Wilson 95 %), la tendencia en todas las
     ventanas a la vez y la escalera de líneas (qué % habría con la línea ±4).
@@ -1420,9 +1421,16 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     if buscador:
         buscador()
 
-    # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
-    c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
-    c2, c3, c4, c5, c6 = st.columns([1.7, 1.9, 1, 1.5, 1.1], vertical_alignment="bottom")   # c5: botón «📸 Historia»
+    if deporte.get("rejilla"):
+        # Rejilla fija (fútbol): los dos grupos de estadística a medias; «Últimos partidos» y el control extra a medias debajo;
+        # lado, línea, cuota e historia en cuatro columnas iguales, las mismas de la fila de filtros. Nada se parte ni queda suelto.
+        c_bas, c_com = st.columns(2, vertical_alignment="bottom")
+        cv, c6 = st.columns(2, vertical_alignment="bottom")
+        c2, c3, c4, c5 = st.columns(4, vertical_alignment="bottom")
+    else:
+        # Fila 1: estadística (en dos grupos) y últimos partidos. Fila 2: lado, línea y cuota. Cada grupo cabe en una sola línea.
+        c_bas, c_com, cv = st.columns([3.6, 3.9, 2.0], vertical_alignment="bottom")
+        c2, c3, c4, c5, c6 = st.columns([1.7, 1.9, 1, 1.5, 1.1], vertical_alignment="bottom")   # c5: botón «📸 Historia»
     if deporte.get("control"):
         with c6:
             deporte["control"]()
@@ -1469,7 +1477,7 @@ def _dibujar(nom, series, rivales, nombre, foto_url, contexto, key, ultimos, bus
     filtro_extra = deporte.get("filtro")
     if disp or filtro_extra:
         with cont_f:
-            cols_f = st.columns(len(disp) + bool(filtro_extra))
+            cols_f = st.columns(max(len(disp) + bool(filtro_extra), 4 if deporte.get("rejilla") else 1))
             for col_f, c in zip(cols_f, disp):
                 filtros[c] = col_f.selectbox(_FILTROS[c][0], ["Todos"] + [o for o, f in _FILTROS[c][1] if any(f(p) is not None for p in ctx_l)], key=f"{key}_f_{c}")
             if filtro_extra:

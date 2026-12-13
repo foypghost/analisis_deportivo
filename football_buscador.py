@@ -53,6 +53,35 @@ _CSS = """<style>
 @container (max-width:660px){.bj{grid-template-columns:48px minmax(0,1fr) auto;gap:13px}.bj-l{display:none}}
 @media(max-width:640px){.st-key-ff_bj{padding:20px 14px 14px;border-radius:16px;gap:14px !important}.bj-t h2{font-size:1.3rem}.bj,.bj-pie{padding-left:14px;padding-right:14px}
   .st-key-ff_jug_q input{padding-left:46px !important;background-position:14px 50% !important}}
+/* ---- buscador y ficha en UNA sola tarjeta (football_lineas._seccion_jugador): el fondo índigo de la ficha (ficha_linea._CSS_CAJA),
+   el buscador arriba en cristal oscuro y una raya fina que lo separa de los controles ---- */
+.st-key-ff_jug_todo{container:ffjug/inline-size;position:relative;gap:0 !important;margin:2px 0 14px;padding:24px 26px 18px;overflow:hidden;border-radius:26px;
+  border:1px solid rgba(165,180,252,.24);
+  background:radial-gradient(760px 320px at 0% 0%,rgba(99,102,241,.40),transparent 62%),radial-gradient(700px 360px at 100% 100%,rgba(139,92,246,.32),transparent 62%),
+    radial-gradient(520px 260px at 100% 0%,rgba(56,189,248,.12),transparent 65%),linear-gradient(160deg,#0f172a 0%,#1e1b4b 55%,#2b1d66 100%);
+  box-shadow:0 26px 60px -20px rgba(30,27,75,.65),inset 0 2px 0 rgba(255,255,255,.07)}
+.st-key-ff_jug_todo::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,#6366f1 0%,#8b5cf6 55%,#38bdf8 100%)}
+.st-key-ff_jug_todo .st-key-ff_bj{gap:14px !important;margin:0;padding:0 0 22px;border-radius:0;border-bottom:1px solid rgba(255,255,255,.1);background:none;box-shadow:none}
+.st-key-ff_jug_todo:not(:has([class*="_caja"],.fl-sk)) .st-key-ff_bj{padding-bottom:6px;border-bottom:0}
+.st-key-ff_jug_todo .bj-t h2{font-size:1.45rem}
+.st-key-ff_jug_todo .bj-t p{color:rgba(226,232,255,.62)}
+.st-key-ff_jug_todo .st-key-ff_bj_hoja{border-radius:14px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);transition:box-shadow .2s ease}
+.st-key-ff_jug_todo .st-key-ff_bj_hoja:hover{box-shadow:inset 0 0 0 1px rgba(165,180,252,.5)}
+.st-key-ff_jug_todo .st-key-ff_bj_hoja:focus-within{box-shadow:inset 0 0 0 1px #a5b4fc,0 0 0 3px rgba(165,180,252,.28),0 0 18px rgba(139,92,246,.35)}
+.st-key-ff_jug_todo .st-key-ff_jug_q input{height:52px !important;color:#eef0ff !important;-webkit-text-fill-color:#eef0ff;caret-color:#a5b4fc;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a5b4fc' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.5 4.5'/%3E%3C/svg%3E") no-repeat 20px 50%/21px !important}
+.st-key-ff_jug_todo .st-key-ff_jug_q :is([data-testid="stTextInputRootElement"],[data-baseweb="input"],[data-baseweb="base-input"]){height:52px !important}
+.st-key-ff_jug_todo .st-key-ff_jug_q input::placeholder{color:rgba(226,232,255,.5) !important;-webkit-text-fill-color:rgba(226,232,255,.5)}
+.st-key-ff_jug_todo [class*="st-key-ff_bj_r"]{border-top-color:rgba(255,255,255,.08)}
+.st-key-ff_jug_todo [class*="st-key-ff_bj_r"]:hover,.st-key-ff_jug_todo [class*="st-key-ff_bj_r"]:has(button:focus-visible){background:rgba(255,255,255,.06)}
+.st-key-ff_jug_todo [class*="st-key-ff_bj_r"]:has(button:focus-visible){box-shadow:inset 3px 0 0 #a5b4fc}
+.st-key-ff_jug_todo .bj{color:rgba(226,232,255,.6)}
+.st-key-ff_jug_todo .bj b{color:#fff}
+.st-key-ff_jug_todo .bj .ro{background-color:#e3e6fb}
+.st-key-ff_jug_todo .bj-pie{border-top-color:rgba(255,255,255,.08);color:rgba(226,232,255,.6)}
+@media(max-width:640px){.st-key-ff_jug_todo{padding:20px 14px 14px;border-radius:18px}.st-key-ff_jug_todo .st-key-ff_bj{padding-bottom:18px}
+  .st-key-ff_jug_todo .bj-t h2{font-size:1.25rem}.st-key-ff_jug_todo .st-key-ff_jug_q input{background-position:14px 50% !important}}
 </style>"""
 
 # Streamlit solo envía el texto al apretar Enter: esto lo aprieta solo al dejar de escribir. Con las flechas se recorren los resultados.

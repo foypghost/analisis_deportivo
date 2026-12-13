@@ -1226,9 +1226,11 @@ def _seccion_jugador():
     import football_buscador   # aquí dentro para no crear una importación circular
     import football_jugador
     _abrir_jugador(mundo, {dato: nombre for nombre, (dato, _) in football_jugador._STATS.items()})
-    jug = football_buscador.buscador(mundo)
+    tarjeta = st.container(key="ff_jug_todo")   # buscador arriba y ficha debajo: una sola tarjeta (estilos en football_buscador._CSS)
+    with tarjeta:
+        jug = football_buscador.buscador(mundo)
     if jug is not None:
-        football_jugador.ficha(mundo, jug)
+        football_jugador.ficha(mundo, jug, tarjeta)
 
 
 # ---------------------------------------------------------------------------

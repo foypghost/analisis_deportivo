@@ -2,6 +2,7 @@
 
 Uso (en football_lineas._seccion_jugador):  ficha(mundo, jug)
 """
+import contextlib
 from html import escape as _e
 from statistics import mean
 
@@ -62,6 +63,61 @@ _CSS = """<style>
 [class*="st-key-ff_pl_b"]{position:absolute !important;inset:0;width:100% !important;height:100% !important}
 [class*="st-key-ff_pl_b"] :is(.stButton,button){width:100% !important;height:100% !important;min-height:0 !important}
 [class*="st-key-ff_pl_b"] button{opacity:0 !important;cursor:pointer;transform:none !important}
+/* ---- dentro de la tarjeta del buscador (.st-key-ff_jug_todo, football_buscador._CSS): la ficha y su esqueleto sin caja propia ---- */
+.st-key-ff_jug_todo [class*="st-key-ff_j"][class*="_caja"]{margin:0;padding:20px 0 0;overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}
+.st-key-ff_jug_todo [class*="st-key-ff_j"][class*="_caja"]::before{content:none}
+.st-key-ff_jug_todo .fl-sk{margin:0;padding:20px 0 0;border:0;border-radius:0;background:none;box-shadow:none}
+.st-key-ff_jug_todo [data-testid="stCaptionContainer"]{margin-top:10px;color:rgba(226,232,255,.5) !important}
+/* controles: opciones en «botonera» que llena su recuadro (sin el circulito, que en esta versión de Streamlit va junto al texto) */
+.st-key-ff_jug_todo [data-testid="stElementContainer"]:has([data-testid="stRadio"]),.st-key-ff_jug_todo [data-testid="stRadio"],
+  .st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"]{width:100% !important}
+.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"]{display:flex !important;flex-wrap:wrap}
+.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"]>*{flex:1 1 auto}
+.st-key-ff_jug_todo.st-key-ff_jug_todo.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"] label{flex:1 1 auto;justify-content:center;padding:0 .55rem !important}
+.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"]>:not(label) label{width:100%;box-sizing:border-box}
+.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"] label :is(div,span):not([data-testid="stMarkdownContainer"]):not(:has([data-testid="stMarkdownContainer"],input)):not([data-testid="stMarkdownContainer"] *){display:none !important}
+/* línea: sin las flechitas propias del campo (ya están «−» y «+» al lado), y todo de la misma altura */
+.st-key-ff_jug_todo [data-testid="stNumberInput"] :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]){display:none !important}
+.st-key-ff_jug_todo [data-testid="stNumberInputContainer"]{box-sizing:border-box;min-height:42px}
+.st-key-ff_jug_todo.st-key-ff_jug_todo [class*="_linea_"]:is([class*="_menos"],[class*="_mas"]){margin-bottom:0}
+.st-key-ff_jug_todo.st-key-ff_jug_todo.st-key-ff_jug_todo [class*="_linea_"]:is([class*="_menos"],[class*="_mas"]) button{min-height:42px !important;height:42px;padding:0 !important}
+/* campo y botones de la línea siempre en una fila (en el celular Streamlit los apilaba uno sobre otro) */
+.st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] [class*="_linea_"][class*="_menos"]):not(:has([class*="_lado"])){flex-wrap:nowrap !important}
+.st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] [class*="_linea_"][class*="_menos"]):not(:has([class*="_lado"]))>[data-testid="stColumn"]{
+  flex:1 1 0 !important;width:auto !important;min-width:0 !important}
+.st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] [class*="_linea_"][class*="_menos"]):not(:has([class*="_lado"]))>[data-testid="stColumn"]:first-child{flex-grow:2.2 !important}
+/* los botones con ayuda van dentro de dos capas de 20 px de alto: sin esto el botón se sale por abajo y queda desalineado */
+.st-key-ff_jug_todo [class*="st-key-ff_j"]:is([class*="_menos"],[class*="_mas"],[class*="_ig"]) :is(.stTooltipIcon,.stTooltipHoverTarget){height:auto !important;width:100%}
+/* selectores (sede, rol, resultado, si lo cambian) y botón «Historia»: el mismo cristal oscuro que la cuota */
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child{box-sizing:border-box;min-height:42px;border:1px solid rgba(255,255,255,.22) !important;
+  border-radius:14px !important;background:rgba(255,255,255,.04) !important;transition:border-color .2s ease,box-shadow .2s ease}
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child *{border:0 !important;background:transparent !important;box-shadow:none !important;outline:0 !important}
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child :is(input,div,span){min-height:0;color:#eef0ff !important;-webkit-text-fill-color:#eef0ff !important;font-weight:600}
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child svg{fill:rgba(255,255,255,.7) !important;color:rgba(255,255,255,.7) !important}
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child:hover{border-color:rgba(165,180,252,.65) !important}
+.st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child:focus-within{border-color:#a5b4fc !important;box-shadow:0 0 0 3px rgba(165,180,252,.28),0 0 18px rgba(139,92,246,.35)}
+.st-key-ff_jug_todo [class*="st-key-ff_j"][class*="_ig"] button{min-height:42px;border:1px solid rgba(255,255,255,.22) !important;border-radius:14px !important;
+  background:rgba(255,255,255,.04) !important;box-shadow:none !important;transform:none !important;transition:border-color .2s ease,background .2s ease}
+.st-key-ff_jug_todo [class*="st-key-ff_j"][class*="_ig"] button *{color:#eef0ff !important;-webkit-text-fill-color:#eef0ff !important;font-weight:700 !important}
+.st-key-ff_jug_todo [class*="st-key-ff_j"][class*="_ig"] button:hover{border-color:rgba(165,180,252,.65) !important;background:rgba(255,255,255,.08) !important}
+/* tarjeta angosta (se mide la tarjeta, no la pantalla: con o sin barra lateral): lado, línea, cuota, historia y los filtros de a dos
+   por fila; más angosta todavía, cada grupo de opciones a lo ancho. Los huecos vacíos no ocupan lugar. */
+@container ffjug (max-width:720px){
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_lado"],[class*="_f_"])){flex-flow:row wrap !important;gap:.75rem !important}
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_lado"],[class*="_f_"]))>[data-testid="stColumn"]{
+    flex:1 1 calc(50% - .375rem) !important;width:calc(50% - .375rem) !important;min-width:calc(50% - .375rem) !important}
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_lado"],[class*="_f_"]))
+    >[data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])){display:none}}
+@container ffjug (max-width:620px){
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_stat_"],[class*="_vent"])){flex-flow:row wrap !important;gap:.75rem !important}
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_stat_"],[class*="_vent"]))>[data-testid="stColumn"]{
+    flex:1 1 100% !important;width:100% !important;min-width:100% !important}
+  .st-key-ff_jug_todo [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"] :is([class*="_stat_"],[class*="_vent"]))
+    >[data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])){display:none}
+  .st-key-ff_jug_todo.st-key-ff_jug_todo.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"] label{padding:0 .4rem !important}
+  .st-key-ff_jug_todo.st-key-ff_jug_todo.st-key-ff_jug_todo [data-testid="stRadio"] [role="radiogroup"] label p{font-size:.76rem !important}
+  .st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child :is(input,div,span){font-size:.84rem !important}
+  .st-key-ff_jug_todo [data-testid="stSelectbox"]>div:last-child input{padding-right:0 !important}}
 </style>"""
 
 
@@ -229,12 +285,14 @@ def _plantel(mundo, jug):
                     st.button(f"Ver a {j['nombre']}", key=f"ff_pl_b{j['jid']}", on_click=_elegir, args=(j,), use_container_width=True)
 
 
-def ficha(mundo, jug):
-    """Dibuja la ficha del jugador elegido en el buscador."""
+def ficha(mundo, jug, tarjeta=None):
+    """Dibuja la ficha del jugador elegido en el buscador. `tarjeta`: el contenedor del buscador (football_lineas._seccion_jugador);
+    la carga y la ficha van dentro, debajo del buscador, como una sola tarjeta. Los avisos y lo demás quedan fuera, debajo."""
+    tarjeta = tarjeta or contextlib.nullcontext()
     st.markdown(fl._AUTO_CSS + "\n" + rostros.CSS + _CSS, unsafe_allow_html=True)
     nombre = jug["nombre"]
     try:
-        with ficha_linea.cargando():
+        with tarjeta, ficha_linea.cargando():
             df, diag = fl._cargar_jugadores(jug["liga"], jug["team_id"])
             px, factores, bajas = _proximo(jug)
             foto = rostros.grande(jug["foto"])
@@ -266,7 +324,7 @@ def ficha(mundo, jug):
     if st.session_state.get("ff_jug_stat") in series:      # al cambiar de jugador sigue la misma estadística
         st.session_state.setdefault(f"{clave}_stat", st.session_state["ff_jug_stat"])
     nombres, rivales = {s: n for s, (_, n) in _STATS.items()}, [(f"{'vs' if r.local else '@'} {r.opp_abbr}", r.opp) for r in d.itertuples()]
-    deporte = {"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}"}
+    deporte = {"grupos": (principales, ("Faltas y tarjetas", juego)), "simulacion": _SIM, "temporada": f"Últ. {len(d)}", "rejilla": True}
     simulacion = _simulacion(d, suyo, grupo, factores, bool(px) and px["sede"] == "home")
     en_cancha = {(r.evento, str(r.jid)): r for r in suyo.itertuples()}
     cambios = [en_cancha.get((r.evento, r.cambio)) for r in d.itertuples()]
@@ -291,7 +349,8 @@ def ficha(mundo, jug):
             if proximo:
                 proximo["concede"] = {}
         elif k >= 0:
-            st.info(f"{nombre} no tiene partidos con datos del {_EN_TIEMPO[k]}. Se muestra el partido completo.")
+            with tarjeta:
+                st.info(f"{nombre} no tiene partidos con datos del {_EN_TIEMPO[k]}. Se muestra el partido completo.")
             k = -1
     propias = series = {s: [v for _, v, _ in f] for s, f in filas.items()}
     if any(cambios):
@@ -300,12 +359,13 @@ def ficha(mundo, jug):
         if st.session_state.get("ff_jug_cambio", _CAMBIO[0]) == _CAMBIO[0] and st.session_state.get(f"{clave}_lado") != "Menos de":
             series = {s: [_con_cambio(s, v, cambios[i], k) for i, v, _ in f] for s, f in filas.items()}
             deporte["propias"] = {s: propias[s] for s in _SUMAN if s in propias}
-    ficha_linea.render(
-        nombre=nombre, foto_url=foto or ficha_linea.SILUETA, logo_equipo=jug["logo"],
-        contexto=" · ".join(x for x in (jug["equipo"], fl.posicion(jug["pos"]), fp._nombre_corto(jug["liga_n"])) if x),
-        series=series, nombres=nombres, key=clave, ultimos=20, ventanas=(5, 10, 15, 20), historico=series, rivales=rivales,
-        escudo=lambda abbr: fl.URL_ESCUDO.format(id=escudos[abbr]) if abbr in escudos else "",
-        simulacion=simulacion, detalles=list(detalles), partidos=list(contexto), proximo=proximo, deporte=deporte)
+    with tarjeta:
+        ficha_linea.render(
+            nombre=nombre, foto_url=foto or ficha_linea.SILUETA, logo_equipo=jug["logo"],
+            contexto=" · ".join(x for x in (jug["equipo"], fl.posicion(jug["pos"]), fp._nombre_corto(jug["liga_n"])) if x),
+            series=series, nombres=nombres, key=clave, ultimos=20, ventanas=(5, 10, 15, 20), historico=series, rivales=rivales,
+            escudo=lambda abbr: fl.URL_ESCUDO.format(id=escudos[abbr]) if abbr in escudos else "",
+            simulacion=simulacion, detalles=list(detalles), partidos=list(contexto), proximo=proximo, deporte=deporte)
     st.session_state["ff_jug_stat"] = st.session_state.get(f"{clave}_stat")
 
     if st.toggle("🤖 Autoanálisis de todas sus estadísticas", key="ff_jug_auto"):

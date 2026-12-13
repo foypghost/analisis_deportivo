@@ -34,9 +34,18 @@ def caras():
     return {jid: direccion(foto) for jid, foto in leer().items()}
 
 
+def _caja(x, r):
+    """Suma de cada ventana de (2r+1) × (2r+1) píxeles, con imágenes integrales (x: alto × ancho × canales)."""
+    p = np.pad(x, ((r + 1, r), (r + 1, r), (0, 0)))
+    c = p.cumsum(0).cumsum(1)
+    k = 2 * r + 1
+    return c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
+
+
 def _sin_fondo(im, tol=26):
     """Quita el fondo de un retrato (blanco, gris claro o con degradado suave): solo lo que se parece al color del borde y está
-    conectado a él, así una camiseta blanca se queda. Luego limpia las motas y los flecos que deja el JPEG y suaviza el contorno."""
+    conectado a él, así una camiseta blanca se queda. Luego limpia las motas y los flecos que deja el JPEG, suaviza el contorno y
+    separa del fondo los píxeles de la orilla que quedaron mezclados con él (el halo claro del pelo, las orejas y el cuello)."""
     rgb = im.convert("RGB")
     a = np.asarray(rgb, np.float32)
     alto, ancho = a.shape[:2]
@@ -53,6 +62,21 @@ def _sin_fondo(im, tol=26):
     fig = fig.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))      # apertura: fuera flecos y motas finas
     fig = fig.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.0))  # contorno un poco más adentro y suave
     alfa = np.clip((np.asarray(fig, np.float32) / 255 - .15) / .7, 0, 1)
+    # Orilla (hasta 6 px de la figura junto al fondo): cada píxel es una mezcla del color de la figura de al lado (el promedio de lo
+    # que hay cerca, bien adentro y distinto del fondo) y del fondo. Cuánto tiene de figura se mide proyectando sobre la recta
+    # fondo -> figura. Se fía del todo en los 2 primeros px y nada desde el 6.º, así los brillos de la piel cerca del borde (la luz
+    # de estudio en una oreja) no se vuelven transparentes. Una camiseta blanca contra el fondo blanco no se puede separar: queda igual.
+    fondo_img = Image.fromarray((fondo * 255).astype("uint8"))
+    orilla = np.asarray(fondo_img.filter(ImageFilter.MaxFilter(13)), bool) & ~fondo
+    firme = (~orilla & ~fondo & (np.sqrt(((a - bg) ** 2).sum(2)) > 60)).astype(np.float32)[..., None]
+    suma, cuenta = _caja(a * firme, 6), _caja(firme, 6)
+    d = np.where(cuenta > 0, suma / np.maximum(cuenta, 1e-6), a) - bg
+    largo2 = (d ** 2).sum(2)
+    parte = np.clip(((a - bg) * d).sum(2) / np.maximum(largo2, 1e-6), 0, 1)
+    anillos = sum(np.asarray(fondo_img.filter(ImageFilter.MaxFilter(2 * k + 1)), bool) for k in range(1, 7))   # 6 en el 1.er px, 1 en el 6.º
+    confianza = np.clip((5 - anillos) / 4, 0, 1)
+    alfa = np.where(orilla & (largo2 > 60 ** 2), np.minimum(alfa, parte + (1 - parte) * confianza), alfa)
+    alfa = np.where(alfa < .06, 0, alfa)
     # Color de la orilla sin el fondo que se mezcló en ella.
     visible = np.maximum(alfa[..., None], .02)
     color = np.where(alfa[..., None] > .02, (a - (1 - alfa[..., None]) * bg) / visible, a)
@@ -69,7 +93,7 @@ def _transparente(im):
 
 
 @st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
-def _recortada(url, version=3):      # `version`: súbela al cambiar el recorte, así no se sirven las fotos viejas guardadas en caché
+def _recortada(url, version=4):      # `version`: súbela al cambiar el recorte, así no se sirven las fotos viejas guardadas en caché
     r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (futbol-app)"}, timeout=8)
     r.raise_for_status()
     im = Image.open(io.BytesIO(r.content))
