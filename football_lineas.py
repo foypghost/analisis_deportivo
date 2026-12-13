@@ -1236,7 +1236,7 @@ def _seccion_jugador():
 # ---------------------------------------------------------------------------
 def render_jugador(liga):
     """Pestaña «Jugador»: estadísticas de un jugador y cómo le fue contra el rival. Se usa desde football.py igual que render()."""
-    render(liga, None, jugador=True)
+    render(liga, jugador=True)
 
 
 def _proximos_de(liga_espn, eqs):
