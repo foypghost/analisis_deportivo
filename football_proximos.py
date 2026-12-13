@@ -111,9 +111,9 @@ _LIGA_ID = {i: c for c, i in (x.split(":") for x in (
     "eng.1:700 esp.1:740 ger.1:720 ita.1:730 fra.1:710 ned.1:725 por.1:715 sco.1:735 eng.2:3914 esp.2:3921 ger.2:3927 ita.2:3931 "
     "fra.2:3926 bel.1:3901 tur.1:3946 gre.1:3955 arg.1:745 bra.1:630 usa.1:770 mex.1:760 eng.3:3915 eng.4:3916 sco.2:3940 "
     "aut.1:3907 den.1:3913 sui.1:3944 nor.1:3960 swe.1:3945 rou.1:10747 rus.1:3939 jpn.1:750 chn.1:8376 irl.1:3930 fin.1:5315 "
-    "arg.2:3903 uru.2:3948 chi.1:640 chi.2:3909 col.1:650 per.1:670 uru.1:680 par.1:3934 ecu.1:660 bol.1:620 ven.1:3949 bra.2:4007 "
-    "mex.2:3932 crc.1:4005 usa.usl.1:4002 usa.usl.l1:19915 hon.1:3929 gua.1:3928 slv.1:3943 isr.1:10750 ned.2:3933 eng.5:3917 "
-    "cze.1:5347 cyp.1:5346 ksa.1:21231 aus.1:3906 ind.1:8316 ind.2:18505 rsa.1:3937 uefa.champions:775 uefa.europa:776 "
+    "uru.2:3948 chi.1:640 chi.2:3909 col.1:650 uru.1:680 par.1:3934 ecu.1:660 ven.1:3949 bra.2:4007 "
+    "mex.2:3932 usa.usl.1:4002 usa.usl.l1:19915 slv.1:3943 isr.1:10750 ned.2:3933 eng.5:3917 "
+    "cze.1:5347 cyp.1:5346 ksa.1:21231 aus.1:3906 rsa.1:3937 uefa.champions:775 uefa.europa:776 "
     "uefa.europa.conf:20296 uefa.champions_qual:19874 uefa.europa_qual:19887 uefa.europa.conf_qual:20221 uefa.super_cup:5462 "
     "conmebol.libertadores:783 conmebol.sudamericana:5454 conmebol.recopa:8333 concacaf.champions:5699 concacaf.leagues.cup:19425 "
     "campeones.cup:18771 concacaf.central.american.cup:22947 afc.champions:3902 afc.champions_qual:24452 afc.cup:2466 "
@@ -122,7 +122,7 @@ _LIGA_ID = {i: c for c, i in (x.split(":") for x in (
     "eng.charity:5329 fra.coupe_de_france:3952 fra.super_cup:8357 ned.cup:3957 ned.supercup:10749 por.taca.portugal:20922 "
     "sco.tennents:3959 sco.cis:5330 sco.challenge:5331 eng.trophy:18481 bra.copa_do_brazil:8306 bra.supercopa_do_brazil:19721 "
     "bra.camp.paulista:8207 bra.camp.carioca:2265 bra.camp.gaucho:2272 bra.camp.mineiro:10872 arg.copa:8107 arg.supercopa:8346 "
-    "arg.trofeo_de_la_campeones:19705 chi.copa_chi:8312 chi.super_cup:8364 col.copa:8313 col.superliga:19112 bol.copa:23284 "
+    "arg.trofeo_de_la_campeones:19705 chi.copa_chi:8312 chi.super_cup:8364 col.copa:8313 col.superliga:19112 "
     "par.1.supercopa:20526 mex.campeon:17893 ksa.kings.cup:22057 usa.open:5337"
 ).split())}
 # Estas no están en ESPN (responde error siempre): no se piden. Una competición nueva sin número en la tabla se pide aparte.
@@ -863,7 +863,7 @@ EXTRA_COMPETICIONES = {
     "Campeonato Mineiro": "bra.camp.mineiro",
     "Copa Argentina": "arg.copa", "Supercopa Argentina": "arg.supercopa", "Trofeo de Campeones (Argentina)": "arg.trofeo_de_la_campeones",
     "Copa Chile": "chi.copa_chi", "Supercopa de Chile": "chi.super_cup", "Copa Colombia": "col.copa", "Superliga (Colombia)": "col.superliga",
-    "Copa de Bolivia": "bol.copa", "Supercopa de Paraguay": "par.1.supercopa", "Campeón de Campeones (México)": "mex.campeon",
+    "Supercopa de Paraguay": "par.1.supercopa", "Campeón de Campeones (México)": "mex.campeon",
     "King's Cup (Arabia Saudita)": "ksa.kings.cup", "US Open Cup": "usa.open",
 }
 
@@ -886,10 +886,10 @@ COPA_LIGAS = {
     "bra.copa_do_brazil": ["Brasileirão (Brasil)", "Serie B (Brasil)"], "bra.supercopa_do_brazil": ["Brasileirão (Brasil)"],
     "bra.camp.paulista": ["Brasileirão (Brasil)", "Serie B (Brasil)"], "bra.camp.carioca": ["Brasileirão (Brasil)", "Serie B (Brasil)"],
     "bra.camp.gaucho": ["Brasileirão (Brasil)", "Serie B (Brasil)"], "bra.camp.mineiro": ["Brasileirão (Brasil)", "Serie B (Brasil)"],
-    "arg.copa": ["Liga Argentina", "Primera Nacional (Argentina, 2ª)"], "arg.supercopa": ["Liga Argentina"],
+    "arg.copa": ["Liga Argentina"], "arg.supercopa": ["Liga Argentina"],
     "arg.trofeo_de_la_campeones": ["Liga Argentina"],
     "chi.copa_chi": ["Primera División (Chile)", "Primera B (Chile)"], "chi.super_cup": ["Primera División (Chile)"],
-    "col.copa": ["Primera A (Colombia)"], "col.superliga": ["Primera A (Colombia)"], "bol.copa": ["División Profesional (Bolivia)"],
+    "col.copa": ["Primera A (Colombia)"], "col.superliga": ["Primera A (Colombia)"],
     "par.1.supercopa": ["Primera División (Paraguay)"], "mex.campeon": ["Liga MX (México)"],
     "ksa.kings.cup": ["Saudi Pro League (Arabia Saudita)"],
     "usa.open": ["MLS (EE.UU.)", "USL Championship (EE.UU.)", "USL League One (EE.UU.)"],
@@ -2977,12 +2977,13 @@ def _en_orden(jugadas):
 
 def _jugadas(dia_txt, partidos, reg, dias=7):
     """Las líneas de las tablas de los `dias` días que acaban en `dia_txt`, de la más vieja a la más nueva. Los días anteriores salen de lo
-    guardado: no se pide nada a ESPN."""
+    guardado: no se pide nada a ESPN. Las de una liga que ya se quitó de la app no cuentan (sus partidos siguen en el Historial)."""
+    vigentes = {*_competiciones().values(), ""}
     desde, out = f"{pd.Timestamp(dia_txt) - timedelta(days=dias - 1):%Y-%m-%d}", []
     for d in sorted(x for x in freg.dias_lineas() if desde <= x <= dia_txt):
         ps = partidos if d == dia_txt else freg.leer_lineas(d)
         firma = sum(bool(x.get("fin")) for x in ps.values()), sum(bool(e.get("jug_ok")) for e in reg.values())
-        out += _lineas_jugadas(d, firma, ps, reg)
+        out += [j for j in _lineas_jugadas(d, firma, ps, reg) if j["espn"] in vigentes]
     return out
 
 

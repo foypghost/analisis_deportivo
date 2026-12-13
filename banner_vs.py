@@ -170,7 +170,7 @@ LIGAS = {
     # América
     "chi.1": "Primera División de Chile", "arg.1": "Liga Profesional Argentina", "bra.1": "Brasileirão",
     "col.1": "Liga BetPlay (Colombia)", "uru.1": "Primera de Uruguay", "ecu.1": "LigaPro (Ecuador)",
-    "par.1": "Primera de Paraguay", "per.1": "Liga 1 (Perú)", "bol.1": "Primera de Bolivia", "ven.1": "Liga FUTVE (Venezuela)",
+    "par.1": "Primera de Paraguay", "ven.1": "Liga FUTVE (Venezuela)",
     "mex.1": "Liga MX", "usa.1": "MLS",
     "conmebol.libertadores": "Copa Libertadores", "conmebol.sudamericana": "Copa Sudamericana",
     "concacaf.champions": "Concacaf Champions Cup",

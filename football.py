@@ -41,7 +41,7 @@ LIGAS_AMERICA = {"Liga Argentina": "ARG", "Brasileirão (Brasil)": "BRA", "MLS (
                  "Eliteserien (Noruega)": "NOR", "Allsvenskan (Suecia)": "SWE", "Ekstraklasa (Polonia)": "POL",
                  "Liga I (Rumania)": "ROU", "Premier Liga (Rusia)": "RUS", "J1 League (Japón)": "JPN",
                  "Super League (China)": "CHN", "Premier Division (Irlanda)": "IRL", "Veikkausliiga (Finlandia)": "FIN"}
-# Ligas que football-data.co.uk no trae (Chile, Israel, Colombia, Perú, Arabia Saudita…): se arman con los marcadores de ESPN
+# Ligas que football-data.co.uk no trae (Chile, Israel, Colombia, Arabia Saudita…): se arman con los marcadores de ESPN
 LIGAS_ESPN = {nombre: cod for nombre, (cod, _tipo) in football_espn.LIGAS_ESPN.items()}
 TEMPORADAS = {"2026/27": "2627", "2025/26": "2526", "2024/25": "2425", "2023/24": "2324",
               "2022/23": "2223", "2021/22": "2122", "2020/21": "2021", "2019/20": "1920"}

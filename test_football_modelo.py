@@ -179,7 +179,7 @@ def test_alineacion_oficial_de_espn():
 
 
 def test_las_estadisticas_a_cero_de_espn_son_sin_dato():
-    """5.ª inglesa, 2.ª de Argentina y 2.ª de India: «0 córners», «0 faltas» y los goles contados como remates."""
+    """Ligas como la 5.ª inglesa: «0 córners», «0 faltas» y los goles contados como remates."""
     import football_espn as fe
     def partido(**st):
         def lado(casa, goles):

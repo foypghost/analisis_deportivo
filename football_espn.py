@@ -1,4 +1,4 @@
-"""Fútbol · ligas que NO están en football-data.co.uk (Chile, Israel, Colombia, Perú, Arabia Saudita…), armadas con ESPN.
+"""Fútbol · ligas que NO están en football-data.co.uk (Chile, Israel, Colombia, Arabia Saudita…), armadas con ESPN.
 
 Se leen los marcadores de ESPN (scoreboard por años) y se convierten al MISMO formato que los CSV de
 football-data (HomeTeam, AwayTeam, FTHG, FTAG, HTHG, HTAG, HS, AS, HST, AST, HC, AC, HF, AF, HY, AY, HR, AR, Temporada),
@@ -29,16 +29,15 @@ ESPN_SCORE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreb
 # "europea" = de julio a junio (se etiqueta «2025/26»)
 LIGAS_ESPN = {
     # Sudamérica
-    "Primera Nacional (Argentina, 2ª)": ("arg.2", "anual"), "Segunda División (Uruguay)": ("uru.2", "anual"),
+    "Segunda División (Uruguay)": ("uru.2", "anual"),
     "Primera División (Chile)": ("chi.1", "anual"), "Primera B (Chile)": ("chi.2", "anual"),
-    "Primera A (Colombia)": ("col.1", "anual"), "Liga 1 (Perú)": ("per.1", "anual"),
+    "Primera A (Colombia)": ("col.1", "anual"),
     "Primera División (Uruguay)": ("uru.1", "anual"), "Primera División (Paraguay)": ("par.1", "anual"),
-    "LigaPro (Ecuador)": ("ecu.1", "anual"), "División Profesional (Bolivia)": ("bol.1", "anual"),
+    "LigaPro (Ecuador)": ("ecu.1", "anual"),
     "Liga FUTVE (Venezuela)": ("ven.1", "anual"), "Serie B (Brasil)": ("bra.2", "anual"),
     # Norte y Centroamérica
-    "Liga de Expansión MX (México, 2ª)": ("mex.2", "europea"), "Primera División (Costa Rica)": ("crc.1", "europea"),
+    "Liga de Expansión MX (México, 2ª)": ("mex.2", "europea"),
     "USL Championship (EE.UU.)": ("usa.usl.1", "anual"), "USL League One (EE.UU.)": ("usa.usl.l1", "anual"),
-    "Liga Nacional (Honduras)": ("hon.1", "europea"), "Liga Nacional (Guatemala)": ("gua.1", "europea"),
     "Primera División (El Salvador)": ("slv.1", "europea"),
     # Europa (las que football-data no trae)
     "Ligat ha'Al (Israel)": ("isr.1", "europea"), "3. Liga (Alemania, 3ª)": ("ger.3", "europea"),
@@ -49,7 +48,7 @@ LIGAS_ESPN = {
     # Asia, Oceanía y África
     "Saudi Pro League (Arabia Saudita)": ("ksa.1", "europea"), "K League 1 (Corea del Sur)": ("kor.1", "anual"),
     "A-League (Australia)": ("aus.1", "europea"), "Stars League (Catar)": ("qat.1", "europea"),
-    "Pro League (Emiratos Árabes)": ("uae.1", "europea"), "Super League (India)": ("ind.1", "europea"), "I-League (India)": ("ind.2", "europea"),
+    "Pro League (Emiratos Árabes)": ("uae.1", "europea"),
     "Premier League (Egipto)": ("egy.1", "europea"), "Botola Pro (Marruecos)": ("mar.1", "europea"),
     "Premiership (Sudáfrica)": ("rsa.1", "europea"),
 }
@@ -178,7 +177,7 @@ def _partidos_de(js, tipo):
             for nombre, col in _STATS.items():
                 fila[f"{p}{col}"] = _num(st_[nombre].get("displayValue", st_[nombre].get("value"))) if nombre in st_ else np.nan
         # Cuando ESPN no tiene las estadísticas de un partido las publica a cero: 0 córners y 0 faltas es «sin dato». En algunas ligas
-        # (2.ª de Argentina, 5.ª inglesa, 2.ª de India) los «tiros» son entonces los goles: tampoco sirven
+        # (la 5.ª inglesa) los «tiros» son entonces los goles: tampoco sirven
         sin_stats = not np.nansum([fila[p + c] for p in "HA" for c in ("C", "F")])
         if sin_stats:
             fila.update({p + c: np.nan for p in "HA" for c in _STATS.values()})

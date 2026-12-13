@@ -170,6 +170,22 @@ def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
     assert "Barcelona 4–1 Celta" in goles and "5 goles" in goles and goles.count('"ra-p"') == 8      # de qué partidos sale
 
 
+def test_las_ligas_quitadas_no_salen_ni_cuentan():
+    """Las ocho que se quitaron el 12 dic 2026 (y la Copa de Bolivia): ni en la cartelera ni en las rachas, aunque sus partidos sigan guardados."""
+    quitadas = {"hon.1", "per.1", "gua.1", "arg.2", "crc.1", "bol.1", "bol.copa", "ind.1", "ind.2"}
+    codigos = set(fp._competiciones().values())
+    assert not quitadas & (codigos | set(fp._LIGA_ID.values()) | set(fp.football_bajas.LIGAS))
+    nombres = set(fp._competiciones())
+    assert all(liga in nombres for ligas in fp.COPA_LIGAS.values() for liga in ligas)      # ninguna copa depende de una liga que ya no está
+    originales = fp.freg.dias_lineas, fp._lineas_jugadas
+    fp.freg.dias_lineas = lambda: ["2026-12-04"]
+    fp._lineas_jugadas = lambda *a: [{"espn": "per.1", "ok": True}, {"espn": "esp.1", "ok": True}, {"espn": "", "ok": True}]
+    try:
+        assert [j["espn"] for j in fp._jugadas("2026-12-04", {}, {})] == ["esp.1", ""]
+    finally:
+        fp.freg.dias_lineas, fp._lineas_jugadas = originales
+
+
 def test_dice_en_que_ligas_se_acierta_mas():
     def picks(liga, espn, bien, mal, tabla="Goles", pick=True):
         uno = {"liga": liga, "espn": espn, "tabla": tabla, "linea": "x", "cuota": 1.5, "pick": pick}
