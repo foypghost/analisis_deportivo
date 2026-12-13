@@ -7,3 +7,4 @@ __pycache__/
 desktop.ini
 *.bat
 *.command
+.cache_turbo/

@@ -18,6 +18,8 @@ Este archivo solo arma el menú y enruta a cada página:
 """
 import streamlit as st
 
+import turbo  # noqa: F401  (guarda en disco lo descargado; debe ir antes que los demás módulos)
+
 # set_page_config debe ser lo PRIMERO que Streamlit ejecuta, por eso va antes de importar los módulos.
 st.set_page_config(page_title="ScoreLine", page_icon="⚡", layout="wide")
 

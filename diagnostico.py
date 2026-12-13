@@ -43,7 +43,7 @@ def _probar_fuente(url):
     inicio = time.time()
     codigo, kb, detalle = None, None, ""
     try:
-        r = _session.get(url, timeout=15)
+        r = _session.get(url, timeout=15, headers={"Cache-Control": "no-cache"})
         codigo = r.status_code
         kb = round(len(r.content) / 1024, 1)
         ok = r.ok and len(r.content) > 0
