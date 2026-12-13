@@ -11,6 +11,7 @@ Los cálculos son propios del fútbol (modelo de Poisson, con empate). Si un dat
 import logging
 import math
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from html import escape as _e
 from itertools import chain
 
@@ -769,6 +770,7 @@ def descargas(t, p, liga_espn):
     football_recientes y `preparar` ya no espera nada."""
     L, V, inicio = p["local"], p["visita"], pd.to_datetime(p["fecha"], utc=True)
     return ([lambda e=e: fr.jugados(e.get("espn_id"), inicio) for e in (L, V)]
+            + [lambda e=e: fr.oficiales(e.get("espn_id"), inicio) for e in (L, V)]      # rachas: hasta julio, también la temporada de antes
             + [lambda: fr.cruces_oficiales(L.get("espn_id"), V.get("espn_id"), inicio)]
             + [lambda e=e: _hist_estadisticas(filas_equipo(t, e["fd"]), e, liga_espn) for e in (L, V)])
 
@@ -795,6 +797,9 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
     pr["duelo"] = _duelo(pr["h_l"], pr["h_v"])
     pr["tiempos"] = _tiempos(pr["h_l"], pr["h_v"])
     _reales(p, pr)
+    inicio = pd.to_datetime(p["fecha"], utc=True)
+    pr["rachas"] = {lado: rachas_oficiales(eq, inicio, [] if eq.get("estimado") else filas_equipo(t, eq["fd"], 400), lado == "l")
+                    for lado, eq in (("l", L), ("v", V))}
     pr["prof"], pr["fotos"] = {}, {}
     mostrados = set()
     planteles = {}
@@ -2065,7 +2070,7 @@ def _rachas_equipo(h, hs, local):
     sede = "Local" if local else "Visita"
     for filas, definiciones in ((_en_orden(h or []), _RACHAS), (_en_orden(hs or []), _RACHAS_STATS)):
         gen = {k: _seguidos(filas, f) for k, _, f, _ in definiciones}
-        misma = [r for r in filas if (r.get("Condicion") == "Local") == local]
+        misma = [r for r in filas if r.get("Condicion") == sede]      # sin los de cancha neutral
         loc = {k: _seguidos(misma, f) for k, _, f, _ in definiciones}
         for k, texto, _f, fuerte in definiciones:
             n, ns = gen[k], loc[k]
@@ -2076,12 +2081,118 @@ def _rachas_equipo(h, hs, local):
     return sorted(out, key=lambda x: -x[0])
 
 
+# Las rachas cuentan TODOS los partidos oficiales del equipo (agenda de ESPN: liga, copas y torneos internacionales; sin amistosos).
+# Con solo los de liga, un 1-0 de Europa League en medio no cortaba «más de 1.5 goles» y salía una racha de 17 donde había 7.
+_LOTE_STATS = 4        # partidos sin córners ni tarjetas que se piden a ESPN por pasada (en la cartelera; el análisis, de a 8)
+_UN_DIA = pd.Timedelta(days=1)
+
+
+def filas_racha(eventos, espn_id, h=None):
+    """Los partidos oficiales de un equipo (`eventos`, de fr.oficiales) como filas del historial para contar sus rachas: goles, sede y
+    fecha, y los córners y tarjetas de su fila en la liga cargada (`h`) cuando es el mismo partido (fecha ±1 día y mismo marcador).
+    Los demás (copas, torneos internacionales o lo que la liga aún no trae) quedan sin ese dato hasta `completar_stats`."""
+    yo = str(espn_id)
+    por_dia = {}
+    for r in h or []:
+        d = pd.Timestamp(r["Date"]) if r.get("Date") is not None else pd.NaT
+        if not pd.isna(d):
+            por_dia.setdefault(d.normalize(), []).append(r)
+    filas = []
+    for e in eventos:
+        local = e["local"]["id"] == yo
+        rv = e["visita"] if local else e["local"]
+        gf, gc = (e["gl"], e["gv"]) if local else (e["gv"], e["gl"])
+        fecha = pd.Timestamp(e["fecha"]).tz_convert(None)
+        f = {"Date": fecha, "GF": gf, "GC": gc, "Condicion": "Neutral" if e["neutral"] else "Local" if local else "Visita",
+             "Rival": rv["nombre"], "Torneo": e.get("torneo") or "", "_e": e, "_yo": yo, "_rv": str(rv["id"])}
+        dia = fecha.normalize()
+        par = next((r for d in (dia, dia - _UN_DIA, dia + _UN_DIA) for r in por_dia.get(d, ())
+                    if _val(r, "GF") == gf and _val(r, "GC") == gc), None)
+        if par is not None:
+            for c in ("Corners", "Tarjetas", "Amarillas", "Rojas"):
+                for col in (c, c + "Rival"):
+                    v = _val(par, col)
+                    if v is not None:
+                        f[col] = v
+        filas.append(f)
+    return filas
+
+
+def _sin_stats(filas, local, con_sede=True, claves=None):
+    """Partidos aún sin córners o tarjetas que podrían caer dentro de una racha: desde el último hasta el primero que seguro la corta, y
+    solo si contándolos como cumplidos llegaría al mínimo (si no, da igual lo que pasó en ellos). Del más reciente al más antiguo.
+    `claves`: solo esas rachas de _RACHAS_STATS («c10», «t5»); None, las dos."""
+    sede = "Local" if local else "Visita"
+    grupos = [(filas, _RACHA_MIN)] + ([([r for r in filas if r.get("Condicion") == sede], _RACHA_SEDE_MIN)] if con_sede else [])
+    out = []
+    for grupo, minimo in grupos:
+        for k, _t, cumple, _f in _RACHAS_STATS:
+            if claves is not None and k not in claves:
+                continue
+            n, dudosos = 0, []
+            for r in reversed(grupo):
+                v = cumple(r)
+                if v is False or (v is None and (r.get("_visto") or "_e" not in r)):
+                    break
+                n += 1
+                if v is None:
+                    dudosos.append(r)
+            if n >= minimo:
+                out += [r for r in dudosos if all(r is not x for x in out)]
+    return sorted(out, key=lambda r: r["Date"], reverse=True)
+
+
+def completar_stats(filas, local, stats_de, lote=_LOTE_STATS, con_sede=True, claves=None):
+    """Pone los córners y tarjetas de ESPN (`stats_de(evento)` → {id del equipo: Corners, Amarillas, Rojas…}, o fr.ESPERA si aún no
+    llega) en los partidos de `filas` que pueden caer dentro de una racha, de a `lote`. Si ESPN no tiene el dato de uno, queda marcado y
+    la racha se corta ahí: no se sabe si la cumplió. True si alguno todavía no llega."""
+    for _ in range(25):
+        faltan = _sin_stats(filas, local, con_sede, claves)[:lote]
+        if not faltan:
+            return False
+        with ThreadPoolExecutor(len(faltan)) as ex:
+            datos = list(ex.map(lambda r: stats_de(r["_e"]), faltan))
+        espera = False
+        for r, s in zip(faltan, datos):
+            if s is fr.ESPERA:
+                espera = True
+                continue
+            r["_visto"] = True
+            a, b = (s or {}).get(r["_yo"]) or {}, (s or {}).get(r["_rv"]) or {}
+            for c in ("Corners", "Amarillas", "Rojas"):
+                x, y = fm._num(a.get(c)), fm._num(b.get(c))
+                if x is not None and y is not None:
+                    r[c], r[c + "Rival"] = x, y
+        if espera:
+            return True
+    return False
+
+
+def rachas_oficiales(eq, inicio, h, local):
+    """Rachas de un equipo ([(seguidos, texto, sede o "")], como _rachas_equipo) con todos sus partidos oficiales antes de `inicio`. Los
+    córners y tarjetas que la liga no trae se piden a ESPN, solo de los partidos que pueden caer dentro de una racha. None si ESPN no
+    entregó sus partidos: entonces se usan los de liga."""
+    try:
+        ev = fr.oficiales(eq.get("espn_id"), inicio)
+        if ev is None:
+            return None
+        filas = filas_racha(ev, eq["espn_id"], h)
+        completar_stats(filas, local, fr._stats_partido, lote=8)
+        return _rachas_equipo(filas, filas, local)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("análisis: no se pudieron contar las rachas de %s con ESPN", eq.get("nombre"))
+        return None
+
+
 def _html_rachas(p, pr):
-    """«Rachas de cada equipo»: qué viene logrando seguido cada uno, para leer junto a la simulación."""
+    """«Rachas de cada equipo»: qué viene logrando seguido cada uno, para leer junto a la simulación. Con los partidos oficiales de ESPN
+    (pr["rachas"]) si llegaron los de los dos equipos; si no (o es un análisis guardado antes), con los de liga."""
     ids, logos = _ids(pr, p), _logos(p)
     cols, hay = [], False
-    for ab, local, h, hs in ((pr["rl"], True, pr.get("h_l"), pr.get("hs_l")), (pr["rv"], False, pr.get("h_v"), pr.get("hs_v"))):
-        rachas = _rachas_equipo(h, hs or h, local)
+    ofi = pr.get("rachas") or {}
+    todas = all(ofi.get(x) is not None for x in ("l", "v"))
+    for ab, lado, local, h, hs in ((pr["rl"], "l", True, pr.get("h_l"), pr.get("hs_l")), (pr["rv"], "v", False, pr.get("h_v"), pr.get("hs_v"))):
+        rachas = ofi[lado] if todas else _rachas_equipo(h, hs or h, local)
         hay = hay or bool(rachas)
         if rachas:
             chips = "".join(f'<span class="rc-c"><b>{n} seguidos</b>{_e(txt)}' + (f" <i>({_e(sede)})</i>" if sede else "") + "</span>" for n, txt, sede in rachas[:6])
@@ -2089,9 +2200,12 @@ def _html_rachas(p, pr):
         else:
             cuerpo = f'<div class="rc-n">Sin rachas de {_RACHA_MIN} partidos o más{"" if h else " (no hay partidos recientes cargados)"}.</div>'
         cols.append(f'<div><div class="fc-eq">{nh._img_escudo(ab, ids, logos, "s")}<span>{_e(ab)}</span></div>{cuerpo}</div>')
+    de_donde = ("Cuentan todos sus partidos oficiales de esta temporada y la anterior: liga, copas y torneos internacionales (sin amistosos). "
+                "Las de córners y tarjetas, con el dato de cada partido: si falta el de alguno, la racha se corta ahí." if todas else
+                f"Salen de sus últimos {_HIST_N} partidos de liga; las de córners y tarjetas, de los que traen ese dato.")
     return _seccion("🔥 Rachas de cada equipo", f'<div class="pf-2 fc">{"".join(cols)}</div>',
-                    f"Partidos seguidos, contando desde el último, en que el equipo cumplió eso. Salen de sus últimos {_HIST_N} partidos de liga; "
-                    "las de córners y tarjetas, de los que traen ese dato. Una racha no asegura el próximo partido: es una pista junto a la simulación.")
+                    f"Partidos seguidos, contando desde el último, en que el equipo cumplió eso. {de_donde} "
+                    "Una racha no asegura el próximo partido: es una pista junto a la simulación.")
 
 
 def _rachas_o_nada(p, pr):

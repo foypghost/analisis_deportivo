@@ -774,6 +774,54 @@ def test_rachas_de_los_equipos_del_dia():
     assert 'title="En racha"' in tablas and "Favorito" not in tablas and "Portería a cero" in tablas
 
 
+def test_las_rachas_cuentan_todos_los_partidos_oficiales():
+    """Las rachas cuentan TODOS los partidos oficiales (agenda de ESPN), no solo los de liga: un 1-0 de Europa League corta «más de 1.5
+    goles» (con solo la liga, Leverkusen salía con 17 en vez de 7). Los amistosos no cuentan; la racha de solo local o solo visita no va
+    en la tabla (Bremen salía con «10+» de local cuando llevaba 3); los córners del partido de copa salen de ESPN y, si ESPN tampoco los
+    tiene, la racha se corta ahí. Mientras ESPN no entrega los partidos, el equipo espera (y se piden por detrás)."""
+    from unittest.mock import patch
+    import football_analisis as fa
+    import football_recientes as fr
+    hora = pd.Timestamp("2026-12-13 18:00", tz=fp.ZONA)
+
+    def ev(i, slug, gl, gv, local="1", visita="9"):
+        return {"id": f"{local}-{visita}-{i}", "fecha": pd.Timestamp("2026-09-01 18:00", tz="UTC") + pd.Timedelta(days=7 * i), "slug": slug,
+                "torneo": slug, "neutral": False, "penales": False, "gl": gl, "gv": gv,
+                "local": {"id": local, "abbr": "", "nombre": "Local", "logo": ""}, "visita": {"id": visita, "abbr": "", "nombre": "Rival", "logo": ""}}
+    marcadores = [("ger.1", 2, 1)] * 6 + [("ger.1", 3, 1), ("uefa.europa", 1, 0), ("ger.1", 2, 1), ("ger.1", 3, 0), ("uefa.europa", 2, 2),
+                                         ("ger.1", 1, 1), ("ger.1", 4, 0), ("club.friendly", 0, 0)]
+    uno = [ev(i, s, a, b) for i, (s, a, b) in enumerate(marcadores)]
+    # «Dos»: pierde 1-2 todas las de visita (3 goles) y empata 0-0 todas las de local; la última, un 0-0 en casa
+    dos = [ev(i, "ger.1", 2, 1, local="8", visita="2") if i % 2 == 0 else ev(i, "ger.1", 0, 0, local="2", visita="8") for i in range(14)]
+    t = pd.DataFrame([{"Equipo": "Uno", "Date": e["fecha"].tz_convert(None).normalize(), "GF": e["gl"], "GC": e["gv"], "Condicion": "Local",
+                       "Corners": 6, "CornersRival": 5} for e in uno if e["slug"] == "ger.1"])
+    stats = {"1-9-10": {"1": {"Corners": 7.0}, "9": {"Corners": 5.0}}}     # el 2-2 de Europa: 12 córners (ESPN); el 1-0, sin el dato
+    f = {"liga": "Bundesliga (Alemania)", "espn": "ger.1", "t": t, "clave_t": ("prueba oficiales", len(t)), "hora": hora,
+         "p": {"id": "p1", "fecha": hora.tz_convert("UTC").isoformat(),
+               "local": {"nombre": "Uno", "fd": "Uno", "espn_id": "1"}, "visita": {"nombre": "Dos", "fd": "Dos", "espn_id": "2"}}}
+    hay, pedidos = {"ag": False}, []
+    with patch.object(fr, "_vale", lambda clave: hay["ag"] or clave[0] != "ag"), \
+            patch.object(fr, "_por_detras", lambda clave, fn: pedidos.append(clave) or True), \
+            patch.object(fr, "_agenda", lambda espn_id, anio: {"1": uno, "2": dos}[str(espn_id)] if anio == 2026 else []), \
+            patch.object(fr, "_stats_partido", lambda e: stats.get(e["id"], {})):
+        faltan = []
+        assert fp._rachas_equipos([f], faltan) == {} and faltan == ["Uno", "Dos"]       # aún no llegan: se piden por detrás
+        assert ("ag", "1", 2026) in pedidos and ("ag", "2", 2025) in pedidos
+        hay["ag"] = True
+        faltan = []
+        r = fp._rachas_equipos([f], faltan)
+        ofi = fa.rachas_oficiales(f["p"]["visita"], pd.to_datetime(f["p"]["fecha"], utc=True), [], False)
+    assert not faltan
+
+    def de(k):
+        return [(x["lado"], fp._num_racha(x)) for x in r.get(k, [])]
+    assert de("m15") == [("l", "5")]                         # cortada por el 1-0 de Europa League; el 0-0 amistoso no cuenta
+    assert de("g1") == [("l", "13+")] and de("invicto") == [("l", "13+")]     # los 13 oficiales, sin el amistoso
+    assert de("c10") == [("l", "5")]                         # el 2-2 de Europa (12 córners de ESPN) sigue; el 1-0, sin dato, la corta
+    assert "m25" not in r and "t5" not in r                  # «Dos» solo la cumple de visita: no va; tarjetas, la liga no las trae
+    assert (7, "con más de 2.5 goles en el partido", "de visita") in ofi       # en el análisis sí, dicho como «de visita»
+
+
 def test_los_titulos_se_muestran_sin_emoji():
     """Al mostrar el análisis se quita el emoji del principio de los títulos de los recuadros y de las secciones, y el de las rachas. Lo
     guardado no cambia, y los ✓/✗ de los resultados y las tarjetas del árbitro siguen."""

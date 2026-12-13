@@ -38,6 +38,7 @@ import football_cuotas_jug
 import football_espn
 import football_lineas as fl
 import football_modelo as fm
+import football_recientes as fr
 import football_registro as freg
 import movimiento
 import respaldo_github as rgh
@@ -2900,11 +2901,18 @@ def _preparar(clave):
 def precalentar():
     """Al arrancar el servidor: deja listos los partidos de hoy y el historial de sus ligas, para que la primera visita no espere."""
     import football as fb   # aquí dentro: football importa este módulo
-    claves = _ligas_de(_partidos_de_todas(_hoy()))
+    crudos = _partidos_de_todas(_hoy())
+    claves = _ligas_de(crudos)
     _lo_que_este({c: partial(_preparar, c) for c in claves if c not in football_espn.TODAS}, None)
     for c in claves:   # las de ESPN pasan al frente de su propia cola
         if c in football_espn.TODAS:
             fb._liga_defecto(c)
+    try:   # y los partidos oficiales de cada equipo de hoy (rachas), por detrás
+        for _, _, p in crudos:
+            for lado in ("local", "visita"):
+                fr.oficiales_ya(p[lado].get("espn_id"), pd.to_datetime(p["fecha"], utc=True))
+    except Exception:  # noqa: BLE001
+        log.exception("precalentar: no se pudieron pedir las agendas de los equipos")
 
 
 def _esperar_datos(grupos):
@@ -3078,7 +3086,8 @@ def _seccion_lineas(filas):
 @_fragmento
 def _seccion_rachas(filas):
     """«Rachas de equipos» plegada: por cada línea, los equipos del día que más partidos seguidos la llevan cumpliendo."""
-    lineas = _orden_lineas(_rachas_equipos(filas))
+    faltan = []
+    lineas = _orden_lineas(_rachas_equipos(filas, faltan))
     if not lineas:
         return
     n_eq = len({(x["f"]["p"].get("id"), x["lado"]) for _, xs in lineas for x in xs})
@@ -3087,10 +3096,13 @@ def _seccion_rachas(filas):
         return
     with st.container(key="fut_pl_cuerpo_rachas_eq"):
         st.markdown(_rachas_tablas_html(lineas), unsafe_allow_html=True)
-        st.caption(f"Partidos seguidos, contando desde el último, en que el equipo cumplió la línea: {fa._RACHA_MIN} o más, o "
-                   f"{fa._RACHA_SEDE_MIN} o más en la sede en que juega hoy (de local o de visita). Salen de sus últimos {fa._HIST_N} partidos de "
-                   f"liga: «{fa._HIST_N}+» quiere decir que la cumplió en todos. ★ marca el equipo en racha. Una racha no asegura el próximo "
-                   "partido: es una pista para leer junto a la simulación.")
+        if faltan:
+            st.caption(f"⏳ Faltan los partidos de {_pl(len(faltan), 'equipo', 'equipos')}: sus rachas aparecen solas en unos segundos.")
+        st.caption(f"Partidos seguidos, contando desde el último, en que el equipo cumplió la línea ({fa._RACHA_MIN} o más). Cuentan todos "
+                   "sus partidos oficiales de esta temporada y la anterior: liga, copas y torneos internacionales (sin amistosos). Un número "
+                   "con «+» quiere decir que la cumplió en todos esos partidos. Córners y tarjetas, con el dato de cada partido: si falta el de "
+                   "alguno, la racha se corta ahí. ★ marca el equipo en racha. Una racha no asegura el próximo partido: es una pista para "
+                   "leer junto a la simulación.")
 
 
 @_fragmento
@@ -3953,22 +3965,44 @@ _LINEAS_RACHA = {    # clave de fa._RACHAS y fa._RACHAS_STATS: (cómo se lee com
     "u15": ("Menos de 1.5 goles", "🧊", "#64748b"), "u25": ("Menos de 2.5 goles", "🧊", "#64748b"),
     "c10": ("Más de 9.5 córners", "🚩", "#f97316"), "t5": ("Más de 4.5 tarjetas", "🟨", "#eab308"),
 }
-_MEMO_RACHA_EQ: dict = {}    # (tabla, equipo, ¿local?) -> sus rachas: no se recalculan en cada vuelta de la página
+_MEMO_RACHA_EQ: dict = {}    # (tabla, equipo, id de ESPN, inicio del partido) -> sus rachas: no se recalculan en cada vuelta de la página
+_STATS_RACHA = {c for c, *_ in fa._RACHAS_STATS}     # córners y tarjetas
 
 
-def _rachas_de(t, clave_t, fd, local):
-    """[(seguidos, clave de la línea, sede o "", ¿llega al primero de los cargados?)] de un equipo, como en el análisis: sus últimos
-    fa._HIST_N partidos de liga. Si la racha llega al primero de ellos puede ser más larga: se muestra «20+»."""
-    k = (clave_t, fd, local)
-    if k not in _MEMO_RACHA_EQ:
+def _rachas_de(f, lado):
+    """([(seguidos, clave de la línea, ¿llega al primero de los partidos mirados?)], ¿falta algo por llegar?) de un equipo del día.
+
+    Es su racha general en TODOS sus partidos oficiales antes de este (agenda de ESPN: liga, copas y torneos internacionales; sin
+    amistosos), igual que en el análisis: un partido de copa o de Europa en medio también la corta. La de su misma sede (de local / de
+    visita) no va: en la tabla se leería como la general. Mientras ESPN no entrega sus partidos: ([], True), y se piden por detrás; si
+    ESPN no responde, nada (mejor que una racha inventada). Sin id de ESPN, con sus últimos fa._HIST_N partidos de la liga cargada.
+    Córners y tarjetas: solo si su liga trae ese dato (si no, habría que bajar de ESPN cada partido); los que no lo tienen (copas,
+    torneos internacionales) se completan con ESPN."""
+    e = f["p"][lado]
+    inicio = pd.to_datetime(f["p"].get("fecha") or f["hora"], utc=True)
+    k = (f["clave_t"], e["fd"], str(e.get("espn_id") or ""), str(inicio))
+    if k in _MEMO_RACHA_EQ:
+        return _MEMO_RACHA_EQ[k], False
+    espera = False
+    if e.get("espn_id"):
+        ev = fr.oficiales_ya(e["espn_id"], inicio)
+        if ev is fr.ESPERA:
+            return [], True
+        if ev is None:
+            return [], False
+        filas = fa.filas_racha(ev, e["espn_id"], fa.filas_equipo(f["t"], e["fd"], 400))
+        claves = {k for k, col in (("c10", "Corners"), ("t5", "Tarjetas")) if sum(col in r for r in filas) >= fa._MIN_CONTEO}
+        espera = bool(claves) and fa.completar_stats(filas, lado == "local", fr.estadisticas_ya, con_sede=False, claves=claves)
+    else:
+        filas, claves = fa.filas_equipo(f["t"], e["fd"]), _STATS_RACHA
+    clave_de = {txt: c for c, txt, _, _ in (*fa._RACHAS, *fa._RACHAS_STATS) if c in _LINEAS_RACHA}
+    out = [(n, clave_de[txt], n >= len(filas)) for n, txt, sede in fa._rachas_equipo(filas, filas, lado == "local")
+           if not sede and txt in clave_de and (clave_de[txt] not in _STATS_RACHA or (clave_de[txt] in claves and not espera))]
+    if not espera:
         if len(_MEMO_RACHA_EQ) > 5000:
             _MEMO_RACHA_EQ.clear()
-        h = fa.filas_equipo(t, fd)
-        misma = sum((r.get("Condicion") == "Local") == local for r in h)
-        clave_de = {txt: c for c, txt, _, _ in (*fa._RACHAS, *fa._RACHAS_STATS) if c in _LINEAS_RACHA}
-        _MEMO_RACHA_EQ[k] = [(n, clave_de[txt], sede, n >= (misma if sede else len(h)))
-                             for n, txt, sede in fa._rachas_equipo(h, h, local) if txt in clave_de]
-    return _MEMO_RACHA_EQ[k]
+        _MEMO_RACHA_EQ[k] = out
+    return out, espera
 
 
 def _eq_racha(x):
@@ -3979,10 +4013,10 @@ def _num_racha(x):
     return f'{x["n"]}+' if x["tope"] else str(x["n"])
 
 
-def _rachas_equipos(filas):
-    """{clave de la línea: [{n, tope, sede, f, lado}]} de los equipos de `filas` en racha (fa._RACHA_MIN partidos seguidos o más; en la
-    misma sede de hoy, fa._RACHA_SEDE_MIN), de la más larga a la más corta. Sin los torneos internacionales (su historial es solo el del
-    torneo) ni los equipos de historial estimado. Es un extra: si algo falla, {}."""
+def _rachas_equipos(filas, faltan=None):
+    """{clave de la línea: [{n, tope, sede, f, lado}]} de los equipos de `filas` en racha (fa._RACHA_MIN partidos seguidos o más), de la
+    más larga a la más corta. Sin los torneos internacionales (su historial es solo el del torneo) ni los equipos de historial estimado.
+    En `faltan` (si se pasa una lista) quedan los equipos cuyos partidos aún no llegan de ESPN. Es un extra: si algo falla, {}."""
     out = {}
     try:
         for f in filas:
@@ -3992,12 +4026,11 @@ def _rachas_equipos(filas):
                 e = f["p"][lado]
                 if not e.get("fd") or e.get("estimado"):
                     continue
-                mejor = {}
-                for n, k, sede, tope in _rachas_de(f["t"], f["clave_t"], e["fd"], lado == "local"):
-                    if k not in mejor or n > mejor[k]["n"]:      # la general y la de su sede: queda la más larga
-                        mejor[k] = {"n": n, "tope": tope, "sede": sede, "f": f, "lado": ab}
-                for k, x in mejor.items():
-                    out.setdefault(k, []).append(x)
+                lista, espera = _rachas_de(f, lado)
+                if espera and faltan is not None:
+                    faltan.append(e.get("nombre") or e["fd"])
+                for n, k, tope in lista:
+                    out.setdefault(k, []).append({"n": n, "tope": tope, "sede": "", "f": f, "lado": ab})
         for xs in out.values():
             xs.sort(key=lambda x: (-x["n"], not x["tope"], x["f"]["hora"], str(_eq_racha(x)["nombre"])))
     except Exception:  # noqa: BLE001
@@ -4034,7 +4067,7 @@ def _rachas_eq_html(rachas, quien="entre los equipos de este día", cargando=Fal
         tip = f"{linea}. Partidos seguidos: " + " · ".join(map(detalle, xs[:10])) + (f" y {len(xs) - 10} más" if len(xs) > 10 else "")
         fichas += (f'<div class="ch" title="{_e(tip)}"><span class="num">{_num_racha(xs[0])}</span><div class="txt">{_e(linea)}'
                    f'<small>{escudos}<span class="nom">{nombres}</span></small></div></div>')
-    nota = f"Partidos seguidos cumpliéndola, {quien}" + (". Faltan ligas por cargar" if cargando else "")
+    nota = f"Partidos seguidos cumpliéndola, {quien}" + (". Faltan datos por cargar" if cargando else "")
     return (f'<div class="fpm-r eq"><div class="cab"><b>Rachas de equipos</b>{_e(nota)}</div>'
             f'<div class="tira" style="--n:{min(4, len(lineas))}">{fichas}</div></div>')
 
@@ -4714,10 +4747,11 @@ def proximos_todas():
                           "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])), "sin_mapas": bool(bajando or sin_mapas),
                           "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
 
+    faltan_r = []    # equipos cuyos partidos de ESPN (rachas) aún no llegan
     try:
         quien = ("en este partido" if len(filas) == 1 else "en estos partidos") if eq else "en las competiciones elegidas" if sel else \
             "entre los equipos en juego" if en_vivo else "entre los equipos de este día"
-        rachas_eq.markdown(_rachas_eq_html(_rachas_equipos(filas), quien, bool(pend)), unsafe_allow_html=True)
+        rachas_eq.markdown(_rachas_eq_html(_rachas_equipos(filas, faltan_r), quien, bool(pend or faltan_r)), unsafe_allow_html=True)
     except Exception:  # noqa: BLE001 - es un extra: el menú sale igual sin ella
         log.exception("cartelera: no se pudo dibujar «Rachas de equipos»")
 
@@ -4733,6 +4767,9 @@ def proximos_todas():
             grupos.append(lambda: "mapas" in _TAREAS)
         if lentas:   # llegan de una en una: se suman de a varias, sin redibujar por cada una
             grupos.append(lambda: len(fb.espn_sin_probar(lentas)) > len(lentas) // 3)
+        if faltan_r:   # partidos de ESPN para las rachas: se redibuja cuando llega la mitad de lo que faltaba
+            n0 = fr.pendientes()
+            grupos.append(lambda: fr.pendientes() > n0 // 2)
         if grupos:
             _esperar_datos(grupos)
 

@@ -415,3 +415,92 @@ def minutos_goles(espn_id, liga_espn, n=10):
     with ThreadPoolExecutor(8) as ex:
         goles = list(ex.map(lambda e: _stats_partido(e).get("goles") or [], eventos))
     return [g for g, e in zip(goles, eventos) if len(g) == e["gl"] + e["gv"]]
+
+
+# ---------------------------------------------------------------- rachas: los partidos oficiales, en todas las competiciones
+# Una racha («7 seguidos con más de 1.5 goles») cuenta TODOS los partidos oficiales del equipo: si solo se miraran los de liga, un 1-0
+# de Europa League en medio no la cortaría y saldría más larga de lo que es.
+ESPERA = object()      # «aún no está: ya se pidió por detrás; vuelve a mirar en unos segundos»
+_COLA_MAX = 300        # descargas de rachas en cola como máximo; van de a 4 a la vez (de golpe, ESPN bloquea la IP)
+_en_cola: set = set()
+_fondo = ThreadPoolExecutor(4, thread_name_prefix="rachas-espn")
+
+
+def _anios_racha(antes):
+    """Temporadas de ESPN con esta temporada y la anterior (hasta julio, la europea que empezó el año pasado sigue en juego; una
+    temporada que aún no empieza llega vacía, sin error)."""
+    return [antes.year - k for k in range(3 if antes.month <= 7 else 2)]
+
+
+def oficiales(espn_id, antes):
+    """Partidos OFICIALES del equipo (liga, copas y torneos internacionales; sin amistosos) jugados antes de `antes`, del más antiguo al
+    más reciente, de esta temporada y la anterior. None si ESPN no entregó alguna de esas temporadas: con un hueco, la racha saldría
+    más larga de lo que es."""
+    if not espn_id:
+        return None
+    partes = [_agenda(espn_id, a) for a in _anios_racha(antes)]
+    if any(x is None for x in partes):
+        return None
+    unicos = {e["id"]: e for x in partes for e in x if e["fecha"] < antes and es_oficial(e)}
+    return sorted(unicos.values(), key=lambda e: e["fecha"])
+
+
+def _vale(clave):
+    """¿Hay en memoria algo que _cacheado devolvería al instante para `clave`?"""
+    ahora = time.time()
+    with _lock:
+        hit = _cache.get(clave)
+    return bool(hit) and (ahora < hit[0] or (hit[1] is not None and ahora < hit[2]))
+
+
+def _por_detras(clave, fn):
+    """Corre fn() en segundo plano, una sola vez a la vez por `clave`. False si la cola está llena (se vuelve a intentar después)."""
+    with _lock:
+        if clave in _en_cola:
+            return True
+        if len(_en_cola) >= _COLA_MAX:
+            return False
+        _en_cola.add(clave)
+
+    def tarea():
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _lock:
+                _en_cola.discard(clave)
+    try:
+        _fondo.submit(tarea)
+    except RuntimeError:     # el servidor se está cerrando
+        with _lock:
+            _en_cola.discard(clave)
+        return False
+    return True
+
+
+def pendientes():
+    """Cuántas descargas de rachas siguen en curso por detrás."""
+    with _lock:
+        return len(_en_cola)
+
+
+def oficiales_ya(espn_id, antes):
+    """Como `oficiales`, sin hacer esperar a la página: si alguna temporada aún no está en memoria, la pide por detrás y devuelve ESPERA."""
+    if not espn_id:
+        return None
+    faltan = [a for a in _anios_racha(antes) if not _vale(("ag", str(espn_id), a))]
+    if not faltan:
+        return oficiales(espn_id, antes)
+    for a in faltan:
+        _por_detras(("ag", str(espn_id), a), lambda a=a: _agenda(espn_id, a))
+    return ESPERA
+
+
+def estadisticas_ya(e):
+    """Estadísticas de un partido terminado ({id del equipo: córners, tarjetas…}; {} si ESPN no las tiene), sin hacer esperar:
+    ESPERA si aún no están en memoria (y se piden por detrás)."""
+    if _vale(("re", e["slug"], e["id"], 5)):
+        return _stats_partido(e)
+    _por_detras(("re", e["slug"], e["id"], 5), lambda: resumen(e))
+    return ESPERA
