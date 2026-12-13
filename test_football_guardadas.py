@@ -1,4 +1,4 @@
-"""Fútbol · «Líneas guardadas»: lo guardado se ve igual que en la cartelera."""
+"""Fútbol · «Líneas guardadas»: lo guardado se ve igual que en la cartelera, y las ligas que más aciertan."""
 import json
 import re
 from datetime import date
@@ -240,28 +240,42 @@ def test_pronosticos_por_partido_arma_solo_la_tarjeta_que_se_abre():
 
 
 def _pagina_lineas():
-    import streamlit as st
     import football_proximos
-    football_proximos._lista_guardada(st.session_state["vis_prueba"], {})
+    football_proximos._historial_lineas()
 
 
-def test_lineas_guardadas_muestra_los_partidos_de_a_20():
+def test_lineas_guardadas_muestra_solo_las_ligas_que_mas_aciertan():
+    """14 dic 2026: la página se pegaba con «Las líneas que mejor van», «Líneas del día», «Más mercados» y los partidos con sus recuadros.
+    Queda solo «Las ligas que más aciertan» de los 30 días que acaban en el día elegido."""
     from streamlit.testing.v1 import AppTest
     base = _fila()
-    vis = [fp._desde_snap(str(i), {"liga": base["liga"], "espn": base["espn"], "hora": f"2026-12-05T{10 + i // 6}:{i % 6}0:00-03:00",
-                                    "local": base["p"]["local"], "visita": base["p"]["visita"], "sim": base["sim"]}) for i in range(45)]
-    at = AppTest.from_function(_pagina_lineas, default_timeout=60)
-    at.session_state["vis_prueba"] = vis
-    tarjetas = lambda: sum(m.value.startswith('<div class="pxr">') for m in at.markdown)      # noqa: E731
-    at.run()
-    assert not at.exception and tarjetas() == 20 and at.button(key="fut_hist_lin_mas").label == "Ver 20 partidos más (van 20 de 45)"
-    at.button(key="fut_hist_lin_mas").click().run()
-    assert tarjetas() == 40 and at.button(key="fut_hist_lin_mas").label == "Ver 5 partidos más (van 40 de 45)"
-    at.button(key="fut_hist_lin_mas").click().run()
-    assert tarjetas() == 45 and not any(b.key == "fut_hist_lin_mas" for b in at.button)
-    at.session_state["vis_prueba"] = vis[::-1]                                  # otro orden (u otro filtro): de nuevo los primeros
-    at.run()
-    assert tarjetas() == 20
+    snap = {"liga": base["liga"], "espn": base["espn"], "hora": "2026-12-05T20:00:00-03:00", "local": base["p"]["local"],
+            "visita": base["p"]["visita"], "sim": base["sim"], "m": base["m"], "fin": {"p90": [2, 0]}}
+    uno = {"liga": "LaLiga (España)", "espn": "esp.1", "tabla": "Goles", "linea": "Menos de 4.5 goles", "cuota": 1.5, "pick": True,
+           "partido": "Barcelona 2–0 Celta"}
+    jugadas, pedidos = [{**uno, "ok": k < 8} for k in range(10)], []
+    originales = (fp.freg.dias_lineas, fp.freg.cargar, fp.freg.resolver_y_guardar, fp._con_resultados, fp._jugadas)
+    fp.freg.dias_lineas, fp.freg.cargar = lambda: ["2026-12-05", "2026-12-04"], lambda: {}
+    fp.freg.resolver_y_guardar = lambda r, forzar=False: r
+    fp._con_resultados = lambda dia: {"7": snap}
+    fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append((dia, dias)) or jugadas
+    try:
+        at = AppTest.from_function(_pagina_lineas, default_timeout=60)
+        at.run()
+        textos = [m.value for m in at.markdown]
+        assert not at.exception and at.selectbox[0].label == "Hasta el día" and not at.multiselect and not at.button
+        assert any("Las ligas que más aciertan" in t and "8 de 10" in t for t in textos) and pedidos == [("2026-12-05", 30)]
+        assert not any("Las líneas que mejor van" in t or 'class="pxr' in t or "pr-tiles" in t for t in textos)
+        at.selectbox[0].select("2026-12-04").run()
+        assert pedidos[-1] == ("2026-12-04", 30)
+        jugadas.clear()
+        at.run()
+        assert not at.exception and "Todavía no hay picks con resultado" in at.info[0].value
+        fp._jugadas = lambda *a, **k: 1 / 0                                  # si falla, se avisa sin romper la página
+        at.run()
+        assert not at.exception and "No se pudo armar" in at.warning[0].value
+    finally:
+        fp.freg.dias_lineas, fp.freg.cargar, fp.freg.resolver_y_guardar, fp._con_resultados, fp._jugadas = originales
 
 
 def _eq(i, nombre):

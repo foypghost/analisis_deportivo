@@ -3013,30 +3013,6 @@ def _fila_partido(f, picks, dia):
                 _abrir_analisis(p, f["liga"], f["espn"], f["t"], picks, dia, f.get("espn_ana"), hueco)
 
 
-@_fragmento
-def _fila_guardada(f, con_analisis, e=None):
-    """Un partido de «Líneas guardadas»: la tarjeta de la cartelera y, debajo, la tabla de su simulación con lo que se acertó y lo que se
-    falló. «Ver análisis» abre el resto en los que se abrieron ese día (`e`: su entrada en el registro)."""
-    p = f["p"]
-    abierto = con_analisis and f"h{p['id']}" in st.session_state.setdefault("fut_px_abiertos", set())
-    tarjeta = _fila_cartelera(p, f["hora"].strftime("%H:%M"), f["liga"], f["espn"], f["sim"], abierto)
-    with st.container(key=f"fut_px_fila_{p['id']}"):
-        if con_analisis:
-            c_info, c_bot = st.columns([8, 1.3], vertical_alignment="center", gap="small")
-            c_info.markdown(tarjeta, unsafe_allow_html=True)
-            c_bot.container(key=f"fut_px_bot_{p['id']}").button(
-                "Cerrar análisis" if abierto else "Ver análisis", key=f"fut_px_ab_h{p['id']}", on_click=_alternar_abierto,
-                args=(f"h{p['id']}",), use_container_width=True)
-        else:
-            st.markdown(tarjeta, unsafe_allow_html=True)
-        html = (freg._leer_vista(f"{f['espn']}:{p['id']}") or {}).get("html", "") if abierto else _tabla_vista(p["id"], f["snap"])
-        if html:
-            html = _marcar_lineas(html, p, e)
-            with st.container(key=f"fut_prox_fila_{p['id']}"):      # con esta clave toma los estilos del análisis
-                st.markdown(_analisis_html({**p, "cuotas": (e or {}).get("cuotas")}, html) if abierto
-                            else f'<div class="pxr-tab"><div class="pr-tiles">{_sin_iconos(html)}</div></div>', unsafe_allow_html=True)
-
-
 # ---------------------------------------------------------------------------
 # Secciones plegables: una franja-botón (título, descripción, resumen y flecha). Lo de dentro solo se calcula al abrirla,
 # y como cada sección va en un fragmento, abrir o cerrar solo vuelve a dibujar esa sección.
@@ -3708,7 +3684,9 @@ def _panel_carpeta():
 
 
 def _historial_lineas():
-    """«📋 Líneas guardadas»: las tablas y los partidos de un día, exactamente como se vieron en la cartelera (con los datos de ese momento)."""
+    """«📋 Líneas guardadas»: las ligas que más aciertan con los picks guardados de los _DIAS_LIGAS días que acaban en el día elegido.
+    Desde el 14 dic 2026 solo eso: «Las líneas que mejor van», «Líneas del día», «Más mercados» y los partidos con sus recuadros hacían la
+    página muy pesada. Cada partido sigue en «Pronósticos por partido»."""
     if not hasattr(freg, "dias_lineas"):
         st.warning("Esta vista necesita la versión nueva de **football_registro.py**. Reemplázalo y reinicia la app.")
         return
@@ -3716,60 +3694,21 @@ def _historial_lineas():
     if not dias:
         st.info("Todavía no hay líneas guardadas. Se guardan solas cada vez que abres «Hoy» o «Mañana».")
         return
-    fecha = lambda d: _fecha_larga(pd.Timestamp(d).date())  # noqa: E731
-    c_d, c_c = st.columns([2, 3], vertical_alignment="bottom")
-    dia_txt = c_d.selectbox("Día", dias, format_func=fecha, key="fut_hist_lin_dia")
+    c_d, _ = st.columns([2, 3], vertical_alignment="bottom")
+    dia_txt = c_d.selectbox("Hasta el día", dias, format_func=lambda d: _fecha_larga(pd.Timestamp(d).date()), key="fut_hist_lin_dia",
+                            help=f"Cuenta los picks de los {_DIAS_LIGAS} días que terminan ese día.")
     with st.spinner("Buscando los resultados…"):
-        partidos = _con_resultados(dia_txt)
-        filas = [_desde_snap(pid, d) for pid, d in partidos.items() if d.get("hora") and d.get("local")]
-        reg = freg.resolver_y_guardar(freg.cargar())      # lo que hizo cada jugador, en los partidos que se abrieron
-        rachas = _resumen_dia(dia_txt, partidos, reg)
-    if not filas:
-        st.info("Ese día no tiene partidos guardados.")
-        return
-    ligas = sorted({f["liga"] for f in filas})
-    sel = c_c.multiselect("Competiciones", ligas, key=f"fut_hist_lin_comp_{dia_txt}", placeholder="Todas las competiciones")
-    if sel:
-        filas = [f for f in filas if f["liga"] in sel]
-    st.markdown(rachas + _resumen_html(filas, solo_tarjetas=True), unsafe_allow_html=True)
-    _seccion_lineas(filas)
-    if any(f["m"] for f in filas):
-        _seccion_mercados(filas, guardadas=True)
-    oks = [[ok for _, ok in x] for x in (_aciertos(f["p"], f["sim"]) for f in filas) if x]
-    if oks:
-        n, (g, t25, amb) = len(oks), map(sum, zip(*oks))
-        st.markdown(f'<div class="cr-sec"><div class="cr-sec-t">Acertó {g + t25 + amb} de {3 * n} pronósticos</div><div class="cr-sec-s">En {_pl(n, "partido terminado", "partidos terminados")}: '
-                    f'ganador {g}, más o menos de 2.5 goles {t25}, ambos anotan {amb}.</div></div>', unsafe_allow_html=True)
-    _lista_guardada(_buscar_y_ordenar(filas), reg)
-    st.caption("Cada partido queda como se vio por última vez antes de empezar. Los picks de jugadores y «Ver análisis» salen en los que "
-               "abriste antes de que empezaran.")
-
-
-_POR_PAGINA = 20      # partidos de «Líneas guardadas» por tanda: con 130 partidos la página mandaba casi 1 MB en cada clic
-
-
-def _ver_mas(firma):
-    n = st.session_state.get("fut_hist_lin_n")
-    st.session_state["fut_hist_lin_n"] = (firma, (n[1] if n and n[0] == firma else _POR_PAGINA) + _POR_PAGINA)
-
-
-@_fragmento
-def _lista_guardada(vis, reg):
-    """Los partidos de «Líneas guardadas», de _POR_PAGINA en _POR_PAGINA. En un fragmento: «Ver análisis» y «Ver más» solo vuelven a
-    dibujar la lista. Con otro día, otras competiciones, otro equipo u otro orden se empieza de nuevo por los primeros."""
-    firma = hash(tuple(f["p"]["id"] for f in vis))
-    n = st.session_state.get("fut_hist_lin_n")
-    n = n[1] if n and n[0] == firma else _POR_PAGINA
-    ver = vis[:n]
-    con_analisis = {f["p"]["id"] for f in ver if freg._ruta_vista(f"{f['espn']}:{f['p']['id']}").exists()}
-    if con_analisis:   # las tarjetas sin botón dejan su hueco: así todas quedan alineadas
-        st.markdown('<style>@media(min-width:641px){[class*="st-key-fut_px_fila_"]:not(:has(button)) [data-testid="stMarkdown"]{padding-right:150px}}</style>',
-                    unsafe_allow_html=True)
-    for f in ver:
-        _fila_guardada(f, f["p"]["id"] in con_analisis, reg.get(f"{f['espn']}:{f['p']['id']}"))
-    if len(vis) > n:
-        st.button(f"Ver {min(_POR_PAGINA, len(vis) - n)} partidos más (van {n} de {len(vis)})", key="fut_hist_lin_mas", on_click=_ver_mas,
-                  args=(firma,), icon=":material/expand_more:", use_container_width=True)
+        try:
+            html = _ligas_html(dia_txt, _con_resultados(dia_txt), freg.resolver_y_guardar(freg.cargar()))
+        except Exception:  # noqa: BLE001
+            log.exception("líneas guardadas: no se pudo armar «Las ligas que más aciertan» del %s", dia_txt)
+            html = None
+    if html:
+        st.markdown(html, unsafe_allow_html=True)
+    elif html is None:
+        st.warning("No se pudo armar «Las ligas que más aciertan». Prueba de nuevo en un momento.")
+    else:
+        st.info(f"Todavía no hay picks con resultado en los {_DIAS_LIGAS} días que terminan ese día.")
 
 
 # ---------------------------------------------------------------------------
