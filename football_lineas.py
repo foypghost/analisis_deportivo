@@ -2258,8 +2258,13 @@ ENLACES = {"tarjetas": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) totales
            "faltas": ("🟨 Disciplina", "Faltas totales del partido"),
            "tarjetaseq": ("🟨 Disciplina", "Tarjetas (amarillas + rojas) del equipo"),
            "tpeq": ("🎯 Tiros y córners", "Tiros a puerta del equipo"),
-           "tiroseq": ("🎯 Tiros y córners", "Tiros del equipo")}      # en los tres de un equipo, el equipo del pick va de Equipo A
-RE_ENLACE = re.compile(r"([a-z0-9]{1,60})-([a-z0-9]{1,60})-([a-z]{1,12})(?:-(mas|menos)-(\d{1,2}\.5))?")
+           "tiroseq": ("🎯 Tiros y córners", "Tiros del equipo"),      # en los tres de un equipo, el equipo del pick va de Equipo A
+           # «Ver» de las tablas de rachas de Próximos: el equipo en racha va de Equipo A
+           "nopierde": ("🆚 Resultado", "Doble oportunidad: gana o empata (no pierde)"),
+           "pierde": ("🆚 Resultado", "Pierde el equipo"),
+           "cero": ("⚽ Goles", "Portería a cero (el rival no anota)")}
+# ?lin=equipoA-equipoB-mercado[-mas|menos-línea][-uN]: «-uN» = cuántos partidos mirar («Últimos N»; sin él, 20)
+RE_ENLACE = re.compile(r"([a-z0-9]{1,60})-([a-z0-9]{1,60})-([a-z]{1,12})(?:-(mas|menos)-(\d{1,2}\.5))?(?:-u(5|10|15|20|25))?")
 
 
 def _abrir_enlace(por_id):
@@ -2269,7 +2274,7 @@ def _abrir_enlace(por_id):
     m = RE_ENLACE.fullmatch(qp.get("lin") or "")
     if not m or m[3] not in ENLACES:
         return
-    ida, idb, que, lado, linea = m.groups()
+    ida, idb, que, lado, linea, ultimos = m.groups()
     if ss.get("fut_lin_url_leida"):
         if (ss.get("fe_a"), ss.get("fe_b")) != (ida, idb):
             del qp["lin"]
@@ -2278,7 +2283,8 @@ def _abrir_enlace(por_id):
     if ida == idb or ida not in por_id or idb not in por_id or por_id[ida]["_nacional"] != por_id[idb]["_nacional"]:
         return
     ss["fe_a"], ss["fe_b"] = ida, idb
-    ss["ff_ventana"] = 20   # los recuadros cuentan los últimos 20 partidos de cada equipo (football_analisis._HIST_N)
+    # los recuadros cuentan los últimos 20 partidos de cada equipo (football_analisis._HIST_N); las rachas piden los que la cubren
+    ss["ff_ventana"] = int(ultimos) if ultimos else 20
     grupo, mercado = ENLACES[que]
     nacional = por_id[ida]["_nacional"]
     if nacional and grupo not in GRUPOS_SELECCIONES:   # las selecciones no traen tarjetas ni córners: solo se ponen los equipos

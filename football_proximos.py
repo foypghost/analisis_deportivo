@@ -21,6 +21,7 @@ import json
 import math
 import re
 import time
+import urllib.parse
 import zlib
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
@@ -42,6 +43,7 @@ import football_recientes as fr
 import football_registro as freg
 import movimiento
 import respaldo_github as rgh
+import secciones
 from common import ZONA, get_bytes, get_json
 
 ESPN_MARCADOR = "https://site.api.espn.com/apis/site/v2/sports/soccer/{liga}/scoreboard"
@@ -950,6 +952,15 @@ _CSS_CARTELERA = """
 .cr-b i{display:block;height:100%;background:#12684a}
 .cr-h{text-align:right;font-size:.7rem;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-h.si,.pxr-fin .si,.pr-fin.si{color:#12684a}.cr-h.no,.pxr-fin .no,.pr-fin.no{color:#b42318}
+/* botón «Ver» de las tablas de rachas: abre «Líneas» con el equipo, el mercado y la línea de la racha */
+.cr-r.cv{grid-template-columns:16px minmax(0,1fr) auto 38px auto}
+.cr-t .cr-r .cr-ver{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 10px;border:1px solid #d6e0da;
+  border-radius:7px;background:#fff;font-size:.68rem;font-weight:600;line-height:1;color:#12684a;text-decoration:none;white-space:nowrap;
+  transition:background .15s,border-color .15s,color .15s}
+.cr-t .cr-r a.cr-ver:hover{background:#12684a;border-color:#12684a;color:#fff}
+.cr-t .cr-r a.cr-ver:focus-visible{outline:2px solid #12684a;outline-offset:2px}
+.cr-t .cr-r .cr-ver.off{border-color:#edf1ee;color:#b8c2bc;cursor:not-allowed}
+@media (pointer:coarse){.cr-t .cr-r .cr-ver{min-height:30px;padding:0 12px}}
 /* ---- las líneas que mejor van: una sola tabla, con las mismas columnas para todas ---- */
 .ra{container-type:inline-size;margin:0 0 8px;padding:8px 18px 10px;background:#fff;border:1px solid #e1e8e4;border-radius:14px;color:#14241c;font-size:.86rem;
   font-variant-numeric:tabular-nums}
@@ -2111,13 +2122,22 @@ def _barra3(a, b, c):
             f'<i style="width:{c}%;background:#b58a3c"></i></span>')
 
 
-def _fila_top(i, f, valor, barra, lado=None, extra="", real=None):
-    """Una fila de tabla Top: posición, escudos y siglas, valor con barra y hora. Con `real` = (lo que pasó, si se dio), eso en vez de la hora."""
+def _fila_top(i, f, valor, barra, lado=None, extra="", ver=None, real=None):
+    """Una fila de tabla Top: posición, escudos y siglas, valor con barra y hora. Con `real` = (lo que pasó, si se dio), eso en vez de la hora.
+    `ver` = dirección del botón «Ver» al final de la fila (None: sin botón; "": el botón apagado, el equipo no está en «Líneas»)."""
     p = f["p"]
     tip = f'{p["local"]["nombre"]} vs {p["visita"]["nombre"]} · {f["liga"]}' + (f" · {extra}" if extra else "")
-    return (f'<div class="cr-r{" top" if i == 0 else ""}" title="{_e(tip)}"><span class="cr-n">{i + 1}</span>'
+    if ver is None:
+        boton = ""
+    elif ver:
+        boton = (f'<a class="cr-ver" href="{_e(ver)}" target="_blank" rel="noopener" title="Revisar sus partidos en Líneas" '
+                 f'aria-label="Ver sus partidos en Líneas">Ver</a>')
+    else:
+        boton = '<span class="cr-ver off" title="Este partido todavía no se puede abrir en «Líneas»" aria-disabled="true">Ver</span>'
+    return (f'<div class="cr-r{" top" if i == 0 else ""}{" cv" if ver is not None else ""}" title="{_e(tip)}"><span class="cr-n">{i + 1}</span>'
             f'<div class="cr-par">{_par_html(p["local"], p["visita"], lado)}</div>'
-            f'<div class="cr-v"><b>{valor}</b>{barra}</div>{_marca(real[1], real[0], "cr-h") if real else _marca(None, f["hora"].strftime("%H:%M"), "cr-h")}</div>')
+            f'<div class="cr-v"><b>{valor}</b>{barra}</div>{_marca(real[1], real[0], "cr-h") if real else _marca(None, f["hora"].strftime("%H:%M"), "cr-h")}'
+            f'{boton}</div>')
 
 
 def _tabla_top(ico, titulo, color, items, n_top=5, chip="", real=None):
@@ -4072,13 +4092,47 @@ def _rachas_eq_html(rachas, quien="entre los equipos de este día", cargando=Fal
             f'<div class="tira" style="--n:{min(4, len(lineas))}">{fichas}</div></div>')
 
 
+# «Ver» de las tablas de rachas: abre «Líneas» con el equipo en racha de Equipo A y su rival de hoy de Equipo B, el mercado y la línea de
+# la racha, y los últimos partidos que la cubren más el que la cortó («Últimos 5…25»)
+_VER_RACHA = {"g2": ("equipo", "mas", 1.5), "g1": ("equipo", "mas", 0.5), "gana": ("ganador", None, None),
+              "invicto": ("nopierde", None, None), "pierde": ("pierde", None, None), "sin_ganar": ("ganador", None, None),
+              "cero": ("cero", None, None), "ambos": ("ambossi", None, None),
+              "m25": ("total", "mas", 2.5), "m15": ("total", "mas", 1.5), "u15": ("total", "menos", 1.5), "u25": ("total", "menos", 2.5),
+              "c10": ("corners", "mas", 9.5), "t5": ("tarjetas", "mas", 4.5)}
+
+
+def _id_en_lineas(f, lado):
+    """Id del equipo en «Líneas»: el de la cartelera o, si la lista de equipos de «Líneas» llegó después de armarla (la sección es un
+    fragmento y se vuelve a dibujar con la cartelera de antes), el de _MAPAS. "" si no está."""
+    e = f["p"][lado]
+    return str(e.get("id") or (_MAPAS.get("ids", {}).get((f.get("liga"), e.get("fd"))) if e.get("fd") else None)
+               or _MAPAS.get("espn", {}).get(str(e.get("espn_id") or "")) or "")
+
+
+def _url_racha(x, k):
+    """Dirección de «Líneas» para revisar la racha `k` del equipo de `x` (botón «Ver» de las tablas de rachas). None si algún equipo
+    no está en «Líneas»."""
+    import football   # aquí dentro: football importa este módulo
+    if k not in _VER_RACHA:
+        return None
+    que, lado, linea = _VER_RACHA[k]
+    yo, otro = ("local", "visita") if x["lado"] == "l" else ("visita", "local")
+    ultimos = 25 if x["tope"] else next((v for v in (5, 10, 15, 20, 25) if v > x["n"]), 25)
+    lin = "-".join([_id_en_lineas(x["f"], yo), _id_en_lineas(x["f"], otro), que, *([lado, f"{linea:.1f}"] if lado else []), f"u{ultimos}"])
+    if que not in fl.ENLACES or not fl.RE_ENLACE.fullmatch(lin):
+        return None
+    return "?" + urllib.parse.urlencode({"s": secciones.FUTBOL, "sl_f_g": football.G_EQUIPOS, "sl_f_v": football.LINEAS, "lin": lin})
+
+
 def _rachas_tablas_html(lineas, n_top=5):
-    """Una tabla por línea con los equipos que más partidos seguidos la llevan cumpliendo (★ = el equipo en racha)."""
+    """Una tabla por línea con los equipos que más partidos seguidos la llevan cumpliendo (★ = el equipo en racha), cada uno con su
+    botón «Ver» para revisar sus partidos en «Líneas»."""
     tablas = []
     for k, xs in lineas:
         linea, ico, color = _LINEAS_RACHA[k]
         items = [(x["f"], _num_racha(x), _barra1(min(100, 5 * x["n"])), x["lado"],
-                  f'{_eq_racha(x)["nombre"]}: {_num_racha(x)} partidos seguidos' + (f' {x["sede"]}' if x["sede"] else ""))
+                  f'{_eq_racha(x)["nombre"]}: {_num_racha(x)} partidos seguidos' + (f' {x["sede"]}' if x["sede"] else ""),
+                  _url_racha(x, k) or "")
                  for x in xs[:n_top]]
         tablas.append(_tabla_top(ico, linea, color, items, n_top, chip=_pl(len(xs), "equipo", "equipos")))
     return f'<div class="cr-tabs">{"".join(tablas)}</div>'.replace('title="Favorito"', 'title="En racha"')

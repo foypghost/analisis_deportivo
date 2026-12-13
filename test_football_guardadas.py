@@ -822,6 +822,38 @@ def test_las_rachas_cuentan_todos_los_partidos_oficiales():
     assert (7, "con más de 2.5 goles en el partido", "de visita") in ofi       # en el análisis sí, dicho como «de visita»
 
 
+def test_ver_de_las_rachas_abre_lineas_con_la_racha():
+    """Cada fila de «Rachas de equipos» lleva «Ver»: abre «Líneas» con el equipo en racha de Equipo A, su rival de hoy de Equipo B, el
+    mercado y la línea de la racha, y los últimos partidos que la cubren más el que la cortó. Sin el equipo en «Líneas», el botón apagado."""
+    from urllib.parse import parse_qs, urlparse
+    hora = pd.Timestamp("2026-12-13 18:00", tz=fp.ZONA)
+    f = {"liga": "LaLiga (España)", "espn": "esp.1", "hora": hora,
+         "p": {"id": "p1", "local": {"nombre": "Barcelona", "abbr": "BAR", "logo": "", "id": "barcelona"},
+               "visita": {"nombre": "Celta", "abbr": "CEL", "logo": "", "id": "celta"}}}
+
+    def lin(lado, k, n, tope=False):
+        url = fp._url_racha({"f": f, "lado": lado, "n": n, "tope": tope, "sede": ""}, k)
+        return url and parse_qs(urlparse(url).query)["lin"][0]
+    assert lin("v", "m15", 7) == "celta-barcelona-total-mas-1.5-u10"          # el equipo en racha va de Equipo A; 7 seguidos + el que la cortó
+    assert lin("l", "g1", 18) == "barcelona-celta-equipo-mas-0.5-u20" and lin("v", "c10", 4) == "celta-barcelona-corners-mas-9.5-u5"
+    assert lin("l", "invicto", 13, tope=True) == "barcelona-celta-nopierde-u25"  # «13+»: los 25 que se pueden ver
+    ss, _ = _abrir(lin("v", "m15", 7))
+    assert (ss["fe_a"], ss["fe_b"], ss["ff_l5_total_celta_barcelona"], ss["ff_lado"], ss["ff_ventana"]) == ("celta", "barcelona", 1.5, "Más de", 10)
+    ss, _ = _abrir(lin("l", "invicto", 13, tope=True))
+    assert ss["ff_mercado_🆚 Resultado"] == "Doble oportunidad: gana o empata (no pierde)" and ss["ff_ventana"] == 25 and "ff_lado" not in ss
+    assert _abrir(lin("l", "cero", 6))[0]["ff_mercado_⚽ Goles"] == "Portería a cero (el rival no anota)"
+    sin = {**f, "p": {**f["p"], "visita": {**f["p"]["visita"], "id": None}}}        # Celta no está en «Líneas»
+    assert fp._url_racha({"f": sin, "lado": "l", "n": 5, "tope": False, "sede": ""}, "m15") is None
+    # la cartelera se armó antes que la lista de «Líneas»: el id se busca al dibujar el botón
+    tarde = {**f, "p": {**f["p"], "visita": {**f["p"]["visita"], "id": None, "espn_id": 85}}}
+    from unittest import mock
+    with mock.patch.dict(fp._MAPAS, {"espn": {"85": "celta"}}):
+        assert "lin=barcelona-celta-total-mas-1.5-u10" in fp._url_racha({"f": tarde, "lado": "l", "n": 7, "tope": False, "sede": ""}, "m15")
+    tabla = fp._rachas_tablas_html([("m15", [{"f": f, "lado": "v", "n": 7, "tope": False, "sede": ""},
+                                             {"f": sin, "lado": "l", "n": 5, "tope": False, "sede": ""}])])
+    assert tabla.count('class="cr-ver"') == 1 and 'class="cr-ver off"' in tabla and "lin=celta-barcelona-total-mas-1.5-u10" in tabla
+
+
 def test_los_titulos_se_muestran_sin_emoji():
     """Al mostrar el análisis se quita el emoji del principio de los títulos de los recuadros y de las secciones, y el de las rachas. Lo
     guardado no cambia, y los ✓/✗ de los resultados y las tarjetas del árbitro siguen."""
