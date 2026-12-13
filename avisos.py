@@ -258,9 +258,11 @@ def _color(t):
 
 
 def _equipo(c, dep):
+    """Un equipo del partido. Sin escudo en la respuesta de ESPN queda "" (la pantalla pone sus iniciales): armar la dirección por su
+    número daba error 404 en todos los casos probados (escudo roto)."""
     t = c.get("team") or {}
     logos = t.get("logos") or [{}]
-    logo = t.get("logo") or logos[0].get("href") or (f"https://a.espncdn.com/i/teamlogos/soccer/500/{t.get('id')}.png" if dep == "f" else "")
+    logo = t.get("logo") or logos[0].get("href") or ""
     return {"id": str(t.get("id")), "nombre": t.get("displayName") or "?", "abrev": t.get("abbreviation") or "", "logo": logo, "color": _color(t), "marcador": _num(c.get("score"))}
 
 
@@ -269,8 +271,47 @@ def _lados(comp, dep):
     return [_equipo(c, dep) for c in cs[:2]]
 
 
+# ---- la liga de cada partido: la lista de ESPN de «todo el fútbol» no trae su nombre, solo su número (uid «s:600~l:740~e:…»)
+CABECERA = "https://site.web.api.espn.com/apis/v2/scoreboard/header"
+CADA_LIGAS = 1800
+_LIGA_ID: dict = {}                       # número de liga de ESPN -> {cod, nombre}; se va llenando y sirve también los días siguientes
+_ETAPAS = re.compile(r"season|round|final|playoff|stage|phase|group|apertura|clausura|torneo|promotion|league-phase|knockout|qualif|friendly|division")
+
+
+def _ligas_de_hoy(fecha):
+    """Llena _LIGA_ID con las ligas que tienen partidos ese día, con su nombre en español (la barra de marcadores de espn.com).
+    Como mucho cada 30 min; si falla, la lista sale sin el nombre de esas ligas (no se pausa ESPN por esto)."""
+    with _cerrojo:
+        hit = _memoria.get(("ligas", fecha))
+        if hit and time.time() - hit < CADA_LIGAS:
+            return
+        _memoria[("ligas", fecha)] = time.time()
+    try:
+        r = _web.get(CABECERA, params={"sport": "soccer", "lang": "es", "region": "us", "dates": fecha, "limit": 1000}, timeout=15)
+        r.raise_for_status()
+        for s in r.json().get("sports") or []:
+            for lg in s.get("leagues") or []:
+                nombre = lg.get("shortName") or lg.get("name") or ""
+                if lg.get("id") and nombre:
+                    _LIGA_ID[str(lg["id"])] = {"cod": str(lg.get("slug") or ""), "nombre": nombre}
+    except Exception as e:  # noqa: BLE001 - solo es el nombre de la liga
+        log.info("avisos: sin nombres de ligas (%s)", e)
+
+
+def _liga(e, dep) -> dict:
+    """{cod, nombre} de la liga de un partido de la lista de ESPN («eng.1», «Premier League»). nombre "" si no se sabe."""
+    if dep == "n":
+        return {"cod": "nba", "nombre": "NBA"}
+    lid = next((x[2:] for x in str(e.get("uid") or "").split("~") if x.startswith("l:")), "")
+    if lid in _LIGA_ID:
+        return _LIGA_ID[lid]
+    slug = re.sub(r"^\d{4}(?:-\d{2})?-", "", str((e.get("season") or {}).get("slug") or ""))      # «2026-27-english-premier-league»
+    nombre = "" if not slug or _ETAPAS.search(slug) else " ".join(w.capitalize() for w in slug.split("-") if w)
+    return {"cod": "", "nombre": nombre}
+
+
 def tablero(dep, vence=CADA_TABLERO) -> list:
-    """Partidos de hoy de todo el mundo (fútbol) o de la NBA: [{id, dep, inicio, estado, minuto, equipos: [local, visita]}]."""
+    """Partidos de hoy de todo el mundo (fútbol) o de la NBA: [{id, dep, inicio, estado, minuto, equipos: [local, visita], liga: {cod, nombre}}]."""
     with _cerrojo:
         hit = _memoria.get(dep)
     if hit and time.time() - hit[0] < vence:
@@ -279,13 +320,17 @@ def tablero(dep, vence=CADA_TABLERO) -> list:
     dias = [et] + ([et - pd.Timedelta(days=1)] if et.hour < 6 else [])          # de madrugada siguen en juego los de ayer
     out = {}
     for d in dias:
-        for e in _pedir(RUTAS[dep] + "scoreboard", dates=d.strftime("%Y%m%d"), limit=1000).get("events", []):
+        eventos = _pedir(RUTAS[dep] + "scoreboard", dates=d.strftime("%Y%m%d"), limit=1000).get("events", [])
+        if dep == "f" and eventos:
+            _ligas_de_hoy(d.strftime("%Y%m%d"))
+        for e in eventos:
             comp = (e.get("competitions") or [{}])[0]
             est = e.get("status") or comp.get("status") or {}
             lados = _lados(comp, dep)
             if len(lados) == 2:
                 out[str(e["id"])] = {"id": str(e["id"]), "dep": dep, "inicio": pd.Timestamp(e["date"]).timestamp(),
-                                     "estado": (est.get("type") or {}).get("state", "pre"), "minuto": est.get("displayClock") or "", "equipos": lados}
+                                     "estado": (est.get("type") or {}).get("state", "pre"), "minuto": est.get("displayClock") or "", "equipos": lados,
+                                     "liga": _liga(e, dep)}
     partidos = sorted(out.values(), key=lambda p: (p["estado"] != "in", p["inicio"]))
     with _cerrojo:
         _memoria[dep] = (time.time(), partidos)
@@ -720,6 +765,26 @@ def cuenta(r, p) -> str:
     return txt
 
 
+def progreso(r, p):
+    """(cuántos van, número al que avisa) para dibujar una barra en la lista: la próxima marca, el «hasta» o la línea del pick.
+    None si el aviso no tiene un número (cada córner, momentos del partido) o todavía no hay lectura."""
+    if r["stat"] in MOMENTOS or "jug" not in p:
+        return None
+    vals = [c["valor"] for c in contadores({**r, "cada": 1} if r["alcance"] == "partido" else r, p) if c["valor"] is not None]
+    if not vals:
+        return None
+    n = sum(vals) if r["alcance"] == "partido" else max(vals)
+    if r.get("pick"):
+        meta = math.floor(r["pick"]["linea"]) + 1
+    elif r.get("hasta"):
+        meta = r["hasta"]
+    elif r.get("marcas"):
+        meta = next((m for m in sorted(r["marcas"]) if m > n), max(r["marcas"]))
+    else:
+        return None
+    return n, meta
+
+
 def como_va(r) -> tuple:
     """(estado, texto) del aviso ahora mismo: vivo, hoy, espera, pausa o fin."""
     if r.get("terminado"):
@@ -727,8 +792,8 @@ def como_va(r) -> tuple:
     if not r["activa"]:
         return "pausa", "En pausa"
     p = partido_de(r)
-    if not p:
-        return "espera", "Hoy no juega" if r["eids"] else "Partido terminado"
+    if not p:                             # un aviso de un partido concreto (evento) no espera otro: ese partido ya terminó
+        return "espera", "Hoy no juega" if r["eids"] and not r.get("evento") else "Partido terminado"
     if p["estado"] == "pre":
         return "hoy", f"{hora(p['inicio'])} · " + " – ".join(e["nombre"] for e in p["equipos"])
     van = cuenta(r, p)
@@ -1022,15 +1087,19 @@ def vuelta() -> float:
             _enviar_cola()
         return CADA_TABLERO
     proximo = ahora + CADA_TABLERO
+    cerrados = set()
     for dep in sorted({r["dep"] for r in reglas}):
         for p in _tablero_seguro(dep):
             if p["id"] in _seguidos or not any(interesa(r, p) for r in reglas):
+                continue
+            if p["estado"] == "post":     # terminó sin que se estuviera mirando (el servidor dormía): sus avisos se cierran sin avisar tarde
+                cerrados.add(p["id"])
                 continue
             if p["estado"] == "in" or (p["estado"] == "pre" and ahora - 3 * 3600 < p["inicio"] <= ahora):      # la lista puede ir 2 min atrasada
                 _seguidos[p["id"]] = dep
             elif p["estado"] == "pre" and p["inicio"] > ahora:
                 proximo = min(proximo, p["inicio"])
-    nuevos, cerrados, sin_empezar = [], set(), 0
+    nuevos, sin_empezar = [], 0
     for ev, dep in list(_seguidos.items()):
         try:
             p = leer(dep, ev)
