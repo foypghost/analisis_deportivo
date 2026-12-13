@@ -1239,7 +1239,8 @@ def _mejores_jugadores(p, pr):
             lineas.append(f'{c["rival"][0]} de {c["rival"][1]} ante este rival')
         css = "display:block;font-size:.66rem;opacity:.8;line-height:1.3;white-space:normal;margin-top:1px"
         extra = "".join(f'<span class="mj-x" style="{css}">{_e(x)}</span>' for x in lineas)
-        pct = f'<span class="mj-p {"alto" if c["conf"] >= 0.66 else "med"}">{c["conf"]:.0%}</span>'
+        pct = (f'<span class="mj-p {"alto" if c["conf"] >= 0.66 else "med"}" style="--r:{min(1, c["conf"]) * 100:.0f}%">'   # --r: la barra bajo el %
+               f'{c["conf"]:.0%}</span>')
         if ver:   # como en la NBA: el % y debajo «Ver», que abre su ficha con esta estadística y esta línea
             pct = (f'<span class="mj-pv">{pct}<a class="mj-ver" href="{_e(ver)}" target="_blank" title="Abrir su ficha con esta línea" '
                    f'aria-label="Ver los datos de {_e(c["nombre"])}: {_e(_minimo(c))}">Ver</a></span>')

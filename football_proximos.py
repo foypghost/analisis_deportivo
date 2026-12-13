@@ -1155,18 +1155,48 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hc.baja::before{background:#b42318}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar{height:4px;margin:10px 0;background:#e9efeb}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hbar i{background:#12684a}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hx{margin:0 0 8px;text-align:left;font-size:.72rem;font-weight:500;color:#34443b}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs{padding-top:8px;border-top:1px solid #edf1ee}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin{padding-top:0;border-top:0}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hx{margin:0 0 10px;text-align:left;font-size:.72rem;font-weight:500;color:#34443b}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf i{font-weight:400;color:#5c6c63}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf span{font-weight:600;color:#14241c}
+/* cifras del pick: celdas suaves, la cifra arriba y qué es debajo (no filas de tabla). La última es la cuota, en verde; con un número
+   impar de cifras ocupa todo el ancho */
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin){display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px;padding:0;border:0}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf{flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:3px;min-width:0;padding:8px 10px 9px;
+  border-radius:9px;background:#f3f6f4;line-height:1.3}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf>i{flex:none;font-size:.64rem;font-weight:500;color:#5c6c63}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf>span{order:-1;flex:none;max-width:100%;text-align:left;font-size:.95rem;font-weight:600;letter-spacing:-.01em;line-height:1.1;
+  color:#14241c;font-variant-numeric:tabular-nums}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child{background:#e9f3ed}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child>span{color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs:not(.sin)>.pr-hf:last-child:nth-child(odd){grid-column:1/-1}
+:is(.cr-ana,.pxr-tab) .pr-t:not(.med) em .pr-hfs:not(.sin)>.pr-hf:not(:last-child){background:#fff;box-shadow:inset 0 0 0 1px #e9efeb}
+/* historial y cara a cara: cada fila con una barra fina debajo, lo que se cumplió de esa muestra (verde desde el 60 %, oro desde el
+   40 %, rojo por debajo). Las que se despliegan llevan una flecha fina a la derecha */
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh{display:flex;align-items:center;gap:8px;margin:16px 0 2px;text-align:left;font-size:.6rem;font-weight:600;letter-spacing:.08em;color:#8a968f}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh::after{content:"";flex:1;height:1px;background:#edf1ee}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin{padding-top:0;border-top:0}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin .pr-hf:not(.pr-hs){gap:8px;padding:6px 0 5px;line-height:1.35}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin .pr-hf:not(.pr-hs)>i{flex:1 1 auto;min-width:0}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin .pr-hf:not(.pr-hs)>span{font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hfs.sin:has(>.pr-hdx)>.pr-hf{padding-right:15px}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr{--c:#12684a;position:relative;padding-bottom:12px}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr.mid{--c:#c49a3c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr.lo{--c:#b42318}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hr::before{content:"";position:absolute;left:0;right:0;bottom:3px;height:3px;border-radius:2px;
+  background:linear-gradient(90deg,var(--c) var(--r),#e6ece8 var(--r))}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary i::before{content:none}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary::after{content:"";flex:none;align-self:center;width:6px;height:6px;margin:0 1px 3px 0;border-right:1.5px solid #8a968f;
+  border-bottom:1.5px solid #8a968f;transform:rotate(45deg);transition:transform .15s}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary.pr-hr::after{margin-bottom:9px}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx[open]>summary::after{transform:translateY(3px) rotate(-135deg)}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:hover i,:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx[open]>summary i{color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:hover::after{border-color:#14241c}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary:focus-visible{outline:2px solid #12684a;outline-offset:2px;border-radius:4px}
+:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd{margin:2px 0 6px;padding:5px 10px;border-left:0;border-radius:8px;background:#f6f8f7}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs>span{color:#b42318}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs.ok>span{color:#12684a}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i span{font-weight:500;color:#5c6c63}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hf.pr-hs i .pr-rv{font-weight:600;color:#14241c}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hh{margin:12px 0 2px;text-align:left;font-size:.6rem;font-weight:600;color:#8a968f}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdx>summary i::before{color:#8a968f}
-:is(.cr-ana,.pxr-tab) .pr-t em .pr-hdd{border-left-color:#e1e8e4}
 :is(.cr-ana,.pxr-tab) .pr-t em .pr-hn{background:#f2f5f3;font-weight:500;color:#34443b}
 :is(.cr-ana,.pxr-tab) .fx-por{text-align:left;color:#8a968f}
 /* en vivo: cómo va la línea, con la misma raya fina que los resultados */
@@ -1174,9 +1204,11 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 :is(.cr-ana,.pxr-tab) .pr-t .pr-vivo .pr-vm{justify-content:flex-start}
 :is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-vivo.si){background:#f6faf8;border-color:#cfe3d8;box-shadow:inset 3px 0 0 #12684a}
 :is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-vivo.no){background:#fdf7f6;border-color:#efd6d2;box-shadow:inset 3px 0 0 #b42318}
-/* mejores picks de jugadores: una lista limpia, con el % a la derecha */
-:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-c{gap:0 36px;margin-top:10px}
-:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f{align-items:center;gap:12px;padding:11px 0;border-top:1px solid #edf1ee}
+/* mejores picks de jugadores: cada uno en una tarjeta suave, con el % y su barra a la derecha (la misma barra que el historial) */
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-c{gap:8px 10px;margin-top:12px}
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f{align-items:center;gap:12px;padding:11px 12px;border:1px solid #edf1ee;border-radius:10px;background:#fafbfa;
+  transition:border-color .15s,background-color .15s}
+:is(.cr-ana,.pxr-tab) .pr-t.fx-jug em .mj-f:hover{border-color:#dfe7e2;background:#fff}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-fc{width:34px;height:34px;line-height:34px;background:#eef3f0;box-shadow:0 0 0 1px #e1e8e4;color:#5c6c63}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-fc img{width:34px !important;height:34px !important}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-n{font-size:.82rem;font-weight:600;color:#14241c}
@@ -1184,6 +1216,10 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-x{color:#5c6c63}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-p{min-width:0;padding:0;border-radius:0;background:none;font-size:1rem;font-weight:600;color:#14241c}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-p.alto{color:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p[style]{--c:#c49a3c;text-align:right}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p.alto[style]{--c:#12684a}
+:is(.cr-ana,.pxr-tab) .pr-t em .mj-p[style]::after{content:"";display:block;width:40px;height:3px;margin:4px 0 1px auto;border-radius:2px;
+  background:linear-gradient(90deg,var(--c) var(--r),#e6ece8 var(--r))}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-pv{align-items:flex-end;gap:6px}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-ver{min-height:24px;padding:0 10px;border-color:#d6e0da;border-radius:7px;font-size:.68rem;font-weight:600;color:#12684a}
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-ver:hover{background:#12684a;border-color:#12684a;color:#fff}

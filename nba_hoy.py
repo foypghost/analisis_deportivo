@@ -2759,12 +2759,21 @@ def _sub_pick(a, filas, conf=None, extra=None, titulo_extra="Historial y cara a 
         izq = esc_ + quien + cuando or '<span class="pr-fd">Partido</span>'
         return f'<span class="pr-hf pr-hs{" ok" if acierto else ""}"><i>{izq}</i><span>{_e(res)}</span></span>'
 
+    def medida(v):
+        """Las filas «12 de 20» llevan la proporción (--r) y su nivel para dibujar debajo una barra fina (el fútbol la usa; la NBA no
+        tiene estilo para ella y se ve igual que antes). El texto no cambia. "" en las demás filas."""
+        m = re.fullmatch(r"(\d+) de (\d+)", str(v))
+        if not m or not int(m[2]):
+            return ""
+        r = min(1.0, int(m[1]) / int(m[2]))
+        return f' pr-hr {"hi" if r >= 0.6 else "mid" if r >= 0.4 else "lo"}" style="--r:{r * 100:.0f}%'
+
     def fila(k, v, det=None):
         if not det:
-            return f'<span class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
+            return f'<span class="pr-hf{medida(v)}"><i>{_e(k)}</i><span>{_e(str(v))}</span></span>'
         # fila desplegable: al abrirla se ven los partidos donde falló (fecha · rival y por cuántos puntos)
         items = "".join(_item(d) for d in det)
-        return (f'<details class="pr-hdx"><summary class="pr-hf"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
+        return (f'<details class="pr-hdx"><summary class="pr-hf{medida(v)}"><i>{_e(k)}</i><span>{_e(str(v))}</span></summary>'
                 f'<span class="pr-hdd">{items}</span></details>')
     linea = f' {a["ab"]} {a["v"]:+g}' if "ab" in a else f' {"más" if a["mas"] else "menos"} de {a["v"]:g}' if "mas" in a else ""      # «ambos anotan» no lleva número
     f = "".join(fila(*t) for t in list(filas) + [(f"Cuota estimada{linea}", f'{a["cuota"]:.2f}')])
