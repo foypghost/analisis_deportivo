@@ -275,23 +275,55 @@ def _leer_stats(js):
     elif not np.nansum([d.get("TP", np.nan) for d in equipos]):      # partidos con córners y faltas, pero sin los tiros a puerta
         for d in equipos:
             d.pop("TP", None)
+    for t, mitades in _tp_por_tiempo(js, {k: d for k, d in out.items() if k != "goles"}).items():
+        out[t]["TP1T"], out[t]["TP2T"] = mitades
     return out
 
 
-def _corners_por_tiempo(js, equipos):
-    """{id del equipo: [córners del 1.er tiempo, del 2.º]} contados en la narración de ESPN (cada córner trae su equipo y su tiempo).
+def _es_corner(tipo, texto):
+    return "corner" in tipo or texto.lower().startswith("corner,")
 
-    `equipos` = {id: estadísticas del equipo}. Solo vale si la suma de los dos tiempos coincide con los córners oficiales de cada equipo
-    (si ESPN anotó el equipo al revés, se prueba también invertido); si no coincide, o no hay narración, devuelve {} y ese dato queda vacío."""
-    oficiales = {t: d.get("Corners") for t, d in equipos.items()}
+
+def _es_tiro_a_puerta(tipo, texto):
+    """Los tiros a puerta de la estadística de ESPN son los atajados («shot-on-target») más los goles (de cabeza, de penal…), sin los
+    autogoles: así suman lo mismo que la estadística oficial."""
+    return tipo == "shot-on-target" or (tipo.startswith("goal") and "own" not in tipo) or tipo == "penalty---scored"
+
+
+def _corners_por_tiempo(js, equipos):
+    """{id del equipo: [córners del 1.er tiempo, del 2.º]} contados en la narración de ESPN (ver _por_tiempo)."""
+    return _por_tiempo(js, equipos, "Corners", _es_corner)
+
+
+def _tp_por_tiempo(js, equipos):
+    """{id del equipo: [tiros a puerta del 1.er tiempo, del 2.º]} contados en la narración de ESPN (ver _por_tiempo). Medido el 13 dic
+    2026 con 72 partidos de 6 equipos: cuadra con la estadística oficial en 53; en el resto a la narración le falta algún tiro."""
+    return _por_tiempo(js, equipos, "TP", _es_tiro_a_puerta)
+
+
+def _por_tiempo(js, equipos, dato, es_jugada):
+    """{id del equipo: [`dato` del 1.er tiempo, del 2.º]} contados en la narración de ESPN (cada jugada trae su equipo y su tiempo).
+
+    `equipos` = {id: estadísticas del equipo}. Solo vale si la suma de los dos tiempos coincide con el `dato` oficial de cada equipo
+    (si ESPN anotó el equipo al revés, se prueba también invertido); si no coincide, o no hay narración, devuelve {} y ese dato queda vacío.
+    La narración nombra al equipo sin su número: se reconoce por el nombre que trae la estadística del partido."""
+    oficiales = {t: d.get(dato) for t, d in equipos.items()}
     if len(oficiales) != 2 or any(v is None or v != v for v in oficiales.values()):
         return {}
+    nombres = {}
+    for t in (js.get("boxscore") or {}).get("teams") or []:
+        eq = t.get("team") or {}
+        for k in ("displayName", "shortDisplayName", "name", "location"):
+            if eq.get(k) and str(eq.get("id")) in oficiales:
+                nombres[str(eq[k]).lower()] = str(eq["id"])
     cuenta = {t: [0, 0] for t in oficiales}
     for x in js.get("commentary") or []:
         jugada, texto = x.get("play") or {}, str(x.get("text") or "")
-        if "corner" not in str((jugada.get("type") or {}).get("type") or "").lower() and not texto.lower().startswith("corner,"):
+        if not es_jugada(str((jugada.get("type") or {}).get("type") or "").lower(), texto):
             continue
-        tiempo, equipo = (jugada.get("period") or {}).get("number"), str((jugada.get("team") or {}).get("id") or "")
+        eq = jugada.get("team") or {}
+        tiempo = (jugada.get("period") or {}).get("number")
+        equipo = str(eq.get("id") or "") or nombres.get(str(eq.get("displayName") or "").lower(), "")
         if tiempo in (1, 2) and equipo in cuenta:
             cuenta[equipo][tiempo - 1] += 1
     if not any(sum(v) for v in cuenta.values()):
@@ -315,7 +347,7 @@ def resumen(e):
             return None
         return zlib.compress(json.dumps([_leer_stats(js), fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
     hoy = pd.Timestamp.now(tz="UTC") - e["fecha"] < pd.Timedelta(days=1)
-    z = _cacheado(("re", e["slug"], e["id"], 5), 3600 if hoy else 7 * 86400, pedir)
+    z = _cacheado(("re", e["slug"], e["id"], 6), 3600 if hoy else 7 * 86400, pedir)     # 6: con los tiros a puerta por tiempo
     return json.loads(zlib.decompress(z)) if z else None
 
 
@@ -353,7 +385,9 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
                       "FaltasRival": b.get("Faltas", np.nan), "AmarillasRival": b.get("Amarillas", np.nan), "RojasRival": b.get("Rojas", np.nan),
                       "FueraJuego": a.get("FJ", np.nan), "FueraJuegoRival": b.get("FJ", np.nan),
                       "Corners1T": a.get("Corners1T", np.nan), "Corners2T": a.get("Corners2T", np.nan),
-                      "Corners1TRival": b.get("Corners1T", np.nan), "Corners2TRival": b.get("Corners2T", np.nan)})
+                      "Corners1TRival": b.get("Corners1T", np.nan), "Corners2TRival": b.get("Corners2T", np.nan),
+                      "TP1T": a.get("TP1T", np.nan), "TP2T": a.get("TP2T", np.nan),
+                      "TP1TRival": b.get("TP1T", np.nan), "TP2TRival": b.get("TP2T", np.nan)})
     t = pd.DataFrame(filas).dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
     t["Puntos"] = t["Resultado"].map({"G": 3, "E": 1, "P": 0})

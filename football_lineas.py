@@ -165,7 +165,15 @@ CAMPOS = {"pf": "GF", "pc": "GC", "total": "Total", "margen": "Margen", "tiros":
           "corners_2t": "Corners2T", "corners_2t_riv": "Corners2TRival", "corners_2t_tot": "Corners2TTotal",
           "faltas": "Faltas", "amarillas": "Amarillas", "rojas": "Rojas", "t1": "Goles1T", "t2": "Goles2T",
           "faltas_riv": "FaltasRival", "amarillas_riv": "AmarillasRival", "rojas_riv": "RojasRival",
-          "fj": "FueraJuego", "fj_riv": "FueraJuegoRival"}
+          "fj": "FueraJuego", "fj_riv": "FueraJuegoRival", "tp_1t": "TP1T", "tp_2t": "TP2T", "tp_1t_riv": "TP1TRival", "tp_2t_riv": "TP2TRival"}
+
+# Lo de cada tiempo para la ficha que sale al pasar el mouse por una barra: dato de la tarjeta -> (lo del 1.er tiempo, lo del 2.º), cada uno
+# la suma de esas claves (las del partido suman los dos equipos). Los goles por tiempo solo vienen en los partidos de liga (football-data).
+_TIEMPOS = {"tp": (("tp_1t",), ("tp_2t",)), "tp_riv": (("tp_1t_riv",), ("tp_2t_riv",)),
+            "tp_tot": (("tp_1t", "tp_1t_riv"), ("tp_2t", "tp_2t_riv")),
+            "corners": (("corners_1t",), ("corners_2t",)), "corners_riv": (("corners_1t_riv",), ("corners_2t_riv",)),
+            "corners_tot": (("corners_1t_tot",), ("corners_2t_tot",)),
+            "pf": (("p1",), ("p2",)), "pc": (("pc1",), ("pc2",)), "total": (("t1",), ("t2",))}
 
 
 # ---------------------------------------------------------------------------
@@ -507,8 +515,25 @@ def _con_escudos(serie, catalogo):
     return [g if g.get("rival_logo") else dict(g, rival_logo=por_nombre.get(_n(g.get("rival") or ""), "")) for g in serie]
 
 
+def _con_tiempos(serie, campo):
+    """La serie con lo de cada tiempo del dato de la tarjeta (`tiempos`: [1.er tiempo, 2.º] o None si ese partido no lo trae), para la
+    ficha de cada barra. Si el dato no se mide por tiempos o ningún partido lo trae (los goles de ESPN vienen sin el marcador del
+    descanso), la serie tal cual: así la ficha no repite «Sin detalle por tiempo» en todas las barras."""
+    if campo not in _TIEMPOS:
+        return serie
+
+    def suma(g, claves):
+        vals = [g.get(k) for k in claves]
+        return None if any(v is None for v in vals) else fe._limpio(sum(vals))
+    out = []
+    for g in serie:
+        t = [suma(g, c) for c in _TIEMPOS[campo]]
+        out.append(dict(g, tiempos=None if None in t else t))
+    return out if any(g["tiempos"] for g in out) else serie
+
+
 def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None):
-    serie = _con_escudos(serie, catalogo)
+    serie = _con_tiempos(_con_escudos(serie, catalogo), m.campo)
     eq2 = dict(eq, logo=eq.get("logo") or "")
     html = fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h,
                        ctx=_ctx_futbol(serie, bajas, proximo, h2h), rival=_rival_futbol(m, rival, proximo))

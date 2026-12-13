@@ -625,21 +625,34 @@ def _nombre_rival(g):
 
 
 def _tip_barra(g, v, c, m, fmt, i, n):
-    """Ficha que aparece al pasar el mouse por una barra (solo CSS): partido, valor, si cumplió y el contexto."""
+    """Ficha que aparece al pasar el mouse por una barra (solo CSS): partido, valor con una pastilla «Cumple» / «No cumple», lo de cada
+    tiempo si el partido lo trae (`tiempos`, solo en fútbol) y el contexto. `m` (cuánto le sobró o le faltó) ya no se muestra."""
     borde = max(1, n // 4)
     pos = " izq" if i < borde else " der" if i >= n - borde else ""   # en los extremos se ancla al borde para no salirse de la tarjeta
-    chips = ["🏠 Local" if g.get("sede") == "home" else "✈️ Visita"]
+    chips = ["🏠 Local" if g.get("sede") == "home" else "🏟️ Cancha neutral" if g.get("sede") == "neutral" else "✈️ Visita"]
     if g.get("desc") == 0:
         chips.append("⏱️ Back-to-back")
     if g.get("bajas"):
         chips.append("🩹 Sin " + ", ".join(_e(x) for x in g["bajas"]))
     if g.get("ot"):
         chips.append("⏳ Tiempo extra")
-    return (f'<span class="fx-tip{pos}"><span class="fx-tip-t">{"vs" if g.get("sede") == "home" else "@"} {_e(_nombre_rival(g))}</span>'
+    tiempos = ""
+    if "tiempos" in g:
+        t = g["tiempos"]
+        tiempos = ('<span class="fx-tip-h">' + "".join(f'<span><small>{r}</small><b>{fmt(x)}</b></span>' for r, x in zip(("1.er tiempo", "2.º tiempo"), t))
+                   + "</span>") if t else '<span class="fx-tip-h0">Sin detalle por tiempo</span>'
+    return (f'<span class="fx-tip{pos}"><span class="fx-tip-t">{"vs" if g.get("sede") != "away" else "@"} {_e(_nombre_rival(g))}</span>'
             f'<span class="fx-tip-f">{_e(_cuando(g).lstrip(" ·"))}</span>'
-            f'<span class="fx-tip-v">{fmt(v)}</span>'
-            f'<span class="fx-tip-r {"ok" if c else "no"}">{"✅ Cumple" if c else "❌ No cumple"} · {m:+.1f} vs la línea</span>'
-            f'<span class="fx-tip-c">{" · ".join(chips)}</span></span>')
+            f'<span class="fx-tip-m"><b class="fx-tip-v">{fmt(v)}</b><em class="fx-tip-r {"ok" if c else "no"}">{"Cumple" if c else "No cumple"}</em></span>'
+            f'{tiempos}<span class="fx-tip-c">{" · ".join(chips)}</span></span>')
+
+
+def _html_sedes_barras(juegos, denso):
+    """Fila bajo las barras: una L (local) o una V (visita) debajo de cada una (N si fue en cancha neutral)."""
+    letras = {"home": ("l", "L", "Local"), "away": ("v", "V", "Visita")}
+    celdas = "".join(f'<span class="{c}" title="{t}"><b>{x}</b></span>'
+                     for c, x, t in (letras.get(g.get("sede"), ("n", "N", "Cancha neutral")) for g in juegos))
+    return f'<div class="fx-sd{denso}" aria-hidden="true">{celdas}</div>'
 
 
 def _html_barras(juegos, vals, est, umbral, signo):
@@ -773,7 +786,7 @@ def _html_sede(juegos, vals, cumple, signo):
     return (f'<div class="fx-titulo"><span>Local vs visita</span><em>{veredicto}</em></div>'
             f'<div class="fx-sedes">{_celda_sede("🏠", "Local", d.get("home"), signo, mejor == "home")}'
             f'{_celda_sede("✈️", "Visita", d.get("away"), signo, mejor == "away")}</div>'
-            f'<div class="fx-nota">En las barras, <b>L</b> = partido de local y <b>V</b> = de visita.</div>')
+            f'<div class="fx-nota">Debajo de cada barra, <b>L</b> = partido de local y <b>V</b> = de visita.</div>')
 
 
 # Qué dato del partido del RIVAL equivale a «lo que permite» frente a la estadística del equipo.
@@ -888,7 +901,7 @@ def _etiquetas_rival(juegos):
     if not any(logos):
         return "".join(f'<span>{_e(g["etq"])}</span>' for g in juegos)
 
-    def texto(etq):   # «vs» / «@» aparte: si la fila es angosta (móvil) se oculta y queda la sigla; la sede ya la dice la V / L de la barra
+    def texto(etq):   # «vs» / «@» aparte: si la fila es angosta (móvil) se oculta y queda la sigla; la sede ya la dice la L / V de debajo de la barra
         m = re.match(r"^(vs|@)\s+(.+)$", etq)
         return f"<small>{_e(m.group(1))} </small>{_e(m.group(2))}" if m else _e(etq)
     return "".join(
@@ -935,7 +948,7 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
   </div>
   <div class="fx-resumen {'v' if pct >= 50 else 'r'}">{resumen}</div>
   <div class="fl-barras{denso}"><div class="corte" style="bottom:{(umbral - est.lo) / (est.hi - est.lo) * 100:.1f}%"></div>{barras}</div>
-  {riv}{leyenda}{sedes}{permite}{_html_hoy(ctx, estrellas)}
+  {_html_sedes_barras(juegos, denso)}{riv}{leyenda}{sedes}{permite}{_html_hoy(ctx, estrellas)}
   <div class="fl-stats">{_html_estadisticas(est, modo)}</div>{bloque_ctx}{aviso}
 </div>""".replace("$", "&#36;")
 
@@ -1062,12 +1075,16 @@ _CSS_MEJORAS = """
 .fx-resumen.r{color:var(--fx-no);background:rgba(248,113,113,.09);border-color:rgba(248,113,113,.25)}
 .fl.eq .fl-b{transition:filter .15s}
 .fl.eq .fl-b:hover{filter:brightness(1.2)}
-.fl.eq .fl-b.vis,.fl.eq .fl-b.loc{position:relative}
-.fl.eq .fl-b.vis::before,.fl.eq .fl-b.loc::before{position:absolute;top:4px;left:50%;transform:translateX(-50%);width:16px;height:16px;
-  display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:.6rem;font-weight:800;line-height:1;color:#fff;
-  text-shadow:none;pointer-events:none;writing-mode:horizontal-tb !important;text-orientation:mixed !important;box-shadow:0 1px 4px rgba(0,0,0,.45)}
-.fl.eq .fl-b.loc::before{content:"L";background:#0284c7}
-.fl.eq .fl-b.vis::before{content:"V";background:#ea580c}
+/* local o visita: una L / V debajo de cada barra, alineada con ella (mismo relleno y separación que la fila de barras) */
+.fl.eq .fx-sd{display:flex;gap:5px;margin-top:6px;padding:0 4px}
+.fl.eq .fx-sd.denso{gap:3px}
+.fl.eq .fx-sd span{flex:1 1 0;min-width:0;display:flex;justify-content:center}
+.fl.eq .fx-sd b{display:flex;align-items:center;justify-content:center;width:min(17px,100%);aspect-ratio:1;border-radius:50%;
+  font-size:.6rem;font-weight:800;line-height:1;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.fl.eq .fx-sd .l b{background:#0284c7}
+.fl.eq .fx-sd .v b{background:#ea580c}
+.fl.eq .fx-sd .n b{background:rgba(255,255,255,.2)}
+.fl.eq .fx-sd.denso b{width:min(15px,100%);font-size:.54rem}
 .fl.eq .fl-riv:has(.fx-rv){align-items:flex-start;margin-top:8px;container-type:inline-size}
 .fl.eq .fl-riv .fx-rv i small{font-size:inherit}
 @container (max-width:400px){.fl.eq .fl-riv .fx-rv i small{display:none}}
@@ -1081,7 +1098,6 @@ _CSS_MEJORAS = """
 .fl.eq .fl-riv.denso .fx-rv img,.fl.eq .fl-riv.denso .fx-rv em{width:15px;height:15px;padding:1px}
 @media (max-width:640px){.fl.eq .fl-riv .fx-rv img,.fl.eq .fl-riv .fx-rv em{width:16px;height:16px;padding:1.5px}
   .fl.eq .fl-riv.denso .fx-rv img,.fl.eq .fl-riv.denso .fx-rv em{width:13px;height:13px;padding:1px}}
-.fl.eq .fl-b.ot::after{top:24px !important}
 .fl.eq .fl-b.ot{outline:2px solid #a78bfa !important;outline-offset:1px;box-shadow:0 0 14px rgba(167,139,250,.65) !important}
 .fl.eq .fl-b.ot::after{content:"OT";position:absolute;top:4px;left:50%;transform:translateX(-50%);padding:1px 6px;border-radius:99px;
   font-size:.58rem;font-weight:800;letter-spacing:.06em;line-height:1.3;color:#fff;background:#7c3aed;text-shadow:none;pointer-events:none;
@@ -1173,10 +1189,22 @@ _CSS_MEJORAS = """
 .fx-tip-t{font-size:.82rem;font-weight:800;color:#f8fafc}
 .fx-tip>span{writing-mode:horizontal-tb;display:block}
 .fx-tip-f{font-size:.68rem;color:rgba(226,232,240,.6)}
-.fx-tip-v{margin:2px 0 4px;font-size:1.6rem;line-height:1.1;font-weight:800;color:#f8fafc;font-variant-numeric:tabular-nums}
-.fx-tip-r.ok{color:var(--fx-ok)}
-.fx-tip-r.no{color:var(--fx-no)}
-.fx-tip-c{margin-top:5px;padding-top:5px;border-top:1px solid rgba(255,255,255,.12);font-size:.68rem;color:rgba(226,232,240,.75)}
+/* el valor y, a su lado, una pastilla «Cumple» / «No cumple» */
+.fx-tip>.fx-tip-m{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;margin:4px 0 2px}
+.fx-tip-v{font-size:1.6rem;line-height:1.1;font-weight:800;color:#f8fafc;font-variant-numeric:tabular-nums}
+.fx-tip-r{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-style:normal;font-size:.62rem;
+  font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.fx-tip-r::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.fx-tip-r.ok{color:var(--fx-ok);background:rgba(74,222,128,.12);box-shadow:inset 0 0 0 1px rgba(74,222,128,.35)}
+.fx-tip-r.no{color:var(--fx-no);background:rgba(248,113,113,.12);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35)}
+/* lo de cada tiempo, en dos casillas */
+.fx-tip>.fx-tip-h{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;margin-top:6px}
+.fx-tip-h>span{display:flex;flex-direction:column;gap:2px;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.06);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.fx-tip-h small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}
+.fx-tip-h b{font-size:1rem;font-weight:800;line-height:1.1;color:#f8fafc}
+.fx-tip-h0{margin-top:4px;font-size:.66rem;font-weight:600;color:rgba(226,232,240,.5)}
+.fx-tip-c{width:100%;margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);font-size:.68rem;color:rgba(226,232,240,.75)}
 @media (prefers-reduced-motion:reduce){
   .fx-anillo,.fx-anillo i,.fx-num,.fx-resumen,.fx-titulo,.fx-sedes,.fx-nota,.fx-permite,.fx-sede .fx-bar i{animation:none}
   .fx-tip,.fx-sede,.fx-chip{transition:none}

@@ -231,6 +231,34 @@ def test_las_tarjetas_del_equipo_salen_de_los_eventos():
     assert (st["away"]["Amarillas"], st["home"]["Amarillas"]) == (1, 4)
 
 
+def test_tiros_a_puerta_y_corners_por_tiempo_de_la_narracion():
+    """14 dic 2026: la narración de ESPN nombra al equipo sin su número; los tiros a puerta de cada tiempo son los atajados más los goles
+    (sin autogoles) y solo valen si suman lo mismo que la estadística oficial."""
+    import football_lineas as fl
+    import football_recientes as fr
+
+    def jugada(tipo, equipo, tiempo):
+        return {"play": {"type": {"type": tipo}, "team": {"displayName": equipo}, "period": {"number": tiempo}}}
+    narracion = ([jugada("shot-on-target", "Cruz Azul", 1)] * 3 + [jugada("goal---header", "Cruz Azul", 1), jugada("own-goal", "Cruz Azul", 2)]
+                 + [jugada("shot-on-target", "Cruz Azul", 2)] * 4 + [jugada("shot-on-target", "Guadalajara", 1), jugada("goal", "Guadalajara", 1),
+                 jugada("penalty---scored", "Guadalajara", 2), jugada("shot-off-target", "Guadalajara", 2), jugada("corner-awarded", "Guadalajara", 2)])
+
+    def resumen(tp_caz):
+        return {"commentary": narracion, "boxscore": {"teams": [
+            {"team": {"id": i, "displayName": n}, "statistics": [{"name": "shotsOnTarget", "value": tp}, {"name": "wonCorners", "value": c},
+                                                                 {"name": "foulsCommitted", "value": 9}]}
+            for i, n, tp, c in (("218", "Cruz Azul", tp_caz, 0), ("219", "Guadalajara", 3, 1))]}}
+    st = fr._leer_stats(resumen(8))
+    assert (st["218"]["TP1T"], st["218"]["TP2T"], st["219"]["TP1T"], st["219"]["TP2T"]) == (4, 4, 2, 1)
+    assert (st["219"]["Corners1T"], st["219"]["Corners2T"]) == (0, 1)            # también los córners, reconocidos por el nombre
+    assert "TP1T" not in fr._leer_stats(resumen(9))["218"]                        # a la narración le falta un tiro: sin dato por tiempo
+    serie = [{"tp_1t": 4.0, "tp_2t": 4.0, "tp_1t_riv": 2.0, "tp_2t_riv": 1.0}, {"tp_1t": 3.0}]
+    assert [g["tiempos"] for g in fl._con_tiempos(serie, "tp_tot")] == [[6, 5], None]
+    assert [g["tiempos"] for g in fl._con_tiempos(serie, "tp")] == [[4, 4], None]
+    assert fl._con_tiempos(serie, "faltas") is serie                              # las faltas no se miden por tiempo
+    assert fl._con_tiempos(serie[1:], "tp") == serie[1:] and "tiempos" not in fl._con_tiempos(serie[1:], "tp")[0]   # ninguno lo trae
+
+
 def test_el_pick_de_tarjetas_cuenta_las_rojas():
     assert fm.dato({"Amarillas": 3, "Rojas": 1}, "Tarjetas") == 4 and fm.dato({"AmarillasRival": 2, "RojasRival": float("nan")}, "TarjetasRival") == 2
     assert fm.dato({"Tarjetas": 5, "Amarillas": 1}, "Tarjetas") == 5 and fm.dato({}, "Tarjetas") is None

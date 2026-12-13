@@ -67,6 +67,32 @@ def test_stats_de_caja_trae_fta_y_oreb():
     assert d["fta"] == 22 and d["oreb"] == 9 and d["q4"] == 28 and d["ftp"] == 81.8
 
 
+def test_la_ficha_de_cada_barra_dice_cumple_sin_el_margen_y_lo_de_cada_tiempo():
+    """14 dic 2026: la ficha que sale al pasar el mouse dice «Cumple» / «No cumple» en una pastilla (sin «−0.5 vs la línea») y, en
+    fútbol, lo de cada tiempo."""
+    original, fe._nombre_rival = fe._nombre_rival, lambda g: g["rival"]
+    g = {"rival": "Cruz Azul", "sede": "away", "dia": None, "etq": "@ CAZ", "pf": 1, "pc": 2}
+    try:
+        tip = fe._tip_barra({**g, "tiempos": [6, 5]}, 11, False, -0.5, lambda v: format(v, "g"), 3, 19)
+        sin = fe._tip_barra({**g, "tiempos": None}, 11, True, 0.5, str, 3, 19)
+        nba = fe._tip_barra({**g, "sede": "home"}, 110, True, 4.5, str, 3, 19)               # NBA: sin tiempos
+    finally:
+        fe._nombre_rival = original
+    assert "vs la línea" not in tip and "-0.5" not in tip and "−0.5" not in tip
+    assert '<em class="fx-tip-r no">No cumple</em>' in tip and "@ Cruz Azul" in tip and "✈️ Visita" in tip
+    assert "<small>1.er tiempo</small><b>6</b>" in tip and "<small>2.º tiempo</small><b>5</b>" in tip
+    assert "Sin detalle por tiempo" in sin
+    assert '<em class="fx-tip-r ok">Cumple</em>' in nba and "fx-tip-h" not in nba and "Sin detalle" not in nba and "vs Cruz Azul" in nba
+
+
+def test_debajo_de_cada_barra_va_l_o_v():
+    fila = fe._html_sedes_barras([{"sede": "home"}, {"sede": "away"}, {"sede": "neutral"}], " denso")
+    assert fila.startswith('<div class="fx-sd denso"')
+    assert ['<span class="l" title="Local"><b>L</b>', '<span class="v" title="Visita"><b>V</b>', '<span class="n" title="Cancha neutral"><b>N</b>'] == \
+        [fila[i:fila.index("</span>", i)] for i in [k for k in range(len(fila)) if fila.startswith("<span", k)]]
+    assert '.fl-b.loc::before' not in fe._CSS_MEJORAS and '.fx-sd' in fe._CSS_MEJORAS          # ya no va encima de la barra
+
+
 if __name__ == "__main__":
     pruebas = [f for n, f in sorted(globals().items()) if n.startswith("test_")]
     for f in pruebas:
