@@ -1,0 +1,23 @@
+name: Mantener la app cargada
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # cada 2 horas
+  workflow_dispatch:          # botón para probarlo a mano
+
+concurrency:
+  group: calentar
+  cancel-in-progress: false
+
+jobs:
+  visitar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && playwright install --with-deps chromium
+      - env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: python .github/robot/calienta.py
