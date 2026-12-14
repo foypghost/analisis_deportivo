@@ -1589,7 +1589,9 @@ _CSS_LINEAS = """
   [data-testid="stRadioOption"]>div>div:not([data-testid="stMarkdownContainer"]){display:none !important}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
   :is([role="radiogroup"],[data-testid="stRadioOption"]){position:relative !important}
-/* categorías (Goles, Resultado, Tiempos…): pestañas de texto con un subrayado verde bajo la elegida */
+/* lo elegido en pestañas y botones lleva el degradado del panel lateral (azul noche con brillo índigo, marca.py) */
+[data-testid="stMain"]{--flx-deg:linear-gradient(135deg,#14103F 0%,#241C66 52%,#4F46E5 100%);--flx-noche:#14103F}
+/* categorías (Goles, Resultado, Tiempos…): pestañas de texto con un subrayado en degradado bajo la elegida */
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"]{display:flex !important;flex-wrap:wrap !important;gap:0 28px !important;
   width:100% !important;padding:0 !important;border:0 !important;border-bottom:1px solid #e1e8e4 !important;border-radius:0 !important;background:none !important;
   box-shadow:none !important}
@@ -1599,24 +1601,26 @@ _CSS_LINEAS = """
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label p{font-size:.93rem !important;font-weight:500 !important;
   color:#5c6c63 !important;white-space:nowrap}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:hover p{color:#14241c !important}
-[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){border-bottom-color:#12684a !important;
-  background:transparent !important;box-shadow:none !important}
-[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked) p{color:#14241c !important;font-weight:600 !important}
-/* partidos, sede y apuesta: control segmentado gris; el elegido en blanco */
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){border-bottom-color:transparent !important;
+  background:var(--flx-deg) left bottom/100% 3px no-repeat !important;box-shadow:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked) p{color:var(--flx-noche) !important;
+  font-weight:600 !important}
+/* partidos, sede y apuesta: control segmentado gris; el elegido con el degradado y el texto blanco */
 [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"]{display:inline-flex !important;flex-wrap:wrap !important;
   gap:2px !important;width:fit-content !important;max-width:100%;padding:3px !important;border:0 !important;border-radius:10px !important;background:#edf1ee !important;
   box-shadow:none !important}
 [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label{margin:0 !important;padding:7px 16px !important;
-  border:0 !important;border-radius:8px !important;background:transparent !important;box-shadow:none !important;transform:none !important;animation:none !important}
+  border:0 !important;border-radius:8px !important;background:transparent !important;box-shadow:none !important;transform:none !important;animation:none !important;
+  transition:box-shadow .2s ease}
 [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label p{font-size:.86rem !important;
   font-weight:500 !important;color:#5c6c63 !important;white-space:nowrap}
 [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:hover p{color:#14241c !important}
-[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked){background:#fff !important;
-  box-shadow:0 1px 2px rgba(20,36,28,.14),0 0 0 1px rgba(20,36,28,.04) !important}
-[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked) p{color:#14241c !important;
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked){background:var(--flx-deg) !important;
+  box-shadow:0 6px 14px -7px rgba(20,16,63,.6),inset 0 1px 0 rgba(255,255,255,.14) !important}
+[data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"] label:has(input:checked) p{color:#fff !important;
   font-weight:600 !important}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel,.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no)
-  [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #12684a !important;outline-offset:2px}
+  [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #4F46E5 !important;outline-offset:2px}
 /* mercado y línea: campos blancos con borde fino; al enfocarlos, el borde verde (y sin el contorno general dentro del campo) */
 [data-testid="stMain"] [class*="st-key-ff_mercado_"] :is(.react-aria-ComboBox>[role="group"],[data-baseweb="select"]>div),
 [data-testid="stMain"] :is([class*="st-key-ff_l5_"],[class*="st-key-ff_l_"]) [data-testid="stNumberInputContainer"]{min-height:46px;border:1px solid #dfe7e2 !important;
