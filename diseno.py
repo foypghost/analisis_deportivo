@@ -604,6 +604,10 @@ button[data-baseweb="tab"]:hover { background: var(--card); }
 [data-testid="stFileUploaderDropzone"] button { font-size: 0 !important; }
 [data-testid="stFileUploaderDropzone"] button::after { content: "Buscar archivos"; font-size: .875rem; }
 
+/* La bandera de Suiza es cuadrada: en los recuadros de 4:3 de las banderas chicas (menú de ligas, cada partido…) se recortaba y la cruz
+   se deformaba. Se muestra entera, al centro de su recuadro */
+img[src*="flagcdn.com/w40/ch.png"] { object-fit: contain !important; box-shadow: none !important; }
+
 /* Quien prefiere menos movimiento (accesibilidad) no ve animaciones */
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>

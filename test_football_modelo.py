@@ -849,3 +849,45 @@ def test_lo_mas_seguro_contra_este_rival():
     assert not fp._RE_RECUADRO.findall(html) and not fp._RE_JUGADOR.findall(html) and "pr-tiles" not in html
     vacio = fa._html_segura(p, {**pr, "picks_l": [], "picks_v": [], "en_camino": True}, [])
     assert "Hoy ninguna línea del partido paga entre 1.37 y 1.55" in vacio and "Cargando los jugadores" in vacio
+
+
+def test_ligas_que_espn_ya_no_cubre_salen_de_fotmob():
+    """14 dic 2026: ESPN dejó de cubrir Israel, República Checa, Polonia y Hungría (responde error). «Próximos» las muestra con el
+    calendario de FotMob (sin cuotas ni id de ESPN: rachas y simulación salen del historial de la liga) y el historial de pronósticos
+    resuelve esos partidos con el resultado de FotMob, en vez de darlos por anulados."""
+    import football_espn
+    import football_proximos as fp
+    import football_registro as freg
+    assert fp._DE_FOTMOB == {"isr.1", "cze.1", "pol.1", "hun.1"}
+    assert football_espn.LIGAS_ESPN["NB I (Hungría)"] == ("hun.1", "europea") and football_espn.FOTMOB["hun.1"] == 212
+    assert fp._PAIS_ISO["hun"] == "hu"
+
+    def partido(i, fecha, local, visita, empezado=False, goles=None, anulado=False, aplazado=False):
+        return {"id": i, "fecha": fecha, "local": local, "visita": visita, "empezado": empezado, "terminado": goles is not None,
+                "anulado": anulado, "aplazado": aplazado, "goles": goles}
+    partidos = [partido("1", "2026-12-14T18:00:00.000Z", ("Hapoel Haifa", "101"), ("Hapoel Beer Sheva", "102")),
+                partido("2", "2026-12-13T12:00:00Z", ("Sigma Olomouc", "201"), ("Slovácko", "202"), True, (1.0, 2.0)),
+                partido("3", "2026-12-14T16:00:00Z", ("FC Zlín", "203"), ("Viktoria Plzeň", "204"), anulado=True, aplazado=True),
+                partido("4", "2026-12-20T18:00:00Z", ("Teplice", "205"), ("Sparta Prague", "206"))]
+    antes = football_espn.partidos_fotmob
+    football_espn.partidos_fotmob = lambda cod: partidos if cod == "isr.1" else []
+    try:
+        res = fp._cartelera_fotmob(("20261213", "20261214"), {"isr.1", "cze.1", "eng.1"})
+        assert list(res) == ["isr.1"] and [p["id"] for p in res["isr.1"]] == ["fm1", "fm2", "fm3"]   # el del 20 no es de esos días
+        assert freg._marcador_fotmob("isr.1", "fm2") == {"estado": "post", "completed": True, "nombre": "", "gl": 1.0, "gv": 2.0}
+        assert freg._marcador_fotmob("isr.1", "fm3")["nombre"] == "STATUS_POSTPONED"
+        assert freg._marcador_fotmob("isr.1", "fm1")["estado"] == "pre" and freg._marcador_fotmob("isr.1", "fm9") is None
+    finally:
+        football_espn.partidos_fotmob = antes
+    ahora = pd.Timestamp("2026-12-14 07:00", tz="UTC")
+    p1, p2, p3 = (fp._evento_fotmob(x, "isr.1", ahora) for x in partidos[:3])
+    assert p1["estado"] == "pre" and p1["fin"] is None and p1["linea_total"] is None and p1["comp"] == "isr.1"
+    assert (p1["local"]["abbr"], p1["visita"]["abbr"]) == ("HHA", "HBS")      # con 3 letras los dos serían «HAP»
+    assert p1["local"]["espn_id"] == "" and p1["local"]["fm_id"] == "101" and "101" in p1["local"]["logo"]
+    assert all(v is None for v in (*p1["cuotas"]["ml"].values(), p1["cuotas"]["over"], p1["cuotas"]["under"]))
+    assert p2["estado"] == "post" and p2["fin"] == {"gl": 1, "gv": 2, "p90": [1, 2]} and (p2["gl"], p2["gv"]) == (1.0, 2.0)
+    assert p3["estado"] == "post" and p3["fin"] == {"nota": "Aplazado"}
+    assert fp._evento_fotmob(partidos[0], "isr.1", pd.Timestamp("2026-12-14 18:05", tz="UTC"))["estado"] == "in"   # ya debió empezar
+    assert [fp._siglas_fm(x) for x in ("Teplice", "Puskás FC Academy", "FC Zlín", "Maccabi Tel Aviv")] == ["TEP", "PAC", "ZLI", "MTA"]
+    # los equipos sin id de ESPN se reconocen por el de FotMob: dos equipos sin id no se confunden al emparejar
+    assert fp._clave_eq(p1["local"]) != fp._clave_eq(p1["visita"]) and fp._clave_eq({"espn_id": "86"}) == "86"

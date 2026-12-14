@@ -46,7 +46,7 @@ LIGAS_ESPN = {
     "Eerste Divisie (Países Bajos, 2ª)": ("ned.2", "europea"), "National League (Inglaterra, 5ª)": ("eng.5", "europea"),
     "HNL (Croacia)": ("cro.1", "europea"), "Chance Liga (Rep. Checa)": ("cze.1", "europea"),
     "First Division (Chipre)": ("cyp.1", "europea"), "SuperLiga (Serbia)": ("srb.1", "europea"),
-    "Premier League (Ucrania)": ("ukr.1", "europea"),
+    "Premier League (Ucrania)": ("ukr.1", "europea"), "NB I (Hungría)": ("hun.1", "europea"),
     # football-data.co.uk dejó de actualizar Rusia en agosto de 2026; ESPN la tiene al día (y con tiros, córners y tarjetas)
     "Premier Liga (Rusia)": ("rus.1", "europea"),
     # Asia, Oceanía y África
@@ -74,7 +74,9 @@ TODAS = {**LIGAS_ESPN, **TORNEOS_ESPN}
 # que publica la temporada en curso y las anteriores completas. Solo trae el marcador final: tiros, córners, faltas, tarjetas y goles del
 # 1.er tiempo quedan vacíos y la tarjeta dice «sin datos» en esos mercados. Código de la liga -> su número en FotMob.
 FOTMOB = {"uru.2": 9122, "chi.2": 9126, "ger.3": 208, "cro.1": 252, "cze.1": 122, "srb.1": 182, "ukr.1": 441, "kor.1": 9080,
-          "qat.1": 535, "uae.1": 538, "egy.1": 519, "mar.1": 530, "isr.1": 127, "cyp.1": 136}
+          "qat.1": 535, "uae.1": 538, "egy.1": 519, "mar.1": 530, "isr.1": 127, "cyp.1": 136, "hun.1": 212}
+# Ligas cuyos resultados vienen de football-data pero cuyo calendario (para «Próximos») ESPN ya no da: se lee de FotMob
+CALENDARIO_FOTMOB = {"pol.1": 196}
 FOTMOB_LIGA = "https://www.fotmob.com/leagues/{id}"
 ESCUDO_FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/{id}.png"
 
@@ -250,26 +252,35 @@ def _pagina_fotmob(lid, temporada=None):
 
 def _temporada_fotmob(lid, temporada, ttl):
     """{"partidos": [(fecha UTC, local, id local, visita, id visita, goles local, goles visita, id del partido)], "equipos": {nombre: id},
-    "temporadas": [...]} de una temporada de la liga en FotMob (None = la que está en curso). None si FotMob falló."""
+    "temporadas": [...], "todos": [...]} de una temporada de la liga en FotMob (None = la que está en curso). None si FotMob falló.
+    `partidos` son los terminados; `todos`, cada partido con cómo está (ver partidos_fotmob)."""
     clave = ("fm", int(lid), temporada)
     vigente, valor = _guardado(clave)
     if vigente:
         return valor
     try:
         pp = _pagina_fotmob(lid, temporada)
-        partidos, equipos = [], {}
+        partidos, equipos, todos = [], {}, []
         for x in (pp.get("fixtures") or {}).get("allMatches") or []:
             loc, vis, est = x.get("home") or {}, x.get("away") or {}, x.get("status") or {}
             for t in (loc, vis):
                 if t.get("name") and t.get("id"):
                     equipos[str(t["name"])] = str(t["id"])
-            if not est.get("finished") or est.get("cancelled") or est.get("awarded"):
-                continue   # por jugar, suspendido o dado por la mesa (ese 3-0 no se jugó)
             g = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(est.get("scoreStr") or ""))
+            anulado = bool(est.get("cancelled") or est.get("awarded"))   # suspendido o dado por la mesa (ese 3-0 no se jugó)
+            if loc.get("name") and vis.get("name"):
+                todos.append({"id": str(x.get("id")), "fecha": str(est.get("utcTime") or ""), "local": (str(loc["name"]), str(loc.get("id") or "")),
+                              "visita": (str(vis["name"]), str(vis.get("id") or "")), "empezado": bool(est.get("started")),
+                              "terminado": bool(est.get("finished")) and not anulado, "anulado": anulado,
+                              "aplazado": anulado and (est.get("reason") or {}).get("longKey") == "postponed",
+                              "goles": (float(g[1]), float(g[2])) if g and est.get("finished") and not anulado else None})
+            if not est.get("finished") or anulado:
+                continue   # por jugar, suspendido o dado por la mesa
             if g and est.get("utcTime") and loc.get("name") and vis.get("name"):
                 partidos.append((str(est["utcTime"]), str(loc["name"]), str(loc.get("id")), str(vis["name"]), str(vis.get("id")),
                                  float(g[1]), float(g[2]), str(x.get("id"))))
-        valor = {"partidos": partidos, "equipos": equipos, "temporadas": [str(s) for s in pp.get("allAvailableSeasons") or []]}
+        valor = {"partidos": partidos, "equipos": equipos, "temporadas": [str(s) for s in pp.get("allAvailableSeasons") or []],
+                 "todos": todos}
     except Exception:  # noqa: BLE001
         valor = None
     with _lock:
@@ -307,6 +318,15 @@ def _bloques_fotmob(lid, tipo, desde):
         if previa is not None:
             bloques.append(_filas_fotmob(previa, tipo))
     return bloques
+
+
+def partidos_fotmob(slug):
+    """Todos los partidos de la temporada en curso de una liga cuyo calendario se lee de FotMob (FOTMOB o CALENDARIO_FOTMOB), para la
+    cartelera de «Próximos» y el historial: [{id, fecha (UTC, ISO), local: (nombre, id), visita: (nombre, id), empezado, terminado,
+    anulado (cancelado, aplazado o dado por la mesa), aplazado, goles: (local, visita) o None}]. [] si la liga no está en FotMob o no responde. La página se guarda 30 minutos."""
+    lid = FOTMOB.get(slug) or CALENDARIO_FOTMOB.get(slug)
+    bloque = _temporada_fotmob(lid, None, 1800) if lid else None
+    return list((bloque or {}).get("todos") or [])
 
 
 def equipos_fotmob(lid):

@@ -29,7 +29,7 @@ LIGAS = {c: int(i) for c, i in (x.split(":") for x in (
     "arg.copa:9305 bra.1:268 bra.2:8814 bra.copa_do_brazil:9067 usa.1:130 usa.usl.1:8972 usa.open:9441 mex.1:230 mex.2:8976 "
     "aut.1:38 den.1:46 sui.1:69 nor.1:59 swe.1:67 rou.1:189 rus.1:63 jpn.1:223 chn.1:120 irl.1:126 fin.1:51 col.1:274 col.copa:9490 "
     "chi.1:273 chi.2:9126 chi.copa_chi:9091 ecu.1:246 uru.1:161 uru.2:9122 par.1:199 ven.1:339 ksa.1:536 "
-    "ksa.kings.cup:9942 isr.1:127 cze.1:122 pol.1:196 cro.1:252 srb.1:182 ukr.1:441 cyp.1:136 aus.1:113 kor.1:9080 "
+    "ksa.kings.cup:9942 isr.1:127 cze.1:122 pol.1:196 hun.1:212 cro.1:252 srb.1:182 ukr.1:441 cyp.1:136 aus.1:113 kor.1:9080 "
     "qat.1:535 uae.1:538 egy.1:519 mar.1:530 rsa.1:537 slv.1:335 concacaf.champions:297 "
     "concacaf.leagues.cup:10043 concacaf.central.american.cup:9682 conmebol.libertadores:45 conmebol.sudamericana:299 "
     "conmebol.recopa:491 uefa.champions:42 uefa.europa:73 uefa.europa.conf:10216 uefa.champions_qual:10611 uefa.europa_qual:10613 "

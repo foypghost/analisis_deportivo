@@ -20,6 +20,7 @@ import io
 import json
 import math
 import re
+import unicodedata
 import time
 import urllib.parse
 import zlib
@@ -130,6 +131,9 @@ _LIGA_ID = {i: c for c, i in (x.split(":") for x in (
 ).split())}
 # Estas no están en ESPN (responde error siempre): no se piden. Una competición nueva sin número en la tabla se pide aparte.
 _SIN_CALENDARIO = {"pol.1", "ger.3", "cro.1", "srb.1", "ukr.1", "kor.1", "qat.1", "uae.1", "egy.1", "mar.1"}
+# 14 dic 2026: ESPN dejó de cubrir también Israel y República Checa (responde error). Estas ligas salen igual en «Próximos» con su
+# calendario de FotMob (football_espn.partidos_fotmob): sin cuotas ni el partido en juego, que FotMob no da ahí
+_DE_FOTMOB = {"isr.1", "cze.1", "pol.1", "hun.1"}
 
 
 _CONTEO_ESPN = {"corners": "wonCorners", "tiros": "totalShots", "tp": "shotsOnTarget", "faltas": "foulsCommitted"}
@@ -283,11 +287,75 @@ def _calendarios(dias, liga="all", bajar=_dia_espn):
     return out
 
 
+def _siglas_fm(nombre):
+    """Siglas de 3 letras para un equipo de FotMob (que no las da): «Hapoel Beer Sheva» → HBS, «Hapoel Haifa» → HHA, «Teplice» → TEP.
+    Con solo las 3 primeras letras, los dos Hapoel de un partido saldrían iguales."""
+    limpio = unicodedata.normalize("NFKD", str(nombre or "")).encode("ascii", "ignore").decode()
+    p = [w for w in re.findall(r"[A-Za-z0-9]+", limpio) if w.lower() not in {"fc", "fk", "sk", "sc", "ks", "afc", "cf", "club", "de"}]
+    if not p:
+        return (limpio[:3] or "?").upper()
+    if len(p) == 1:
+        return p[0][:3].upper()
+    if len(p) == 2:
+        return (p[0][0] + p[1][:2]).upper()
+    return "".join(w[0] for w in p[:3]).upper()
+
+
+def _evento_fotmob(x, cod, ahora=None):
+    """Un partido de FotMob (football_espn.partidos_fotmob) con la forma de _leer_evento. Sin cuotas; uno que ya empezó (o debió
+    empezar) va «in» pero sin datos del juego, y uno terminado lleva solo el marcador final (`fin` con `p90`: las ligas no tienen
+    prórroga). Los equipos van sin id de ESPN (`espn_id` vacío): rachas y simulación salen del historial de la liga, como con cualquier
+    equipo sin id de ESPN; el de FotMob queda en `fm_id`."""
+    ahora = ahora if ahora is not None else pd.Timestamp.now(tz="UTC")
+
+    def equipo(nombre, fid):
+        return {"espn_id": "", "fm_id": fid, "abbr": _siglas_fm(nombre), "logo": football_espn.ESCUDO_FOTMOB.format(id=fid) if fid else "", "nombres": [nombre]}
+    ini = pd.to_datetime(x["fecha"], utc=True, errors="coerce")
+    gl, gv = x["goles"] if x["terminado"] and x["goles"] else (None, None)
+    if gl is not None:
+        estado, fin = "post", {"gl": int(gl), "gv": int(gv), "p90": [int(gl), int(gv)]}
+    elif x["anulado"]:
+        estado, fin = "post", {"nota": "Aplazado" if x.get("aplazado") else "Suspendido"}
+    else:
+        estado, fin = ("in" if x["empezado"] or (not pd.isna(ini) and ini <= ahora) else "pre"), None
+    return {"id": f"fm{x['id']}", "fecha": x["fecha"], "estado": estado, "local": equipo(*x["local"]), "visita": equipo(*x["visita"]),
+            "linea_total": None, "linea_txt": "", "cuotas": fa.cuotas_espn({}), "gl": gl, "gv": gv, "reloj": "", "detalle": "",
+            "fin": fin, "vivo": None, "comp": cod}
+
+
+def _cartelera_fotmob(dias, codigos):
+    """{código: [partidos]} de las ligas de _DE_FOTMOB que estén en `codigos`, en esos días ('YYYYMMDD' con la fecha de Nueva York, como
+    los reparte ESPN). Si FotMob no responde, esa liga queda sin partidos y la cartelera sigue."""
+    ny, ahora = "America/New_York", pd.Timestamp.now(tz="UTC")
+
+    def una(cod):
+        try:
+            ps = []
+            for x in football_espn.partidos_fotmob(cod):
+                ini = pd.to_datetime(x["fecha"], utc=True, errors="coerce")
+                if not pd.isna(ini) and f"{ini.tz_convert(ny):%Y%m%d}" in dias:
+                    ps.append(_evento_fotmob(x, cod, ahora))
+            return cod, ps
+        except Exception:  # noqa: BLE001
+            log.exception("cartelera: no se pudo leer el calendario de FotMob de %s", cod)
+            return cod, []
+    pedir = sorted(_DE_FOTMOB & set(codigos))
+    with _hilos(max(1, len(pedir))) as ex:
+        return {c: ps for c, ps in ex.map(una, pedir) if ps}
+
+
 def _calendario(liga_espn, dias):
     """Partidos de una competición en los días dados (tupla de 'YYYYMMDD')."""
+    if liga_espn in _DE_FOTMOB:
+        return _cartelera_fotmob(dias, {liga_espn}).get(liga_espn, [])
     if liga_espn in _SIN_CALENDARIO:
         return []
     return _calendarios(dias, "all" if liga_espn in _LIGA_ID.values() else liga_espn).get(liga_espn, [])
+
+
+def _clave_eq(e):
+    """Con qué se reconoce a un equipo del calendario: su id de ESPN o, en las ligas que se leen de FotMob, el de FotMob."""
+    return str(e.get("espn_id") or "") or f"fm:{e.get('fm_id') or ''}"
 
 
 def _asignar(partidos, nombres, liga_espn):
@@ -296,11 +364,11 @@ def _asignar(partidos, nombres, liga_espn):
     for p in partidos:
         for lado in ("local", "visita"):
             e = p[lado]
-            if e["espn_id"] not in vistos:
-                vistos.add(e["espn_id"])
+            if _clave_eq(e) not in vistos:
+                vistos.add(_clave_eq(e))
                 espn.append(e)
     casado = fl._emparejar(nombres, espn)                      # {nombre football-data: equipo ESPN}
-    inv = {e["espn_id"]: nombre for nombre, e in casado.items()}
+    inv = {_clave_eq(e): nombre for nombre, e in casado.items()}
     ids = {e["nombre"]: e for e in fl._equipos_liga(nombres, liga_espn)}
     for e in ids.values():   # escudo de cada equipo por nombre: el historial de los recuadros lo dibuja junto a cada rival
         if e.get("logo"):
@@ -318,7 +386,7 @@ def _asignar(partidos, nombres, liga_espn):
     for p in partidos:
         for lado in ("local", "visita"):
             e = p[lado]
-            fd = inv.get(e["espn_id"])
+            fd = inv.get(_clave_eq(e))
             e["fd"] = fd
             e["id"] = ids[fd]["id"] if fd in ids else None
             e["color"] = ids[fd]["color"] if fd in ids else None
@@ -613,6 +681,8 @@ def _calcular(t, p, liga_espn, con_picks):
     if not base:
         return None
     lados = ("local", "visita")
+    fotmob = str(p["id"]).startswith("fm")      # liga que ESPN ya no cubre (calendario de FotMob): nada de lo que da ESPN
+    con_picks = con_picks and not fotmob
 
     def pedir(fn, *a):   # None si no llegó
         try:
@@ -621,7 +691,7 @@ def _calcular(t, p, liga_espn, con_picks):
             return None
 
     with _hilos(10) as ex:     # todo lo que hace falta de ESPN, a la vez
-        plant = {x: ex.submit(pedir, _plantilla, liga_espn, p[x]["espn_id"]) for x in lados}
+        plant = {x: None if fotmob else ex.submit(pedir, _plantilla, liga_espn, p[x]["espn_id"]) for x in lados}
         jug = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"]) for x in lados if con_picks}
         todo = {x: ex.submit(pedir, fl._cargar_jugadores, liga_espn, p[x]["espn_id"], _RECIENTES_J) for x in lados if con_picks}
         de_casa = ex.submit(football_cuotas_jug.del_partido, p.get("comp") or liga_espn, p["id"]) if con_picks else None
@@ -630,7 +700,7 @@ def _calcular(t, p, liga_espn, con_picks):
         ausentes = ex.submit(pedir, football_bajas.del_partido, p, p.get("comp") or liga_espn)
         for fn in fa.descargas(t, p, liga_espn):
             ex.submit(pedir, fn)
-    plant = {x: f.result() for x, f in plant.items()}
+    plant = {x: f.result() if f else None for x, f in plant.items()}
     ausentes = ausentes.result() or {}
     juez = pedir(football_arbitro.del_partido, ausentes)      # FotMob: las bajas (ESPN casi nunca las publica) y el árbitro
     dfs = {x: jug[x].result()[0] if x in jug and jug[x].result() else None for x in lados}
@@ -686,7 +756,8 @@ class _Incompleto(Exception):
 def _calcular_cache(_t, _p, liga_espn, con_picks, clave):
     """El análisis completo de cada partido se recuerda 10 minutos: volver a la pestaña o tocar un botón es inmediato."""
     pr = _calcular(_t, _p, liga_espn, con_picks)
-    if pr and (pr["bajas_l"] is None or pr["bajas_v"] is None or (con_picks and not pr["con_picks"])):
+    sin_picks = str(_p["id"]).startswith("fm")   # las ligas de FotMob no tienen jugadores: que no los traiga no es un fallo
+    if pr and (pr["bajas_l"] is None or pr["bajas_v"] is None or (con_picks and not pr["con_picks"] and not sin_picks)):
         raise _Incompleto(pr)
     return pr
 
@@ -2456,14 +2527,17 @@ def _competiciones():
 
 
 def _cartelera(dias, bajar=_dia_espn):
-    """[(nombre de liga, código ESPN, partido)] de esos días, en todas las ligas y copas."""
+    """[(nombre de liga, código ESPN, partido)] de esos días, en todas las ligas y copas. Las de _DE_FOTMOB, con su calendario de FotMob
+    (no en «En vivo»: FotMob no da el partido en juego)."""
     ligas, todo = _competiciones(), _calendarios(dias, bajar=bajar)
     for espn in ligas.values():
-        if espn not in todo and espn not in _SIN_CALENDARIO and espn not in _LIGA_ID.values():   # competición nueva, sin número todavía
+        if espn not in todo and espn not in _SIN_CALENDARIO | _DE_FOTMOB and espn not in _LIGA_ID.values():   # competición nueva, sin número
             try:
                 todo.update(_calendarios(dias, espn, bajar))
             except Exception:  # noqa: BLE001
                 pass
+    if bajar is not _dia_vivo:
+        todo.update(_cartelera_fotmob(dias, ligas.values()))
     return [(n, espn, p) for n, espn in ligas.items() for p in todo.get(espn, [])]
 
 
@@ -3871,7 +3945,7 @@ _CSS_MENU = """
 _PAIS_ISO = {
     "eng": "gb-eng", "sco": "gb-sct", "wal": "gb-wls", "nir": "gb-nir", "esp": "es", "ger": "de", "ita": "it", "fra": "fr", "ned": "nl",
     "por": "pt", "bel": "be", "tur": "tr", "gre": "gr", "aut": "at", "sui": "ch", "den": "dk", "nor": "no", "swe": "se", "fin": "fi",
-    "pol": "pl", "rou": "ro", "rus": "ru", "irl": "ie", "isr": "il", "cro": "hr", "cze": "cz", "cyp": "cy", "srb": "rs", "ukr": "ua",
+    "pol": "pl", "hun": "hu", "rou": "ro", "rus": "ru", "irl": "ie", "isr": "il", "cro": "hr", "cze": "cz", "cyp": "cy", "srb": "rs", "ukr": "ua",
     "arg": "ar", "bra": "br", "chi": "cl", "col": "co", "per": "pe", "uru": "uy", "par": "py", "ecu": "ec", "bol": "bo", "ven": "ve",
     "mex": "mx", "usa": "us", "can": "ca", "crc": "cr", "hon": "hn", "gua": "gt", "slv": "sv", "pan": "pa", "jam": "jm",
     "ksa": "sa", "jpn": "jp", "kor": "kr", "chn": "cn", "aus": "au", "qat": "qa", "uae": "ae", "ind": "in", "egy": "eg", "mar": "ma",

@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+import football_espn
 import football_lineas as fl
 import respaldo_github as rgh
 from common import ZONA, get_json
@@ -583,6 +584,17 @@ def _marcadores(liga, dia):
     return out
 
 
+def _marcador_fotmob(liga, pid):
+    """Como una entrada de _marcadores, para un partido de las ligas cuyo calendario se lee de FotMob (id «fm…», ver
+    football_proximos._DE_FOTMOB). None si FotMob no lo trae."""
+    x = next((x for x in football_espn.partidos_fotmob(liga) if f"fm{x['id']}" == str(pid)), None)
+    if x is None:
+        return None
+    gl, gv = x["goles"] if x["terminado"] and x["goles"] else (None, None)
+    return {"estado": "post" if gl is not None else "in" if x["empezado"] else "pre", "completed": gl is not None,
+            "nombre": ("STATUS_POSTPONED" if x.get("aplazado") else "STATUS_CANCELED") if x["anulado"] else "", "gl": gl, "gv": gv}
+
+
 def _evaluar(e, gl, gv):
     """Qué mercados acertó el modelo. Cada uno: {pred, real, ok} (ok=None si hay empate exacto con la línea)."""
     res, tot = {}, gl + gv
@@ -650,6 +662,12 @@ def resolver(reg: dict) -> bool:
             dias = {ini.strftime("%Y%m%d"), ini.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d"),
                     ini.astimezone(ZoneInfo(ZONA)).strftime("%Y%m%d")}
             info = None
+            if str(e["id"]).startswith("fm"):   # liga que ESPN ya no cubre: el resultado sale de FotMob
+                try:
+                    info = _marcador_fotmob(e["liga_espn"], e["id"])
+                except Exception:  # noqa: BLE001
+                    info = None
+                dias = ()
             for d in sorted(dias):
                 try:
                     m = _marcadores(e["liga_espn"], d)

@@ -1913,6 +1913,8 @@ _CSS_SELECTOR = r"""
 .tp-bd img{width:100%;height:100%;object-fit:cover}
 .tp-bd.ic{height:18px;border-radius:0;background:none;box-shadow:none;color:#5c6c63}
 .tp-bd.ic svg{width:18px;height:18px}
+/* la de Suiza es cuadrada: en el recuadro de 4:3 se recortaba y la cruz se deformaba */
+.tp-bd.cuad{flex-basis:15px;width:15px;margin:0 2.5px}
 .tp-ligas-lista{position:absolute;z-index:5;top:calc(100% + 6px);right:0;width:max(100%,290px);max-height:min(340px,50vh);padding:5px;overflow-y:auto;
   overscroll-behavior:contain;border:1px solid #e1e8e4;border-radius:12px;background:#fff;outline:none;transform-origin:top right;
   box-shadow:0 18px 40px -12px rgba(20,36,28,.28),0 2px 6px rgba(20,36,28,.06);scrollbar-width:thin;scrollbar-color:#cfd9d3 transparent;
@@ -1937,6 +1939,7 @@ _CSS_SELECTOR = r"""
 .tp-cab .tp-bd{flex-basis:16px;width:16px;height:12px;border-radius:2px}
 .tp-cab .tp-bd.ic{height:15px}
 .tp-cab .tp-bd.ic svg{width:15px;height:15px}
+.tp-cab .tp-bd.cuad{flex-basis:12px;width:12px;margin:0 2px}
 .tp-fila{display:flex;align-items:center;gap:11px;min-height:42px;padding:6px 8px;border-radius:8px;cursor:pointer}
 .tp-fila.activo{background:#f2f5f3}
 .tp-fila .tp-nom{font-size:.9rem;font-weight:500;line-height:1.35;color:#14241c}
@@ -1970,7 +1973,8 @@ const ESPN = "https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/";
 const ESPN_DIRECTO = "https://a.espncdn.com/i/teamlogos/soccer/500/";
 const FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/";
 const BANDERA = "https://flagcdn.com/w80/";
-const BANDERA_CHICA = "https://flagcdn.com/w40/";   // las de las ligas: 20 px de ancho (40 para pantallas nítidas)
+const BANDERA_CHICA = "https://flagcdn.com/w40/";
+const CUADRADAS = new Set(["ch", "va"]);   // banderas cuadradas (Suiza, Vaticano): se muestran enteras, sin recortar   // las de las ligas: 20 px de ancho (40 para pantallas nítidas)
 const LETRAS = {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th", "ə": "e"};
 const SOBRAN = new Set(["fc", "cf", "sc", "ac", "afc", "cd", "ca", "club", "de", "the", "fk", "nk", "sk", "if", "bk", "sv"]);
 const MAX_RESULTADOS = 80;
@@ -2132,6 +2136,7 @@ function bandera(cod) {
     img.onerror = () => { img.remove(); icono(ICONO.mundo); };
     img.src = BANDERA_CHICA + cod + ".png";
     s.appendChild(img);
+    if (CUADRADAS.has(cod)) s.classList.add("cuad");
   }
   return s;
 }
