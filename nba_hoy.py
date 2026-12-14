@@ -349,12 +349,14 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .gm>summary::-webkit-details-marker{display:none}
 .gm>summary:focus-visible{outline:2px solid #6366f1;outline-offset:4px}
 .gm .px-lg,.gm .px-ab{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
-.gm>summary:hover .px-lg,.gm>summary:hover .px-ab{transform:scale(1.08);box-shadow:0 8px 20px -8px rgba(67,56,202,.45)}
+.gm>summary:hover .px-lg,.gm>summary:hover .px-ab,[class*="st-key-nba_px_cab_"]:has(button:hover) .px-lg,
+[class*="st-key-nba_px_cab_"]:has(button:hover) .px-ab{transform:scale(1.08);box-shadow:0 8px 20px -8px rgba(67,56,202,.45)}
 .gm .px-cq{transition:transform .25s,box-shadow .25s}
-.gm>summary:hover .px-cq{transform:translateY(-2px);box-shadow:0 3px 6px rgba(67,56,202,.28),0 14px 26px -10px rgba(67,56,202,.75)}
+.gm>summary:hover .px-cq,[class*="st-key-nba_px_cab_"]:has(button:hover) .px-cq{transform:translateY(-2px);
+  box-shadow:0 3px 6px rgba(67,56,202,.28),0 14px 26px -10px rgba(67,56,202,.75)}
 .gm .px-hora{transition:background .2s,border-color .2s}
-.gm>summary:hover .px-hora{background:linear-gradient(180deg,#eef0ff,#dfe5ff);border-color:#c7d2fe}
-.gm>summary:hover::after{background:#6366f1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
+.gm>summary:hover .px-hora,[class*="st-key-nba_px_cab_"]:has(button:hover) .px-hora{background:linear-gradient(180deg,#eef0ff,#dfe5ff);border-color:#c7d2fe}
+.gm>summary:hover::after,[class*="st-key-nba_px_cab_"]:has(button:hover) .gm>summary::after{background:#6366f1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
   border-color:#6366f1;box-shadow:0 6px 14px -4px rgba(99,102,241,.6)}
 .gm>summary::after{content:"";position:absolute;right:6px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236366f1' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/14px no-repeat;
@@ -363,6 +365,14 @@ html,body,[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main
 .gm[open]>summary{margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed #dbe3f0;border-radius:14px 14px 0 0}
 [class*="st-key-nba_prox_fila_"]:has(.gm[open]):hover{transform:none}
 @media (max-width:560px){.gm>summary{padding:0 36px}.gm>summary::after{right:0;width:26px;height:26px;margin-top:-13px}}
+/* NBA: la fila es un botón invisible encima del enfrentamiento (el análisis se arma al abrirla, no va escondido en la página) */
+[class*="st-key-nba_px_cab_"]{position:relative;gap:0 !important}
+[class*="st-key-nba_px_ab_"]{position:absolute !important;inset:0;width:auto !important;height:auto !important;margin:0 !important;z-index:3}
+[class*="st-key-nba_px_ab_"] .stButton,[class*="st-key-nba_px_ab_"] [data-testid="stButton"],
+[class*="st-key-nba_px_ab_"] button{width:100% !important;height:100% !important;min-height:0 !important}
+[class*="st-key-nba_px_ab_"] button{display:flex !important;overflow:hidden;opacity:0;cursor:pointer;border:0 !important;padding:0 !important}
+[class*="st-key-nba_px_ab_"] button:focus-visible{opacity:1;background:transparent !important;outline:2px solid #6366f1 !important;outline-offset:4px;
+  border-radius:14px !important;color:transparent !important}
 .px-cu{flex:none;display:flex;align-items:center}
 .px.pm .px-eq.loc .px-cu{margin-right:14px}
 .px.pm .px-eq.vis .px-cu{margin-left:14px}
@@ -5948,8 +5958,7 @@ def _vivo_fila(gid, fecha, logos, pr, j0, cuerpo=None):
     if cuerpo is None:
         st.markdown(_html_vivo(j, logos, pr), unsafe_allow_html=True)
     else:
-        st.markdown(f'<details class="gm"><summary>{_html_vivo(j, logos, pr)}</summary>'
-                    f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
+        _fila_desplegable(gid, _html_vivo(j, logos, pr), cuerpo)
     # box del partido (marcador, cuartos, jugadores y estadísticas): solo se pide a ESPN si está abierto, y se refresca con la fila
     abierto = str(gid) in st.session_state.get("nba_box_abiertos", set())
     st.button("Cerrar box" if abierto else "📋 Box en vivo", key=f"nba_box_btn_{gid}", on_click=_alternar_box, args=(str(gid),),
@@ -5961,6 +5970,41 @@ def _vivo_fila(gid, fecha, logos, pr, j0, cuerpo=None):
 
 def _alternar_box(gid):
     st.session_state.setdefault("nba_box_abiertos", set()).symmetric_difference_update({gid})
+
+
+_SIN_PRON = '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>'
+
+
+def _alternar_prox(gid):
+    st.session_state.setdefault("nba_prox_abiertos", set()).symmetric_difference_update({gid})
+
+
+def _una_vez(fn):
+    """`fn` que se llama una sola vez: las demás veces devuelve lo mismo (la fila en vivo se redibuja cada 30 s y el análisis abierto no
+    se vuelve a armar en cada vuelta)."""
+    hecho = []
+
+    def f():
+        if not hecho:
+            hecho.append(fn())
+        return hecho[0]
+    return f
+
+
+def _fila_desplegable(gid, cab, cuerpo):
+    """Un partido de la lista: la fila (el enfrentamiento o el marcador) y, al tocarla, su pronóstico y análisis debajo. El análisis solo
+    va al navegador con el partido abierto: antes iban los de todos los partidos escondidos en sus filas (unos 130 KB cada uno) y «Hoy»
+    pesaba 1,5 MB. `cuerpo`: el HTML del análisis o una función que lo arma (solo se llama al abrirlo). Toda la fila es el botón (uno
+    invisible encima), igual que antes con el desplegable; va dentro de un fragmento: abrir o cerrar redibuja solo esta fila."""
+    gid = str(gid)
+    abierto = gid in st.session_state.get("nba_prox_abiertos", set())
+    with st.container(key=f"nba_px_cab_{gid}"):
+        st.markdown(f'<details class="gm"{" open" if abierto else ""}><summary tabindex="-1">{cab}</summary></details>',
+                    unsafe_allow_html=True)
+        st.button("Cerrar análisis" if abierto else "Ver análisis", key=f"nba_px_ab_{gid}", on_click=_alternar_prox, args=(gid,))
+    if abierto:
+        html = cuerpo() if callable(cuerpo) else cuerpo
+        st.markdown(f'<div class="gm-b">{html or _SIN_PRON}</div>', unsafe_allow_html=True)
 
 
 def _panel_cuotas(juegos, pron):
@@ -6294,7 +6338,7 @@ def _proximos_cuerpo():
         for j, props in zip(juegos, pool.map(lambda j: nba_cuotas.jugadores(str(j["id"])), juegos)):
             j["props"] = props
 
-    pron = {}
+    pron, vistas = {}, {}
     if mostrar:
         with st.spinner("Calculando pronósticos…"):
             for j in juegos:
@@ -6345,18 +6389,15 @@ def _proximos_cuerpo():
         L, V = j["local"], j["visita"]
         hora = pd.to_datetime(j["fecha"], utc=True).tz_convert(ZONA).strftime("%H:%M") if j["fecha"] else "—"
         with st.container(key=f"nba_prox_fila_{j['id']}"):
+            pr = pron.get(j["id"])
+            # el análisis se arma al abrir el partido; si ya se armó para guardarlo en el historial, se usa ese (es el mismo)
+            hecho = (vistas.get(j["id"]) or {}).get("pron")
+            cuerpo = hecho or (_una_vez(lambda j=j, pr=pr: _html_pron(j, pr, logos)) if pr else _SIN_PRON)
             if en_vivo:
-                pr = pron.get(j["id"])
-                cuerpo = (_html_pron(j, pr, logos) if pr else
-                          '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>')
                 st.fragment(run_every=INTERVALO_S)(_vivo_fila)(j["id"], f"{dia:%Y%m%d}", logos, pr, j, cuerpo)
             elif mostrar:
-                # fila cerrada: solo el enfrentamiento (con la hora y las cuotas); al hacer clic se abre su pronóstico y análisis
-                pr = pron.get(j["id"])
-                cuerpo = (_html_pron(j, pr, logos) if pr else
-                          '<div class="pr"><div class="pr-bajas">Sin datos suficientes para proyectar este partido.</div></div>')
-                st.markdown(f'<details class="gm"><summary>{_html_cab_prox(j, logos, pr, hora)}</summary>'
-                            f'<div class="gm-b">{cuerpo}</div></details>', unsafe_allow_html=True)
+                # fila cerrada: solo el enfrentamiento (con la hora y las cuotas); al tocarla se abre su pronóstico y análisis
+                st.fragment(_fila_desplegable)(j["id"], _html_cab_prox(j, logos, pr, hora), cuerpo)
             else:
                 st.markdown(_html_cab_prox(j, logos, pron.get(j["id"]), hora), unsafe_allow_html=True)
 
