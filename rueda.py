@@ -84,6 +84,7 @@ _JS = r"""
       const url = new URL(window.location.href);
       url.search = consulta;
       url.hash = '';
+      if (url.pathname.startsWith('/~/+')) url.pathname = '/';   // Streamlit Cloud: la dirección pública, no la del marco (ver conexion.py)
       window.open(url.toString(), '_blank');
     };
 

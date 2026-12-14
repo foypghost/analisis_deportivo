@@ -16,6 +16,7 @@ Este archivo solo arma el menú y enruta a cada página:
   rueda.py       clic con la ruedita en el menú, las pestañas y las ligas: abre en pestaña nueva
   avisos.py / avisos_pagina.py   avisos escritos por ti («Courtois lleva 2 atajadas»), también al celular
   turbo.py / memoria.py   descargas guardadas en disco · memoria bajo el límite de Streamlit Cloud
+  conexion.py    que la página se reconecte sola al volver al navegador del celular
 """
 import streamlit as st
 
@@ -28,6 +29,7 @@ st.set_page_config(page_title="ScoreLine", page_icon="⚡", layout="wide")
 import alertas  # noqa: E402
 import avisos_pagina  # noqa: E402
 import banner_vs  # noqa: E402
+import conexion  # noqa: E402
 import diagnostico  # noqa: E402
 import diseno  # noqa: E402
 import efectos  # noqa: E402
@@ -115,6 +117,7 @@ PESTANAS = {VIVO: (None, "vivo_deporte", [NBA, FUTBOL]),
             TENIS: (tenis_proximos.PROXIMOS, "tn_prox_dia", tenis_proximos.DIAS)}
 seccion = marca.navegacion(SECCIONES, SUBMENUS, SALTOS, PESTANAS)
 rueda.activar(SECCIONES, SUBMENUS, PESTANAS)   # clic con la ruedita: abre lo apretado en una pestaña nueva
+conexion.activar()   # al volver al navegador del celular: reconecta sola, sin quedarse en «Connection error»
 st.sidebar.caption(SECCIONES[seccion])
 st.sidebar.divider()
 alertas.panel()   # alertas de favoritos: se vigilan cada 60 s en todas las secciones

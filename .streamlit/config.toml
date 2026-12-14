@@ -1,3 +1,8 @@
 # Color de acción de la app: sin esto, interruptores, pestañas y casillas salen en el rojo de Streamlit.
 [theme]
 primaryColor = "#4F46E5"
+
+# Al minimizar el navegador del celular se corta la conexión: el servidor guarda la sesión 10 minutos (no 2),
+# así al volver sigue todo como estaba (ver conexion.py).
+[server]
+disconnectedSessionTTL = 600

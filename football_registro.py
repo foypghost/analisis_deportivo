@@ -760,32 +760,6 @@ def resolver_y_guardar(reg: dict, forzar=False) -> dict:
 _NOMBRE_1X2 = {"l": "Local", "x": "Empate", "v": "Visita"}
 
 
-def _porc(k, n):
-    return f"{100 * k / n:.0f}%" if n else "–"
-
-
-def _tabla_mercados(entradas):
-    filas = []
-    for clave, etq in (("1x2", "Ganador (1X2)"), ("total", "Total de goles"), ("btts", "Ambos marcan"), ("marcador", "Marcador exacto")):
-        oks = [e["res"][clave]["ok"] for e in entradas if e.get("res") and clave in e["res"] and e["res"][clave]["ok"] is not None]
-        filas.append({"Mercado": etq, "Aciertos": sum(oks), "Partidos": len(oks), "%": _porc(sum(oks), len(oks))})
-    pk = [p for e in entradas if e.get("final") for p in (e.get("picks_l") or []) + (e.get("picks_v") or []) if p.get("ok") is not None]
-    filas.append({"Mercado": "Picks de jugadores", "Aciertos": sum(p["ok"] for p in pk), "Partidos": len(pk),
-                  "%": _porc(sum(p["ok"] for p in pk), len(pk))})
-    return pd.DataFrame(filas), pk
-
-
-def _tabla_confianza(picks):
-    filas = []
-    niveles = ((0.55, 0.62, "55–61 %"), (0.62, 0.70, "62–69 %"),      # los de ahora (cuota ≈ 1.40–1.50)
-               (0.70, 0.80, "70–79 %"), (0.80, 0.90, "80–89 %"), (0.90, 1.01, "90 % o más"))     # los guardados antes del 5 dic 2026
-    for lo, hi, etq in niveles:
-        sub = [p for p in picks if p.get("conf") is not None and lo <= p["conf"] < hi]
-        filas.append({"Confianza del pick": etq, "Aciertos": sum(p["ok"] for p in sub), "Picks": len(sub),
-                      "Acierto real": _porc(sum(p["ok"] for p in sub), len(sub))})
-    return pd.DataFrame(filas)
-
-
 def _tabla_partido(e):
     r, f = e.get("res") or {}, e.get("final")
     filas = []
@@ -816,75 +790,6 @@ def _tabla_picks(e):
                           "": "no jugó" if (e.get("final") and p.get("ok") is None and e.get("jug_ok")) else
                               "" if p.get("ok") is None else "✅" if p["ok"] else "❌"})
     return pd.DataFrame(filas)
-
-
-_TIPOS_SEGURA = (("linea", "Línea del partido"), ("jugador", "Jugador"))
-
-
-def _fila_segura(etq, picks):
-    k = sum(bool(x["ok"]) for x in picks)
-    prom = [float(x["conf"]) for x in picks if x.get("conf") is not None]
-    return {"Pick": etq, "Aciertos": k, "Picks": len(picks), "Acierto real": _porc(k, len(picks)),
-            "Prometía": f"{sum(prom) / len(prom):.0%}" if prom else "–"}
-
-
-def _tabla_segura(entradas):
-    """«⭐ Lo más seguro contra este rival»: cuántos picks del cuadro acertaron frente al % que prometían (el que mostraba el cuadro).
-    Solo los que tienen resultado: el jugador que no jugó o la línea que se devuelve no cuentan."""
-    filas, todos = [], []
-    for tipo, etq in _TIPOS_SEGURA:
-        picks = [s[tipo] for e in entradas for s in [e.get("segura") or {}] if s.get(tipo) and s[tipo].get("ok") is not None]
-        todos += picks
-        filas.append(_fila_segura(etq, picks))
-    filas.append(_fila_segura("Los dos", todos))
-    return pd.DataFrame(filas), len(todos)
-
-
-def _pick_segura(tipo, x):
-    if tipo == "jugador":
-        que = x.get("minimo") or "más de {:g} {}".format(float(x.get("linea") or 0), x.get("texto") or x.get("stat"))
-        return "{} · {}".format(x.get("nombre"), que)
-    return "{}: {}".format(x.get("mercado"), x.get("linea"))
-
-
-def _lista_segura(entradas, tope=40):
-    """Los picks de «Lo más seguro» uno por uno, del partido más nuevo al más viejo: qué prometía y qué pasó."""
-    filas = []
-    for e in entradas:
-        s, f = e.get("segura") or {}, e.get("final")
-        marcador = "{:g}–{:g}".format(f["gl"], f["gv"]) if f else "vs"
-        partido = "{} {} {}".format(e["local"].get("nombre"), marcador, e["visita"].get("nombre"))
-        for tipo, etq in _TIPOS_SEGURA:
-            x = s.get(tipo)
-            if not x:
-                continue
-            r = texto_segura(tipo, x, e)
-            icono = ("🚫" if e.get("anulado") else "⏳" if r is None else "➖" if r[0] is None else "✅" if r[0] else "❌")
-            filas.append({"Fecha": _hora_local(e), "Partido": partido, "Tipo": etq, "Pick": _pick_segura(tipo, x),
-                          "Prometía": "–" if x.get("conf") is None else f'{float(x["conf"]):.0%}', "Resultado": icono,
-                          "Qué pasó": e["anulado"] if e.get("anulado") else "Pendiente" if r is None else r[1]})
-            if len(filas) >= tope:
-                return pd.DataFrame(filas)
-    return pd.DataFrame(filas)
-
-
-def _seccion_segura(entradas, cerradas):
-    """«⭐ Lo más seguro contra este rival» en el Historial: cuánto acierta lo que promete el cuadro y cada pick con lo que pasó."""
-    con = [e for e in entradas if (e.get("segura") or {}).get("linea") or (e.get("segura") or {}).get("jugador")]
-    if not con:
-        return
-    ids = {id(e) for e in con}
-    st.markdown("##### ⭐ Lo más seguro contra este rival")
-    tabla, n = _tabla_segura([e for e in cerradas if id(e) in ids])
-    if n:
-        st.dataframe(tabla, hide_index=True, use_container_width=True)
-        st.caption("«Prometía» es el % medio que mostraba el cuadro en esos picks. Si el acierto real queda cerca o por encima, lo que "
-                   "promete se cumple. No cuentan los jugadores que no jugaron ni las líneas que se devuelven o no se pudieron comprobar.")
-    else:
-        st.caption("Todavía ningún pick del cuadro tiene resultado: cuando terminen los partidos, aquí verás cuántos acertó.")
-    st.dataframe(_lista_segura(con), hide_index=True, use_container_width=True)
-    st.caption("Se guardan los dos picks del cuadro (la línea del partido y el jugador) de cada partido cuyo análisis se abrió antes de "
-               "empezar, tal como se vieron por última vez.")
 
 
 def _hora_local(e):
@@ -1041,32 +946,15 @@ def panel_historial():
     sel = c_f.selectbox("Liga", ["Todas las ligas"] + ligas, key="fut_hist_liga")
     entradas = [e for e in reg.values() if sel == "Todas las ligas" or (e.get("liga") or e["liga_espn"]) == sel]
     entradas.sort(key=lambda e: e.get("fecha") or "", reverse=True)
-    n_tarde = sum(1 for e in entradas if e.get("tarde"))
-    incluir_tarde = True
-    if n_tarde:
-        incluir_tarde = st.toggle(f"Contar en los aciertos los {n_tarde} partido(s) guardados con el partido ya empezado", True,
-                                  key="fut_hist_tarde",
-                                  help="Se guardaron cuando el partido ya había empezado o terminado, así que el pronóstico pudo ver datos del "
-                                       "propio partido (sobre todo los picks de jugadores). Apágalo para medir solo los pronósticos hechos antes.")
-    cerradas = [e for e in entradas if e.get("final") and (incluir_tarde or not e.get("tarde"))]
+    cerradas = [e for e in entradas if e.get("final")]
     pend = [e for e in entradas if not e.get("final") and not e.get("anulado")]
 
+    # 14 dic 2026: sin las tablas de resumen («Acierto del modelo», «Picks de jugadores según su confianza» y «⭐ Lo más seguro contra
+    # este rival»), a pedido del usuario. Cada partido sigue mostrando abajo sus aciertos, y los de «Lo más seguro» en su cuadro.
     m1, m2, m3 = st.columns(3)
     m1.metric("Partidos guardados", len(entradas))
     m2.metric("Con resultado", len(cerradas))
     m3.metric("Pendientes", len(pend))
-    if cerradas:
-        tabla, picks = _tabla_mercados(cerradas)
-        st.markdown("##### Acierto del modelo")
-        st.dataframe(tabla, hide_index=True, use_container_width=True)
-        if picks:
-            st.markdown("##### Picks de jugadores según su confianza")
-            st.dataframe(_tabla_confianza(picks), hide_index=True, use_container_width=True)
-            st.caption("Si el acierto real de cada nivel es parecido a su confianza, el modelo está bien calibrado. Los jugadores que no "
-                       "jugaron no cuentan.")
-    else:
-        st.info("Aún no hay partidos terminados. Cuando acaben, aquí aparecerán los aciertos.")
-    _seccion_segura(entradas, cerradas)
 
     st.markdown(f"<style>{_CSS_BANDA}</style>", unsafe_allow_html=True)      # los estilos de la franja de cada partido, una sola vez
     st.markdown("##### Partidos")

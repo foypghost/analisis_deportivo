@@ -1,7 +1,7 @@
 """Tenis · historial de pronósticos: se guardan al verlos y se corrigen solos cuando termina el partido.
 
-Se conserva la última versión vista ANTES del partido. Si se abre por primera vez con el partido en juego queda marcado con «vivo» y no
-cuenta en los aciertos. Nada se borra con el tiempo. Carpeta: .cache_picks/tenis/ (o TENIS_PICKS_DIR), con copia en GitHub (respaldo_github).
+Se conserva la última versión vista ANTES del partido. Si se abre por primera vez con el partido en juego queda marcado con «vivo»
+(«⏱ guardado en juego» en su fila). Nada se borra con el tiempo. Carpeta: .cache_picks/tenis/ (o TENIS_PICKS_DIR), con copia en GitHub (respaldo_github).
 """
 import json
 import logging
@@ -27,7 +27,6 @@ _NUBE = rgh.Respaldo("historial_tenis", aparte=("vistas/",), cada=900)
 _CANDADO = threading.Lock()
 _ERR, _TS = "tn_pk_err", "tn_pk_ts"
 _ESPERA_S, _DURA_H, _ANULAR_DIAS = 90, 1.0, 5
-_NOMBRES = {"gana": "Ganador del partido", "hcp": "Pick hándicap", "total": "Pick total", "sets": "Pick sets", "jug": "Picks de jugadores", "combi": "Combinada"}
 
 
 # ---------------------------------------------------------------------------
@@ -189,17 +188,6 @@ def resolver(reg, forzar=False):
 # ---------------------------------------------------------------------------
 # Pantalla «📊 Historial»
 # ---------------------------------------------------------------------------
-def _aciertos(cerrados):
-    """[(mercado, aciertos, total, prometido)] de los partidos terminados."""
-    L = {"gana": [((r["p_a"] >= 0.5) == (r["gana"] == "a"), max(r["p_a"], 1 - r["p_a"])) for r in cerrados]}
-    for r in cerrados:
-        for x in r["picks"]:
-            L.setdefault(x["m"], []).append((x["ok"], x["p"]))
-        if r.get("combi"):
-            L.setdefault("combi", []).append((r["combi"]["ok"], r["combi"]["p"]))
-    return [(_NOMBRES[k], sum(o for o, _ in L[k]), len(L[k]), sum(p for _, p in L[k]) / len(L[k])) for k in _NOMBRES if L.get(k)]
-
-
 def _banda(r):
     ab, mejor = r["ab"], r["mejor"]
     if r.get("anulado"):
@@ -232,15 +220,12 @@ def panel():
     if not lista:
         st.info("Todavía no hay partidos guardados. Se guardan solos al abrir «Hoy» o «Mañana»; cuando terminen, aquí verás si el modelo acertó.")
         return
-    fin = [r for r in lista if r.get("final") and not r.get("vivo")]
+    # 14 dic 2026: sin la tabla «Acierto del modelo», a pedido del usuario (igual que en el Historial de fútbol). Cada partido sigue
+    # mostrando abajo qué picks se cumplieron.
     m1, m2, m3 = st.columns(3)
     m1.metric("Partidos guardados", len(lista))
     m2.metric("Con resultado", sum(bool(r.get("final")) for r in lista))
     m3.metric("Pendientes", sum(not _cerrado(r) for r in lista))
-    if fin:
-        st.markdown("##### Acierto del modelo")
-        st.dataframe(pd.DataFrame([{"Mercado": n, "Aciertos": k, "Total": t, "Acertado": f"{k / t:.0%}", "Prometido": f"{q:.0%}"} for n, k, t, q in _aciertos(fin)]),
-                     hide_index=True, use_container_width=True)
     st.markdown("##### Partidos")
     tope = st.slider("Partidos a mostrar", 5, 100, 20, 5, key="tn_hist_n") if len(lista) > 10 else len(lista)
     for r in lista[:tope]:

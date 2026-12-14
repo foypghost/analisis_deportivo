@@ -1045,15 +1045,22 @@ def test_lo_mas_seguro_resuelve_su_jugador_con_los_demas():
     assert fp.freg.texto_segura("jugador", x, e) == (True, "Acertó · tuvo 4")
 
 
-def test_tabla_de_lo_mas_seguro_en_el_historial():
-    def entrada(ok_l, ok_j, conf_l=0.7, conf_j=0.8):
-        return _entrada_seg(segura={"linea": {"mercado": "⚽ Goles del partido", "linea": "Menos de 3.5", "conf": conf_l, "ok": ok_l, "real": "x"},
-                                    "jugador": {"nombre": "A", "minimo": "1+ tiro", "conf": conf_j, "ok": ok_j, "real": 1.0}})
-    tabla, n = fp.freg._tabla_segura([entrada(True, True), entrada(False, None), entrada(True, False, 0.6, 0.6)])
-    filas = {f["Pick"]: f for f in tabla.to_dict("records")}
-    assert n == 5 and (filas["Línea del partido"]["Aciertos"], filas["Línea del partido"]["Picks"]) == (2, 3)
-    assert (filas["Jugador"]["Aciertos"], filas["Jugador"]["Picks"], filas["Jugador"]["Prometía"]) == (1, 2, "70%")
-    assert (filas["Los dos"]["Aciertos"], filas["Los dos"]["Picks"]) == (3, 5)
-    lista = fp.freg._lista_segura([entrada(True, None)])
-    assert list(lista["Tipo"]) == ["Línea del partido", "Jugador"] and list(lista["Resultado"]) == ["✅", "⏳"]
-    assert lista["Partido"][0] == "Guadalajara 2–1 Cruz Azul"
+def test_el_historial_ya_no_lleva_las_tablas_de_resumen():
+    """14 dic 2026, a pedido del usuario: fuera «Acierto del modelo», «Picks de jugadores según su confianza» y las dos tablas de
+    «⭐ Lo más seguro contra este rival» (y el interruptor de los guardados tarde, que solo servía para esas cuentas)."""
+    import inspect
+    fuente = inspect.getsource(fp.freg)
+    for titulo in ('"##### Acierto del modelo"', '"##### Picks de jugadores según su confianza"',
+                   '"##### ⭐ Lo más seguro contra este rival"', '"fut_hist_tarde"'):
+        assert titulo not in fuente, titulo
+    for nombre in ("_tabla_mercados", "_tabla_confianza", "_tabla_segura", "_lista_segura", "_seccion_segura"):
+        assert not hasattr(fp.freg, nombre), nombre
+    assert callable(fp.freg.texto_segura)      # la marca de «Lo más seguro» en la tarjeta de cada partido sigue
+
+
+def test_el_historial_de_tenis_ya_no_lleva_acierto_del_modelo():
+    """14 dic 2026, a pedido del usuario: el Historial de tenis tampoco lleva la tabla «Acierto del modelo»."""
+    import inspect
+    import tenis_registro
+    assert '"##### Acierto del modelo"' not in inspect.getsource(tenis_registro)
+    assert not hasattr(tenis_registro, "_aciertos") and callable(tenis_registro.panel)

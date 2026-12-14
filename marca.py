@@ -344,6 +344,7 @@ _JS_PESTANA = """<script>
   }
   function direccion(k) {
     const u = new P.URL(P.location.href); u.search = ""; u.hash = "";
+    if (u.pathname.startsWith("/~/+")) u.pathname = "/";   // Streamlit Cloud: la dirección pública, no la del marco (ver conexion.py)
     for (const a in P.__slAbrir.M[k]) u.searchParams.set(a, P.__slAbrir.M[k][a]);
     return u.toString();
   }
