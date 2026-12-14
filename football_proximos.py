@@ -4251,7 +4251,31 @@ _CSS_MENU = """
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button{height:auto !important;padding:8px 12px !important}
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p{white-space:normal;line-height:1.3 !important;font-size:.79rem !important}
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p:has(> img){text-indent:-27px;padding-left:27px !important}
-[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:#12684a !important}
+/* Historial: «Pronósticos por partido» y «Líneas guardadas» con la misma forma que las pestañas de los días, en una pista con el azul noche
+   de la página (14 dic 2026: antes, píldora verde con el círculo de radio y emojis) */
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"]{display:inline-flex !important;flex-wrap:nowrap !important;gap:4px !important;padding:5px !important;
+  border:1px solid rgba(165,180,252,.26) !important;border-radius:14px !important;
+  background:radial-gradient(280px 120px at 0% 0%,rgba(99,102,241,.40),transparent 70%),radial-gradient(280px 120px at 100% 100%,rgba(139,92,246,.32),transparent 70%),
+    linear-gradient(160deg,#0f172a 0%,#1e1b4b 55%,#2b1d66 100%) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 14px 30px -22px rgba(30,27,75,.75) !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label{position:relative;margin:0 !important;padding:8px 16px !important;border:0 !important;
+  border-radius:10px !important;background:none !important;box-shadow:none !important;transform:none !important;animation:none !important;cursor:pointer;
+  transition:background-color .15s ease}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label p{display:flex;align-items:center;gap:7px;margin:0;font-size:.95rem !important;font-weight:700 !important;
+  color:#dde2ff !important;white-space:nowrap}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label [data-testid="stIconMaterial"]{font-size:18px !important;color:inherit !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:hover{background:rgba(255,255,255,.08) !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:hover p,
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked) p{color:#fff !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked){background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;
+  box-shadow:0 4px 14px rgba(99,102,241,.45),inset 0 1px 0 rgba(255,255,255,.2) !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:checked)::after{display:none !important}
+[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label:has(input:focus-visible){outline:2px solid #fff !important;outline-offset:2px}
+.st-key-fut_hist_vista label div:has(+ [data-testid="stMarkdownContainer"]),
+.st-key-fut_hist_vista label[data-baseweb="radio"] > div:not(:has([data-testid="stMarkdownContainer"])){display:none !important}
+@media(max-width:640px){[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"]{display:flex !important;width:100% !important;max-width:none !important}
+  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label{flex:1 1 0;justify-content:center;padding:8px 8px !important}
+  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label p{justify-content:center;font-size:.86rem !important;white-space:normal;text-align:center;line-height:1.2}}
 /* equipos: buscador y favoritos, arriba de las competiciones */
 .st-key-fut_px_menu .st-key-fut_px_equipos{gap:8px !important;margin-bottom:22px}
 /* sin equipo elegido no hay botón al lado: el buscador ocupa todo el ancho */
@@ -4986,6 +5010,11 @@ def _buscar_y_ordenar(filas):
     return sorted((f for f in filas if not q or q in (f["p"]["local"]["nombre"], f["p"]["visita"]["nombre"])), key=claves[orden])
 
 
+# Las dos vistas del Historial: el valor queda igual (lo usan session_state y el resto del código); se muestran con íconos de línea
+_VISTAS_HIST = {"🎯 Pronósticos por partido": ":material/target: Pronósticos por partido",
+                "📋 Líneas guardadas": ":material/assignment: Líneas guardadas"}
+
+
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
@@ -5013,8 +5042,8 @@ def proximos_todas():
             acciones = c_acc.container(key="fut_px_acciones")
     if cuando == "📊 Historial":
         titulo.markdown(_titulo_menu("Los pronósticos y las líneas que se fueron guardando cada día."), unsafe_allow_html=True)
-        vista = st.radio("Historial", ["🎯 Pronósticos por partido", "📋 Líneas guardadas"], horizontal=True, key="fut_hist_vista",
-                         label_visibility="collapsed")
+        vista = st.radio("Historial", list(_VISTAS_HIST), horizontal=True, key="fut_hist_vista", label_visibility="collapsed",
+                         format_func=_VISTAS_HIST.get)
         faltan = [f for f in ("carpeta_exportacion", "fijar_carpeta_exportacion", "exportar", "pronosticos_csv",
                               "leer_lineas", "guardar_lineas", "dias_lineas") if not hasattr(freg, f)]
         if faltan:   # versión vieja de football_registro.py: se avisa en vez de esconder la sección
