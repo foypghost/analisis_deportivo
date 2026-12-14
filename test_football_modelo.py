@@ -294,6 +294,20 @@ def test_goles_esperados_y_lo_que_cuenta_cada_barra():
     assert fl._con_ficha(serie, eq, fe.Mercado("hg1", "handicap", dato="g1"))[0]["mitad"] == 1      # hándicap del 1.er tiempo
 
 
+
+def test_las_ligas_del_selector_llevan_su_bandera():
+    """14 dic 2026: la lista de ligas del buscador de equipos lleva la bandera de cada país (flagcdn), sacada del nombre de la liga."""
+    import re
+    import football_espn
+    import football_lineas as fl
+    assert [fl._bandera_liga(x) for x in ("La Liga (España)", "Championship (Inglaterra, 2ª)", "Premiership (Escocia)", "Liga Argentina",
+                                          "MLS (EE.UU.)", "Chance Liga (Rep. Checa)", "Selecciones nacionales", "Liga X")] == [
+        "es", "gb-eng", "gb-sct", "ar", "us", "cz", "mundo", ""]
+    src = open("football.py", encoding="utf-8").read()   # las ligas de football-data (sin importar football: necesita Streamlit)
+    ligas = re.findall(r'"([^"]+)":\s*"[A-Z]{1,3}[0-9]?"', src[src.index("LIGAS = {"):src.index("LIGAS_ESPN =")])
+    assert len(ligas) > 25 and "Liga Argentina" in ligas
+    assert [x for x in [*ligas, *football_espn.LIGAS_ESPN] if not fl._bandera_liga(x)] == []        # todas las ligas tienen bandera
+
 def test_goles_de_cada_tiempo_de_espn():
     """14 dic 2026: los partidos de ESPN (todas las competiciones) traían los goles del descanso vacíos y los mercados de «Tiempos» decían
     que no había datos. Ahora salen del marcador de cada tiempo o de las jugadas con gol, solo si suman el resultado final; la prórroga

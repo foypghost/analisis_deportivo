@@ -2074,7 +2074,6 @@ def _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventan
 
 def render():
     st.title("🎯 Líneas de equipos")
-    st.caption("Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos 5 a 25 partidos o en sus enfrentamientos directos.")
     equipos = _equipos()
     if not equipos:
         st.error("No se pudo cargar la lista de equipos. Revisa la sección Diagnóstico.")

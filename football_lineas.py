@@ -1617,7 +1617,7 @@ def _buscadores_clasico(todos, actual):
     c1, c2 = st.columns(2)
     c1.selectbox("Equipo local", [e["_etq"] for e in todos], key="ff_local", on_change=_elegir_equipo, args=("fe_a", "ff_local"),
                  help="Escribe el nombre para buscar entre todos los clubes de las ligas y las selecciones nacionales.")
-    c2.selectbox("Equipo visitante (opcional, para comparar)", opciones_b, key="ff_visita", on_change=_elegir_equipo,
+    c2.selectbox("Equipo visitante", opciones_b, key="ff_visita", on_change=_elegir_equipo,
                  args=("fe_b", "ff_visita"), help="Si el local es un club, aquí salen los demás clubes; si es una selección, las demás selecciones.")
     return por_id
 
@@ -1637,7 +1637,6 @@ def sin_emoji(texto):
 _CSS_LINEAS = """
 .flx-cab{padding:2px 0 0;margin-bottom:14px}
 .flx-tit{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif;font-size:1.9rem;font-weight:700;line-height:1.15;letter-spacing:-.025em;color:#14241c}
-.flx-sub{max-width:760px;margin:8px 0 0 !important;font-size:.92rem;line-height:1.55;color:#5c6c63}
 [data-testid="stMain"] .st-key-f_actualizar button{min-height:40px !important;border:1px solid #d6e0da !important;border-radius:10px !important;background:#fff !important;
   color:#34443b !important;box-shadow:none !important}
 [data-testid="stMain"] .st-key-f_actualizar button p{font-size:.84rem !important;font-weight:600 !important;white-space:nowrap}
@@ -1660,20 +1659,30 @@ _CSS_LINEAS = """
   :is([role="radiogroup"],[data-testid="stRadioOption"]){position:relative !important}
 /* lo elegido en pestañas y botones lleva el degradado del panel lateral (azul noche con brillo índigo, marca.py) */
 [data-testid="stMain"]{--flx-deg:linear-gradient(135deg,#14103F 0%,#241C66 52%,#4F46E5 100%);--flx-noche:#14103F}
-/* categorías (Goles, Resultado, Tiempos…): pestañas de texto con un subrayado en degradado bajo la elegida */
+/* categorías (Goles, Resultado, Tiempos…): pestañas de texto con una raya en degradado bajo la elegida. Al elegir otra, la raya se desliza
+   hasta ella (posicionamiento por ancla; en navegadores sin él, crece desde el centro de la nueva) y el texto cambia de color con suavidad.
+   La elegida se remarca con un trazo y no con otro peso de letra: así las pestañas no se mueven al cambiar */
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"]{display:flex !important;flex-wrap:wrap !important;gap:0 28px !important;
   width:100% !important;padding:0 !important;border:0 !important;border-bottom:1px solid #e1e8e4 !important;border-radius:0 !important;background:none !important;
   box-shadow:none !important}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label{margin:0 0 -1px !important;padding:11px 0 12px !important;border:0 !important;
-  border-bottom:2px solid transparent !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;transform:none !important;
-  animation:none !important}
+  border-bottom:2px solid transparent !important;border-radius:0 !important;background:var(--flx-deg) center bottom/0% 3px no-repeat border-box !important;
+  box-shadow:none !important;transform:none !important;animation:none !important;transition:background-size .45s cubic-bezier(.22,1,.36,1) !important}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label p{font-size:.93rem !important;font-weight:500 !important;
-  color:#5c6c63 !important;white-space:nowrap}
+  color:#5c6c63 !important;white-space:nowrap;-webkit-text-stroke:.35px transparent;transition:color .3s ease,-webkit-text-stroke-color .3s ease}
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:hover p{color:#14241c !important}
-[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){border-bottom-color:transparent !important;
-  background:var(--flx-deg) left bottom/100% 3px no-repeat !important;box-shadow:none !important}
+[data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){
+  background:var(--flx-deg) center bottom/100% 3px no-repeat border-box !important}   /* el fondo entero: pulido.py le quita la imagen a la elegida */
 [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked) p{color:var(--flx-noche) !important;
-  font-weight:600 !important}
+  -webkit-text-stroke-color:var(--flx-noche)}
+@supports (anchor-name:--a) and (position-anchor:--a){
+  [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"] label:has(input:checked){background:transparent !important;
+    anchor-name:--flx-pestana}
+  [data-testid="stMain"] :is(.st-key-ff_grupo_mercado,.st-key-ff_grupo_mercado_sel) [role="radiogroup"]::after{content:"";position:absolute;z-index:1;
+    position-anchor:--flx-pestana;left:anchor(left);right:anchor(right);bottom:anchor(bottom);height:3px;border-radius:3px 3px 0 0;background:var(--flx-deg);
+    box-shadow:0 3px 12px -3px rgba(79,70,229,.6);pointer-events:none;
+    transition:left .5s cubic-bezier(.22,1,.36,1),right .5s cubic-bezier(.22,1,.36,1)}
+}
 /* partidos, sede y apuesta: control segmentado gris; el elegido con el degradado y el texto blanco */
 [data-testid="stMain"] :is(.st-key-ff_ventana,[class*="st-key-ff_sede_"],.st-key-ff_lado,.st-key-ff_si_no) [role="radiogroup"]{display:inline-flex !important;flex-wrap:wrap !important;
   gap:2px !important;width:fit-content !important;max-width:100%;padding:3px !important;border:0 !important;border-radius:10px !important;background:#edf1ee !important;
@@ -1781,6 +1790,22 @@ def _liga_visible(e):
     return "Selecciones nacionales" if e["_nacional"] else sin_emoji(e["_u"])
 
 
+# país (como va entre paréntesis en el nombre de las ligas) -> código de su bandera en flagcdn
+_ISO_PAIS = {es: iso for es, iso, _cod in selecciones.PAISES.values()}
+_ISO_PAIS.update({"EE.UU.": "us", "Rep. Checa": "cz", "Emiratos Árabes": "ae", "Rumania": "ro"})
+
+
+def _bandera_liga(liga):
+    """La bandera de una liga en el selector de equipos (código de flagcdn), sacada del país de su nombre: «La Liga (España)» -> «es»,
+    «Championship (Inglaterra, 2ª)» -> «gb-eng», «Liga Argentina» -> «ar»; «mundo» para las selecciones y "" si no se sabe."""
+    if liga == "Selecciones nacionales":
+        return "mundo"
+    m = re.search(r"\(([^,)]+)", liga)
+    if m and m.group(1).strip() in _ISO_PAIS:
+        return _ISO_PAIS[m.group(1).strip()]
+    return next((iso for pais, iso in _ISO_PAIS.items() if re.search(r"\b" + re.escape(pais) + r"\b", liga)), "")
+
+
 def _logo_compacto(e):
     """El escudo en corto para el selector («e:359.png» = ESPN, «f:…» = FotMob, «b:es.png» = bandera; "" = iniciales): la lista tiene más
     de mil equipos y así pesa la mitad."""
@@ -1832,7 +1857,6 @@ _CSS_SELECTOR = r"""
 .tp *{box-sizing:border-box}
 .tp-col{position:relative;min-width:0}
 .tp-rot{margin:0 0 6px;font-size:.7rem;font-weight:600;line-height:1.3;letter-spacing:.07em;text-transform:uppercase;color:#5c6c63}
-.tp-rot span{color:#8a968f}
 .tp-btn{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:9px 14px;
   border:1px solid #dfe7e2;border-radius:10px;background:#fff;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .tp-btn:hover{border-color:#b9c9c0}
@@ -1851,7 +1875,7 @@ _CSS_SELECTOR = r"""
 .tp-btn .tp-lg{font-size:.76rem;line-height:1.3;color:#8a968f}
 .tp-btn.vacio .tp-nom{font-weight:500;color:#5c6c63}
 .tp-flecha{flex:0 0 18px;width:18px;height:18px;color:#8a968f;transition:transform .15s}
-.tp-col.abierto .tp-flecha{transform:rotate(180deg)}
+.tp-col.abierto>.tp-btn .tp-flecha,.tp-liga[aria-expanded="true"] .tp-flecha{transform:rotate(180deg)}
 .tp-cambiar{all:unset;box-sizing:border-box;display:grid;place-items:center;width:36px;height:36px;margin-bottom:11px;border:1px solid #dfe7e2;
   border-radius:50%;background:#fff;color:#5c6c63;cursor:pointer;transition:border-color .15s,color .15s}
 .tp-cambiar:hover{border-color:#12684a;color:#12684a}
@@ -1861,6 +1885,9 @@ _CSS_SELECTOR = r"""
 .tp-panel{position:absolute;z-index:1000;top:calc(100% + 6px);left:0;right:0;min-width:300px;padding:10px;border:1px solid #e1e8e4;
   border-radius:12px;background:#fff;box-shadow:0 18px 40px -12px rgba(20,36,28,.24),0 2px 6px rgba(20,36,28,.06)}
 .tp-panel[hidden]{display:none}
+/* el panel y la lista de ligas se abren con un leve deslizamiento */
+@keyframes tp-abre{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:none}}
+.tp-panel{transform-origin:top center;animation:tp-abre .18s cubic-bezier(.22,1,.36,1)}
 .tp-filtros{display:flex;gap:8px}
 .tp-buscar{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 8px 0 11px;border:1px solid #e1e8e4;
   border-radius:9px;background:#f6f8f7;cursor:text;transition:border-color .15s,background .15s,box-shadow .15s}
@@ -1872,17 +1899,44 @@ _CSS_SELECTOR = r"""
 .tp-borrar[hidden]{display:none}
 .tp-borrar:hover{background:#e7ece9;color:#14241c}
 .tp-borrar svg{width:14px;height:14px}
-.tp-liga{flex:0 1 auto;width:auto;max-width:42%;height:40px;padding:0 30px 0 11px;border:1px solid #e1e8e4;border-radius:9px;
-  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%238a968f'%3E%3Cpath d='M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z'/%3E%3C/svg%3E") no-repeat right 9px center/16px;
-  -webkit-appearance:none;appearance:none;font:inherit;font-size:.84rem;color:#34443b;text-overflow:ellipsis;cursor:pointer}
+.tp-ligas{position:relative;display:flex;flex:0 1 auto;min-width:0;max-width:46%}
+.tp-liga{all:unset;box-sizing:border-box;flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 9px 0 10px;
+  border:1px solid #e1e8e4;border-radius:9px;background:#fff;font-size:.84rem;line-height:1.2;color:#34443b;cursor:pointer;
+  transition:border-color .15s,box-shadow .15s}
 .tp-liga:hover{border-color:#b9c9c0}
-.tp-liga:focus-visible{outline:none;border-color:#12684a;box-shadow:0 0 0 3px rgba(18,104,74,.10)}
+.tp-liga:focus-visible,.tp-liga[aria-expanded="true"]{outline:none;border-color:#12684a;box-shadow:0 0 0 3px rgba(18,104,74,.10)}
+.tp-liga-tx{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tp-liga .tp-flecha{flex:0 0 16px;width:16px;height:16px}
+/* bandera de cada liga (flagcdn) o un ícono para «Todas las ligas» y las selecciones */
+.tp-bd{flex:0 0 20px;display:grid;place-items:center;width:20px;height:15px;overflow:hidden;border-radius:3px;background:#edf1ee;
+  box-shadow:0 0 0 1px rgba(20,36,28,.12)}
+.tp-bd img{width:100%;height:100%;object-fit:cover}
+.tp-bd.ic{height:18px;border-radius:0;background:none;box-shadow:none;color:#5c6c63}
+.tp-bd.ic svg{width:18px;height:18px}
+.tp-ligas-lista{position:absolute;z-index:5;top:calc(100% + 6px);right:0;width:max(100%,290px);max-height:min(340px,50vh);padding:5px;overflow-y:auto;
+  overscroll-behavior:contain;border:1px solid #e1e8e4;border-radius:12px;background:#fff;outline:none;transform-origin:top right;
+  box-shadow:0 18px 40px -12px rgba(20,36,28,.28),0 2px 6px rgba(20,36,28,.06);scrollbar-width:thin;scrollbar-color:#cfd9d3 transparent;
+  animation:tp-abre .16s cubic-bezier(.22,1,.36,1)}
+.tp-ligas-lista[hidden]{display:none}
+.tp-lop{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 9px;border-radius:8px;font-size:.86rem;line-height:1.3;color:#34443b;
+  cursor:pointer}
+.tp-lop.activo{background:#f2f5f3}
+.tp-lop.sel{font-weight:600;color:#12684a}
+.tp-lop-tx{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tp-lop-n{flex:0 0 auto;font-size:.74rem;color:#8a968f;font-variant-numeric:tabular-nums}
+.tp-lop .tp-ok{flex:0 0 16px;width:16px;height:16px}
+.tp-lop-sep{height:1px;margin:4px 8px;background:#edf1ee}
+@media (prefers-reduced-motion:reduce){.tp-panel,.tp-ligas-lista{animation:none}}
 .tp-meta{display:flex;justify-content:space-between;gap:10px;margin:9px 4px 3px;font-size:.74rem;line-height:1.4;color:#8a968f}
 .tp-meta .carga{color:#a37a34}
 .tp-lista{max-height:min(360px,52vh);margin:0 -4px;padding:0 4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
   scrollbar-color:#cfd9d3 transparent}
 .tp-cab{position:sticky;top:0;z-index:1;padding:10px 8px 5px;background:#fff;font-size:.66rem;font-weight:700;letter-spacing:.08em;
   text-transform:uppercase;color:#8a968f}
+.tp-cab{display:flex;align-items:center;gap:7px}
+.tp-cab .tp-bd{flex-basis:16px;width:16px;height:12px;border-radius:2px}
+.tp-cab .tp-bd.ic{height:15px}
+.tp-cab .tp-bd.ic svg{width:15px;height:15px}
 .tp-fila{display:flex;align-items:center;gap:11px;min-height:42px;padding:6px 8px;border-radius:8px;cursor:pointer}
 .tp-fila.activo{background:#f2f5f3}
 .tp-fila .tp-nom{font-size:.9rem;font-weight:500;line-height:1.35;color:#14241c}
@@ -1905,6 +1959,8 @@ _CSS_SELECTOR = r"""
   .tp-cambiar{justify-self:end;width:32px;height:32px;margin:-2px 2px -6px}
   .tp-cambiar[hidden]{display:none}
   .tp-panel{min-width:0}
+  .tp-ligas{max-width:52%}
+  .tp-ligas-lista{width:min(290px,calc(100vw - 56px))}
   .tp-pie{display:none}
 }
 """
@@ -1914,6 +1970,7 @@ const ESPN = "https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/";
 const ESPN_DIRECTO = "https://a.espncdn.com/i/teamlogos/soccer/500/";
 const FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/";
 const BANDERA = "https://flagcdn.com/w80/";
+const BANDERA_CHICA = "https://flagcdn.com/w40/";   // las de las ligas: 20 px de ancho (40 para pantallas nítidas)
 const LETRAS = {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th", "ə": "e"};
 const SOBRAN = new Set(["fc", "cf", "sc", "ac", "afc", "cd", "ca", "club", "de", "the", "fk", "nk", "sk", "if", "bk", "sv"]);
 const MAX_RESULTADOS = 80;
@@ -1925,6 +1982,8 @@ const ICONO = {
   ok: SVG('<path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0z"/>', 'class="tp-ok"'),
   cambiar: SVG('<path d="M13.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 1 1-1.4-1.4L14.6 7H6a1 1 0 0 1 0-2h8.6l-1.3-1.3a1 1 0 0 1 0-1.4zM6.7 10.3a1 1 0 0 1 0 1.4L5.4 13H14a1 1 0 1 1 0 2H5.4l1.3 1.3a1 1 0 1 1-1.4 1.4l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.4 0z"/>'),
   mas: SVG('<path d="M10 4a1 1 0 0 1 1 1v4h4a1 1 0 1 1 0 2h-4v4a1 1 0 1 1-2 0v-4H5a1 1 0 1 1 0-2h4V5a1 1 0 0 1 1-1z"/>'),
+  mundo: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7.25"/><path d="M2.75 10h14.5M10 2.75c1.9 2 2.85 4.42 2.85 7.25S11.9 15.25 10 17.25C8.1 15.25 7.15 12.83 7.15 10S8.1 4.75 10 2.75z"/></svg>',
+  capas: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.75 2.75 6.5 10 10.25l7.25-3.75L10 2.75z"/><path d="m2.75 10 7.25 3.75L17.25 10"/><path d="m2.75 13.5 7.25 3.75 7.25-3.75"/></svg>',
 };
 
 function letra(ch) {
@@ -2056,9 +2115,31 @@ function escudo(eq, clase) {
   return caja;
 }
 
+// la bandera de una liga (código de flagcdn: «es», «gb-eng»…) o un ícono: «todas» = todas las ligas; «mundo» o "" = selecciones o un país
+// que no se sabe
+function bandera(cod) {
+  const s = document.createElement("span");
+  s.className = "tp-bd";
+  const icono = (svg) => { s.classList.add("ic"); s.innerHTML = svg; };
+  if (cod === "todas") icono(ICONO.capas);
+  else if (!cod || cod === "mundo") icono(ICONO.mundo);
+  else {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => { img.remove(); icono(ICONO.mundo); };
+    img.src = BANDERA_CHICA + cod + ".png";
+    s.appendChild(img);
+  }
+  return s;
+}
+
 function crear(raiz) {
   const S = { data: { local: null, visita: null, pendientes: [] }, equipos: [], porId: new Map(), ligas: [], firma: "",
-              abierto: null, q: "", liga: "", activo: -1, items: [], refresco: 0, enviar: () => {} };
+              abierto: null, q: "", liga: "", activo: -1, items: [], refresco: 0, enviar: () => {},
+              banderas: [], ligasAbierta: false, ligasVis: [], ligaItems: [], ligaActiva: -1, cuentaLiga: new Map(), tecleo: "", tecleoT: 0 };
   const caja = document.createElement("div");
   caja.className = "tp";
   caja.innerHTML = `
@@ -2068,7 +2149,7 @@ function crear(raiz) {
     </div>
     <button type="button" class="tp-cambiar" title="Intercambiar local y visitante" aria-label="Intercambiar local y visitante" hidden>${ICONO.cambiar}</button>
     <div class="tp-col" data-lado="visita">
-      <div class="tp-rot" id="tp-rot-visita">Equipo visitante <span>(opcional)</span></div>
+      <div class="tp-rot" id="tp-rot-visita">Equipo visitante</div>
       <button type="button" class="tp-btn" aria-haspopup="listbox" aria-expanded="false" aria-describedby="tp-rot-visita"></button>
     </div>
     <div class="tp-panel" hidden>
@@ -2076,7 +2157,10 @@ function crear(raiz) {
         <label class="tp-buscar">${ICONO.lupa}<input type="text" placeholder="Buscar equipo, liga o país…" autocomplete="off"
           autocapitalize="off" spellcheck="false" aria-label="Buscar equipo" aria-controls="tp-lista" aria-autocomplete="list">
           <button type="button" class="tp-borrar" aria-label="Borrar la búsqueda" hidden>${ICONO.cruz}</button></label>
-        <select class="tp-liga" aria-label="Filtrar por liga"></select>
+        <div class="tp-ligas">
+          <button type="button" class="tp-liga" aria-haspopup="listbox" aria-expanded="false" aria-controls="tp-ligas-lista"></button>
+          <div class="tp-ligas-lista" id="tp-ligas-lista" role="listbox" tabindex="-1" aria-label="Ligas" hidden></div>
+        </div>
       </div>
       <div class="tp-meta" aria-live="polite"><span class="cuenta"></span><span class="carga"></span></div>
       <div class="tp-lista" id="tp-lista" role="listbox" aria-label="Equipos"></div>
@@ -2087,7 +2171,7 @@ function crear(raiz) {
   const col = (lado) => $(`.tp-col[data-lado="${lado}"]`);
   const btn = (lado) => col(lado).querySelector(".tp-btn");
   const panel = $(".tp-panel"), input = $(".tp-buscar input"), borrar = $(".tp-borrar"), selLiga = $(".tp-liga"), lista = $(".tp-lista");
-  const cambiar = $(".tp-cambiar");
+  const cambiar = $(".tp-cambiar"), listaLigas = $(".tp-ligas-lista");
   S.caja = caja;
 
   function preparar(equipos, ligas) {
@@ -2142,12 +2226,100 @@ function crear(raiz) {
     cambiar.hidden = !S.data.visita;
   }
 
+  // filtro de liga: un botón con la bandera de la liga elegida y una lista propia (un <select> no puede llevar banderas) con la bandera,
+  // el nombre y cuántos equipos tiene cada liga. Se maneja con el teclado como un <select>: flechas, Inicio/Fin, Enter, Esc y las letras
   function llenarLigas(lado) {
-    const vistas = new Set(candidatos(lado).map((e) => e.liga));
-    selLiga.replaceChildren(new Option("Todas las ligas", ""));
-    S.ligas.forEach((nombre, i) => { if (vistas.has(i)) selLiga.appendChild(new Option(nombre, String(i))); });
-    if (S.liga !== "" && !vistas.has(+S.liga)) S.liga = "";
-    selLiga.value = S.liga;
+    const cuenta = new Map();
+    for (const e of candidatos(lado)) cuenta.set(e.liga, (cuenta.get(e.liga) || 0) + 1);
+    if (S.liga !== "" && !cuenta.has(+S.liga)) S.liga = "";
+    S.cuentaLiga = cuenta;
+    S.ligasVis = [""].concat(S.ligas.map((_, i) => i).filter((i) => cuenta.has(i)).map(String));
+    pintarLiga();
+    if (S.ligasAbierta) { pintarListaLigas(); marcarLiga(Math.min(S.ligaActiva, S.ligaItems.length - 1)); }
+  }
+
+  const nombreLiga = (v) => (v === "" ? "Todas las ligas" : S.ligas[+v] || "");
+  const codLiga = (v) => (v === "" ? "todas" : S.banderas[+v] || "");
+
+  function pintarLiga() {
+    const tx = document.createElement("span");
+    tx.className = "tp-liga-tx";
+    tx.textContent = nombreLiga(S.liga);
+    selLiga.replaceChildren(bandera(codLiga(S.liga)), tx);
+    selLiga.insertAdjacentHTML("beforeend", ICONO.flecha);
+    selLiga.setAttribute("aria-label", "Filtrar por liga: " + nombreLiga(S.liga));
+    selLiga.title = nombreLiga(S.liga);
+  }
+
+  function pintarListaLigas() {
+    let total = 0;
+    S.cuentaLiga.forEach((n) => { total += n; });
+    const frag = document.createDocumentFragment();
+    S.ligaItems = S.ligasVis.map((v, k) => {
+      const o = document.createElement("div");
+      const elegida = v === S.liga;
+      o.className = "tp-lop" + (elegida ? " sel" : "");
+      o.id = "tp-lop-" + k;
+      o.dataset.v = v;
+      o.setAttribute("role", "option");
+      o.setAttribute("aria-selected", elegida ? "true" : "false");
+      const tx = document.createElement("span");
+      tx.className = "tp-lop-tx";
+      tx.textContent = nombreLiga(v);
+      o.append(bandera(codLiga(v)), tx);
+      if (elegida) o.insertAdjacentHTML("beforeend", ICONO.ok);
+      else {
+        const n = document.createElement("span");
+        n.className = "tp-lop-n";
+        n.textContent = (v === "" ? total : S.cuentaLiga.get(+v) || 0).toLocaleString("es");
+        o.appendChild(n);
+      }
+      frag.appendChild(o);
+      if (v === "" && S.ligasVis.length > 1) {
+        const sep = document.createElement("div");
+        sep.className = "tp-lop-sep";
+        sep.setAttribute("role", "presentation");
+        frag.appendChild(sep);
+      }
+      return o;
+    });
+    listaLigas.replaceChildren(frag);
+  }
+
+  // centrar: true = la deja al medio de la lista (al abrirla); false = la trae a la vista si quedó fuera; sin nada = no desplaza
+  function marcarLiga(i, centrar) {
+    if (S.ligaItems[S.ligaActiva]) S.ligaItems[S.ligaActiva].classList.remove("activo");
+    S.ligaActiva = i;
+    const o = S.ligaItems[i];
+    if (!o) { listaLigas.removeAttribute("aria-activedescendant"); return; }
+    o.classList.add("activo");
+    listaLigas.setAttribute("aria-activedescendant", o.id);
+    if (centrar) listaLigas.scrollTop = Math.max(0, o.offsetTop - listaLigas.clientHeight / 2 + o.offsetHeight / 2);
+    else if (centrar === false) o.scrollIntoView({ block: "nearest" });
+  }
+
+  function abrirLigas() {
+    if (S.ligasAbierta) return;
+    S.ligasAbierta = true;
+    pintarListaLigas();
+    listaLigas.hidden = false;
+    selLiga.setAttribute("aria-expanded", "true");
+    marcarLiga(Math.max(0, S.ligasVis.indexOf(S.liga)), true);
+    listaLigas.focus({ preventScroll: true });
+  }
+
+  function cerrarLigas(foco) {
+    if (!S.ligasAbierta) return;
+    S.ligasAbierta = false;
+    listaLigas.hidden = true;
+    selLiga.setAttribute("aria-expanded", "false");
+    if (foco) selLiga.focus({ preventScroll: true });
+  }
+
+  function elegirLiga(v) {
+    cerrarLigas(false);
+    if (v !== S.liga) { S.liga = v; pintarLiga(); pintarLista(false); }
+    input.focus({ preventScroll: true });
   }
 
   function fila(clase, id) {
@@ -2201,7 +2373,7 @@ function crear(raiz) {
         if (S.liga === "") {
           const c = document.createElement("div");
           c.className = "tp-cab";
-          c.textContent = S.ligas[g];
+          c.append(bandera(S.banderas[g] || ""), document.createTextNode(S.ligas[g]));
           frag.appendChild(c);
         }
         for (const e of porLiga.get(g).sort((a, b) => a.nn.localeCompare(b.nn))) frag.appendChild(filaEquipo(e, null, false, elegido, lado));
@@ -2309,6 +2481,7 @@ function crear(raiz) {
   function cerrar(foco) {
     const lado = S.abierto;
     if (!lado) return;
+    cerrarLigas(false);
     S.abierto = null;
     panel.hidden = true;
     col(lado).classList.remove("abierto");
@@ -2366,15 +2539,52 @@ function crear(raiz) {
   });
   caja.addEventListener("focusout", (ev) => { if (S.abierto && ev.relatedTarget && !caja.contains(ev.relatedTarget)) cerrar(false); });
   borrar.addEventListener("click", () => { input.value = S.q = ""; borrar.hidden = true; pintarLista(false); input.focus(); });
-  selLiga.addEventListener("change", () => { S.liga = selLiga.value; pintarLista(false); input.focus({ preventScroll: true }); });
-  selLiga.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); cerrar(true); } });
+  selLiga.addEventListener("click", () => { if (S.ligasAbierta) cerrarLigas(true); else abrirLigas(); });
+  selLiga.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); abrirLigas(); }
+    else if (ev.key === "Escape") { ev.preventDefault(); cerrar(true); }
+  });
+  listaLigas.addEventListener("keydown", (ev) => {
+    const n = S.ligaItems.length, i = S.ligaActiva;
+    const ir = (k) => { ev.preventDefault(); marcarLiga(Math.max(0, Math.min(n - 1, k)), false); };
+    if (ev.key === "ArrowDown") ir(i + 1);
+    else if (ev.key === "ArrowUp") ir(i - 1);
+    else if (ev.key === "Home") ir(0);
+    else if (ev.key === "End") ir(n - 1);
+    else if (ev.key === "PageDown") ir(i + 8);
+    else if (ev.key === "PageUp") ir(i - 8);
+    else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); const o = S.ligaItems[i]; if (o) elegirLiga(o.dataset.v); }
+    else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cerrarLigas(true); }
+    else if (ev.key === "Tab") cerrarLigas(false);
+    else if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {   // escribir salta a la liga que empieza así
+      ev.preventDefault();
+      const ahora = Date.now();
+      S.tecleo = (ahora - S.tecleoT < 800 ? S.tecleo : "") + ev.key;
+      S.tecleoT = ahora;
+      const q = norm(S.tecleo);
+      const k = q ? S.ligaItems.findIndex((o) => norm(nombreLiga(o.dataset.v)).startsWith(q)) : -1;
+      if (k !== -1) marcarLiga(k, false);
+    }
+  });
+  listaLigas.addEventListener("mousemove", (ev) => {
+    const o = ev.target.closest(".tp-lop");
+    const i = o ? S.ligaItems.indexOf(o) : -1;
+    if (i !== -1 && i !== S.ligaActiva) marcarLiga(i);
+  });
+  listaLigas.addEventListener("click", (ev) => { const o = ev.target.closest(".tp-lop"); if (o) elegirLiga(o.dataset.v); });
+  listaLigas.addEventListener("focusout", (ev) => {
+    if (S.ligasAbierta && ev.relatedTarget && !$(".tp-ligas").contains(ev.relatedTarget)) cerrarLigas(false);
+  });
   lista.addEventListener("click", (ev) => { const f = ev.target.closest(".tp-fila"); if (f && S.abierto) elegir(S.abierto, f.dataset.id); });
   lista.addEventListener("mousemove", (ev) => {
     const f = ev.target.closest(".tp-fila");
     const i = f ? S.items.indexOf(f) : -1;
     if (i !== -1 && i !== S.activo) marcar(i, false);
   });
-  lista.addEventListener("mousedown", (ev) => { if (ev.target.closest(".tp-fila")) ev.preventDefault(); });   // el foco se queda en el buscador
+  // un clic en el panel fuera de los campos (las filas, la barra de desplazamiento de la lista, los títulos…) no mueve el foco: se queda en
+  // el buscador. Antes, al apretar la barra de desplazamiento el foco se iba a la página y el panel se cerraba
+  panel.addEventListener("mousedown", (ev) => { if (!ev.target.closest("input, button")) ev.preventDefault(); });
+  panel.addEventListener("pointerdown", (ev) => { if (S.ligasAbierta && !ev.target.closest(".tp-ligas")) cerrarLigas(false); });
   const fuera = (ev) => {
     if (!caja.isConnected) { document.removeEventListener("pointerdown", fuera, true); return; }
     if (S.abierto && !ev.composedPath().includes(caja)) cerrar(false);
@@ -2382,6 +2592,7 @@ function crear(raiz) {
   document.addEventListener("pointerdown", fuera, true);
 
   S.actualizar = (data) => {
+    S.banderas = Array.isArray(data.banderas) ? data.banderas : [];
     preparar(Array.isArray(data.equipos) ? data.equipos : [], Array.isArray(data.ligas) ? data.ligas : []);
     S.data = { local: data.local == null ? null : String(data.local), visita: data.visita == null ? null : String(data.visita),
                pendientes: Array.isArray(data.pendientes) ? data.pendientes : [] };
@@ -2437,7 +2648,7 @@ def _buscadores(todos, actual, pendientes=()):
             pos[liga] = len(ligas)
             ligas.append(liga)
         filas.append([e["id"], e["nombre"], pos[liga], _logo_compacto(e), _alias_busqueda(e), int(bool(e["_nacional"]))])
-    comp(key="ff_selector", data={"equipos": filas, "ligas": ligas, "local": ss["fe_a"], "visita": ss["fe_b"], "pendientes": list(pendientes)},
+    comp(key="ff_selector", data={"equipos": filas, "ligas": ligas, "banderas": [_bandera_liga(x) for x in ligas], "local": ss["fe_a"], "visita": ss["fe_b"], "pendientes": list(pendientes)},
          on_local_change=partial(_elegido_selector, "local"), on_visita_change=partial(_elegido_selector, "visita"),
          on_intercambiar_change=_intercambiar_selector, on_refrescar_change=_nada)
     return por_id
@@ -2506,9 +2717,8 @@ def render(liga, jugador=False):
     import football as _fb   # aquí dentro: football importa football_lineas
     st.markdown(f"<style>{_CSS_LINEAS}</style>", unsafe_allow_html=True)
     c_tit, c_act = st.columns([5, 1.3], vertical_alignment="bottom")
-    c_tit.markdown('<div class="flx-cab"><div class="flx-tit" role="heading" aria-level="1">Líneas de equipos</div>'
-                   '<p class="flx-sub">Elige un equipo (o dos para compararlos) y una línea: mira cuántas veces la cumplieron en sus últimos '
-                   '5 a 25 partidos o en sus enfrentamientos directos.</p></div>', unsafe_allow_html=True)
+    c_tit.markdown('<div class="flx-cab"><div class="flx-tit" role="heading" aria-level="1">Líneas de equipos</div></div>',
+                   unsafe_allow_html=True)
     c_act.button(":material/refresh: Actualizar datos", on_click=_fb._actualizar, use_container_width=True, key="f_actualizar",
                  help=_fb.AYUDA_ACTUALIZAR)
     actual = st.session_state.get("f_liga")
@@ -2622,17 +2832,11 @@ def render(liga, jugador=False):
                        + " en las temporadas cargadas.")
         return
 
-    def _ultimo(eq, serie):
-        u = serie[-1] if serie else None
-        return f"**{eq['nombre']}**: {u['dia']:%d/%m/%Y} {u['etq']} ({u['pf']}-{u['pc']})" if u else f"**{eq['nombre']}**: sin partidos"
-
-    st.caption("Último partido cargado · " + " · ".join(
-        [_ultimo(eq_a, _serie(recientes(eq_a, 1), abbr))]
-        + ([_ultimo(eq_b, _serie(recientes(eq_b, 1), abbr))] if idb else []))
-        + ((". Incluye torneos, eliminatorias y amistosos; los goles de cada tiempo y las estadísticas vienen de ESPN." if espn_ok else
-            ". ESPN no respondió: solo el marcador final de cada partido.") if nacional else
-           (". Incluye liga, Champions, Europa League y copas (ESPN)." if espn_ok else
-           ". ESPN no respondió: solo partidos de liga (football-data.co.uk), sin Champions ni copas.")))
+    # 14 dic 2026: ya no se dice cuál fue el último partido cargado; solo se avisa si ESPN no respondió (faltan datos). Los cruces
+    # directos de clubes no usan ESPN: ahí no se avisa
+    if not espn_ok and (nacional or not h2h):
+        st.caption("ESPN no respondió: solo el marcador final de cada partido." if nacional else
+                   "ESPN no respondió: solo partidos de liga (football-data.co.uk), sin Champions ni copas.")
     if h2h:
         u = sa[-1]
         st.caption(f"Último cruce: {u['dia']:%d/%m/%Y} · {eq_a['abbr']} {u['pf']} – {u['rival_abbr']} {u['pc']}"
