@@ -3887,16 +3887,6 @@ def resumen_celular(dia_txt):
     return "\n\n".join("\n".join([titulo, *lineas]) for titulo, lineas in bloques if lineas)
 
 
-def _resumen_dia(dia_txt, partidos, reg):
-    """_ligas_html() sin romper la página: es un extra y, si falla, lo demás se ve igual. 14 dic 2026, a pedido del usuario: ya no lleva
-    la tabla «Las líneas que mejor van»."""
-    try:
-        return _ligas_html(dia_txt, partidos, reg)
-    except Exception:  # noqa: BLE001
-        log.exception("no se pudo hacer el resumen del %s", dia_txt)
-        return ""
-
-
 def _desde_snap(pid, d):
     """Fila con la forma que esperan la tarjeta del partido y las tablas Top, a partir de lo guardado."""
     return {"liga": d.get("liga", ""), "espn": d.get("espn", ""), "hora": pd.Timestamp(d["hora"]).tz_convert(ZONA),
@@ -5037,11 +5027,7 @@ def proximos_todas():
     if not crudos:
         if eq:
             st.info(_aviso_no_juega(equipos[eq], en_vivo))
-        if cuando == "Hoy":
-            with st.spinner("Buscando los resultados de hoy…"):
-                html = _resumen_dia(f"{dia:%Y-%m-%d}", _con_resultados(f"{dia:%Y-%m-%d}"), freg.resolver_y_guardar(freg.cargar()))
-            st.markdown(html, unsafe_allow_html=True)
-        return
+        return      # 14 dic 2026, a pedido del usuario: sin resumen debajo («Las ligas que más aciertan» está en Historial › Líneas guardadas)
     n_comp = _pl(len({n for n, _, _ in crudos}), "competición", "competiciones")
     suyos = _del_equipo(crudos, eq) if eq else []
     if eq or sel:

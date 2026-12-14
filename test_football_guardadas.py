@@ -167,18 +167,14 @@ def test_las_lineas_de_la_semana_que_van_en_racha_y_las_que_mas_aciertan():
     assert mejores[0][1][0]["partido"] == "Barcelona 4–1 Celta"                      # de qué partidos sale
 
 
-def test_proximos_ya_no_muestra_las_lineas_que_mejor_van():
-    """14 dic 2026, a pedido del usuario: «Hoy» sin partidos ya no lleva la tabla «Las líneas que mejor van»; queda «Las ligas que
-    más aciertan»."""
-    assert not hasattr(fp, "_rachas_html")
-    original = fp._ligas_html
-    fp._ligas_html = lambda *a: "<b>Las ligas que más aciertan</b>"
-    try:
-        assert fp._resumen_dia("2026-12-03", {}, {}) == "<b>Las ligas que más aciertan</b>"
-        fp._ligas_html = lambda *a: 1 / 0
-        assert fp._resumen_dia("2026-12-03", {}, {}) == ""                   # si falla, el resto de la página se ve igual
-    finally:
-        fp._ligas_html = original
+def test_hoy_sin_partidos_ya_no_lleva_resumenes():
+    """14 dic 2026, a pedido del usuario: «Hoy» sin partidos ya no lleva «Las líneas que mejor van» ni «Las ligas que más aciertan»
+    (esa sigue en Historial › Líneas guardadas, donde no se duplica)."""
+    import inspect
+    assert not hasattr(fp, "_rachas_html") and not hasattr(fp, "_resumen_dia")
+    menu = inspect.getsource(fp.proximos_todas)
+    assert "_ligas_html" not in menu and "_ligas_html_de" not in menu
+    assert "_ligas_html(" in inspect.getsource(fp._historial_lineas)
 
 
 def test_las_ligas_quitadas_no_salen_ni_cuentan():
@@ -220,7 +216,7 @@ def test_dice_en_que_ligas_se_acierta_mas():
     pedidos, original = [], fp._jugadas
     fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append(dias) or jugadas
     try:
-        assert fp._resumen_dia("2026-12-05", {}, {}) == html and pedidos == [None]          # todos los días guardados
+        assert fp._ligas_html("2026-12-05", {}, {}) == html and pedidos == [None]          # todos los días guardados
     finally:
         fp._jugadas = original
 
