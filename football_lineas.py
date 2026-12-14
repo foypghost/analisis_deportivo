@@ -44,8 +44,9 @@ _O = fe.Mercado
 _TIEMPO = {1: "1.er", 2: "2.º"}
 
 def _sino(clave, tag, grande, verbo, ayuda):
-    """Mercado de sí/no (como «Ambos anotan» en las casas de apuestas). Cada barra vale +1 si se cumplió y −1 si no."""
-    return fe.Mercado(clave, "ganador", tag=tag, grande=grande, verbo=verbo,
+    """Mercado de sí/no (como «Ambos anotan» en las casas de apuestas). Cada barra vale +1 si se cumplió y −1 si no. En la ficha de cada
+    barra se lee «Sí» / «No» (si se dio lo que pregunta el mercado): en los de «No» (`grande` «No»), cumplir es que NO se dio."""
+    return fe.Mercado(clave, "ganador", tag=tag, grande=grande, verbo=verbo, sino="no" if grande == "No" else "si",
                       ayuda=f"{ayuda} Cada barra vale +1 si se cumplió y −1 si no (verde = se cumplió).")
 
 
@@ -485,7 +486,7 @@ def _ctx_futbol(serie, bajas, proximo, h2h):
                "etq": f'{"vs" if proximo.get("sede") == "home" else "@"} {proximo.get("rival", "?")}'}
     if hoy is None and bajas is None:
         return None
-    return {"hoy": hoy, "bajas": bajas}
+    return {"hoy": hoy, "bajas": bajas, "fuentes": getattr(bajas, "fuentes", ())}
 
 
 def _rival_futbol(m, rival, proximo):
@@ -1505,7 +1506,7 @@ def _precargar_liga(equipos, liga_espn):
 
     def uno(eq):
         try:
-            _bajas_de(liga_espn, eq)
+            _bajas_de(liga_espn, eq, completo=False)
             fr.ultimos(eq.get("espn_id"), eq["nombre"], 10, liga_espn)
         except Exception:  # noqa: BLE001
             pass
@@ -1521,15 +1522,39 @@ def _precargar_liga(equipos, liga_espn):
     threading.Thread(target=tarea, daemon=True).start()
 
 
-def _bajas_de(liga_espn, eq):
-    """Lesionados y sancionados del equipo según ESPN (para la tarjeta). None si no hay dato o ESPN no responde."""
-    if not liga_espn or not eq.get("espn_id"):
+class _Bajas(list):
+    """Las bajas de un equipo, con `fuentes`: de dónde salieron (la tarjeta lo dice)."""
+    fuentes = ()
+
+
+def _bajas_de(liga_espn, eq, completo=True):
+    """Lesionados, dudas y sancionados del equipo (para la tarjeta), de las fuentes más al día: el Fantasy oficial en la Premier, la
+    página del equipo en FotMob y ESPN (ver football_bajas.del_equipo). 14 dic 2026: antes solo ESPN, que casi nunca las publica.
+    Con `completo` False (la precarga por detrás de toda una liga) solo ESPN: no se piden a FotMob veinte páginas de golpe.
+    None si ninguna fuente respondió."""
+    if not liga_espn:
         return None
-    try:
-        import football_proximos   # aquí dentro: football_proximos importa football_lineas
-        return football_proximos._bajas_espn(liga_espn, str(eq["espn_id"]))
-    except Exception:  # noqa: BLE001
+    espn_id = str(eq.get("espn_id") or "")
+    espn = None
+    if espn_id and not espn_id.startswith("fm"):
+        try:
+            import football_proximos   # aquí dentro: football_proximos importa football_lineas
+            espn = football_proximos._bajas_espn(liga_espn, espn_id)
+        except Exception:  # noqa: BLE001
+            espn = None
+    if not completo:
+        return espn
+    nombres = [eq.get("nombre"), *(eq.get("alias") or [])]
+    fm_id = espn_id[2:] if espn_id.startswith("fm") else None
+    if not fm_id:
+        casados = _escudos_fotmob(liga_espn, tuple(n for n in nombres if n))
+        fm_id = next((casados[n][1] for n in nombres if n in casados), None)
+    lista, fuentes = football_bajas.del_equipo(nombres, liga_espn, fm_id, espn)
+    if lista is None:
         return None
+    out = _Bajas(lista)
+    out.fuentes = fuentes
+    return out
 
 
 SIN_VISITANTE = "— Sin equipo visitante —"

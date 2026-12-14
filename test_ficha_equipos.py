@@ -142,6 +142,107 @@ def test_la_ficha_de_futbol_lleva_torneo_fecha_y_el_marcador_con_escudos_y_goles
     assert "brightness" not in css.split(".fx-tip{")[0].split("al pasar el mouse la barra")[1]    # la barra no aclara la ficha
 
 
+def test_en_los_mercados_de_si_o_no_la_ficha_dice_si_o_no():
+    """14 dic 2026: en «Ambos anotan o +2.5 goles» y los demás mercados de sí/no la ficha de la barra decía «+1» / «−1». Ahora dice «Sí»
+    (verde, se cumplió) o «No» (rojo); en los de «No» («Ambos anotan: No») cumplir es que NO se dio: «No» en verde."""
+    import re
+    import football_lineas as fl
+    original, fe._nombre_rival = fe._nombre_rival, lambda g: g["rival"]
+    g = {"rival": "Manchester City", "rival_abbr": "MNC", "sede": "home", "pf": 2, "pc": 2, "eq_abbr": "ARS", "torneo": "Premier League"}
+    signo = lambda v: format(v, "+g")   # noqa: E731
+    try:
+        si = fe._tip_barra(g, 1, True, 1, signo, 3, 10, "Ambos anotan o +2.5 goles", "si")
+        no = fe._tip_barra(g, -1, False, -1, signo, 3, 10, "Ambos anotan o +2.5 goles", "si")
+        al_reves = fe._tip_barra(g, 1, True, 1, signo, 3, 10, "Ambos anotan: No", "no")
+        margen = fe._tip_barra(g, 1, True, 1, signo, 3, 10, "Gana el equipo (1X2)")
+        # y la propia barra: «Sí» / «No» en vez de «+1» / «−1» (también lo que lee un lector de pantalla); en 1X2, la diferencia
+        from types import SimpleNamespace
+        est = SimpleNamespace(lo=-1, hi=1, cumple=[True, False], margenes=[1, -1], escala=1)
+        juegos = [{**g, "etq": "vs MNC"}, {**g, "etq": "@ LIV", "sede": "away"}]
+        barras = fe._html_barras(juegos, [1, -1], est, 0, True, "Ambos anotan o +2.5 goles", "si")
+        barras_no = fe._html_barras(juegos, [1, -1], est, 0, True, "Ambos anotan: No", "no")
+        barras_1x2 = fe._html_barras(juegos, [1, -1], est, 0, True, "Gana el equipo (1X2)")
+    finally:
+        fe._nombre_rival = original
+    assert '<b class="fx-tip-v">Sí</b><span class="fx-tip-u"><small>Ambos anotan o +2.5 goles</small>' in si and "fx-tip-si" in si
+    assert '<b class="fx-tip-v">No</b>' in no and "fx-tip-no" in no and "+1" not in si + no and "-1" not in no
+    assert '<b class="fx-tip-v">No</b><span class="fx-tip-u"><small>Ambos anotan</small>' in al_reves and "fx-tip-si" in al_reves
+    assert '<b class="fx-tip-v">+1</b>' in margen                     # la diferencia de goles (1X2) sigue siendo un número
+    sin_ficha = [re.sub(r'<span class="fx-tip.*', "", x) for x in barras.split('<div class="fl-b ')[1:]]
+    assert [x.split('">', 1)[1][:2] for x in sin_ficha] == ["Sí", "No"] and 'aria-label="vs MNC: Sí"' in barras
+    assert 'aria-label="@ LIV: No"' in barras and "+1" not in "".join(sin_ficha) and "-1" not in "".join(sin_ficha)
+    assert 'aria-label="vs MNC: No"' in barras_no and 'aria-label="@ LIV: Sí"' in barras_no        # «Ambos anotan: No» cumplido = No
+    assert 'aria-label="vs MNC: +1"' in barras_1x2 and 'aria-label="@ LIV: -1"' in barras_1x2
+    m = fl.MERCADOS
+    assert (m["Ambos anotan o +2.5 goles"].sino, m["Ambos anotan: No"].sino, fl._CON_SI_NO["btts_o25"].sino) == ("si", "no", "no")
+    assert m["Total de goles impar"].sino == "si" and m["Gana el equipo (1X2)"].sino == "" and m["Más córners que el rival"].sino == ""
+
+
+def test_las_cifras_dicen_de_que_son():
+    """14 dic 2026: los recuadros de cifras (promedio, ponderado, tendencia…) no decían de qué eran. Ahora llevan un título con el mercado
+    y la ventana, y bajo cada cifra una línea corta con qué es. En los de sí/no, cifras que sirven (últimos 5, racha, ponderado en %,
+    tendencia) en vez del promedio de una serie de +1 / −1; y sin el «· −1» en los rivales ni el «promedio +0.6» en local/visita."""
+    original, fe._nombre_rival = fe._nombre_rival, lambda g: g["rival"]
+    eq = {"nombre": "Arsenal", "logo": "", "color": "#ef0107"}
+    sedes = ["home", "away"] * 5
+    juegos = [{"etq": f"vs R{i}", "rival": f"Rival {i}", "sede": s, "x": v, "goles": t, "pf": t, "pc": 0}
+              for i, (s, v, t) in enumerate(zip(sedes, [-1, 1, -1, 1, 1, 1, 1, 1, 1, 1], [1, 3, 1, 4, 2, 4, 2, 2, 6, 5]))]
+    try:
+        sino = fe._tarjeta(eq, juegos, fe.Mercado("x", "ganador", sino="si"), 0, "Más de", "Ambos anotan o +2.5 goles")
+        total = fe._tarjeta(eq, juegos, fe.Mercado("goles"), 2.5, "Más de", "Total de goles del partido (más/menos)")
+    finally:
+        fe._nombre_rival = original
+    assert '<div class="fl-sub">Cifras · Ambos anotan o +2.5 goles · últimos 10 partidos</div>' in sino
+    assert '<div class="fl-sub">Cifras · Total de goles del partido · últimos 10 partidos</div>' in total
+    assert "<small>Últimos 5</small><b class=\"pos\">5 de 5</b><em>veces que se cumplió</em>" in sino
+    assert "<small>Racha actual</small><b class=\"pos\">7 seguidas</b><em>cumpliéndose</em>" in sino
+    assert "<small>Tendencia</small><b class=\"\">↑ 100%</b><em>últimos 3 · antes 71%</em>" in sino
+    assert "Margen medio" not in sino and "Línea justa" not in sino and "promedio +" not in sino and "· -1" not in sino
+    assert "se cumplió 3 de 5" in sino                                        # local/visita, sin el promedio de +1 / −1
+    assert "<em>por partido</em>" in total and "<em>de más de 2.5</em>" in total and "<em>por partido, sobre o bajo línea 2.5</em>" in total
+    assert "@ Rival 7 · 2</span>" in total and "20% · promedio 2.4" in total    # en los de número, el valor y el promedio siguen
+
+
+def test_bajas_de_un_equipo_de_las_fuentes_al_dia():
+    """14 dic 2026: Líneas decía «ESPN no reporta lesionados» con Saka y Zubimendi lesionados. Ahora junta el Fantasy oficial de la
+    Premier (al momento, con el % de que juegue cada duda), la página del equipo en FotMob y ESPN, sin repetir jugadores, y la tarjeta
+    dice de dónde salen."""
+    import football_bajas as fb
+    fpl = {"equipos": {1: "Arsenal", 2: "Man City"}, "jugadores": [
+        {"id": 7, "team": 1, "first_name": "Bukayo", "second_name": "Saka", "web_name": "Saka", "known_name": None, "status": "i",
+         "news": "Thigh injury - Expected back 27 Dec", "chance_of_playing_next_round": 0},
+        {"id": 36, "team": 1, "first_name": "Martín", "second_name": "Zubimendi", "web_name": "Zubimendi", "known_name": None, "status": "d",
+         "news": "Hamstring injury - 75% chance of playing", "chance_of_playing_next_round": 75},
+        {"id": 11, "team": 1, "first_name": "Gabriel", "second_name": "Martinelli", "web_name": "Martinelli", "known_name": None,
+         "status": "u", "news": "Has joined Al Hilal permanently", "chance_of_playing_next_round": 0},       # se fue: no es baja
+        {"id": 50, "team": 2, "first_name": "Mateo", "second_name": "Kovačić", "web_name": "Kovačić", "known_name": None, "status": "d",
+         "news": "Unspecified injury - 75% chance of playing", "chance_of_playing_next_round": 75}]}
+    fotmob = [fb._ausente({"id": 1, "name": "Bukayo Saka", "unavailability": {"type": "injury", "expectedReturn": "Late December 2026"}}),
+              fb._ausente({"id": 2, "name": "Ben White", "unavailability": {"type": "injury", "expectedReturn": "Early January 2027"}})]
+    antes = fb._fpl, fb._ausentes_equipo
+    fb._fpl, fb._ausentes_equipo = (lambda: fpl), (lambda equipo: fotmob)
+    try:
+        lista, fuentes = fb.del_equipo(["Arsenal"], "eng.1", 9825, [])
+        city, _ = fb.del_equipo(["Man City", "Manchester City"], "eng.1", None, None)
+        liga, fuentes_liga = fb.del_equipo(["Real Madrid"], "esp.1", 8633, None)
+        nada = fb.del_equipo(["Real Madrid"], "esp.1", None, None)
+    finally:
+        fb._fpl, fb._ausentes_equipo = antes
+    assert fuentes == ("Fantasy Premier League", "FotMob", "ESPN")
+    assert [(b["Jugador"], b["Estado"], b["Etiqueta"]) for b in lista] == [
+        ("Bukayo Saka", "Out", "baja, vuelve el 27 dic"), ("Martín Zubimendi", "Questionable", "duda, 75 % de jugar"),
+        ("Ben White", "Out", "baja, vuelve a principios de enero")]                     # Saka de FotMob no se repite
+    assert lista[0]["Lesión"].startswith("Lesión (muslo) · Thigh injury") and "isquiotibiales" in lista[1]["Lesión"]
+    assert [b["Jugador"] for b in city] == ["Mateo Kovačić"]                            # «Man City» del Fantasy, por su alias
+    assert fuentes_liga == ("FotMob",) and len(liga) == 2 and nada == (None, ())        # fuera de la Premier, solo FotMob
+    assert fb._con_etiqueta({"Jugador": "X", "Estado": "Day-To-Day", "Lesión": "Ankle"})["Etiqueta"] == "duda"   # las de ESPN
+    hoy = fe._html_hoy({"hoy": None, "bajas": lista, "fuentes": fuentes}, [])
+    assert "Bukayo Saka · baja, vuelve el 27 dic</span>" in hoy and 'class="chip dud"' in hoy
+    assert '<small class="fl-fuente">Según Fantasy Premier League, FotMob y ESPN</small>' in hoy
+    assert "sin lesionados ni sancionados según FotMob." in fe._html_hoy({"hoy": None, "bajas": [], "fuentes": ("FotMob",)}, [])
+    assert "ESPN no reporta lesionados." in fe._html_hoy({"hoy": None, "bajas": []}, [])          # la NBA, como siempre
+
+
 def test_debajo_de_cada_barra_va_l_o_v():
     fila = fe._html_sedes_barras([{"sede": "home"}, {"sede": "away"}, {"sede": "neutral"}], " denso")
     assert fila.startswith('<div class="fx-sd denso"')

@@ -45,6 +45,8 @@ class Mercado:
     tag: str = "GANADOR"  # solo ganador: etiqueta y texto grande de la tarjeta
     grande: str = "Gana"
     verbo: str = "Ganó"   # solo ganador: inicio del resumen («Ganó 7 de 10»)
+    sino: str = ""        # solo mercados de sí/no (cada barra vale +1 / −1): "si" (+1 = se dio) o "no" (+1 = NO se dio, p. ej. «Ambos anotan: No»).
+                          # En la ficha de cada barra, en vez de «+1» / «−1» se lee «Sí» / «No»: si se dio o no lo que dice el mercado
 
     @property
     def campo(self):
@@ -432,19 +434,26 @@ def _html_hoy(ctx, estrellas):
         tag = '<span class="tag">BACK-TO-BACK</span>' if h["b2b"] else ""
         lineas.append(f'📅 <b>Próximo ({_e(h["cuando"])}):</b> {_e(h["etq"])} · {d} · {h["g7"]} partido{"s" if h["g7"] != 1 else ""} en los últimos 7 días{tag}')
     bajas = ctx.get("bajas")
+    fuentes = list(ctx.get("fuentes") or ())   # fútbol: de dónde salieron (Fantasy de la Premier, FotMob, ESPN)
+    segun = (", ".join(fuentes[:-1]) + " y " + fuentes[-1]) if len(fuentes) > 1 else "".join(fuentes)
     if bajas is None:
         lineas.append("🩹 <b>Bajas:</b> no se pudieron leer las lesiones ahora.")
     elif not bajas:
-        lineas.append("🩹 <b>Bajas:</b> ESPN no reporta lesionados.")
+        lineas.append(f"🩹 <b>Bajas:</b> sin lesionados ni sancionados según {_e(segun)}." if segun else
+                      "🩹 <b>Bajas:</b> ESPN no reporta lesionados.")
     else:
         est = {normalizar(x) for x in estrellas}
-        bajas = sorted(bajas, key=lambda b: (str(b.get("Estado")).lower() != "out", str(b.get("Jugador"))))
+
+        def fuera(b):   # baja segura (rojo); lo demás es duda (amarillo)
+            return str(b.get("Estado")).lower() in ("out", "suspended", "suspension")
+        bajas = sorted(bajas, key=lambda b: (not fuera(b), str(b.get("Jugador"))))
         chips = "".join(
-            f'<span class="chip{"" if str(b.get("Estado")).lower() == "out" else " dud"}" title="{_e(str(b.get("Lesión") or ""))}">'
-            f'{"⭐ " if normalizar(b.get("Jugador", "")) in est else ""}{_e(str(b.get("Jugador")))} · {_e(str(b.get("Estado")))}</span>'
+            f'<span class="chip{"" if fuera(b) else " dud"}" title="{_e(str(b.get("Lesión") or ""))}">'
+            f'{"⭐ " if normalizar(b.get("Jugador", "")) in est else ""}{_e(str(b.get("Jugador")))} · {_e(str(b.get("Etiqueta") or b.get("Estado")))}</span>'
             for b in bajas[:10])
         mas = f" (+{len(bajas) - 10} más)" if len(bajas) > 10 else ""
-        lineas.append(f'🩹 <b>Bajas ({len(bajas)}):</b> {chips}{mas}')
+        fuente = f'<small class="fl-fuente">Según {_e(segun)}</small>' if segun else ""
+        lineas.append(f'🩹 <b>Bajas ({len(bajas)}):</b> {chips}{mas}{fuente}')
     return f'<div class="fl-hoy">{"<br>".join(lineas)}</div>' if lineas else ""
 
 
@@ -602,8 +611,10 @@ def _estadisticas(vals, umbral, lado, modo):
 # ---------------------------------------------------------------------------
 # HTML de la tarjeta (solo presentación: todos los números llegan ya calculados)
 # ---------------------------------------------------------------------------
-def _tile(rotulo, valor, clase="", ayuda=""):
-    return f'<div class="fl-st" title="{_e(ayuda)}"><small>{rotulo}</small><b class="{clase}">{valor}</b></div>'
+def _tile(rotulo, valor, clase="", ayuda="", nota=""):
+    """Un recuadro de cifra: rótulo, el número y, si va `nota`, debajo, en corto, qué es (la `ayuda` completa sale al pasar el mouse)."""
+    return (f'<div class="fl-st" title="{_e(ayuda)}"><small>{rotulo}</small><b class="{clase}">{valor}</b>'
+            + (f"<em>{_e(nota)}</em>" if nota else "") + "</div>")
 
 
 def _marcas_juego(g):
@@ -713,7 +724,13 @@ def _tiempos_tip(t, fmt):
             f'<span class="fx-tip-hl">{cifras}</span></span>')
 
 
-def _tip_barra(g, v, c, m, fmt, i, n, rotulo=""):
+def _sino_txt(v, sino):
+    """«Sí» / «No» de una barra de un mercado de sí/no (+1 / −1): si se dio lo que pregunta el mercado. En los de «No» (`sino` "no",
+    p. ej. «Ambos anotan: No»), +1 es que NO se dio."""
+    return "Sí" if (v > 0) == (sino == "si") else "No"
+
+
+def _tip_barra(g, v, c, m, fmt, i, n, rotulo="", sino=""):
     """Ficha que aparece al pasar el mouse por una barra (solo CSS), en tres partes, como las fichas de las apps de resultados:
     · cabecera: torneo (`torneo`) y fecha; el rival y una pastilla «Cumple» / «No cumple». La sede no va: la dice la L / V de debajo
       de la barra;
@@ -722,7 +739,8 @@ def _tip_barra(g, v, c, m, fmt, i, n, rotulo=""):
     · el partido: en fútbol, el marcador con escudos y goles esperados (`eq_abbr`; en un mercado de un tiempo, primero el marcador de
       ese tiempo: ver _marcador_tip); en la NBA, el resultado y lo que pesa (back-to-back, bajas, tiempo extra).
     `m` (cuánto le sobró o le faltó respecto de la línea) no se muestra. Sin `unidad` (NBA, hándicap, ganador), junto al número va
-    el nombre del mercado (`rotulo`, sin «(más/menos)»)."""
+    el nombre del mercado (`rotulo`, sin «(más/menos)»). En un mercado de sí/no (`sino`, ver Mercado.sino) no va «+1» / «−1» sino
+    «Sí» / «No» (si se dio lo que pregunta el mercado; verde o rojo según cumplió la apuesta), y el mercado sin su «: Sí» / «: No»."""
     borde = max(1, round(n * .35))
     pos = " izq" if i < borde else " der" if i >= n - borde else ""   # sin «cqw», cerca de los extremos se ancla al borde de la tarjeta
     estado = "si" if c else "no"
@@ -736,9 +754,12 @@ def _tip_barra(g, v, c, m, fmt, i, n, rotulo=""):
         unidad = f'<span class="fx-tip-u"><b>{_e(sing if abs(v) == 1 else plur)}</b>' + (f"<small>{_e(de)}</small>" if de else "") + "</span>"
     elif rotulo:
         mercado = re.sub(r"\s*\([^)]*\)\s*$", "", rotulo)
+        if sino:   # «Ambos anotan: No» → «Ambos anotan»: el «Sí» / «No» grande ya dice qué pasó
+            mercado = re.sub(r":\s*(Sí|No)\s*$", "", mercado)
         unidad = f'<span class="fx-tip-u"><small>{_e(mercado)}</small></span>'
     tiempos = _tiempos_tip(g["tiempos"], fmt) if "tiempos" in g else ""
-    dato = f'<span class="fx-tip-d"><span class="fx-tip-n"><b class="fx-tip-v">{fmt(v)}</b>{unidad}</span>{tiempos}</span>'
+    grande = _sino_txt(v, sino) if sino else fmt(v)
+    dato = f'<span class="fx-tip-d"><span class="fx-tip-n"><b class="fx-tip-v">{grande}</b>{unidad}</span>{tiempos}</span>'
     partido = _marcador_tip(g) if "eq_abbr" in g else _resultado_tip(g)
     return f'<span class="fx-tip{pos} fx-tip-{estado}" style="--i:{i};--n:{n}">{cab}{dato}{partido}</span>'
 
@@ -751,35 +772,71 @@ def _html_sedes_barras(juegos, denso):
     return f'<div class="fx-sd{denso}" aria-hidden="true">{celdas}</div>'
 
 
-def _html_barras(juegos, vals, est, umbral, signo, rotulo=""):
-    """Una barra por partido (verde = cumplió la línea), con sus marcas de back-to-back, estrella ausente y tiempo extra."""
+def _html_barras(juegos, vals, est, umbral, signo, rotulo="", sino=""):
+    """Una barra por partido (verde = cumplió la línea), con sus marcas de back-to-back, estrella ausente y tiempo extra. En un mercado
+    de sí/no (`sino`) la barra dice «Sí» / «No» en vez de «+1» / «−1»."""
     fmt = (lambda v: format(v, "+g")) if signo else (lambda v: format(v, "g"))
+    txt = (lambda v: _sino_txt(v, sino)) if sino else fmt
     marcas = [_marcas_juego(g) for g in juegos]
     n = len(juegos)
     return "".join(
         f'<div class="fl-b {"ok" if c else ""}{" ot" if g.get("ot") else ""}{" vis" if g.get("sede") == "away" else " loc" if g.get("sede") == "home" else ""}" '
-        f'aria-label="{_e(g["etq"])}: {fmt(v)}" '
+        f'aria-label="{_e(g["etq"])}: {txt(v)}" '
         f'style="height:{max((v - est.lo) / (est.hi - est.lo) * 100, 7):.0f}%;animation-delay:{min(i * .04, .6):.2f}s'
-        f'{";opacity:%.2f" % (0.55 + 0.45 * min(1, m / est.escala)) if c else ""}">{fmt(v)}{mh}'
-        f'{_tip_barra(g, v, c, m, fmt, i, n, rotulo)}</div>'
+        f'{";opacity:%.2f" % (0.55 + 0.45 * min(1, m / est.escala)) if c else ""}">{txt(v)}{mh}'
+        f'{_tip_barra(g, v, c, m, fmt, i, n, rotulo, sino)}</div>'
         for i, (v, c, g, m, (mh, mt)) in enumerate(zip(vals, est.cumple, juegos, est.margenes, marcas)))
 
 
-def _html_estadisticas(est, modo):
+def _html_estadisticas(est, modo, umbral=None, lado="Más de", hand=None):
+    """Las cifras del dato de la tarjeta, cada una con una línea que dice qué es (14 dic 2026: solo se explicaban al pasar el mouse)."""
     tend = f"{est.tendencia[0]} {est.tendencia[1]:+.1f}" if est.tendencia else "—"
     justa_txt = f"{-est.justa + 0:+g}" if modo == "handicap" else f"{est.justa:g}"
     prob_txt = f"{est.prob}%" if est.prob is not None else "—"
+    if modo == "handicap" and hand is not None:
+        linea, de_que = f"hándicap {hand:+g}", f"de cubrir el {hand:+g}"
+    elif modo == "over" and umbral is not None:
+        linea, de_que = f"línea {abs(umbral):g}", f"de {lado.lower()} {abs(umbral):g}"
+    else:
+        linea, de_que = "el 0", "de ganar"
     return "".join([
         _tile("Margen medio vs línea", f"{est.mm:+.1f}", "pos" if est.mm > 0 else "neg" if est.mm < 0 else "",
-              "Promedio de cuánto se pasó (+) o se quedó corto (−) de la línea."),
-        _tile("Promedio", f"{est.mu:.1f}"),
-        _tile("Ponderado", f"{est.mu_p:.1f}", "", "Los partidos recientes pesan más (cada partido anterior vale 10 % menos)."),
-        _tile("Variación (±)", f"{est.sd:.1f}", "", "Desviación estándar: qué tan irregulares son sus resultados."),
-        _tile("Tendencia", tend, "", "Promedio del último tercio de partidos menos el del resto."),
-        _tile("Línea justa", justa_txt, "", "Línea que dejaría el promedio ponderado en el centro."),
+              "Promedio de cuánto se pasó (+) o se quedó corto (−) de la línea.", f"por partido, sobre o bajo {linea}"),
+        _tile("Promedio", f"{est.mu:.1f}", "", "Promedio simple del dato en la ventana.", "por partido"),
+        _tile("Ponderado", f"{est.mu_p:.1f}", "", "Los partidos recientes pesan más (cada partido anterior vale 10 % menos).",
+              "promedio, lo reciente pesa más"),
+        _tile("Variación (±)", f"{est.sd:.1f}", "", "Desviación estándar: qué tan irregulares son sus resultados.",
+              "cuánto cambia de un partido a otro"),
+        _tile("Tendencia", tend, "", "Promedio del último tercio de partidos menos el del resto.", "último tercio vs el resto"),
+        _tile("Línea justa", justa_txt, "", "Línea que dejaría el promedio ponderado en el centro.", "la que quedaría pareja"),
         _tile("Prob. estimada", prob_txt, "", "Probabilidad de cumplir la línea si los resultados siguen una distribución normal "
-                                              "con su promedio ponderado y su variación. Es una estimación, no una garantía."),
+                                              "con su promedio ponderado y su variación. Es una estimación, no una garantía.", de_que),
     ])
+
+
+def _html_estadisticas_sino(est):
+    """Las cifras de un mercado de sí/no («Ambos anotan», «Hay gol en el 1.er tiempo»…): promedio, variación o línea justa de una serie
+    de +1 / −1 no dicen nada. Van las veces que se cumplió en los últimos 5, la racha, el % con lo reciente pesando más y la tendencia."""
+    c, n = list(est.cumple), est.n
+    ult = c[-5:]
+    seguidas = next((i for i, x in enumerate(reversed(c)) if x != c[-1]), n) if c else 0
+    pesos = [0.9 ** (n - 1 - i) for i in range(n)]
+    pond = round(100 * sum(p for p, x in zip(pesos, c) if x) / sum(pesos)) if n else 0
+    tiles = [
+        _tile("Últimos 5", f"{sum(ult)} de {len(ult)}", "pos" if 2 * sum(ult) > len(ult) else "neg", "Veces que se cumplió en los 5 más recientes.",
+              "veces que se cumplió"),
+        _tile("Racha actual", f"{seguidas} seguida{'s' if seguidas != 1 else ''}", "pos" if c and c[-1] else "neg",
+              "Partidos seguidos, contando desde el último, con el mismo resultado.", "cumpliéndose" if c and c[-1] else "sin cumplirse"),
+        _tile("Ponderado", f"{pond}%", "", "Porcentaje de veces que se cumplió, con lo reciente pesando más (cada partido anterior vale 10 % menos).",
+              "se cumple, lo reciente pesa más"),
+    ]
+    if n >= 6:   # último tercio contra el resto, como la tendencia de los demás mercados
+        k3 = max(3, n // 3)
+        p_ult, p_antes = round(100 * sum(c[-k3:]) / k3), round(100 * sum(c[:-k3]) / (n - k3))
+        flecha = "↑" if p_ult - p_antes >= 10 else "↓" if p_antes - p_ult >= 10 else "→"
+        tiles.append(_tile("Tendencia", f"{flecha} {p_ult}%", "", f"Se cumplió en el {p_ult} % de los últimos {k3} y en el {p_antes} % de los anteriores.",
+                           f"últimos {k3} · antes {p_antes}%"))
+    return "".join(tiles)
 
 
 def _html_contexto(juegos, ventana, cumple):
@@ -835,35 +892,37 @@ def _pct_sede(d, sede):
     return round(100 * d[sede][0] / d[sede][1])
 
 
-def _celda_sede(icono, nombre, dato, signo, top=False, marca=""):
+def _celda_sede(icono, nombre, dato, signo, top=False, marca="", sino=False):
     if not dato:
         return f'<div class="fx-sede vacio"><span class="fx-t">{icono} {nombre}</span><em>sin partidos</em></div>'
     k, n, m = dato
     p = round(100 * k / n)
     prom = f"{m:+.1f}" if signo else f"{m:.1f}"
     poco = '<small class="fx-poco">⚠️ pocos partidos</small>' if n < 3 else ""
+    detalle = f"{p}% · se cumplió {k} de {n}" if sino else f"{p}% · promedio {prom}"   # sí/no: el promedio de +1 / −1 no dice nada
     return (f'<div class="fx-sede {"si" if p >= 50 else "no"}{" top" if top else ""}">'
             f'<span class="fx-t">{icono} {nombre}{marca}</span><b>{k}/{n}</b>'
             f'<div class="fx-bar"><i style="width:{p}%"></i></div>'
-            f'<small>{p}% · promedio {prom}</small>{poco}</div>')
+            f'<small>{detalle}</small>{poco}</div>')
 
 
-def _html_fallos(juegos, vals, cumple, signo, titulo, ok_txt, maximo=10):
-    """Lista de rivales contra los que NO se cumplió la línea (el más reciente primero), con el valor de ese partido."""
+def _html_fallos(juegos, vals, cumple, signo, titulo, ok_txt, maximo=10, sino=False):
+    """Lista de rivales contra los que NO se cumplió la línea (el más reciente primero), con el valor de ese partido (en un mercado de
+    sí/no, sin valor: sería un «−1»)."""
     fmt = (lambda v: format(v, "+g")) if signo else (lambda v: format(v, "g"))
     fallos = [(g, v) for g, v, c in zip(juegos, vals, cumple) if not c][::-1]
     if not fallos:
         return f'<div class="fx-fallos ok">✅ {ok_txt}</div>'
     chips = "".join(
         f'<span class="fx-chip no" title="{_e(_nombre_rival(g))}{_e(_cuando(g))}">'
-        f'{"vs" if g.get("sede") == "home" else "@"} {_e(g.get("rival") or "?")} · {fmt(v)}</span>'
+        f'{"vs" if g.get("sede") == "home" else "@"} {_e(g.get("rival") or "?")}{"" if sino else " · " + fmt(v)}</span>'
         for g, v in fallos[:maximo])
     mas = f'<span class="fx-chip">+{len(fallos) - maximo} más</span>' if len(fallos) > maximo else ""
     return (f'<div class="fx-fallos"><div class="fx-fallos-t">❌ {titulo} <em>({len(fallos)} de {len(vals)})</em></div>'
             f'<div class="fx-chips">{chips}{mas}</div></div>')
 
 
-def _html_sede(juegos, vals, cumple, signo):
+def _html_sede(juegos, vals, cumple, signo, sino=False):
     """Bloque «Local vs visita»: cuántas veces se cumple la línea en cada sede y dónde rinde mejor."""
     d = _por_sede(juegos, vals, cumple)
     if not d:
@@ -880,8 +939,8 @@ def _html_sede(juegos, vals, cumple, signo):
     else:
         veredicto = "Solo hay partidos de una sede en esta ventana"
     return (f'<div class="fx-titulo"><span>Local vs visita</span><em>{veredicto}</em></div>'
-            f'<div class="fx-sedes">{_celda_sede("🏠", "Local", d.get("home"), signo, mejor == "home")}'
-            f'{_celda_sede("✈️", "Visita", d.get("away"), signo, mejor == "away")}</div>'
+            f'<div class="fx-sedes">{_celda_sede("🏠", "Local", d.get("home"), signo, mejor == "home", sino=sino)}'
+            f'{_celda_sede("✈️", "Visita", d.get("away"), signo, mejor == "away", sino=sino)}</div>'
             f'<div class="fx-nota">Debajo de cada barra, <b>L</b> = partido de local y <b>V</b> = de visita.</div>')
 
 
@@ -965,6 +1024,8 @@ def _html_permite(est, mercado, umbral, lado, rival, etiqueta="", hand=None):
     frase = _frase_rival(tipo, mercado.tipo, mas, k, n, _e(r), lin, _e(etiqueta), hand)
     if mercado.tipo == "over":
         detalle = f"Promedio de {_e(r)} en esto: {mu:.1f} (línea {lin})"
+    elif mercado.sino:   # sí/no: el promedio de +1 / −1 no dice nada
+        detalle = f"En {k} de sus últimos {n} partidos."
     else:
         detalle = f"Diferencia promedio: {mu:+.1f}"
     d = _por_sede(jr, vr, cr)
@@ -1011,7 +1072,7 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
     """Arma la tarjeta con los números de `est`. `juegos` y `vals` son los partidos que tienen dato de este mercado."""
     n, k, pct = est.n, est.k, est.pct
     modo, clave = mercado.tipo, mercado.campo
-    barras = _html_barras(juegos, vals, est, umbral, signo=modo != "over", rotulo=etiqueta)
+    barras = _html_barras(juegos, vals, est, umbral, signo=modo != "over", rotulo=etiqueta, sino=mercado.sino)
     bloque_ctx, estrellas = _html_contexto(juegos, ventana, est.cumple)
     leyenda = _html_leyenda(juegos)
     aviso = f'<div class="fl-aviso">⚠️ Muestra pequeña ({n} partidos): tómalo con cautela.</div>' if n < 8 else ""
@@ -1029,9 +1090,14 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
         tag, grande = lado.upper(), f"{abs(umbral):g}"   # puntos/triples nunca llevan signo
         resumen = f'{"Superó" if lado == "Más de" else "Quedó bajo"} la línea en {k} de {n}'
     clase = "si" if pct >= 50 else "no"
-    sedes = _html_sede(juegos, vals, est.cumple, signo=modo != "over")
+    sino = bool(mercado.sino)
+    sedes = _html_sede(juegos, vals, est.cumple, signo=modo != "over", sino=sino)
     sedes += _html_fallos(juegos, vals, est.cumple, signo=modo != "over", titulo="No se cumplió contra",
-                          ok_txt="Se cumplió contra todos los rivales de esta ventana.")
+                          ok_txt="Se cumplió contra todos los rivales de esta ventana.", sino=sino)
+    # las cifras, con un título que dice de qué son: el mercado (sin «(más/menos)») y la ventana
+    de_que = re.sub(r"\s*\([^)]*\)\s*$", "", etiqueta)
+    cifras = (f'<div class="fl-sub">Cifras · {_e(de_que)} · {ventana_txt}</div>'
+              f'<div class="fl-stats fl-cifras">{_html_estadisticas_sino(est) if sino else _html_estadisticas(est, modo, umbral, lado, hand)}</div>')
     permite = _html_permite(est, mercado, umbral, lado, rival, etiqueta, hand) if rival else ""
     return f"""
 <div class="fl eq" style="--tc:{_e(eq.get('color') or '#4f46e5')}">
@@ -1045,7 +1111,7 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
   <div class="fx-resumen {'v' if pct >= 50 else 'r'}">{resumen}</div>
   <div class="fl-barras{denso}"><div class="corte" style="bottom:{(umbral - est.lo) / (est.hi - est.lo) * 100:.1f}%"></div>{barras}</div>
   {_html_sedes_barras(juegos, denso)}{riv}{leyenda}{sedes}{permite}{_html_hoy(ctx, estrellas)}
-  <div class="fl-stats">{_html_estadisticas(est, modo)}</div>{bloque_ctx}{aviso}
+  {cifras}{bloque_ctx}{aviso}
 </div>""".replace("$", "&#36;")
 
 
@@ -1246,8 +1312,12 @@ _CSS_MEJORAS = """
 .fl-hoy .chip{display:inline-block;margin:2px 4px 2px 0;padding:2px 10px;border-radius:99px;font-size:.72rem;font-weight:600;
   background:rgba(248,113,113,.14);color:#fecaca;border:1px solid rgba(248,113,113,.28)}
 .fl-hoy .chip.dud{background:rgba(251,191,36,.12);color:#fde68a;border-color:rgba(251,191,36,.3)}
+.fl-hoy .fl-fuente{display:block;margin-top:5px;font-size:.66rem;font-weight:500;color:rgba(205,213,245,.55)}
 .fl.eq .fl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
 .fl.eq .fl-st{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:9px 11px}
+/* bajo cada cifra, en corto, qué es («por partido», «lo reciente pesa más»…) */
+.fl.eq .fl-st em{display:block;margin-top:3px;font-style:normal;font-size:.62rem;font-weight:500;line-height:1.3;color:rgba(205,213,245,.55)}
+.fl.eq .fl-sub+.fl-cifras{margin-top:.7rem}
 @property --fx-p{syntax:"<number>";inherits:false;initial-value:0}
 @property --fx-n{syntax:"<integer>";inherits:false;initial-value:0}
 @keyframes fx-llenar{from{--fx-p:0}}

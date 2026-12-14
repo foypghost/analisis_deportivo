@@ -15,7 +15,7 @@ import unicodedata
 import pandas as pd
 import streamlit as st
 
-from common import get_bytes
+from common import get_bytes, get_json
 
 log = logging.getLogger(__name__)
 _WEB = "https://www.fotmob.com"
@@ -240,3 +240,150 @@ def juntar(espn, fotmob, plantel):
         out.append({**b, "jid": _quien(b["Jugador"], plantel) or b["jid"]})
     ya, nombres = {b["jid"] for b in out}, {_norm(b["Jugador"]) for b in out}
     return out + [b for b in espn or [] if b["jid"] not in ya and _norm(b["Jugador"]) not in nombres]
+
+
+# ---------------------------------------------------------------------------
+# Bajas de UN EQUIPO, sin partido de por medio (tarjeta de «Líneas»). 14 dic 2026: Líneas solo miraba ESPN, que casi nunca publica
+# las bajas de fútbol («ESPN no reporta lesionados» con Saka y Zubimendi lesionados).
+# ---------------------------------------------------------------------------
+_FPL = "https://fantasy.premierleague.com/api/bootstrap-static/"
+# nombres cortos del Fantasy -> el nombre completo (así se encuentran igual que en ESPN o football-data)
+_FPL_NOMBRE = {"man utd": "Manchester United", "man city": "Manchester City", "spurs": "Tottenham Hotspur",
+               "nottm forest": "Nottingham Forest", "wolves": "Wolverhampton Wanderers"}
+_PARTE = {"thigh": "muslo", "hamstring": "isquiotibiales", "knee": "rodilla", "ankle": "tobillo", "calf": "gemelo", "groin": "ingle",
+          "foot": "pie", "hip": "cadera", "back": "espalda", "shoulder": "hombro", "muscle": "muscular", "achilles": "tendón de Aquiles",
+          "adductor": "aductor", "toe": "dedo del pie", "head": "cabeza", "concussion": "conmoción", "illness": "enfermedad",
+          "knock": "golpe", "hand": "mano", "wrist": "muñeca", "rib": "costilla", "quad": "cuádriceps", "quadriceps": "cuádriceps",
+          "neck": "cuello", "leg": "pierna", "arm": "brazo", "face": "cara", "eye": "ojo", "shin": "tibia", "heel": "talón",
+          "abdominal": "abdominal", "cruciate": "ligamento cruzado", "ligament": "ligamento", "meniscus": "menisco", "fracture": "fractura",
+          "broken": "fractura", "pelvis": "pelvis", "elbow": "codo", "chest": "pecho"}
+_MES_CORTO = dict(zip("jan feb mar apr may jun jul aug sep oct nov dec".split(), "ene feb mar abr may jun jul ago sep oct nov dic".split()))
+_ESTADO_CORTO = {"out": "baja", "suspended": "sancionado", "suspension": "sancionado", "questionable": "duda", "doubtful": "duda",
+                 "day-to-day": "duda", "probable": "duda"}
+
+
+@st.cache_data(ttl=600, show_spinner=False, max_entries=2)
+def _fpl():
+    """Equipos y jugadores del Fantasy oficial de la Premier League, con el estado y la noticia de cada jugador (lo actualizan al
+    momento: lesión, duda con el % de que juegue, sanción). Lanza error si no responde (así no se guarda vacío)."""
+    js = get_json(_FPL, timeout=12)
+    campos = ("team", "web_name", "first_name", "second_name", "known_name", "status", "news", "chance_of_playing_next_round", "id")
+    return {"equipos": {t["id"]: t["name"] for t in js["teams"]}, "jugadores": [{k: p.get(k) for k in campos} for p in js["elements"]]}
+
+
+def _equipo_fpl(nombres, equipos):
+    """El número del equipo en el Fantasy que corresponde a `nombres` (el nombre y sus alias); None si no hay uno claro."""
+    puntos = sorted(((max(_parecido(n, x) for n in nombres if n for x in (nombre, _FPL_NOMBRE.get(_norm(nombre), nombre))), i)
+                     for i, nombre in equipos.items()), reverse=True)
+    if not puntos or puntos[0][0] < 0.85 or (len(puntos) > 1 and puntos[1][0] >= puntos[0][0]):
+        return None
+    return puntos[0][1]
+
+
+def _fecha_fpl(texto):
+    """«… Expected back 27 Dec» / «Suspended until 20 Dec» -> «27 dic» (o "" si no trae fecha)."""
+    m = re.search(r"(?:expected back|until|back)\s+(\d{1,2})\s+([a-z]{3})", str(texto or "").lower())
+    return f"{int(m[1])} {_MES_CORTO.get(m[2], m[2])}" if m else ""
+
+
+def _parte_fpl(texto):
+    """«Hamstring injury - 75% chance of playing» -> «isquiotibiales» (la parte del cuerpo, si se reconoce)."""
+    t = str(texto or "").lower()
+    return next((es for en, es in _PARTE.items() if re.search(rf"\b{en}\b", t)), "")
+
+
+def _bajas_fpl(nombres):
+    """Bajas del equipo según el Fantasy de la Premier: lesionados (baja), dudas (con el % de que juegue) y sancionados. Los que se
+    fueron del club o están cedidos («u», «n») no cuentan. None si el equipo no está en el Fantasy."""
+    d = _fpl()
+    eq = _equipo_fpl(nombres, d["equipos"])
+    if eq is None:
+        return None
+    out = []
+    for p in d["jugadores"]:
+        estado, noticia = p.get("status"), str(p.get("news") or "").strip()
+        if p.get("team") != eq or estado not in ("i", "d", "s"):
+            continue
+        completo = f"{p.get('first_name') or ''} {p.get('second_name') or ''}".strip()
+        nombre = p.get("known_name") or (completo if 0 < len(completo) <= 24 else p.get("web_name")) or "?"
+        fecha, parte = _fecha_fpl(noticia), _parte_fpl(noticia)
+        if estado == "s":
+            est, etq, por = "Suspended", "sancionado" + (f" hasta el {fecha}" if fecha else ""), "Sancionado"
+        elif estado == "i":
+            est, etq, por = "Out", "baja" + (f", vuelve el {fecha}" if fecha else ""), "Lesión" + (f" ({parte})" if parte else "")
+        else:
+            pct = p.get("chance_of_playing_next_round")
+            est, etq, por = "Questionable", "duda" + (f", {pct} % de jugar" if pct is not None else ""), \
+                "En duda" + (f" ({parte})" if parte else "")
+        out.append({"jid": f"fpl-{p.get('id')}", "Jugador": nombre, "Estado": est, "Etiqueta": etq,
+                    "Lesión": por + (f" · {noticia}" if noticia else "") + " · Fantasy Premier League"})
+    return out
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=200)
+def _ausentes_equipo(equipo):
+    """Ausentes de un equipo según su página de FotMob: los de su última alineación (lesionados y sancionados) y los lesionados de su
+    plantel. Una sanción ya cumplida no cuenta. Lanza error si FotMob no responde."""
+    t = ((_pagina(f"/teams/{equipo}/overview").get("fallback") or {}).get(f"team-{equipo}") or {}).get("overview") or {}
+    out, vistos, ahora = [], set(), pd.Timestamp.now(tz="UTC")
+    for x in (t.get("lastLineupStats") or {}).get("unavailable") or []:
+        fin = pd.to_datetime((x.get("unavailability") or {}).get("expectedReturnDate"), utc=True, errors="coerce")
+        if not pd.isna(fin) and fin < ahora:
+            continue
+        out.append(_ausente(x))
+        vistos.add(x.get("id"))
+    for grupo in t.get("squad") or []:
+        for m in grupo.get("members") or []:
+            if m.get("injured") and m.get("id") not in vistos:
+                vistos.add(m.get("id"))
+                out.append(_ausente({"id": m.get("id"), "name": m.get("name"),
+                                     "unavailability": {"type": "injury", "expectedReturn": (m.get("injury") or {}).get("expectedReturn")}}))
+    return out
+
+
+def _con_etiqueta(b):
+    """La baja con `Etiqueta`, lo que se lee en la tarjeta junto al nombre («baja, vuelve a fines de diciembre», «duda», «sancionado»)."""
+    if b.get("Etiqueta"):
+        return b
+    est = _ESTADO_CORTO.get(str(b.get("Estado") or "").lower(), str(b.get("Estado") or "").lower() or "baja")
+    por = str(b.get("Lesión") or "")
+    vuelta = re.sub(r"\s+de \d{4}$", "", por.split(" · ", 1)[1]) if " · " in por else ""
+    if por.startswith("Con su selección"):
+        est = "con su selección"
+    return {**b, "Etiqueta": est + (f", {vuelta}" if vuelta.startswith("vuelve") else "")}
+
+
+def _mismo(a, b):
+    """¿Es el mismo jugador? («Saka» y «Bukayo Saka», «Martín Zubimendi» y «Zubimendi»)."""
+    ta, tb = set(_norm(a).split()), set(_norm(b).split())
+    return bool(ta and tb) and (ta <= tb or tb <= ta or difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio() >= 0.9)
+
+
+def del_equipo(nombres, liga_espn, fm_id=None, espn=None):
+    """Bajas (lesionados, dudas y sancionados) de un equipo para la tarjeta de «Líneas», de las fuentes más al día que respondan:
+    · en la Premier League, el Fantasy oficial: lo actualizan al momento y dice el % de que juegue cada duda;
+    · en todas las ligas que tiene FotMob (`fm_id`, el número del equipo ahí), su página: lesionados y sancionados;
+    · lo que publica ESPN (`espn`: su lista ya leída, o None si no respondió).
+    Un jugador va una sola vez (manda la primera fuente). Devuelve (lista, fuentes que respondieron); lista None si ninguna respondió."""
+    out, fuentes = [], []
+
+    def sumar(bajas, fuente):
+        fuentes.append(fuente)
+        for b in bajas:
+            if not any(_mismo(b["Jugador"], x["Jugador"]) for x in out):
+                out.append(_con_etiqueta(b))
+    if liga_espn == "eng.1":
+        try:
+            fpl = _bajas_fpl([n for n in nombres if n])
+            if fpl is not None:
+                sumar(fpl, "Fantasy Premier League")
+        except Exception:  # noqa: BLE001 - sin el Fantasy quedan FotMob y ESPN
+            log.info("bajas: el Fantasy de la Premier no respondió", exc_info=True)
+    if fm_id:
+        try:
+            sumar(_ausentes_equipo(int(fm_id)), "FotMob")
+        except Exception:  # noqa: BLE001
+            log.info("bajas: FotMob no entregó las del equipo %s", fm_id, exc_info=True)
+    if espn is not None:
+        sumar(espn, "ESPN")
+    return (out if fuentes else None), tuple(fuentes)
