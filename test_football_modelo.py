@@ -284,6 +284,106 @@ def test_goles_esperados_y_lo_que_cuenta_cada_barra():
     assert "unidad" not in fl._con_ficha(serie, eq, fe.Mercado("margen", "handicap"))[0]        # una diferencia no lleva unidad
 
 
+def test_goles_de_cada_tiempo_de_espn():
+    """14 dic 2026: los partidos de ESPN (todas las competiciones) traían los goles del descanso vacíos y los mercados de «Tiempos» decían
+    que no había datos. Ahora salen del marcador de cada tiempo o de las jugadas con gol, solo si suman el resultado final; la prórroga
+    va aparte (no es del 2.º tiempo) y los mercados de descanso/final se miden a los 90 minutos."""
+    import ficha_equipos as fe
+    import football_lineas as fl
+    import football_recientes as fr
+
+    def resumen(final, tiempos=None, goles=()):
+        """`final` = {id: goles}; `tiempos` = {id: goles de cada tiempo}; `goles` = jugadas con gol (equipo, tiempo[, penales])."""
+        comp = [{"id": t, "score": str(g), **({"linescores": [{"displayValue": str(x)} for x in tiempos[t]]} if tiempos else {})}
+                for t, g in final.items()]
+        ke = [{"scoringPlay": True, "team": {"id": t}, "period": {"number": p}, "shootout": bool(pen)} for t, p, *pen in goles]
+        return {"header": {"competitions": [{"competitors": comp}]}, "keyEvents": ke}
+    ok = {"1": [1.0, 2.0, 0.0], "2": [1.0, 0.0, 0.0]}
+    assert fr._goles_por_tiempo(resumen({"1": 3, "2": 1}, {"1": [1, 2], "2": [1, 0]})) == ok
+    # sin marcador por tiempo: las jugadas con gol (un autogol viene con el equipo al que favorece)
+    assert fr._goles_por_tiempo(resumen({"1": 3, "2": 1}, goles=[("1", 1), ("2", 1), ("1", 2), ("1", 2)])) == ok
+    # prórroga (3.º y 4.º) aparte; los penales (5.º o «shootout») no son goles
+    pro = {"1": [0.0, 1.0, 1.0], "2": [1.0, 0.0, 0.0]}
+    assert fr._goles_por_tiempo(resumen({"1": 2, "2": 1}, {"1": [0, 1, 0, 1, 4], "2": [1, 0, 0, 0, 3]})) == pro
+    assert fr._goles_por_tiempo(resumen({"1": 2, "2": 1}, goles=[("2", 1), ("1", 2), ("1", 4), ("1", 5, 1), ("2", 5, 1)])) == pro
+    # si nada suma el resultado, sin dato (nunca un número a medias)
+    assert fr._goles_por_tiempo(resumen({"1": 3, "2": 1}, {"1": [1, 1], "2": [1, 0]}, [("1", 1)])) == {}
+    assert fr._goles_por_tiempo(resumen({"1": 1, "2": 0}, goles=[("1", None)])) == {}
+    assert fr._goles_por_tiempo({}) == {}
+    # quedan aunque el partido no traiga estadísticas (ESPN las publica a cero y se borran)
+    js = {**resumen({"1": 3, "2": 1}, {"1": [1, 2], "2": [1, 0]}),
+          "boxscore": {"teams": [{"team": {"id": t}, "statistics": [{"name": "wonCorners", "value": 0}]} for t in ("1", "2")]}}
+    st = fr._leer_stats(js)
+    assert (st["1"], st["2"]) == ({"G1T": 1.0, "G2T": 2.0, "GPro": 0.0}, {"G1T": 1.0, "G2T": 0.0, "GPro": 0.0})
+    assert fr._VERSION_RESUMEN >= 8                                       # los resúmenes guardados sin esto se vuelven a pedir
+
+    # en la tabla: perdía 0-1 al descanso, 1-1 a los 90 y ganó 2-1 en la prórroga
+    fila = {"Date": pd.Timestamp("2026-12-01"), "Rival": "Boca", "Condicion": "Local", "GF": 2, "GC": 1, "GF1T": 0, "GC1T": 1,
+            "GF2T": 1, "GC2T": 0, "GFPro": 1, "GCPro": 0, "Goles1T": 1, "Goles2T": 1, "Total": 3}
+    g = fl._serie(pd.DataFrame([fila]), {})[0]
+    assert (g["p1"], g["p2"], g["pc1"], g["pc2"], g["t1"], g["t2"], g["g2"]) == (0, 1, 1, 0, 1, 1, 1)   # el 2.º tiempo sin la prórroga
+    assert (g["remonta"], g["ht_ft"], g["pierde_ventaja"]) == (-1, -1, -1)                            # a los 90 no ganó
+    assert [x["tiempos"] for x in fl._con_tiempos([g], "pf")] == [[0, 1, 1]]                          # 1.º + 2.º + prórroga = 2
+    assert [x["tiempos"] for x in fl._con_tiempos([g], "total")] == [[1, 1, 1]]
+    assert [x["tiempos"] for x in fl._con_tiempos([g], "pc")] == [[1, 0]]                             # el rival no anotó en la prórroga
+    tip = fe._tip_barra({**g, "tiempos": [0, 1, 1]}, 2, True, 0, str, 0, 1)
+    assert 'class="fx-tip-h tres"' in tip and "<small>Prórroga</small><b>1</b>" in tip
+    assert 'class="fx-tip-h"' in fe._tip_barra({**g, "tiempos": [0, 1]}, 1, True, 0, str, 0, 1)
+    # la liga (football-data) no trae el 2.º tiempo aparte: es el final menos el 1.º, como antes
+    liga = {k: v for k, v in fila.items() if k not in ("GF2T", "GC2T", "GFPro", "GCPro")}
+    g = fl._serie(pd.DataFrame([{**liga, "Goles2T": 2}]), {})[0]
+    assert (g["p2"], g["pc2"], g["remonta"], "p_pro" in g) == (2, 0, 1, False)
+
+
+def test_las_selecciones_se_completan_con_espn():
+    """14 dic 2026: las selecciones solo traían el marcador final (tabla de resultados). Ahora cada partido se completa con el de ESPN del
+    mismo marcador y fecha (±2 días): goles de cada tiempo, tiros… La fecha, el rival y la sede siguen siendo los de la tabla (ESPN no
+    marca como neutral los partidos del Mundial) y, si las dos fuentes no dan el mismo marcador, el partido queda como estaba."""
+    from unittest.mock import patch
+    import football_lineas as fl
+    import football_recientes as fr
+
+    # el número de ESPN de cada selección: por su nombre en inglés o, si ESPN la llama distinto, por su código (si no se repite)
+    listas = {"fifa.friendly": [{"id": "202", "displayName": "Argentina", "abbreviation": "ARG"},
+                                {"id": "450", "displayName": "Czechia", "abbreviation": "CZE"},
+                                {"id": "1", "displayName": "Uno", "abbreviation": "DUP"}, {"id": "2", "displayName": "Dos", "abbreviation": "DUP"}]}
+
+    def get_json(url, **k):
+        return {"sports": [{"leagues": [{"teams": [{"team": t} for t in listas.get(url.split("/soccer/")[1].split("/")[0], [])]}]}]}
+    fr._cache.pop(("sel_ids",), None)
+    try:
+        with patch.object(fr, "get_json", get_json):
+            ids = fr.ids_selecciones()
+            assert ids["codigo"] == {"ARG": "202", "CZE": "450"} and ids["nombre"]["czechia"] == "450"
+            assert (fl._id_espn_seleccion("Argentina"), fl._id_espn_seleccion("Chequia"), fl._id_espn_seleccion("Padania")) == ("202", "450", None)
+    finally:
+        fr._cache.pop(("sel_ids",), None)
+    assert fl.GRUPOS_SELECCIONES == tuple(fl.MERCADOS_F)                  # todos los mercados, como los clubes
+
+    def fila(dia, rival, gf, gc, neutral=False):
+        return {"Date": pd.Timestamp(dia), "Equipo": "Argentina", "Rival": rival, "Condicion": "Local", "Neutral": neutral, "GF": gf, "GC": gc,
+                "GF1T": float("nan"), "GC1T": float("nan"), "Total": gf + gc, "Margen": gf - gc}
+    tabla = pd.DataFrame([fila("2026-07-03", "Cabo Verde", 3, 2, True), fila("2026-09-30", "Bolivia", 4, 0),   # la tabla trae el 4-0 dos veces
+                          fila("2026-10-01", "Bolivia", 4, 0), fila("2026-11-13", "Uruguay", 1, 2)])
+    espn = pd.DataFrame([{"Date": pd.Timestamp(d), "GF": gf, "GC": gc, "GF1T": a, "GC1T": b, "GF2T": gf - a, "GC2T": gc - b, "GFPro": 0.0,
+                          "GCPro": 0.0, "Goles1T": a + b, "Goles2T": gf + gc - a - b, "Tiros": 14.0, "TirosRival": 6.0}
+                         for d, gf, gc, a, b in (("2026-07-03 22:00", 3, 2, 2.0, 1.0), ("2026-10-01 23:30", 4, 0, 1.0, 0.0),
+                                                 ("2026-11-13 23:00", 1, 1, 0.0, 1.0))])            # ESPN da otro marcador contra Uruguay
+    eventos = [{"fecha": d.tz_localize("UTC")} for d in espn.Date]
+    with patch.object(fl, "_id_espn_seleccion", lambda n: "202"), patch.object(fr, "jugados", lambda *a, **k: eventos), \
+            patch.object(fr, "ultimos", lambda *a, **k: espn):
+        d, ok = fl._con_espn_seleccion(tabla, {"nombre": "Argentina"})
+    assert ok and list(d.GF1T.fillna(-1)) == [2, -1, 1, -1] and list(d.Tiros.fillna(-1)) == [14, -1, 14, -1]
+    assert list(d.Neutral) == [True, False, False, False] and list(d.Rival) == list(tabla.Rival)        # la tabla manda en la sede y el rival
+    s = fl._serie(d, {})
+    assert (s[0]["sede"], s[0]["p1"], s[0]["p2"], s[0]["t1"], s[2]["p1"]) == ("neutral", 2, 1, 3, 1) and "p1" not in s[3]
+    with patch.object(fl, "_id_espn_seleccion", lambda n: "202"), patch.object(fr, "jugados", lambda *a, **k: None):
+        assert fl._con_espn_seleccion(tabla, {"nombre": "Argentina"})[1] is False                      # ESPN no responde: como antes
+    with patch.object(fl, "_id_espn_seleccion", lambda n: None):
+        d, ok = fl._con_espn_seleccion(tabla, {"nombre": "Padania"})
+        assert d is tabla and not ok                                                                  # sin número de ESPN: como antes
+
+
 def test_el_pick_de_tarjetas_cuenta_las_rojas():
     assert fm.dato({"Amarillas": 3, "Rojas": 1}, "Tarjetas") == 4 and fm.dato({"AmarillasRival": 2, "RojasRival": float("nan")}, "TarjetasRival") == 2
     assert fm.dato({"Tarjetas": 5, "Amarillas": 1}, "Tarjetas") == 5 and fm.dato({}, "Tarjetas") is None

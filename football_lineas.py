@@ -154,7 +154,9 @@ MERCADOS = {nombre: m for grupo in MERCADOS_F.values() for nombre, m in grupo.it
 # El «No» no está en el desplegable: se usa cuando se elige «No» en el selector.
 _CON_SI_NO = {"btts_o25": _sino("btts_o25_no", "AMBOS ANOTAN O +2.5", "No", "No se dio (ni anotaron los dos ni hubo más de 2.5 goles) en",
                                 "Mide cuántas veces NO anotaron los dos equipos Y el partido tuvo 2 goles o menos (por ejemplo 1-0, 0-0 o 2-0).")}
-GRUPOS_SELECCIONES = ("⚽ Goles", "🆚 Resultado")   # las selecciones solo traen el marcador final (sin tiempos, tiros ni córners)
+# Las selecciones tienen todos los mercados: su tabla de resultados solo trae el marcador, pero cada partido se completa con lo que
+# publica ESPN (goles de cada tiempo siempre; tiros, córners y tarjetas en Mundial, Nations League, eliminatorias UEFA…). Ver _con_espn_seleccion
+GRUPOS_SELECCIONES = tuple(MERCADOS_F)
 TOP_ELO = 32                                         # escudos de la pestaña «Mejores por Elo»; las demás se ven por región o en la búsqueda
 MEJORES = "⭐ Mejores por Elo"
 
@@ -179,12 +181,14 @@ _UNIDAD_GOLES = {"total": ("tot", ""), "t1": ("tot", "1.er tiempo"), "t2": ("tot
                  "pc2": ("riv", "2.º tiempo")}
 
 # Lo de cada tiempo para la ficha que sale al pasar el mouse por una barra: dato de la tarjeta -> (lo del 1.er tiempo, lo del 2.º), cada uno
-# la suma de esas claves (las del partido suman los dos equipos). Los goles por tiempo solo vienen en los partidos de liga (football-data).
+# la suma de esas claves (las del partido suman los dos equipos). Los goles por tiempo vienen de la liga (football-data) y de ESPN.
 _TIEMPOS = {"tp": (("tp_1t",), ("tp_2t",)), "tp_riv": (("tp_1t_riv",), ("tp_2t_riv",)),
             "tp_tot": (("tp_1t", "tp_1t_riv"), ("tp_2t", "tp_2t_riv")),
             "corners": (("corners_1t",), ("corners_2t",)), "corners_riv": (("corners_1t_riv",), ("corners_2t_riv",)),
             "corners_tot": (("corners_1t_tot",), ("corners_2t_tot",)),
             "pf": (("p1",), ("p2",)), "pc": (("pc1",), ("pc2",)), "total": (("t1",), ("t2",))}
+# Goles de la prórroga (partidos de copa): cuentan en el marcador final pero no en el 2.º tiempo, así que la ficha los muestra aparte
+_PRORROGA = {"pf": ("p_pro",), "pc": ("pc_pro",), "total": ("p_pro", "pc_pro")}
 
 
 # ---------------------------------------------------------------------------
@@ -527,9 +531,9 @@ def _con_escudos(serie, catalogo):
 
 
 def _con_tiempos(serie, campo):
-    """La serie con lo de cada tiempo del dato de la tarjeta (`tiempos`: [1.er tiempo, 2.º] o None si ese partido no lo trae), para la
-    ficha de cada barra. Si el dato no se mide por tiempos o ningún partido lo trae (los goles de ESPN vienen sin el marcador del
-    descanso), la serie tal cual: así la ficha no repite «Sin detalle por tiempo» en todas las barras."""
+    """La serie con lo de cada tiempo del dato de la tarjeta (`tiempos`: [1.er tiempo, 2.º] y, si hubo goles en la prórroga, [.., prórroga];
+    None si ese partido no lo trae), para la ficha de cada barra. Si el dato no se mide por tiempos o ningún partido lo trae, la serie
+    tal cual: así la ficha no repite «Sin detalle por tiempo» en todas las barras."""
     if campo not in _TIEMPOS:
         return serie
 
@@ -539,7 +543,8 @@ def _con_tiempos(serie, campo):
     out = []
     for g in serie:
         t = [suma(g, c) for c in _TIEMPOS[campo]]
-        out.append(dict(g, tiempos=None if None in t else t))
+        pro = suma(g, _PRORROGA[campo]) if campo in _PRORROGA and None not in t else None
+        out.append(dict(g, tiempos=None if None in t else t + [pro] if pro else t))
     return out if any(g["tiempos"] for g in out) else serie
 
 
@@ -610,6 +615,60 @@ def _recientes(t, eq, n, liga_espn, sede=None):
     return d.tail(n), True
 
 
+_ANIOS_SELECCIONES = 3   # temporadas de ESPN que se leen de una selección: las mismas que trae su tabla de resultados (este año y 2 más)
+# Lo que una selección toma de ESPN; la fecha, el rival, la sede y el marcador siguen siendo los de la tabla de resultados
+_DE_ESPN = tuple(dict.fromkeys([c for c in CAMPOS.values() if c not in ("GF", "GC", "Total", "Margen")]
+                               + ["GF1T", "GC1T", "GF2T", "GC2T", "GFPro", "GCPro", "Goles1T", "Goles2T"]))
+
+
+def _id_espn_seleccion(nombre):
+    """Número de ESPN de una selección (nombre en español, como en la tabla de resultados); None si no se encuentra."""
+    try:
+        ids = fr.ids_selecciones()
+    except Exception:  # noqa: BLE001
+        ids = None
+    if not ids:
+        return None
+    en = _INGLES_DE.get(nombre, nombre)
+    return ids["nombre"].get(en.lower()) or ids["nombre"].get(nombre.lower()) or ids["codigo"].get(selecciones.codigo(nombre) or "")
+
+
+def _con_espn_seleccion(d, eq):
+    """(los partidos `d` de una selección, de su tabla de resultados, con lo que ESPN trae de cada uno; ¿respondió ESPN?).
+
+    La tabla solo trae el marcador: de ESPN salen los goles de cada tiempo, los tiros, córners, tarjetas… Cada partido se empareja con
+    el de ESPN del mismo marcador y fecha (±2 días: la tabla va en hora local y ESPN en UTC), el más cercano primero. La fecha, el rival
+    y la sede siguen siendo los de la tabla: ESPN no marca como cancha neutral los partidos del Mundial. Sin pareja, el partido queda
+    como estaba (solo el marcador)."""
+    i = _id_espn_seleccion(eq["nombre"]) if d is not None and not d.empty else None
+    if not i:
+        return d, False
+    try:
+        desde = d.Date.min() - pd.Timedelta(days=2)
+        ev = fr.jugados(i, pd.Timestamp.now(tz="UTC"), _ANIOS_SELECCIONES) or []
+        k = sum(e["fecha"].tz_localize(None) >= desde for e in ev)
+        x = fr.ultimos(i, eq["nombre"], k, "selecciones", anios=_ANIOS_SELECCIONES) if k else pd.DataFrame()
+    except Exception:  # noqa: BLE001
+        return d, False
+    if x.empty:
+        return d, bool(ev)
+    dos = pd.Timedelta(days=2)
+    pares = sorted((abs(a - b), ia, ib) for ia, (a, gf, gc) in enumerate(zip(d.Date, d.GF, d.GC))
+                   for ib, (b, gf2, gc2) in enumerate(zip(x.Date, x.GF, x.GC)) if gf == gf2 and gc == gc2 and abs(a - b) <= dos)
+    cols = [c for c in _DE_ESPN if c in x.columns]
+    d = d.copy()
+    for c in cols:
+        d[c] = pd.to_numeric(d[c], errors="coerce") if c in d.columns else float("nan")
+    pos = [d.columns.get_loc(c) for c in cols]
+    usados_a, usados_b = set(), set()
+    for _, ia, ib in pares:
+        if ia not in usados_a and ib not in usados_b:
+            usados_a.add(ia)
+            usados_b.add(ib)
+            d.iloc[ia, pos] = pd.to_numeric(x.iloc[ib][cols], errors="coerce").to_numpy(dtype=float)
+    return d, True
+
+
 def _derivados(r):
     """Datos que no son una columna de la tabla: los sí/no (+1 se cumplió, −1 no) y las sumas y diferencias contra el rival."""
     def v(c):
@@ -638,14 +697,16 @@ def _derivados(r):
             d["dc_1x_riv"] = sn(gf <= gc)    # de visita, el rival local «no pierde» (1X) cuando el equipo no gana
         gf1, gc1 = v("GF1T"), v("GC1T")
         if gf1 is not None and gc1 is not None:
-            gf2, gc2 = gf - gf1, gc - gc1
+            # ESPN da el 2.º tiempo aparte: en un partido con prórroga, «final − 1.er tiempo» sumaría los goles del alargue
+            gf2, gc2 = (v("GF2T"), v("GC2T")) if v("GF2T") is not None and v("GC2T") is not None else (gf - gf1, gc - gc1)
+            gf90, gc90 = gf1 + gf2, gc1 + gc2   # el resultado a los 90 minutos, con el que se pagan los mercados de descanso/final
             d.update({"empate_1t": sn(gf1 == gc1), "btts_1t": sn(gf1 > 0 and gc1 > 0), "btts_2t": sn(gf2 > 0 and gc2 > 0),
                       "mas_goles_2t": sn(gf2 + gc2 > gf1 + gc1), "mas_goles_1t": sn(gf1 + gc1 > gf2 + gc2),
                       "anota_ambos_t": sn(gf1 > 0 and gf2 > 0), "gana_ambos_t": sn(gf1 > gc1 and gf2 > gc2),
                       "pc1": gc1, "pc2": gc2, "anota_1t": sn(gf1 > 0), "anota_2t": sn(gf2 > 0),
                       "hay_gol_1t": sn(gf1 + gc1 > 0), "hay_gol_2t": sn(gf2 + gc2 > 0),
-                      "ht_ft": sn(gf1 > gc1 and gf > gc), "remonta": sn(gf1 < gc1 and gf > gc),
-                      "pierde_ventaja": sn(gf1 > gc1 and gf <= gc)})
+                      "ht_ft": sn(gf1 > gc1 and gf90 > gc90), "remonta": sn(gf1 < gc1 and gf90 > gc90),
+                      "pierde_ventaja": sn(gf1 > gc1 and gf90 <= gc90)})
     for clave, (a, b) in {"tiros": ("Tiros", "TirosRival"), "tp": ("TP", "TPRival"), "corners": ("Corners", "CornersRival"),
                           "faltas": ("Faltas", "FaltasRival"), "amarillas": ("Amarillas", "AmarillasRival"),
                           "fj": ("FueraJuego", "FueraJuegoRival")}.items():
@@ -696,8 +757,12 @@ def _serie(d, abbr):
         datos.update(_derivados(r))
         gf1, gc1 = r.get("GF1T"), r.get("GC1T")
         if pd.notna(gf1) and pd.notna(gc1):
+            gf2, gc2 = r.get("GF2T"), r.get("GC2T")
+            if pd.isna(gf2) or pd.isna(gc2):     # la liga (football-data) no trae el 2.º tiempo: es el final menos el 1.º
+                gf2, gc2 = r["GF"] - gf1, r["GC"] - gc1
             datos["p1"], datos["g1"] = gf1, gf1 - gc1
-            datos["p2"], datos["g2"] = r["GF"] - gf1, (r["GF"] - gf1) - (r["GC"] - gc1)
+            datos["p2"], datos["g2"] = gf2, gf2 - gc2
+            datos["p_pro"], datos["pc_pro"] = r.get("GFPro"), r.get("GCPro")   # prórroga (solo ESPN; NaN = no se sabe o no hubo)
         for k, v in datos.items():
             if pd.notna(v):
                 g[k] = fe._limpio(float(v))
@@ -2351,8 +2416,6 @@ def _abrir_enlace(por_id):
     ss["ff_ventana"] = int(ultimos) if ultimos else 20
     grupo, mercado = ENLACES[que]
     nacional = por_id[ida]["_nacional"]
-    if nacional and grupo not in GRUPOS_SELECCIONES:   # las selecciones no traen tarjetas ni córners: solo se ponen los equipos
-        return
     ss["ff_grupo_mercado_sel" if nacional else "ff_grupo_mercado"] = grupo
     ss[f"ff_mercado_{grupo}"] = mercado
     if linea and MERCADOS[mercado].tipo not in ("ganador", "handicap"):
@@ -2446,19 +2509,24 @@ def render(liga, jugador=False):
         nonlocal espn_ok
         cx = ctxs[eq["_u"]]   # cada equipo usa los datos y la liga de ESPN de SU campeonato
         if cx["nacional"]:
-            return _ventana(cx["t"], eq["nombre"], k, sede=sede)
+            d, ok = _con_espn_seleccion(_ventana(cx["t"], eq["nombre"], k, sede=sede), eq)
+            espn_ok = espn_ok or ok
+            return d
         d, ok = _recientes(cx["t"], eq, k, cx["liga_espn"], sede)
         espn_ok = espn_ok or ok
         return d
 
     with st.spinner("Cargando últimos partidos de todas las competiciones..."):
-        if not h2h and idb and not nacional:   # los dos equipos se descargan a la vez, no uno detrás de otro
+        if not h2h and idb:   # los dos equipos se descargan a la vez, no uno detrás de otro
             with ThreadPoolExecutor(2) as ex:
                 fa, fb = ex.submit(recientes, eq_a, n, sede_a), ex.submit(recientes, eq_b, n, sede_b)
                 da, db = fa.result(), fb.result()
         else:
             da = _ventana(t, eq_a["nombre"], n, eq_b["nombre"], sede_a) if h2h else recientes(eq_a, n, sede_a)
             db = (_ventana(t, eq_b["nombre"], n, eq_a["nombre"], sede_b) if h2h else recientes(eq_b, n, sede_b)) if idb else None
+            if h2h and nacional:   # los cruces de selecciones también se completan con ESPN (los de sus últimos 3 años)
+                da, espn_ok = _con_espn_seleccion(da, eq_a)
+                db = _con_espn_seleccion(db, eq_b)[0] if db is not None else None
     diag.marca("Partidos recientes (ESPN o caché)")
     diag.nota("Ajustes", f"liga ESPN = {ctx_a['liga_espn']} · ventana = {ventana} · sede A = {sede_a} · ESPN respondió = {espn_ok}")
     diag.nota(f"Equipo A ({eq_a['nombre']})", diag.resumen(da))
@@ -2488,7 +2556,8 @@ def render(liga, jugador=False):
     st.caption("Último partido cargado · " + " · ".join(
         [_ultimo(eq_a, _serie(recientes(eq_a, 1), abbr))]
         + ([_ultimo(eq_b, _serie(recientes(eq_b, 1), abbr))] if idb else []))
-        + (". Resultados de selecciones según el filtro de arriba (amistosos y torneos)." if nacional else
+        + ((". Incluye torneos, eliminatorias y amistosos; los goles de cada tiempo y las estadísticas vienen de ESPN." if espn_ok else
+            ". ESPN no respondió: solo el marcador final de cada partido.") if nacional else
            (". Incluye liga, Champions, Europa League y copas (ESPN)." if espn_ok else
            ". ESPN no respondió: solo partidos de liga (football-data.co.uk), sin Champions ni copas.")))
     if h2h:
@@ -2503,7 +2572,10 @@ def render(liga, jugador=False):
     clave = m.campo
     medianas = [median([g[clave] for g in s if g.get(clave) is not None]) for s in (sa, sb) if any(g.get(clave) is not None for g in s)]
     if not medianas:
-        st.warning("Estos partidos no traen datos de este mercado (los goles por tiempo, tiros, córners y tarjetas solo vienen en las ligas europeas; las selecciones y otras ligas traen solo el marcador final). Prueba otro mercado.")
+        st.warning("ESPN no publica este dato para estos partidos (por ejemplo, los córners de cada tiempo solo vienen en los partidos "
+                   "con narración jugada a jugada; la liga de Uruguay y muchos amistosos y eliminatorias de selecciones no traen "
+                   "estadísticas). Prueba otro mercado." if espn_ok else
+                   "ESPN no respondió y los datos de respaldo no traen este mercado. Prueba otro mercado o vuelve a intentar en unos minutos.")
         return
     if m.tipo == "handicap":
         sugerida = -fe._medio(medianas[0] if len(medianas) == 1 else (medianas[0] - medianas[1]) / 2)

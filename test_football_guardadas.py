@@ -703,8 +703,9 @@ def test_lineas_abre_lo_que_trae_el_boton_ver():
         "celta", "Goles del equipo (más/menos)", 1.5, "Más de")
     ss, _ = _abrir("barcelona-celta-ambossi")
     assert ss["ff_mercado_⚽ Goles"] == "Ambos anotan: Sí" and "ff_lado" not in ss
-    ss, _ = _abrir("espana-francia-corners-mas-8.5")              # las selecciones no traen córners: solo se ponen los equipos
-    assert (ss["fe_a"], ss["fe_b"]) == ("espana", "francia") and not any(k.startswith(("ff_grupo", "ff_mercado", "ff_l5", "ff_lado")) for k in ss)
+    ss, _ = _abrir("espana-francia-corners-mas-8.5")              # 14 dic 2026: las selecciones ya traen córners (ESPN), como los clubes
+    assert (ss["fe_a"], ss["fe_b"], ss["ff_grupo_mercado_sel"], ss["ff_mercado_🎯 Tiros y córners"], ss["ff_l5_corners_tot_espana_francia"]) == (
+        "espana", "francia", "🎯 Tiros y córners", "Córners totales del partido", 8.5)
     ss, _ = _abrir("espana-francia-total-mas-2.5")
     assert ss["ff_grupo_mercado_sel"] == "⚽ Goles" and ss["ff_l5_total_espana_francia"] == 2.5
     for malo in ("barcelona-celta-tarjetas-menos-4", "barcelona-celta-handicap-mas-1.5", "barcelona-noexiste-total-mas-2.5",

@@ -659,7 +659,8 @@ def _tip_barra(g, v, c, m, fmt, i, n):
     tiempos = ""
     if "tiempos" in g:
         t = g["tiempos"]
-        tiempos = ('<span class="fx-tip-h">' + "".join(f'<span><small>{r}</small><b>{fmt(x)}</b></span>' for r, x in zip(("1.er tiempo", "2.º tiempo"), t))
+        tiempos = (f'<span class="fx-tip-h{" tres" if len(t) > 2 else ""}">'      # 3.º: goles de la prórroga (no son del 2.º tiempo)
+                   + "".join(f'<span><small>{r}</small><b>{fmt(x)}</b></span>' for r, x in zip(("1.er tiempo", "2.º tiempo", "Prórroga"), t))
                    + "</span>") if t else '<span class="fx-tip-h0">Sin detalle por tiempo</span>'
     unidad = ""
     if g.get("unidad"):
@@ -1242,8 +1243,10 @@ _CSS_MEJORAS = """
 .fx-tip-r::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
 .fx-tip-r.ok{color:var(--fx-ok);background:rgba(74,222,128,.12);box-shadow:inset 0 0 0 1px rgba(74,222,128,.35)}
 .fx-tip-r.no{color:var(--fx-no);background:rgba(248,113,113,.12);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35)}
-/* lo de cada tiempo, en dos casillas */
+/* lo de cada tiempo, en dos casillas (tres si hubo goles en la prórroga) */
 .fx-tip>.fx-tip-h{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;margin-top:6px}
+.fx-tip>.fx-tip-h.tres{grid-template-columns:1fr 1fr 1fr;gap:5px}
+.fx-tip-h.tres>span{padding:6px 7px}
 .fx-tip-h>span{display:flex;flex-direction:column;gap:2px;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.06);
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
 .fx-tip-h small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}

@@ -212,9 +212,44 @@ def _agendas(espn_id, anios, antes):
     return sorted(unicos.values(), key=lambda e: e["fecha"])
 
 
-def jugados(espn_id, antes):
-    """Partidos reales del equipo (esta temporada y la anterior) antes de la fecha `antes`. None si ESPN no responde."""
-    return _agendas(espn_id, (antes.year, antes.year - 1), antes) if espn_id else None
+def jugados(espn_id, antes, anios=2):
+    """Partidos reales del equipo (esta temporada y las `anios` − 1 anteriores) antes de la fecha `antes`. None si ESPN no responde."""
+    return _agendas(espn_id, tuple(antes.year - k for k in range(anios)), antes) if espn_id else None
+
+
+# ---------------------------------------------------------------- selecciones nacionales
+# Torneos de ESPN con selecciones: de sus listas de equipos sale el número de ESPN de cada una (los amistosos FIFA traen casi todas)
+_TORNEOS_SELECCIONES = ("fifa.friendly", "fifa.world", "uefa.euro", "uefa.nations", "conmebol.america", "concacaf.gold",
+                        "concacaf.nations.league", "caf.nations", "fifa.worldq.uefa", "fifa.worldq.conmebol", "fifa.worldq.concacaf",
+                        "fifa.worldq.caf", "fifa.worldq.afc", "fifa.worldq.ofc")
+ESPN_EQUIPOS = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/teams"
+
+
+def ids_selecciones():
+    """{"nombre": {nombre en inglés, en minúsculas: número de ESPN}, "codigo": {código de 3 letras: número}} de las selecciones (solo
+    los códigos que no se repiten). Medido el 14 dic 2026: encuentra las 207 de selecciones.PAISES (195 por el nombre y 12 por el
+    código, como «Czech Republic» = «Czechia»). None si ESPN no responde. Se recuerda 7 días."""
+    def pedir():
+        def lista(slug):
+            try:
+                with _turno:
+                    js = get_json(ESPN_EQUIPOS.format(slug=slug), retries=1)
+                return [t.get("team") or {} for t in js["sports"][0]["leagues"][0]["teams"]]
+            except Exception:  # noqa: BLE001
+                return None
+        with ThreadPoolExecutor(4) as ex:
+            partes = list(ex.map(lista, _TORNEOS_SELECCIONES))
+        if sum(p is not None for p in partes) < len(partes) // 2:
+            return None
+        nombres, codigos = {}, {}
+        for t in (t for p in partes for t in p or [] if t.get("id")):
+            for k in ("displayName", "location", "name"):
+                if t.get(k):
+                    nombres.setdefault(str(t[k]).lower(), str(t["id"]))
+            if t.get("abbreviation"):
+                codigos.setdefault(str(t["abbreviation"]), set()).add(str(t["id"]))
+        return {"nombre": nombres, "codigo": {c: next(iter(i)) for c, i in codigos.items() if len(i) == 1}}
+    return _cacheado(("sel_ids",), 7 * 86400, pedir)
 
 
 def de_liga(espn_id, slug, n):
@@ -280,7 +315,44 @@ def _leer_stats(js):
             d.pop("TP", None)
     for t, mitades in _tp_por_tiempo(js, {k: d for k, d in out.items() if k != "goles"}).items():
         out[t]["TP1T"], out[t]["TP2T"] = mitades
+    # al final: lo de arriba borra las estadísticas de los partidos sin datos, pero los goles de cada tiempo valen igual
+    for t, (g1, g2, pro) in _goles_por_tiempo(js).items():
+        out.setdefault(t, {}).update(G1T=g1, G2T=g2, GPro=pro)
     return out
+
+
+def _goles_por_tiempo(js):
+    """{id del equipo: [goles del 1.er tiempo, del 2.º, de la prórroga]} de un partido; {} si ESPN no los trae bien.
+
+    Se prueban dos fuentes del resumen y vale la primera cuyos goles suman el marcador final de los DOS equipos: el marcador de cada
+    tiempo («linescores»: 1.º, 2.º, prórroga 3.º y 4.º; el 5.º son los penales, que no son goles) y las jugadas clave con gol (cada
+    una trae su equipo y su tiempo; un autogol cuenta para el equipo al que favorece). Medido el 14 dic 2026 con 120 partidos de 9
+    equipos (Premier, LaLiga, Bundesliga, Liga MX, Argentina, Brasil, MLS, Champions, Libertadores, copas y amistosos): las dos
+    cuadran y coinciden en 119; en el otro (un amistoso sin jugadas clave) cuadra el marcador de cada tiempo."""
+    comp = ((js.get("header") or {}).get("competitions") or [{}])[0]
+    final, por_tiempo = {}, {}
+    for c in comp.get("competitors") or []:
+        t, gol = str(c.get("id") or ""), _num(c.get("score"))
+        if not t or gol != gol:
+            return {}
+        final[t] = int(gol)
+        por_tiempo[t] = [_num(x) for x in c.get("linescores") or []][:4]
+    if len(final) != 2:
+        return {}
+    jugadas = {t: [0, 0, 0] for t in final}
+    for k in js.get("keyEvents") or []:
+        if not k.get("scoringPlay") or k.get("shootout"):
+            continue
+        t, p = str((k.get("team") or {}).get("id") or ""), (k.get("period") or {}).get("number")
+        if t not in jugadas or p not in (1, 2, 3, 4):
+            jugadas = None   # un gol sin equipo o sin tiempo: esta fuente no sirve
+            break
+        jugadas[t][min(p, 3) - 1] += 1
+    fuentes = [{t: [v[0], v[1], sum(v[2:])] for t, v in por_tiempo.items() if len(v) >= 2 and all(x == x for x in v)}, jugadas or {}]
+    for f in fuentes:
+        if len(f) == 2 and all(sum(f[t]) == final[t] for t in final):
+            return {t: [float(x) for x in v] for t, v in f.items()}
+    return {}
 
 
 def _es_corner(tipo, texto):
@@ -360,7 +432,7 @@ def _xg_partido(e, js):
         return {}
 
 
-_VERSION_RESUMEN = 7   # 6: con los tiros a puerta por tiempo · 7: con los goles esperados
+_VERSION_RESUMEN = 8   # 6: con los tiros a puerta por tiempo · 7: con los goles esperados · 8: con los goles de cada tiempo
 
 
 def _clave_resumen(e):
@@ -393,12 +465,12 @@ def _stats_partido(e):
 
 
 # ---------------------------------------------------------------- tabla del equipo
-def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
-    """Últimos `n` partidos terminados del equipo en todas las competiciones, del más antiguo al más reciente.
-    Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame vacío si ESPN no responde."""
+def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
+    """Últimos `n` partidos terminados del equipo en todas las competiciones (de las últimas `anios` temporadas), del más antiguo al
+    más reciente. Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame vacío si ESPN no responde."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
-    eventos = jugados(espn_id, pd.Timestamp.now(tz="UTC")) or []
+    eventos = jugados(espn_id, pd.Timestamp.now(tz="UTC"), anios) or []
     eventos = _de_sede(eventos, espn_id, sede)[-n:]   # se filtra ANTES de tomar los últimos n (los n últimos de esa sede)
     if not eventos:
         return pd.DataFrame()
@@ -414,7 +486,10 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
         filas.append({"Date": fecha.tz_localize(None) if pd.notna(fecha) else pd.NaT, "Temporada": "ESPN", "Equipo": nombre_equipo,
                       "Rival": rv["nombre"], "RivalAbbr": rv["abbr"], "RivalLogo": rv.get("logo") or "",
                       "Condicion": "Local" if es_local else "Visita",
-                      "Neutral": e["neutral"], "GF": gf, "GC": gc, "GF1T": np.nan, "GC1T": np.nan,
+                      "Neutral": e["neutral"], "GF": gf, "GC": gc,
+                      # goles de cada tiempo (y de la prórroga, que no es del 2.º tiempo): ver _goles_por_tiempo
+                      "GF1T": a.get("G1T", np.nan), "GC1T": b.get("G1T", np.nan), "GF2T": a.get("G2T", np.nan), "GC2T": b.get("G2T", np.nan),
+                      "GFPro": a.get("GPro", np.nan), "GCPro": b.get("GPro", np.nan),
                       "Tiros": a.get("Tiros", np.nan), "TirosRival": b.get("Tiros", np.nan),
                       "TP": a.get("TP", np.nan), "TPRival": b.get("TP", np.nan),
                       "Corners": a.get("Corners", np.nan), "CornersRival": b.get("Corners", np.nan),
@@ -435,7 +510,7 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     t["Total"], t["Margen"] = t.GF + t.GC, t.GF - t.GC
     t["Over25"], t["BTTS"] = t.Total > 2.5, (t.GF > 0) & (t.GC > 0)
     t["BTTSn"] = t["BTTS"].astype(float)
-    t["Goles1T"], t["Goles2T"] = np.nan, np.nan   # ESPN no da el marcador del descanso de forma fiable
+    t["Goles1T"], t["Goles2T"] = t.GF1T + t.GC1T, t.GF2T + t.GC2T
     t["CornersTotal"] = t.Corners + t.CornersRival
     t["Corners1TTotal"], t["Corners2TTotal"] = t.Corners1T + t.Corners1TRival, t.Corners2T + t.Corners2TRival
     dia = t["Date"].dt.normalize()
@@ -444,14 +519,14 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
     return t
 
 
-def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
+def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
     """Igual que antes, pero el resultado se recuerda 5 minutos: cambiar de mercado o de tarjeta ya no vuelve a armar la tabla."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
     def armar():
-        d = _ultimos(espn_id, nombre_equipo, n, liga_espn, sede)
+        d = _ultimos(espn_id, nombre_equipo, n, liga_espn, sede, anios)
         return None if d.empty else d
-    d = _cacheado(("ul", str(espn_id), nombre_equipo, n, liga_espn, sede), 300, armar)
+    d = _cacheado(("ul", str(espn_id), nombre_equipo, n, liga_espn, sede, anios), 300, armar)
     return pd.DataFrame() if d is None else d.copy()
 
 
