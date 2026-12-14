@@ -489,7 +489,9 @@ def _partido_elegido(juegos):
         return None
     cifras = " · ".join(x for x in (f"{vivos} en vivo" if vivos else "", f"{len(juegos) - vivos} más tarde" if len(juegos) > vivos else "") if x)
     st.caption(f"Hoy: {cifras}. Toca un partido para ver qué se puede vigilar y cómo va cada cosa.")
-    with st.container(height=440 if len(vistos) > 8 else None, border=False, key="av_q_lista"):     # con muchos, la lista se desplaza
+    # con muchos, la lista se desplaza (440 px). Con pocos no se pasa «height»: Streamlit ya no acepta height=None (StreamlitInvalidHeightError)
+    alto = {"height": 440} if len(vistos) > 8 else {}
+    with st.container(**alto, border=False, key="av_q_lista"):
         for p in vistos:
             a, b = p["equipos"]
             with st.container(key=f"av_m_r_{p['id']}"):

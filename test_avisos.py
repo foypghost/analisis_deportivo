@@ -387,3 +387,25 @@ def test_resumen_del_dia_una_sola_vez():
         ronda()
         A.cerrar_dia()                                  # antes de 15 minutos no se vuelve a mirar
     assert [(x["title"], x["message"]) for x in enviados] == [("⚽ Líneas del viernes 4 de diciembre", listo["texto"])]
+
+
+def _pagina_con_un_toque(n):
+    """Dibuja la lista de partidos de «Con un toque» con `n` partidos (para AppTest: todo lo que usa va aquí dentro)."""
+    import time
+    import avisos_pagina as ap
+    juegos = [{"id": str(i), "dep": "f", "estado": "pre", "fase": "", "periodo": 0, "minuto": "", "inicio": time.time() + 3600,
+               "liga": {"nombre": "Liga de prueba"},
+               "equipos": [{"id": f"a{i}", "nombre": f"Local {i}", "abrev": "LOC", "logo": "", "marcador": 0.0, "st": {}},
+                           {"id": f"b{i}", "nombre": f"Visita {i}", "abrev": "VIS", "logo": "", "marcador": 0.0, "st": {}}]}
+              for i in range(n)]
+    ap._partido_elegido(juegos)
+
+
+def test_la_lista_de_con_un_toque_se_dibuja_con_pocos_y_con_muchos_partidos():
+    """14 dic 2026: con 8 partidos o menos la lista se pedía con height=None, que Streamlit ya no acepta: «Crear un aviso» se caía con
+    StreamlitInvalidHeightError. Con más de 8, la lista va en un cuadro de 440 px que se desplaza."""
+    from streamlit.testing.v1 import AppTest
+    for n in (3, 12):
+        at = AppTest.from_function(_pagina_con_un_toque, args=(n,)).run(timeout=60)
+        assert not at.exception, [x.message for x in at.exception]
+        assert sum(b.label.startswith("Elegir ") for b in at.button) == n
