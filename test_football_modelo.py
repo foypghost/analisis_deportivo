@@ -259,6 +259,31 @@ def test_tiros_a_puerta_y_corners_por_tiempo_de_la_narracion():
     assert fl._con_tiempos(serie[1:], "tp") == serie[1:] and "tiempos" not in fl._con_tiempos(serie[1:], "tp")[0]   # ninguno lo trae
 
 
+def test_goles_esperados_y_lo_que_cuenta_cada_barra():
+    """14 dic 2026: los goles esperados (xG) de los dos equipos salen de una sola petición (los del equipo y los que concedió) y cada
+    barra sabe qué cuenta («tiros a puerta · entre los dos»), con el escudo y la sigla del equipo de la tarjeta para el marcador."""
+    import ficha_equipos as fe
+    import football_lineas as fl
+    import football_recientes as fr
+    js = {"splits": {"categories": [{"name": "goalKeeping", "stats": [{"name": "expectedGoalsConceded", "value": 0.823}]},
+                                    {"name": "offensive", "stats": [{"name": "expectedGoals", "value": 1.758}, {"name": "shotsOnTarget", "value": 8}]}]}}
+    assert fr._leer_xg(js, "218", "219") == {"218": 1.76, "219": 0.82}
+    assert fr._leer_xg({"splits": {"categories": []}}, "218", "219") == {} and fr._leer_xg(None, "1", "2") == {}
+    e = {"slug": "mex.1", "id": "9", "fecha": None}
+    assert fr._clave_resumen(e)[-1] == fr._VERSION_RESUMEN               # `estadisticas_ya` y `resumen` usan la misma clave
+    assert fl._unidad("tp_tot") == ("tiro a puerta", "tiros a puerta", "tot", "")
+    assert fl._unidad("corners_1t_riv") == ("córner", "córners", "riv", "1.er tiempo")
+    assert fl._unidad("pc2") == ("gol", "goles", "riv", "2.º tiempo") and fl._unidad("tiros") == ("tiro", "tiros", "eq", "")
+    assert fl._unidad("pts_tarj_tot")[:3] == ("punto de tarjetas", "puntos de tarjetas", "tot") and fl._unidad("margen") is None
+    eq = {"nombre": "Guadalajara", "abbr": "GDL", "logo": "https://a.espncdn.com/gdl.png"}
+    serie = [{"rival_abbr": "CAZ", "tp_tot": 11}]
+    g = fl._con_ficha(serie, eq, fe.Mercado("tp_riv"))[0]
+    assert (g["eq_abbr"], g["eq_logo"], g["unidad"]) == ("GDL", eq["logo"], ("tiro a puerta", "tiros a puerta", "de CAZ"))
+    assert fl._con_ficha(serie, eq, fe.Mercado("tp_tot"))[0]["unidad"][2] == "entre los dos"
+    assert fl._con_ficha(serie, eq, fe.Mercado("corners_2t"))[0]["unidad"][2] == "de GDL · 2.º tiempo"
+    assert "unidad" not in fl._con_ficha(serie, eq, fe.Mercado("margen", "handicap"))[0]        # una diferencia no lleva unidad
+
+
 def test_el_pick_de_tarjetas_cuenta_las_rojas():
     assert fm.dato({"Amarillas": 3, "Rojas": 1}, "Tarjetas") == 4 and fm.dato({"AmarillasRival": 2, "RojasRival": float("nan")}, "TarjetasRival") == 2
     assert fm.dato({"Tarjetas": 5, "Amarillas": 1}, "Tarjetas") == 5 and fm.dato({}, "Tarjetas") is None

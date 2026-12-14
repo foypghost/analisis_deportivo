@@ -165,7 +165,18 @@ CAMPOS = {"pf": "GF", "pc": "GC", "total": "Total", "margen": "Margen", "tiros":
           "corners_2t": "Corners2T", "corners_2t_riv": "Corners2TRival", "corners_2t_tot": "Corners2TTotal",
           "faltas": "Faltas", "amarillas": "Amarillas", "rojas": "Rojas", "t1": "Goles1T", "t2": "Goles2T",
           "faltas_riv": "FaltasRival", "amarillas_riv": "AmarillasRival", "rojas_riv": "RojasRival",
-          "fj": "FueraJuego", "fj_riv": "FueraJuegoRival", "tp_1t": "TP1T", "tp_2t": "TP2T", "tp_1t_riv": "TP1TRival", "tp_2t_riv": "TP2TRival"}
+          "fj": "FueraJuego", "fj_riv": "FueraJuegoRival", "tp_1t": "TP1T", "tp_2t": "TP2T", "tp_1t_riv": "TP1TRival", "tp_2t_riv": "TP2TRival",
+          "xg": "xG", "xg_riv": "xGRival"}   # goles esperados: solo para la ficha de cada barra (no hay mercado de xG)
+
+# Qué cuenta el número de cada barra, para la ficha que sale al pasar el mouse («11 tiros a puerta · entre los dos»): prefijo del dato
+# -> (singular, plural). Los goles van aparte: su dato no lleva prefijo («total», «pf», «pc1»…) -> (de quién, tiempo).
+_UNIDADES = (("tp", "tiro a puerta", "tiros a puerta"), ("tf", "tiro fuera", "tiros fuera"), ("tiros", "tiro", "tiros"),
+             ("corners", "córner", "córners"), ("faltas", "falta", "faltas"), ("amarillas", "amarilla", "amarillas"),
+             ("rojas", "roja", "rojas"), ("tarjetas", "tarjeta", "tarjetas"), ("pts_tarj", "punto de tarjetas", "puntos de tarjetas"),
+             ("fj", "fuera de juego", "fueras de juego"))
+_UNIDAD_GOLES = {"total": ("tot", ""), "t1": ("tot", "1.er tiempo"), "t2": ("tot", "2.º tiempo"), "pf": ("eq", ""),
+                 "p1": ("eq", "1.er tiempo"), "p2": ("eq", "2.º tiempo"), "pc": ("riv", ""), "pc1": ("riv", "1.er tiempo"),
+                 "pc2": ("riv", "2.º tiempo")}
 
 # Lo de cada tiempo para la ficha que sale al pasar el mouse por una barra: dato de la tarjeta -> (lo del 1.er tiempo, lo del 2.º), cada uno
 # la suma de esas claves (las del partido suman los dos equipos). Los goles por tiempo solo vienen en los partidos de liga (football-data).
@@ -532,8 +543,36 @@ def _con_tiempos(serie, campo):
     return out if any(g["tiempos"] for g in out) else serie
 
 
+def _unidad(campo):
+    """(singular, plural, de quién: "tot" | "eq" | "riv", tiempo) de lo que cuenta un dato de más/menos; None si no está en la lista."""
+    if campo in _UNIDAD_GOLES:
+        return ("gol", "goles", *_UNIDAD_GOLES[campo])
+    for pre, sing, plur in _UNIDADES:
+        if campo == pre or campo.startswith(pre + "_"):
+            resto = campo[len(pre):]
+            return (sing, plur, "tot" if resto.endswith("_tot") else "riv" if "_riv" in resto else "eq",
+                    "1.er tiempo" if "_1t" in resto else "2.º tiempo" if "_2t" in resto else "")
+    return None
+
+
+def _con_ficha(serie, eq, m):
+    """La serie con lo que pide la ficha de cada barra: el equipo de la tarjeta (`eq_abbr`, `eq_logo`: el marcador lleva el escudo de los
+    dos) y, en los mercados de más/menos, qué cuenta el número (`unidad`: singular, plural y de quién, p. ej. «entre los dos»)."""
+    u = _unidad(m.campo) if m.tipo == "over" else None
+    abbr = eq.get("abbr") or _n(eq.get("nombre") or "")[:3].upper()
+    out = []
+    for g in serie:
+        extra = {"eq_abbr": abbr, "eq_logo": eq.get("logo") or ""}
+        if u:
+            sing, plur, quien, tiempo = u
+            de = {"tot": "entre los dos", "eq": f"de {abbr}", "riv": f"de {g.get('rival_abbr') or 'el rival'}"}[quien]
+            extra["unidad"] = (sing, plur, de + (f" · {tiempo}" if tiempo else ""))
+        out.append(dict(g, **extra))
+    return out
+
+
 def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None):
-    serie = _con_tiempos(_con_escudos(serie, catalogo), m.campo)
+    serie = _con_ficha(_con_tiempos(_con_escudos(serie, catalogo), m.campo), eq, m)
     eq2 = dict(eq, logo=eq.get("logo") or "")
     html = fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h,
                        ctx=_ctx_futbol(serie, bajas, proximo, h2h), rival=_rival_futbol(m, rival, proximo))

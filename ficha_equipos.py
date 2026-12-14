@@ -624,12 +624,32 @@ def _nombre_rival(g):
     return nombres.get(str(g.get("rival_id"))) or g.get("rival") or "?"
 
 
+def _escudo_tip(url):
+    u = _logo_seguro(url)
+    return f'<img src="{_e(u)}" alt="">' if u else '<i aria-hidden="true"></i>'   # sin escudo, un círculo que guarda el lugar
+
+
+def _marcador_tip(g):
+    """Marcador de la ficha de una barra con el escudo pequeño de cada equipo (el local a la izquierda, como se escribe un resultado; el
+    equipo de la tarjeta resaltado) y, debajo de cada uno, sus goles esperados si ESPN los trae (`xg`, `xg_riv`)."""
+    yo = ("yo", g.get("eq_abbr") or "", g.get("eq_logo"), g["pf"], g.get("xg"))
+    rv = ("", g.get("rival_abbr") or "", g.get("rival_logo"), g["pc"], g.get("xg_riv"))
+    a, b = (rv, yo) if g.get("sede") == "away" else (yo, rv)
+    html = (f'<span class="fx-tip-eq {a[0]}">{_escudo_tip(a[2])}<b>{_e(a[1])}</b></span><b class="fx-tip-gl">{a[3]} – {b[3]}</b>'
+            f'<span class="fx-tip-eq d {b[0]}"><b>{_e(b[1])}</b>{_escudo_tip(b[2])}</span>')
+    if isinstance(a[4], (int, float)) and isinstance(b[4], (int, float)):
+        html += f'<span class="fx-tip-xg">{a[4]:.2f}</span><small>Goles esperados</small><span class="fx-tip-xg d">{b[4]:.2f}</span>'
+    return f'<span class="fx-tip-s">{html}</span>'
+
+
 def _tip_barra(g, v, c, m, fmt, i, n):
-    """Ficha que aparece al pasar el mouse por una barra (solo CSS): partido, valor con una pastilla «Cumple» / «No cumple», lo de cada
-    tiempo si el partido lo trae (`tiempos`, solo en fútbol) y el contexto. `m` (cuánto le sobró o le faltó) ya no se muestra."""
-    borde = max(1, n // 4)
-    pos = " izq" if i < borde else " der" if i >= n - borde else ""   # en los extremos se ancla al borde para no salirse de la tarjeta
-    chips = ["🏠 Local" if g.get("sede") == "home" else "🏟️ Cancha neutral" if g.get("sede") == "neutral" else "✈️ Visita"]
+    """Ficha que aparece al pasar el mouse por una barra (solo CSS): rival y fecha; el valor con lo que cuenta (`unidad`, p. ej. «tiros a
+    puerta · entre los dos») y una pastilla «Cumple» / «No cumple»; lo de cada tiempo (`tiempos`); el marcador con el escudo de cada
+    equipo y sus goles esperados (fútbol: `eq_abbr`), y lo que pesa en la NBA (back-to-back, bajas, tiempo extra). La sede no va: la dice
+    la L / V de debajo de la barra. `m` (cuánto le sobró o le faltó) ya no se muestra."""
+    borde = max(1, round(n * .35))
+    pos = " izq" if i < borde else " der" if i >= n - borde else ""   # cerca de los extremos se ancla al borde para no salirse de la tarjeta
+    chips = []
     if g.get("desc") == 0:
         chips.append("⏱️ Back-to-back")
     if g.get("bajas"):
@@ -641,10 +661,20 @@ def _tip_barra(g, v, c, m, fmt, i, n):
         t = g["tiempos"]
         tiempos = ('<span class="fx-tip-h">' + "".join(f'<span><small>{r}</small><b>{fmt(x)}</b></span>' for r, x in zip(("1.er tiempo", "2.º tiempo"), t))
                    + "</span>") if t else '<span class="fx-tip-h0">Sin detalle por tiempo</span>'
-    return (f'<span class="fx-tip{pos}"><span class="fx-tip-t">{"vs" if g.get("sede") != "away" else "@"} {_e(_nombre_rival(g))}</span>'
-            f'<span class="fx-tip-f">{_e(_cuando(g).lstrip(" ·"))}</span>'
-            f'<span class="fx-tip-m"><b class="fx-tip-v">{fmt(v)}</b><em class="fx-tip-r {"ok" if c else "no"}">{"Cumple" if c else "No cumple"}</em></span>'
-            f'{tiempos}<span class="fx-tip-c">{" · ".join(chips)}</span></span>')
+    unidad = ""
+    if g.get("unidad"):
+        sing, plur, de = g["unidad"]
+        unidad = f'<span class="fx-tip-u"><b>{_e(sing if abs(v) == 1 else plur)}</b>' + (f"<small>{_e(de)}</small>" if de else "") + "</span>"
+    pastilla = f'<em class="fx-tip-r {"ok" if c else "no"}">{"Cumple" if c else "No cumple"}</em>'
+    valor = f'<span class="fx-tip-n"><b class="fx-tip-v">{fmt(v)}</b>{unidad}</span>'
+    if "eq_abbr" in g:     # fútbol: el marcador va abajo, así que la fecha va sola y a su lado cabe la pastilla
+        fecha = f'{g["dia"]:%d/%m/%y}' if g.get("dia") else ""
+        filas = (f'<span class="fx-tip-f fx-tip-fr"><span>{fecha}</span>{pastilla}</span>'
+                 f'<span class="fx-tip-m">{valor}</span>{tiempos}{_marcador_tip(g)}')
+    else:
+        filas = f'<span class="fx-tip-f">{_e(_cuando(g).lstrip(" ·"))}</span><span class="fx-tip-m">{valor}{pastilla}</span>{tiempos}'
+    return (f'<span class="fx-tip{pos}" style="--i:{i};--n:{n}"><span class="fx-tip-t">{"vs" if g.get("sede") != "away" else "@"} {_e(_nombre_rival(g))}</span>'
+            + filas + (f'<span class="fx-tip-c">{" · ".join(chips)}</span>' if chips else "") + "</span>")
 
 
 def _html_sedes_barras(juegos, denso):
@@ -1176,24 +1206,39 @@ _CSS_MEJORAS = """
 .fl.eq .fl-b{position:relative;cursor:default}
 .fl.eq .fl-b:hover{z-index:30;overflow:visible}
 .fx-tip{position:absolute;bottom:calc(100% + 10px);left:50%;z-index:40;display:flex;flex-direction:column;gap:2px;
-  min-width:158px;padding:10px 12px;border-radius:12px;background:rgba(12,17,36,.98);border:1px solid rgba(255,255,255,.16);
+  box-sizing:border-box;padding:11px 12px;border-radius:12px;background:rgba(12,17,36,.98);border:1px solid rgba(255,255,255,.16);
   box-shadow:0 12px 32px rgba(0,0,0,.55);color:#e2e8f0;font-size:.72rem;font-weight:600;line-height:1.35;text-align:left;
-  letter-spacing:0;text-transform:none;white-space:nowrap;opacity:0;visibility:hidden;pointer-events:none;
-  writing-mode:horizontal-tb !important;text-orientation:mixed !important;direction:ltr;rotate:none;width:max-content;
+  letter-spacing:0;text-transform:none;white-space:normal;opacity:0;visibility:hidden;pointer-events:none;
+  writing-mode:horizontal-tb !important;text-orientation:mixed !important;direction:ltr;rotate:none;width:226px;
   align-items:flex-start;font-variant-numeric:tabular-nums;
   transform:translateX(-50%) translateY(6px);transition:opacity .15s,transform .15s,visibility .15s}
 .fx-tip.izq{left:0;transform:translateY(6px)}
 .fx-tip.der{left:auto;right:0;transform:translateY(6px)}
 .fl.eq .fl-b:hover .fx-tip{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
 .fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:translateY(0)}
+/* donde se puede medir el ancho de la fila de barras (cqw), la ficha se centra sobre su barra (--i de --n) pero sin salirse de la fila:
+   --w = ancho de cada barra, --x = dónde empieza; «izq» / «der» quedan para los navegadores que no lo entienden */
+@supports (width:1cqw){
+  .fl.eq .fl-barras{container-type:inline-size}
+  .fl.eq .fx-tip{--g:5px;--w:calc((100cqw - (var(--n) - 1) * var(--g)) / var(--n));--x:calc(var(--i) * (var(--w) + var(--g)));
+    left:calc(clamp(0px, var(--x) + var(--w) / 2 - 113px, 100cqw - 226px) - var(--x));right:auto;transform:translateY(6px)}
+  .fl.eq .fl-barras.denso .fx-tip{--g:3px}
+  .fl.eq .fl-b:hover .fx-tip,.fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:translateY(0)}
+}
 .fx-tip-t{font-size:.82rem;font-weight:800;color:#f8fafc}
-.fx-tip>span{writing-mode:horizontal-tb;display:block}
+.fx-tip>span{writing-mode:horizontal-tb;display:block;max-width:100%}
+.fx-tip>.fx-tip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fx-tip-f{font-size:.68rem;color:rgba(226,232,240,.6)}
-/* el valor y, a su lado, una pastilla «Cumple» / «No cumple» */
-.fx-tip>.fx-tip-m{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;margin:4px 0 2px}
-.fx-tip-v{font-size:1.6rem;line-height:1.1;font-weight:800;color:#f8fafc;font-variant-numeric:tabular-nums}
-.fx-tip-r{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-style:normal;font-size:.62rem;
-  font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.fx-tip>.fx-tip-fr{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:1px}
+/* el valor con lo que cuenta («tiros a puerta / entre los dos») y la pastilla «Cumple» / «No cumple» (en fútbol, en la fila de la fecha) */
+.fx-tip>.fx-tip-m{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin:6px 0 2px}
+.fx-tip-n{display:flex;align-items:center;gap:8px;min-width:0}
+.fx-tip-v{flex:none;font-size:1.6rem;line-height:1.1;font-weight:800;color:#f8fafc;font-variant-numeric:tabular-nums}
+.fx-tip-u{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.fx-tip-u b{font-size:.72rem;font-weight:800;color:#f8fafc}
+.fx-tip-u small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}
+.fx-tip-r{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:99px;font-style:normal;font-size:.6rem;
+  font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .fx-tip-r::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
 .fx-tip-r.ok{color:var(--fx-ok);background:rgba(74,222,128,.12);box-shadow:inset 0 0 0 1px rgba(74,222,128,.35)}
 .fx-tip-r.no{color:var(--fx-no);background:rgba(248,113,113,.12);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35)}
@@ -1204,6 +1249,20 @@ _CSS_MEJORAS = """
 .fx-tip-h small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}
 .fx-tip-h b{font-size:1rem;font-weight:800;line-height:1.1;color:#f8fafc}
 .fx-tip-h0{margin-top:4px;font-size:.66rem;font-weight:600;color:rgba(226,232,240,.5)}
+/* marcador: escudo pequeño y sigla de cada equipo (el local a la izquierda) y, debajo de cada uno, sus goles esperados */
+.fx-tip>.fx-tip-s{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:4px;
+  width:100%;margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
+.fx-tip-eq{display:flex;align-items:center;gap:5px;min-width:0}
+.fx-tip-eq.d{justify-content:flex-end}
+.fx-tip-eq img,.fx-tip-eq i{flex:none;width:16px;height:16px;object-fit:contain}
+.fx-tip-eq i{border-radius:50%;background:rgba(255,255,255,.14)}
+.fx-tip-eq b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem;font-weight:700;color:rgba(226,232,240,.7)}
+.fx-tip-eq.yo b{font-weight:800;color:#f8fafc}
+.fx-tip-gl{font-size:.95rem;font-weight:800;line-height:1.1;color:#f8fafc;text-align:center;white-space:nowrap}
+.fx-tip-xg{padding-left:21px;font-size:.74rem;font-weight:700;color:#f8fafc}
+.fx-tip-xg.d{padding:0 21px 0 0;text-align:right}
+.fx-tip-s small{font-size:.56rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;text-align:center;white-space:nowrap;
+  color:rgba(226,232,240,.55)}
 .fx-tip-c{width:100%;margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);font-size:.68rem;color:rgba(226,232,240,.75)}
 @media (prefers-reduced-motion:reduce){
   .fx-anillo,.fx-anillo i,.fx-num,.fx-resumen,.fx-titulo,.fx-sedes,.fx-nota,.fx-permite,.fx-sede .fx-bar i{animation:none}

@@ -21,6 +21,9 @@ import football_espn
 from common import get_json
 
 ESPN_RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
+# estadísticas de un equipo en un partido: la única de ESPN que trae los goles esperados (xG) del equipo; el resumen solo los da por jugador
+ESPN_STATS_EQUIPO = ("https://sports.core.api.espn.com/v2/sports/soccer/leagues/{slug}/events/{ev}/competitions/{comp}"
+                     "/competitors/{equipo}/statistics")
 
 # ESPN bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 6 en vuelo entre todas las pantallas
 _turno = threading.BoundedSemaphore(6)
@@ -335,9 +338,39 @@ def _por_tiempo(js, equipos, dato, es_jugada):
     return {}
 
 
+def _leer_xg(js, equipo, otro):
+    """{id del equipo: xG} de la respuesta de ESPN_STATS_EQUIPO de `equipo`: sus goles esperados y los que concedió, que son los del
+    `otro` (así basta una petición por partido). {} si no los trae."""
+    st = {s.get("name"): _num(s) for c in ((js or {}).get("splits") or {}).get("categories") or [] for s in c.get("stats") or []}
+    out = {t: round(st[k], 2) for t, k in ((equipo, "expectedGoals"), (otro, "expectedGoalsConceded"))
+           if st.get(k) is not None and st[k] == st[k]}
+    return out if len(out) == 2 else {}
+
+
+def _xg_partido(e, js):
+    """{id del equipo: goles esperados} de los dos equipos del partido (medido el 13 dic 2026: los traen 48 de 48 partidos de Liga MX,
+    Premier, LaLiga, Champions y Copa de la Liga). {} si ESPN no responde o no los tiene: la ficha sigue sin ellos."""
+    try:
+        comp = ((js.get("header") or {}).get("competitions") or [{}])[0]
+        equipo, otro = str(e["local"]["id"]), str(e["visita"]["id"])
+        with _turno_res:
+            st = get_json(ESPN_STATS_EQUIPO.format(slug=e["slug"], ev=e["id"], comp=comp.get("id") or e["id"], equipo=equipo), retries=1)
+        return _leer_xg(st, equipo, otro)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+_VERSION_RESUMEN = 7   # 6: con los tiros a puerta por tiempo · 7: con los goles esperados
+
+
+def _clave_resumen(e):
+    return ("re", e["slug"], e["id"], _VERSION_RESUMEN)
+
+
 def resumen(e):
     """(estadísticas, jugadores) de un partido terminado de la agenda; None si ESPN no responde. Las dos cosas vienen en la misma respuesta,
-    así que se baja una sola vez aunque la pidan varias partes del análisis. Ya no cambia: se recuerda 7 días (1 hora si es de hoy)."""
+    así que se baja una sola vez aunque la pidan varias partes del análisis (más una petición corta por los goles esperados, «xG»).
+    Ya no cambia: se recuerda 7 días (1 hora si es de hoy)."""
     def pedir():
         import football_lineas as fl   # aquí dentro: football_lineas importa este módulo
         try:
@@ -345,9 +378,13 @@ def resumen(e):
                 js = get_json(ESPN_RESUMEN.format(slug=e["slug"]), params={"event": e["id"]})
         except Exception:  # noqa: BLE001
             return None
-        return zlib.compress(json.dumps([_leer_stats(js), fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
+        stats = _leer_stats(js)
+        for t, xg in _xg_partido(e, js).items():
+            if t in stats:
+                stats[t]["xG"] = xg
+        return zlib.compress(json.dumps([stats, fl._parse_resumen(js)]).encode())     # comprimido: unos 3 KB por partido
     hoy = pd.Timestamp.now(tz="UTC") - e["fecha"] < pd.Timedelta(days=1)
-    z = _cacheado(("re", e["slug"], e["id"], 6), 3600 if hoy else 7 * 86400, pedir)     # 6: con los tiros a puerta por tiempo
+    z = _cacheado(_clave_resumen(e), 3600 if hoy else 7 * 86400, pedir)
     return json.loads(zlib.decompress(z)) if z else None
 
 
@@ -387,7 +424,8 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None):
                       "Corners1T": a.get("Corners1T", np.nan), "Corners2T": a.get("Corners2T", np.nan),
                       "Corners1TRival": b.get("Corners1T", np.nan), "Corners2TRival": b.get("Corners2T", np.nan),
                       "TP1T": a.get("TP1T", np.nan), "TP2T": a.get("TP2T", np.nan),
-                      "TP1TRival": b.get("TP1T", np.nan), "TP2TRival": b.get("TP2T", np.nan)})
+                      "TP1TRival": b.get("TP1T", np.nan), "TP2TRival": b.get("TP2T", np.nan),
+                      "xG": a.get("xG", np.nan), "xGRival": b.get("xG", np.nan)})
     t = pd.DataFrame(filas).dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))
     t["Puntos"] = t["Resultado"].map({"G": 3, "E": 1, "P": 0})
@@ -534,7 +572,7 @@ def oficiales_ya(espn_id, antes):
 def estadisticas_ya(e):
     """Estadísticas de un partido terminado ({id del equipo: córners, tarjetas…}; {} si ESPN no las tiene), sin hacer esperar:
     ESPERA si aún no están en memoria (y se piden por detrás)."""
-    if _vale(("re", e["slug"], e["id"], 5)):
+    if _vale(_clave_resumen(e)):      # la misma clave que usa `resumen`: con otra, nunca estaría «en memoria» y siempre daría ESPERA
         return _stats_partido(e)
-    _por_detras(("re", e["slug"], e["id"], 5), lambda: resumen(e))
+    _por_detras(_clave_resumen(e), lambda: resumen(e))
     return ESPERA

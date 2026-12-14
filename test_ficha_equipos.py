@@ -79,10 +79,39 @@ def test_la_ficha_de_cada_barra_dice_cumple_sin_el_margen_y_lo_de_cada_tiempo():
     finally:
         fe._nombre_rival = original
     assert "vs la línea" not in tip and "-0.5" not in tip and "−0.5" not in tip
-    assert '<em class="fx-tip-r no">No cumple</em>' in tip and "@ Cruz Azul" in tip and "✈️ Visita" in tip
+    assert '<em class="fx-tip-r no">No cumple</em>' in tip and "@ Cruz Azul" in tip
+    assert "Visita" not in tip and "Local" not in tip and "fx-tip-c" not in tip         # la sede ya la dice la L / V de debajo de la barra
     assert "<small>1.er tiempo</small><b>6</b>" in tip and "<small>2.º tiempo</small><b>5</b>" in tip
     assert "Sin detalle por tiempo" in sin
     assert '<em class="fx-tip-r ok">Cumple</em>' in nba and "fx-tip-h" not in nba and "Sin detalle" not in nba and "vs Cruz Azul" in nba
+    assert "1-2" in nba and "fx-tip-s" not in nba                                       # NBA: el marcador sigue junto a la fecha
+
+
+def test_la_ficha_de_futbol_lleva_el_marcador_con_escudos_y_goles_esperados():
+    """14 dic 2026: lo que cuenta el número («11 tiros a puerta · entre los dos»), el marcador con el escudo pequeño de cada equipo (el
+    local a la izquierda) y los goles esperados de cada uno debajo."""
+    import datetime as dt
+    original, fe._nombre_rival = fe._nombre_rival, lambda g: g["rival"]
+    g = {"rival": "Cruz Azul", "rival_abbr": "CAZ", "rival_logo": "https://a.espncdn.com/caz.png", "sede": "away",
+         "dia": dt.date(2026, 12, 11), "pf": 1, "pc": 2, "eq_abbr": "GDL", "eq_logo": "https://a.espncdn.com/gdl.png",
+         "xg": 0.823, "xg_riv": 1.758, "unidad": ("tiro a puerta", "tiros a puerta", "entre los dos"), "tiempos": [6, 5]}
+    try:
+        tip = fe._tip_barra(g, 11, False, -0.5, lambda v: format(v, "g"), 9, 10)
+        uno = fe._tip_barra({**g, "sede": "home", "xg": None}, 1, True, 0.5, lambda v: format(v, "g"), 0, 10)
+    finally:
+        fe._nombre_rival = original
+    assert tip.startswith('<span class="fx-tip der" style="--i:9;--n:10">')
+    assert '<span class="fx-tip-f fx-tip-fr"><span>11/12/26</span><em class="fx-tip-r no">No cumple</em></span>' in tip
+    assert '<b class="fx-tip-v">11</b><span class="fx-tip-u"><b>tiros a puerta</b><small>entre los dos</small></span>' in tip
+    # de visita: Cruz Azul (local) a la izquierda con su escudo; Guadalajara, el equipo de la tarjeta, a la derecha y resaltado
+    assert ('<span class="fx-tip-eq "><img src="https://a.espncdn.com/caz.png" alt=""><b>CAZ</b></span><b class="fx-tip-gl">2 – 1</b>'
+            '<span class="fx-tip-eq d yo"><b>GDL</b><img src="https://a.espncdn.com/gdl.png" alt=""></span>') in tip
+    assert '<span class="fx-tip-xg">1.76</span><small>Goles esperados</small><span class="fx-tip-xg d">0.82</span>' in tip
+    assert tip.index("fx-tip-h") < tip.index("fx-tip-s")                                 # los tiempos, antes del marcador
+    assert "<b>tiro a puerta</b>" in uno and '<b class="fx-tip-gl">1 – 2</b>' in uno and "Goles esperados" not in uno
+    assert uno.startswith('<span class="fx-tip izq" style="--i:0;--n:10">')
+    sin_escudo = fe._marcador_tip({**g, "rival_logo": "", "unidad": None})
+    assert '<i aria-hidden="true"></i><b>CAZ</b>' in sin_escudo                          # un círculo guarda el lugar del escudo
 
 
 def test_debajo_de_cada_barra_va_l_o_v():
