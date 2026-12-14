@@ -4003,18 +4003,23 @@ _CSS_MENU = """
 /* sin competiciones debajo (En vivo sin partidos, Historial) las pestañas cierran el menú */
 .st-key-fut_px_menu:not(:has(.fpm-g,.st-key-fut_px_equipos,[data-testid="stSpinner"],[data-testid="stAlert"])) .st-key-fut_px_dias{margin-bottom:-28px;border-bottom-color:transparent}
 /* días: pestañas apoyadas en la línea que separa el título de las competiciones */
-.st-key-fut_px_menu .st-key-fut_px_dias{margin:18px 0 20px;border-bottom:1px solid var(--m-linea)}
-[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{display:flex !important;flex-wrap:nowrap !important;gap:28px !important;
-  padding:0 !important;background:none !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}
-[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] label{position:relative;margin:0 !important;padding:10px 0 17px !important;
-  border:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;transform:none !important;animation:none !important;cursor:pointer}
-[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label p{display:flex;align-items:center;gap:7px;margin:0;font-size:.95rem !important;font-weight:600 !important;
-  color:var(--m-suave) !important;white-space:nowrap}
+.st-key-fut_px_menu .st-key-fut_px_dias{margin:18px 0 20px;padding-bottom:14px;border-bottom:1px solid var(--m-linea)}
+/* días: pestañas en una pista oscura propia; la elegida, en el degradado índigo → violeta (resaltan sobre el azul del cuadro) */
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{display:inline-flex !important;flex-wrap:nowrap !important;gap:4px !important;
+  padding:4px !important;background:rgba(8,11,32,.55) !important;border:1px solid rgba(165,180,252,.26) !important;border-radius:13px !important;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.35) !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] label{position:relative;margin:0 !important;padding:8px 16px !important;
+  border:0 !important;border-radius:9px !important;background:none !important;box-shadow:none !important;transform:none !important;animation:none !important;cursor:pointer;
+  transition:background-color .15s ease}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label p{display:flex;align-items:center;gap:7px;margin:0;font-size:.98rem !important;font-weight:700 !important;
+  color:#dde2ff !important;white-space:nowrap}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:hover{background:rgba(255,255,255,.08) !important}
 [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:hover p,
 [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked) p{color:#fff !important}
-[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked)::after{content:"" !important;display:block !important;position:absolute;left:0;right:0;
-  top:auto;bottom:-1px;width:auto;height:2px;border-radius:2px 2px 0 0;background:#fff}
-[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:focus-visible){outline:2px solid #fff !important;outline-offset:3px;border-radius:6px !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked){background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;
+  box-shadow:0 4px 14px rgba(99,102,241,.45),inset 0 1px 0 rgba(255,255,255,.2) !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:checked)::after{display:none !important}
+[data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label:has(input:focus-visible){outline:2px solid #fff !important;outline-offset:2px;border-radius:9px !important}
 .st-key-fut_px_menu .st-key-fut_prox_dia label div:has(+ [data-testid="stMarkdownContainer"]),
 .st-key-fut_px_menu .st-key-fut_prox_dia label[data-baseweb="radio"] > div:not(:has([data-testid="stMarkdownContainer"])){display:none !important}
 .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] > :nth-child(2) p::before{content:"";width:8px;height:8px;border-radius:50%;background:#ff5d55}
@@ -4079,7 +4084,9 @@ _CSS_MENU = """
   .st-key-fut_px_menu :is(.st-key-f_actualizar,.st-key-fut_px_vivo_ref){margin-left:0}.fpm-g .ley{margin-left:0}
   .fpm-r .ch{gap:10px;padding:10px 12px}.fpm-r .num{font-size:1.35rem}.fpm-r .txt{font-size:.8rem}
   .st-key-fut_px_menu .st-key-fut_px_dias{border-bottom:0}.st-key-fut_px_menu .st-key-fut_prox_dia,.st-key-fut_px_menu .st-key-fut_prox_dia .stRadio{width:100% !important}
-  [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{gap:20px !important;width:100% !important;max-width:none !important;border-bottom:1px solid var(--m-linea) !important}
+  [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"]{display:flex !important;gap:3px !important;width:100% !important;max-width:none !important}
+  [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia [role="radiogroup"] label{flex:1 1 auto;justify-content:center;padding:8px 8px !important}
+  [data-testid="stMain"] .st-key-fut_px_menu .st-key-fut_prox_dia label p{font-size:.9rem !important}
   .st-key-fut_px_menu [data-testid="stButtonGroup"] > div{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px !important}
   .st-key-fut_px_menu [data-testid="stButtonGroup"] button{height:42px !important;padding:0 10px !important}
   .st-key-fut_px_menu [data-testid="stButtonGroup"] button img{margin-right:7px !important}
