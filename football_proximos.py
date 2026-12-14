@@ -132,8 +132,9 @@ _LIGA_ID = {i: c for c, i in (x.split(":") for x in (
 # Estas no están en ESPN (responde error siempre): no se piden. Una competición nueva sin número en la tabla se pide aparte.
 _SIN_CALENDARIO = {"pol.1", "ger.3", "cro.1", "srb.1", "ukr.1", "kor.1", "qat.1", "uae.1", "egy.1", "mar.1"}
 # 14 dic 2026: ESPN dejó de cubrir también Israel y República Checa (responde error). Estas ligas salen igual en «Próximos» con su
-# calendario de FotMob (football_espn.partidos_fotmob): sin cuotas ni el partido en juego, que FotMob no da ahí
-_DE_FOTMOB = {"isr.1", "cze.1", "pol.1", "hun.1"}
+# calendario de FotMob (football_espn.partidos_fotmob): sin cuotas ni el partido en juego, que FotMob no da ahí. 14 dic 2026, a pedido
+# del usuario: también la liga de Egipto (ESPN no la tiene) y la copa de Dinamarca («Betano Pokalen», que ESPN tampoco tiene)
+_DE_FOTMOB = {"isr.1", "cze.1", "pol.1", "hun.1", "egy.1", "den.cup"}
 
 
 _CONTEO_ESPN = {"corners": "wonCorners", "tiros": "totalShots", "tp": "shotsOnTarget", "faltas": "foulsCommitted"}
@@ -943,6 +944,7 @@ EXTRA_COMPETICIONES = {
     "FA Cup (Inglaterra)": "eng.fa", "Carabao Cup (Inglaterra)": "eng.league_cup", "Community Shield": "eng.charity",
     "Coupe de France": "fra.coupe_de_france", "Trophée des Champions (Francia)": "fra.super_cup",
     "KNVB Beker (Países Bajos)": "ned.cup", "Supercopa de Países Bajos": "ned.supercup", "Taça de Portugal": "por.taca.portugal",
+    "Betano Pokalen (Dinamarca)": "den.cup",
     "Scottish Cup": "sco.tennents", "Copa de la Liga (Escocia)": "sco.cis", "Challenge Cup (Escocia)": "sco.challenge",
     "EFL Trophy (Inglaterra)": "eng.trophy",
     "Copa do Brasil": "bra.copa_do_brazil", "Supercopa do Brasil": "bra.supercopa_do_brazil",
@@ -966,7 +968,7 @@ COPA_LIGAS = {
     "eng.charity": ["Premier League (Inglaterra)"],
     "fra.coupe_de_france": ["Ligue 1 (Francia)", "Ligue 2 (Francia)"], "fra.super_cup": ["Ligue 1 (Francia)"],
     "ned.cup": ["Eredivisie (Países Bajos)", "Eerste Divisie (Países Bajos, 2ª)"], "ned.supercup": ["Eredivisie (Países Bajos)"],
-    "por.taca.portugal": ["Primeira Liga (Portugal)"],
+    "por.taca.portugal": ["Primeira Liga (Portugal)"], "den.cup": ["Superliga (Dinamarca)"],
     "sco.tennents": ["Premiership (Escocia)", "Championship (Escocia, 2ª)"], "sco.cis": ["Premiership (Escocia)", "Championship (Escocia, 2ª)"],
     "sco.challenge": ["Championship (Escocia, 2ª)"],
     "eng.trophy": ["League One (Inglaterra, 3ª)", "League Two (Inglaterra, 4ª)", "National League (Inglaterra, 5ª)"],
@@ -3802,9 +3804,9 @@ def _rachas(lineas):
 
 
 def _rachas_html(dia_txt, partidos, reg):
-    """Cómo les va a las líneas de cada tabla (córners, goles, jugadores…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
-    "" si todavía no hay bastantes resultados."""
-    lineas = _semana(dia_txt, partidos, reg)
+    """Cómo les va a las líneas de cada tabla (córners, goles, remates…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
+    "" si todavía no hay bastantes resultados. Sin las de jugadores (14 dic 2026, a pedido del usuario): ni su grupo ni en el resumen de arriba."""
+    lineas = {k: js for k, js in _semana(dia_txt, partidos, reg).items() if js[0]["tabla"] != "Jugadores"}
     en_racha, mejores = _rachas(lineas)
     if not mejores:
         return ""

@@ -76,8 +76,9 @@ TODAS = {**LIGAS_ESPN, **TORNEOS_ESPN}
 # 1.er tiempo quedan vacíos y la tarjeta dice «sin datos» en esos mercados. Código de la liga -> su número en FotMob.
 FOTMOB = {"uru.2": 9122, "chi.2": 9126, "ger.3": 208, "cro.1": 252, "cze.1": 122, "srb.1": 182, "ukr.1": 441, "kor.1": 9080,
           "qat.1": 535, "uae.1": 538, "egy.1": 519, "mar.1": 530, "isr.1": 127, "cyp.1": 136, "hun.1": 212}
-# Ligas cuyos resultados vienen de football-data pero cuyo calendario (para «Próximos») ESPN ya no da: se lee de FotMob
-CALENDARIO_FOTMOB = {"pol.1": 196}
+# Ligas cuyos resultados vienen de football-data pero cuyo calendario (para «Próximos») ESPN ya no da: se lee de FotMob.
+# «den.cup» (código propio: ESPN no tiene la copa de Dinamarca) es la DBU Pokalen, hoy «Betano Pokalen»; se analiza con la Superliga.
+CALENDARIO_FOTMOB = {"pol.1": 196, "den.cup": 242}
 FOTMOB_LIGA = "https://www.fotmob.com/leagues/{id}"
 FOTMOB_PARTIDO = "https://www.fotmob.com/match/{id}"
 ESCUDO_FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/{id}.png"

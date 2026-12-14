@@ -170,6 +170,26 @@ def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
     assert "Barcelona 4–1 Celta" in goles and "5 goles" in goles and goles.count('"ra-p"') == 8      # de qué partidos sale
 
 
+def test_las_lineas_que_mejor_van_no_llevan_jugadores():
+    """14 dic 2026, a pedido del usuario: «Las líneas que mejor van» ya no muestra el grupo «Jugadores» (ni lo nombra en el resumen),
+    aunque sea el que más acierta. El resto de los grupos sigue igual."""
+    def jugada(tabla, linea, k, ok=True):
+        return {"tabla": tabla, "linea": linea, "ok": ok, "que": "", "p": .7, "dice": "", "cuota": 1.4, "pick": True, "dia": "2026-12-03",
+                "hora": f"2026-12-03T{10 + k}:00:00-03:00", "partido": "Barcelona 1–0 Celta", "liga": "La Liga", "espn": "esp.1"}
+    semana = {"Jugador con 1+ tiro": [jugada("Jugadores", "Jugador con 1+ tiro", k) for k in range(8)],
+              "Menos de 4.5 goles": [jugada("Goles", "Menos de 4.5 goles", k, k != 0) for k in range(6)]}
+    original = fp._semana
+    fp._semana = lambda *a: semana
+    try:
+        html = fp._rachas_html("2026-12-03", {}, {})
+        fp._semana = lambda *a: {"Jugador con 1+ tiro": semana["Jugador con 1+ tiro"]}
+        assert fp._rachas_html("2026-12-03", {}, {}) == ""                # solo con jugadores no queda nada que mostrar
+    finally:
+        fp._semana = original
+    assert "Jugador" not in html and 'ra-g"><span>Goles' in html
+    assert "La que más acierta es menos de 4.5 goles (5 de 6)" in html
+
+
 def test_las_ligas_quitadas_no_salen_ni_cuentan():
     """Las ocho que se quitaron el 12 dic 2026 (y la Copa de Bolivia): ni en la cartelera ni en las rachas, aunque sus partidos sigan guardados."""
     quitadas = {"hon.1", "per.1", "gua.1", "arg.2", "crc.1", "bol.1", "bol.copa", "ind.1", "ind.2"}

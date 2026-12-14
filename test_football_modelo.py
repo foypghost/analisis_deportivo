@@ -858,7 +858,9 @@ def test_ligas_que_espn_ya_no_cubre_salen_de_fotmob():
     import football_espn
     import football_proximos as fp
     import football_registro as freg
-    assert fp._DE_FOTMOB == {"isr.1", "cze.1", "pol.1", "hun.1"}
+    assert fp._DE_FOTMOB == {"isr.1", "cze.1", "pol.1", "hun.1", "egy.1", "den.cup"}
+    assert football_espn.FOTMOB["egy.1"] == 519 and football_espn.CALENDARIO_FOTMOB["den.cup"] == 242      # Egipto y la copa danesa
+    assert fp.EXTRA_COMPETICIONES["Betano Pokalen (Dinamarca)"] == "den.cup" and fp.COPA_LIGAS["den.cup"] == ["Superliga (Dinamarca)"]
     assert football_espn.LIGAS_ESPN["NB I (Hungría)"] == ("hun.1", "europea") and football_espn.FOTMOB["hun.1"] == 212
     assert fp._PAIS_ISO["hun"] == "hu"
 
