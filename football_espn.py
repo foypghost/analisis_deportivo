@@ -17,6 +17,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
@@ -78,6 +79,7 @@ FOTMOB = {"uru.2": 9122, "chi.2": 9126, "ger.3": 208, "cro.1": 252, "cze.1": 122
 # Ligas cuyos resultados vienen de football-data pero cuyo calendario (para «Próximos») ESPN ya no da: se lee de FotMob
 CALENDARIO_FOTMOB = {"pol.1": 196}
 FOTMOB_LIGA = "https://www.fotmob.com/leagues/{id}"
+FOTMOB_PARTIDO = "https://www.fotmob.com/match/{id}"
 ESCUDO_FOTMOB = "https://images.fotmob.com/image_resources/logo/teamlogo/{id}.png"
 
 DIAS_HISTORIA = 2 * 365 + 60  # algo más de dos temporadas: la actual y la anterior completas
@@ -90,6 +92,7 @@ _cache: dict = {}
 # ESPN (Akamai) bloquea por unos minutos la IP que manda muchas peticiones a la vez: como mucho 3 en vuelo para TODAS las ligas
 _turno = threading.BoundedSemaphore(3)
 _turno_fm = threading.BoundedSemaphore(2)   # lo mismo con FotMob: páginas grandes, de a dos
+_turno_fm_p = threading.BoundedSemaphore(4)  # páginas de un partido de FotMob (estadísticas): rápidas, de a cuatro
 
 
 def limpiar_cache():
@@ -333,6 +336,145 @@ def equipos_fotmob(lid):
     """{nombre del equipo: su número en FotMob} de la temporada en curso de una liga de FotMob ({} si no responde). Sirve para los escudos."""
     bloque = _temporada_fotmob(lid, None, 1800)
     return dict(bloque["equipos"]) if bloque else {}
+
+
+# ---- estadísticas de cada partido de FotMob (remates, córners, faltas y tarjetas) ----
+# La página de la liga trae solo el marcador; la de cada partido trae sus estadísticas y sus eventos. Se leen solo los partidos que
+# hacen falta (los últimos de los dos equipos de un análisis), no la liga entera: cada página pesa ~850 KB.
+_STATS_FM = (("total_shots", "S"), ("ShotsOnTarget", "ST"), ("corners", "C"), ("fouls", "F"))
+
+
+def es_fotmob(slug):
+    """¿Los partidos de esta liga se leen de FotMob (resultados o calendario)?"""
+    return bool(slug) and (slug in FOTMOB or slug in CALENDARIO_FOTMOB)
+
+
+def stats_de_pagina(pp):
+    """{"S", "ST", "C", "F", "Y", "R": (local, visita)} de la página de un partido de FotMob (su pageProps), con lo que traiga: las ligas
+    chicas solo traen remates y córners. Las tarjetas salen de los eventos y se cuentan como football-data: la doble amarilla suma una
+    amarilla y una roja; sin eventos, de las estadísticas («discipline»). {} si no trae nada."""
+    cont = pp.get("content") or {}
+    vistos = {}
+    for g in ((((cont.get("stats") or {}).get("Periods") or {}).get("All") or {}).get("stats") or []):
+        for s in g.get("stats") or []:
+            k, v = s.get("key"), s.get("stats")
+            if k and k not in vistos and isinstance(v, list) and len(v) == 2:
+                vistos[k] = v
+    out = {}
+    for k, col in _STATS_FM + (("yellow_cards", "Y"), ("red_cards", "R")):
+        par = tuple(_num(x) for x in vistos.get(k) or (None, None))
+        if not any(np.isnan(x) for x in par):
+            out[col] = par
+    eventos = ((cont.get("matchFacts") or {}).get("events") or {}).get("events") or []
+    if any(e.get("type") in ("Card", "Goal", "Substitution") for e in eventos):     # con el partido narrado, sin tarjetas = 0
+        cartas = [e for e in eventos if e.get("type") == "Card"]
+        con_jugador = any((e.get("player") or {}).get("id") or e.get("nameStr") for e in cartas)
+        am, ro = [0.0, 0.0], [0.0, 0.0]
+        for e in cartas:
+            if con_jugador and not ((e.get("player") or {}).get("id") or e.get("nameStr")):
+                continue       # las del cuerpo técnico no cuentan
+            i, c = 0 if e.get("isHome") else 1, str(e.get("card") or "").lower()
+            am[i] += "yellow" in c
+            ro[i] += "red" in c
+        out["Y"], out["R"] = tuple(am), tuple(ro)
+    return out
+
+
+def stats_partido_fotmob(mid):
+    """Las estadísticas de un partido terminado de FotMob (stats_de_pagina); None si la página no se pudo leer (se reintenta a los 10
+    minutos). Un partido terminado no cambia: lo leído se guarda 30 días."""
+    clave = ("fm_st", str(mid))
+    vigente, valor = _guardado(clave)
+    if vigente:
+        return valor
+    try:
+        with _turno_fm_p:
+            estado, cuerpo = get_bytes(FOTMOB_PARTIDO.format(id=int(mid)), timeout=20)
+        m = re.search(r'__NEXT_DATA__"[^>]*>(.*?)</script>', cuerpo.decode("utf-8", "replace"), re.S) if estado == 200 else None
+        valor = stats_de_pagina(json.loads(m[1])["props"]["pageProps"]) if m else None
+    except Exception:  # noqa: BLE001
+        valor = None
+    with _lock:
+        _cache[clave] = (time.time() + (30 * 86400 if valor is not None else 600), valor)
+    return valor
+
+
+def _jugados_fotmob(lid, desde):
+    """[(fecha UTC sin zona, local, visita, goles local, goles visita, id)] de los partidos terminados de la liga desde `desde`: la temporada
+    en curso y, si hace falta, las anteriores (ya guardadas si la liga se cargó de FotMob)."""
+    actual = _temporada_fotmob(lid, None, 1800)
+    if actual is None:
+        return []
+    bloques = [actual]
+    for t in actual["temporadas"][1:3]:
+        if any(pd.Timestamp(x[0]).tz_localize(None) < desde for b in bloques for x in b["partidos"]):
+            break
+        previa = _temporada_fotmob(lid, t, 86400)
+        if previa is not None:
+            bloques.append(previa)
+    out = []
+    for b in bloques:
+        for utc, loc, _il, vis, _iv, gl, gv, mid in b["partidos"]:
+            f = pd.to_datetime(utc, utc=True, errors="coerce")
+            if not pd.isna(f) and f.tz_localize(None) >= desde:
+                out.append((f.tz_localize(None), loc, vis, gl, gv, mid))
+    return out
+
+
+def _palabras(nombre):
+    """Las palabras de 4 letras o más de un nombre, sin tildes: «Ferencváros» → {"ferencvaros"}."""
+    plano = unicodedata.normalize("NFKD", str(nombre or "")).encode("ascii", "ignore").decode().lower()
+    return {w for w in re.findall(r"[a-z0-9]+", plano) if len(w) >= 4}
+
+
+def _partido_de(r, jugados):
+    """El id de FotMob del partido de una fila de equipo (misma fecha ±1 día y mismo marcador; si hay más de uno, el que tiene a los
+    equipos del lado que toca). None si no se reconoce con seguridad."""
+    fecha, gf, gc = pd.Timestamp(r.get("Date")), _num(r.get("GF")), _num(r.get("GC"))
+    if pd.isna(fecha) or np.isnan(gf) or np.isnan(gc):
+        return None
+    visita = r.get("Condicion") == "Visita"
+    gl, gv = (gc, gf) if visita else (gf, gc)
+    dia = fecha.normalize()
+    cands = [x for x in jugados if abs((x[0].normalize() - dia).days) <= 1 and x[3] == gl and x[4] == gv]
+    if len(cands) > 1:
+        yo, rival = _palabras(r.get("Equipo")), _palabras(r.get("Rival"))
+        casa, fuera = (rival, yo) if visita else (yo, rival)
+        cands = [x for x in cands if casa & _palabras(x[1]) or fuera & _palabras(x[2])]
+    return cands[0][5] if len(cands) == 1 else None
+
+
+def _con_stats(r, s):
+    """Copia de una fila de equipo con las estadísticas de FotMob que le falten (las que ya trae no se tocan)."""
+    r, (i, j) = dict(r), ((1, 0) if r.get("Condicion") == "Visita" else (0, 1))
+    for col, nombre in (("S", "Tiros"), ("ST", "TP"), ("C", "Corners"), ("F", "Faltas"), ("Y", "Amarillas"), ("R", "Rojas")):
+        if col in s:
+            for suf, k in (("", i), ("Rival", j)):
+                if np.isnan(_num(r.get(nombre + suf))):
+                    r[nombre + suf] = s[col][k]
+    if "C" in s and "CornersTotal" in r and np.isnan(_num(r["CornersTotal"])):
+        r["CornersTotal"] = s["C"][0] + s["C"][1]
+    return r
+
+
+def completar_stats_fotmob(slug, filas, n=20):
+    """Las filas de un equipo (formato de football.partidos_por_equipo, de la más vieja a la más reciente) de una liga que se lee de
+    FotMob, con los remates, córners, faltas y tarjetas de sus `n` partidos más recientes leídos de la página de cada partido.
+    Devuelve copias; las que no se reconocen o no se pudieron leer quedan como estaban."""
+    lid = FOTMOB.get(slug) or CALENDARIO_FOTMOB.get(slug)
+    filas = list(filas or [])
+    recientes = filas[-n:]
+    fechas = [pd.Timestamp(r.get("Date")) for r in recientes]
+    fechas = [f for f in fechas if not pd.isna(f)]
+    if not lid or not fechas:
+        return filas
+    jugados = _jugados_fotmob(lid, min(fechas).normalize() - pd.Timedelta(days=2))
+    ids = [_partido_de(r, jugados) for r in recientes]
+    pedir = sorted({m for m in ids if m})
+    with ThreadPoolExecutor(4) as ex:
+        stats = dict(zip(pedir, ex.map(stats_partido_fotmob, pedir)))
+    nuevas = [_con_stats(r, stats[m]) if m and stats.get(m) else r for r, m in zip(recientes, ids)]
+    return filas[:len(filas) - len(recientes)] + nuevas
 
 
 def bajar_liga(slug, tipo="europea", dias=DIAS_HISTORIA):

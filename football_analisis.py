@@ -26,6 +26,7 @@ import nba_hoy as nh
 import secciones
 from common import ZONA
 import football_arbitro
+import football_espn
 from football_cuotas_jug import CASA
 
 # --- Ajustes ---------------------------------------------------------------------------------------------------------
@@ -826,7 +827,7 @@ def preparar(t, p, pr, liga_espn, dfs, bajas, prob_no):
               h_l=filas_equipo(t, L["fd"]), h_v=filas_equipo(t, V["fd"]), h2h=cara_a_cara(t, L["fd"], V["fd"]))
     # tarjetas y córners: si la liga no los trae, salen de los últimos partidos de cada equipo en ESPN
     (pr["hs_l"], f_l), (pr["hs_v"], f_v) = (_hist_estadisticas(pr["h_l"], L, liga_espn), _hist_estadisticas(pr["h_v"], V, liga_espn))
-    pr["fuente_st"] = "espn" if "espn" in (f_l, f_v) else "liga"
+    pr["fuente_st"] = fuente_stats(f_l, f_v)
     pr["nom_v"] = V.get("nombre")
     pr["liga_ct"] = fm.promedios_conteo(t)
     pr["avance"] = _avance(t, L["fd"], p["fecha"])
@@ -1113,12 +1114,19 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 """
 
 
+def _clave_escudo(e, lado):
+    """Con qué se busca el escudo de un equipo: su id de ESPN; en las ligas que se leen de FotMob (sin id de ESPN), el de FotMob, y si no
+    hay ninguno, el lado. Con el id de ESPN vacío en los dos, el escudo de la visita pisaba al del local y salían iguales."""
+    return str(e.get("espn_id") or "") or (f"fm:{e['fm_id']}" if e.get("fm_id") else lado)
+
+
 def _ids(pr, p):
-    return {pr["rl"]: p["local"]["espn_id"], pr["rv"]: p["visita"]["espn_id"]}
+    """{sigla: clave del equipo}. La clave sirve para el escudo; donde hace falta el id de ESPN (_url_jugador) solo se usa si es un número."""
+    return {pr["rl"]: _clave_escudo(p["local"], "L"), pr["rv"]: _clave_escudo(p["visita"], "V")}
 
 
 def _logos(p):
-    return {p["local"]["espn_id"]: p["local"].get("logo") or "", p["visita"]["espn_id"]: p["visita"].get("logo") or ""}
+    return {_clave_escudo(p["local"], "L"): p["local"].get("logo") or "", _clave_escudo(p["visita"], "V"): p["visita"].get("logo") or ""}
 
 
 def cabecera(p, hora):
@@ -1130,7 +1138,7 @@ def cabecera(p, hora):
     fav_v = bool(cl and cv and cv < cl)
 
     def eq(e, rol, clase, cuota, fav):
-        return nh._eq_prox({"id": e["espn_id"], "abrev": e["abbr"], "nombre": e["nombre"]}, logos, rol, clase, cuota, fav)
+        return nh._eq_prox({"id": _clave_escudo(e, rol[0]), "abrev": e["abbr"], "nombre": e["nombre"]}, logos, rol, clase, cuota, fav)
     empate = f'<span class="fx-emp">Empate <strong>{ce:.2f}</strong></span>' if ce else ""
     return (f'<div class="px pm">{eq(p["local"], "Local", "loc", cl, fav_l)}'
             f'<div class="px-cen"><span class="px-at">vs</span><span class="px-hora">{hora}</span>{empate}</div>'
@@ -1404,10 +1412,21 @@ def _total_de(r, cols):
 def _hist_estadisticas(h, eq, liga_espn, cols=("Tarjetas", "TarjetasRival", "Corners", "CornersRival")):
     """Historial para tarjetas y córners. Si la liga cargada no trae esos datos (Brasil, Argentina, MLS, Liga MX… en football-data
     solo vienen los resultados), se usan los últimos partidos del equipo en ESPN, que sí traen tarjetas y córners de cada partido.
-    Devuelve (filas, «espn» | «liga»)."""
+    En las ligas que se leen de FotMob (sus equipos no tienen id de ESPN) se leen de la página de cada partido en FotMob.
+    Devuelve (filas, «espn» | «fotmob» | «liga»)."""
     con_dato = sum(1 for r in h if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
-    if con_dato >= _MIN_CONTEO or not eq.get("espn_id") or not liga_espn:
+    if con_dato >= _MIN_CONTEO or not liga_espn:
         return h, "liga"
+    if not eq.get("espn_id"):
+        if not football_espn.es_fotmob(liga_espn):
+            return h, "liga"
+        try:
+            filas = football_espn.completar_stats_fotmob(liga_espn, h, _HIST_N)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("tarjetas y córners: no se pudieron leer de FotMob (%s)", liga_espn)
+            return h, "liga"
+        n_fm = sum(1 for r in filas if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
+        return (filas, "fotmob") if n_fm > con_dato else (h, "liga")
     try:
         d = fr.ultimos(eq["espn_id"], eq.get("fd") or eq.get("nombre"), _HIST_N, liga_espn)
     except Exception:  # noqa: BLE001
@@ -1415,6 +1434,14 @@ def _hist_estadisticas(h, eq, liga_espn, cols=("Tarjetas", "TarjetasRival", "Cor
     filas = d.to_dict("records") if d is not None and len(d) else []
     n_espn = sum(1 for r in filas if all(_val(r, c) is not None for c in cols[:2]) or all(_val(r, c) is not None for c in cols[2:]))
     return (filas, "espn") if n_espn > con_dato else (h, "liga")
+
+
+def fuente_stats(*fuentes):
+    """De dónde salieron las tarjetas y córners del análisis («espn», «fotmob» o «liga»), con lo que dio _hist_estadisticas a cada equipo."""
+    return next((x for x in ("espn", "fotmob") if x in fuentes), "liga")
+
+
+_FUENTE_ST = {"espn": "ESPN · todas las competiciones", "fotmob": "FotMob · partidos de liga"}
 
 
 def _linea_esperada(pr, clave, esperado, c2=False):
@@ -1545,8 +1572,8 @@ def _linea_remates_equipo(pr, clave):
     h2h = [r for r in pr["h2h"] if _total_de(r, _CONTEOS[clave]["cols"]) is not None]      # del lado del local
     if h2h:
         a["filas"].append(fila("Cara a cara", h2h, col if local else col + "Rival")[:2])
-    if pr.get("fuente_st") == "espn":
-        a["filas"].append(("Fuente", "ESPN · todas las competiciones"))
+    if pr.get("fuente_st") in _FUENTE_ST:
+        a["filas"].append(("Fuente", _FUENTE_ST[pr["fuente_st"]]))
     return a
 
 
@@ -1593,7 +1620,7 @@ def linea_conteo(pr, clave, c2=False):
     def cumple(r):
         return (_total_de(r, c["cols"]) > a["v"]) == a["mas"]
     h2h = [r for r in pr["h2h"] if _total_de(r, c["cols"]) is not None]
-    if not h2h and pr.get("fuente_st") == "espn":   # cruces directos dentro de los partidos de ESPN
+    if not h2h and pr.get("fuente_st") in _FUENTE_ST:   # cruces directos dentro de los partidos de ESPN o de FotMob
         h2h = [r for r in hists[0] if str(r.get("Rival") or "").lower() == str(pr.get("nom_v") or "").lower()][-10:]
     filas = []
     uno_varios = ("a puerta", "a puerta") if clave == "tp" else (c["uno"], c["varios"])     # «5 a puerta»: la diana ya dice que son remates
@@ -1609,8 +1636,8 @@ def linea_conteo(pr, clave, c2=False):
                        {"parejo": "partido parejo", "desigual": "partido desigual"}.get(fm.guion(pr.get("margen")))) if x]
     if ctx:
         filas.append(("Contexto", " · ".join(ctx)))
-    if pr.get("fuente_st") == "espn":
-        filas.append(("Fuente", "ESPN · todas las competiciones"))
+    if pr.get("fuente_st") in _FUENTE_ST:
+        filas.append(("Fuente", _FUENTE_ST[pr["fuente_st"]]))
     a["filas"] = filas
     return a
 
@@ -1631,7 +1658,7 @@ def _recuadro_conteo(p, pr, clave, c2=False, cands=None):
         return ""
     if not a:
         return _tile("", f'{c["icono"]} {c["rot"]}', "Sin datos",
-                     f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga ni en ESPN).')
+                     f'No hay al menos {_MIN_CONTEO} partidos con {c["varios"]} de cada equipo (ni en la liga, ni en ESPN ni en FotMob).')
     n = math.floor(a["v"]) + 1 if a["mas"] else math.floor(a["v"])
     expl = f'Se cumple si hay {n} {c["uno"] if n == 1 else c["varios"]} o {"más" if a["mas"] else "menos"} entre los dos equipos{c.get("nota", "")}'
     es_pick = a["es_pick"]

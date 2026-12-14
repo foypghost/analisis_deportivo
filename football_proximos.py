@@ -1691,6 +1691,191 @@ _CSS_TARJETAS = """
 :is(.cr-ana,.pxr-tab) .pr-t em .mj-ver:hover{border-color:#818cf8;background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);color:#fff}
 """
 
+
+# Cada partido de «Próximos» (tarjeta cerrada y análisis abierto) en el azul noche de la cabecera «Próximos partidos» (_CSS_MENU) y de
+# «Lo más seguro»: luces índigo y violeta, texto claro y un solo acento (índigo → violeta). Va después de _CSS_TARJETAS y le gana con el
+# prefijo de la tarjeta (§). Solo aquí: los partidos guardados del historial (football_registro) siguen con sus colores.
+_CSS_AZUL = """
+/* la tarjeta: el fondo de la cabecera; la abierta lleva además la franja de color arriba */
+§{--t:#eef1ff;--s:#b3bbea;--l:rgba(165,180,252,.16);--v:#a5b4fc;--az-l:rgba(165,180,252,.16);--az-m:rgba(226,232,240,.66);--az-f:rgba(238,241,255,.05);
+  --az-f2:rgba(238,241,255,.1);--az-oro:#ecca7c;--az-ok:#86efac;--az-no:#fca5a5;--az-med:#fde68a;
+  --az-fondo:radial-gradient(560px 260px at 0% 0%,rgba(99,102,241,.26),transparent 65%),radial-gradient(560px 300px at 100% 100%,rgba(139,92,246,.18),transparent 65%),
+    linear-gradient(160deg,#0f172a 0%,#1e1b4b 58%,#2b1d66 100%);
+  color:var(--t);border-color:rgba(165,180,252,.2);background:var(--az-fondo);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 32px -26px rgba(30,27,75,.75)}
+§:hover{border-color:rgba(165,180,252,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 20px 38px -24px rgba(79,70,229,.55)}
+§:has(.pxr.on){border-color:rgba(129,140,248,.55);background:linear-gradient(90deg,#6366f1 0%,#8b5cf6 55%,#38bdf8 100%) top/100% 3px no-repeat,var(--az-fondo);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 24px 44px -30px rgba(79,70,229,.6)}
+/* cabecera del partido: escudos en un círculo blanco (los oscuros no se ven sobre el azul) y la barra en el degradado */
+§ .pxr-eq img{box-sizing:content-box;padding:4px;border-radius:50%;background:#fff;box-shadow:0 3px 10px -3px rgba(0,0,0,.5)}
+§ .pxr-ph{background:var(--az-f2);color:var(--s)}
+§ .pxr-bar i{background:rgba(165,180,252,.3)}
+§ .pxr-bar .x{background:rgba(238,241,255,.13)}
+§ .pxr-bar .f{background:linear-gradient(90deg,#6366f1,#a78bfa)}
+§ .pxr-c .vivo{color:var(--az-no)}
+§ .pxr-c .vivo i{background:#ef4444}
+§ .pxr-fin .si{color:var(--az-ok)}
+§ .pxr-fin .no{color:var(--az-no)}
+/* cualquier otro botón secundario de la tarjeta («Box en vivo», «Cerrar simulación»…): con borde, sobre el azul (los de abajo le ganan) */
+§ :is(button[kind="secondary"],button[data-testid="stBaseButton-secondary"]){background:transparent !important;border-color:rgba(238,241,255,.28) !important;color:#eef1ff !important;box-shadow:none !important}
+§ :is(button[kind="secondary"],button[data-testid="stBaseButton-secondary"]):hover:not(:disabled){background:rgba(238,241,255,.08) !important;border-color:rgba(238,241,255,.45) !important;color:#fff !important}
+/* botones: «Ver análisis» en índigo suave y, al pasar por la tarjeta, en el degradado; «Cerrar análisis» con borde; «Simular partido» en el degradado */
+§ [class*="st-key-fut_px_ab_"] button{background:rgba(129,140,248,.16) !important;border-color:rgba(165,180,252,.32) !important;color:#e0e7ff !important}
+§:hover [class*="st-key-fut_px_ab_"] button:not(:disabled){background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;border-color:transparent !important;
+  color:#fff !important;box-shadow:0 8px 18px -8px rgba(99,102,241,.75) !important}
+§:has(.pxr.on) [class*="st-key-fut_px_ab_"] button{background:transparent !important;border-color:rgba(238,241,255,.28) !important;color:#eef1ff !important;
+  box-shadow:none !important}
+§:has(.pxr.on) [class*="st-key-fut_px_ab_"] button:hover{background:rgba(238,241,255,.08) !important;border-color:rgba(238,241,255,.45) !important}
+§ [class*="st-key-fut_px_lin_"] button{border-color:transparent !important;background:transparent !important;color:var(--s) !important}
+§ [class*="st-key-fut_px_lin_"] button:hover:not(:disabled){background:rgba(238,241,255,.08) !important;color:#fff !important}
+§ [class*="st-key-fut_px_sim_"] button{background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;border-color:transparent !important;color:#fff !important;
+  box-shadow:0 8px 18px -8px rgba(99,102,241,.75) !important}
+§ [class*="st-key-fut_px_sim_"] button:hover{filter:brightness(1.1)}
+§ [class*="st-key-fut_px_sim_"] :is(button[kind="secondary"],button[data-testid="stBaseButton-secondary"]){background:transparent !important;
+  border-color:rgba(238,241,255,.28) !important;color:#eef1ff !important;box-shadow:none !important}
+§ [class*="st-key-fut_px_bot_"] button:focus-visible{outline:2px solid #a5b4fc !important}
+§ [class*="st-key-fut_px_bot_"] button:disabled{opacity:.4}
+§ [data-testid="stCaptionContainer"],§ [data-testid="stCaptionContainer"] *{color:var(--az-m) !important}
+/* análisis abierto: cuotas, pronóstico y el selector «Cuota ~1.45 | Cuota ~2» */
+§ .cr-ana,§ .pxr-tab{border-top-color:var(--l)}
+§ .cr-cuotas em,§ .cr-cu small{color:var(--s)}
+§ .cr-cu b{color:#fff}
+§ .cr-cu.fav b{color:var(--az-oro)}
+§ .cr-ana .pr-eq b{color:var(--s)}
+§ .cr-ana .pr-pts{color:rgba(238,241,255,.56)}
+§ .cr-ana .pr-eq.gana :is(.pr-sg b,.pr-pts){color:var(--v) !important}
+§ .cr-ana .pr-mid{color:var(--az-m)}
+§ .cr-ana .pr-mid strong{color:#fff}
+§ .fx-por{color:var(--az-m)}
+§ .cr-ana .fx-c2>summary{background:rgba(0,0,0,.26);box-shadow:inset 0 0 0 1px var(--az-l)}
+§ .cr-ana .fx-c2>summary span{color:var(--s)}
+§ .cr-ana .fx-c2:not([open])>summary .a,§ .cr-ana .fx-c2[open]>summary .b{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;
+  box-shadow:0 4px 12px -4px rgba(99,102,241,.7)}
+§ .cr-ana .fx-c2:not([open])>summary:hover .b,§ .cr-ana .fx-c2[open]>summary:hover .a{background:transparent;color:#fff}
+§ .cr-ana .fx-c2>summary:focus-visible{outline-color:#a5b4fc}
+§ .cr-ana :is(.fx-c2-n,.fx-c2-v){color:var(--az-m)}
+/* secciones plegables (contexto, árbitro, rachas…): cristal sobre el azul; la abierta, con una raya índigo a la izquierda del título */
+§ .cr-ana .plg{border-color:var(--az-l);background:var(--az-f);box-shadow:none}
+§ .cr-ana .plg>summary{background:transparent;color:var(--t)}
+§ .cr-ana .plg>summary:hover{background:rgba(238,241,255,.06);color:#fff}
+§ .cr-ana .plg>summary::after{border-color:#a5b4fc}
+§ .cr-ana .plg[open]{border-color:rgba(129,140,248,.4);background:rgba(15,23,42,.38)}
+§ .cr-ana .plg[open]>summary{border-bottom-color:var(--az-l);box-shadow:inset 3px 0 0 #818cf8;color:#fff}
+§ .cr-ana .plg>:is(.cx-grid,.cx-grid.cfg){background:transparent}
+§ .plg .cx-b{border-color:var(--az-l);background:var(--az-f);box-shadow:none;color:var(--s)}
+§ .plg>.cx-b{background:transparent}
+§ .plg .cx-b b{color:#fff}
+§ .plg .cx-b em{color:var(--az-m)}
+§ .plg .cx-h{border-bottom-color:var(--az-l);color:#c7d2fe}
+§ .plg .cx-pill{border-color:rgba(238,241,255,.16);background:var(--az-f2);color:var(--t)}
+§ .plg .cx-pill.mal{border-color:rgba(248,113,113,.38);background:rgba(248,113,113,.14);color:var(--az-no)}
+§ .plg .cx-pill.bien{border-color:rgba(74,222,128,.36);background:rgba(74,222,128,.13);color:var(--az-ok)}
+§ .plg .cx-pill.med{border-color:rgba(251,191,36,.36);background:rgba(251,191,36,.13);color:var(--az-med)}
+§ .plg .h2-lg{box-sizing:border-box;padding:2px;border-radius:50%;background:#fff}
+§ .plg .h2-lg.g{padding:3px}
+§ .plg .h2-lg.h2-sin{padding:0;background:var(--az-f2);color:var(--s)}
+§ .plg .pk-fc{border-color:rgba(238,241,255,.18);background:rgba(238,241,255,.12);color:var(--s)}
+/* contexto del partido: local en índigo, visita en oro */
+§ .plg .cx-b.cf{--l:#818cf8;--v:#ecca7c;--x:rgba(238,241,255,.2)}
+§ .plg :is(.cf-2+.cf-2,.cf-n,.cf-pa,.ar-p,.cf-vr+.cf-vr,.cf-ls>span){border-top-color:var(--az-l)}
+§ .plg :is(.cf-h span,.cf-s,.cf-n,.cf-hh small,.cf-pa small,.cf-du em,.cf-ma em,.ar-q small,.ar-l b small,.ar-p small){color:var(--az-m)}
+§ .plg :is(.cf-dn,.cf-du b,.cf-ls>.h,.cf-hh>.m strong,.cf-vs,.cf-vr em,.cf-fo small,.ar-m,.ar-b span,.ar-l,.ar-d small){color:var(--s)}
+§ .plg :is(.cf-n b,.cf-du span,.cf-pa>span:first-child,.cf-pq>em,.cf-ls>span,.ar-t,.ar-p){color:var(--t)}
+§ .plg :is(.cf-eq b,.cf-dn b,.cf-du b.g,.cf-ls>.fin,.cf-ls>.h.fin,.cf-hh strong,.cf-ma b,.cf-ma em.g,.cf-vr strong,.cf-vs b,.cf-vs.m b,.ar-q strong,
+  .ar-m>div:first-child,.ar-d b,.ar-p span+span,.ar-l b){color:#fff}
+§ .plg :is(.cf-cal i,.cf-fo div,.ar-d div,.cf-vr em,.cf-me,.cf-vs>div,.ar-l>div){background:var(--az-f2)}
+§ .plg .cf-ls>.fin{background:var(--az-f2)}
+§ .plg .cf-ls>.h.fin{background:none}
+§ .plg .cf-cal i.on{background:var(--c)}
+§ .plg .cf-cal i.hoy{background:transparent;box-shadow:inset 0 0 0 1.5px #a5b4fc}
+§ .plg .cf-fo div.g{background:rgba(74,222,128,.14)}
+§ .plg .cf-fo div.g b{color:var(--az-ok)}
+§ .plg .cf-fo div.p{background:rgba(248,113,113,.14)}
+§ .plg .cf-fo div.p b{color:var(--az-no)}
+§ .plg .cf-me i{background:#a5b4fc}
+§ .plg .cf-vs>div i{background:#818cf8}
+§ .plg .cf-vs.c>div i{background:rgba(238,241,255,.36)}
+§ .plg .cf-vr em.mas{background:rgba(74,222,128,.14);color:var(--az-ok)}
+§ .plg .cf-vr em.menos{background:rgba(248,113,113,.14);color:var(--az-no)}
+/* árbitro */
+§ .plg .ar-q img{box-shadow:0 0 0 1px rgba(238,241,255,.25)}
+§ .plg .ar-b i{background:#818cf8}
+§ .plg .ar-b .r i{background:linear-gradient(0deg,#818cf8 62%,#f87171 62%)}
+§ .plg .ar-l.hoy{background:rgba(129,140,248,.16);color:#fff}
+§ .plg .ar-l>div i{background:#a5b4fc}
+/* rachas, jugadores en foco, bajas y emparejamientos */
+§ .plg .rc-l .rc-c{border-color:var(--az-l);background:var(--az-f);color:var(--t)}
+§ .plg .rc-l .rc-c b{color:#a5b4fc}
+§ .plg .rc-l .rc-c i{color:var(--az-m)}
+§ .plg :is(.fc-eq,.pf-eq,.em-cab span,.fc-t b,.fc-p,.bx-n b,.em-n b,.pf-n,.bx-s b,.bx-im b,.fx-jn,.bx-guia b){color:#fff}
+§ .plg :is(.fc-t small,.fc-a,.em-n small,.em-s,.bx-n small,.bx-s small,.bx-im,.bx-det,.bx-ml,.bx-abl,.bx-ar,.bx-ab i,.pf-vs,.rc-n){color:var(--az-m)}
+§ .plg :is(.pf-s,.bx-abs,.bx-ml .bx-pc,.bx-lg,.bx-guia){color:var(--s)}
+§ .plg :is(.bx-t,.bx-ml b){color:var(--t)}
+§ .plg .fc-h{border-bottom-color:var(--az-l) !important;color:var(--az-m)}
+§ .plg :is(.fc-w,.bx-w,.bx-eq,.em-cab,.em-f,.pf-r,.pf-b,.pf-m){border-bottom-color:var(--az-l)}
+§ .plg .fc-nota{border-top-color:var(--az-l)}
+§ .plg .fc-sub .fc-j::before{border-color:rgba(238,241,255,.22)}
+§ .plg :is(.fc-c.up,.bx-i.ok,.em-t.ok){background:rgba(74,222,128,.14);color:var(--az-ok)}
+§ .plg :is(.fc-c.dn,.bx-i.mal,.em-t.mal){background:rgba(248,113,113,.14);color:var(--az-no)}
+§ .plg :is(.fc-fuera,.pf-dn,.bx-det b.bx-p,.bx-guia .mal){color:var(--az-no)}
+§ .plg :is(.pf-up,.bx-ab b,.bx-det b.bx-g,.bx-guia .ok){color:var(--az-ok)}
+§ .plg .pf-sp i{background:rgba(165,180,252,.45)}
+§ .plg .pf-sp i:last-child{background:#a5b4fc}
+§ .plg .bx-t::after{background:var(--az-l)}
+§ .plg :is(.bx-t span,.bx-n .bx-pos,.pf-pos){background:rgba(129,140,248,.2);color:#c7d2fe}
+/* el box score de la simulación (football_simulador) usa también .bx-w / .bx-n / .bx-g con otro sentido (tabla blanca, marcador
+   grande): una vez simulado, aquí se devuelven las filas de «Bajas y regresos» a su forma */
+§ .plg .bx-w{overflow:visible;border:0;border-bottom:1px solid var(--az-l);border-radius:0;background:transparent}
+§ .plg .bx-w:last-of-type{border-bottom:0}
+§ .plg .bx-n{font-size:inherit;font-weight:inherit;line-height:inherit;text-align:left;white-space:normal}
+§ .plg .bx-n small{margin-top:0;font-weight:400}
+§ .plg b.bx-g{display:inline;padding:0;font-size:inherit;line-height:inherit}
+§ .plg .bx-abs{background:rgba(0,0,0,.2)}
+§ .plg .bx-ab>span[style]{border-color:rgba(238,241,255,.18) !important;background:rgba(238,241,255,.12) !important;color:var(--s) !important}
+§ .plg .bx-mt{background:var(--az-f2)}
+§ .plg :is(.bx-lg,.bx-guia){border-color:var(--az-l);background:var(--az-f)}
+§ .plg .em-vs{border-color:rgba(165,180,252,.35);background:rgba(129,140,248,.18);box-shadow:none;color:#c7d2fe}
+§ .plg .em-h{background:rgba(251,191,36,.14);color:var(--az-med)}
+/* marcadores más probables */
+§ .plg .fx-marc div{border-color:var(--az-l);background:var(--az-f);color:var(--s)}
+§ .plg .fx-marc b{color:#fff}
+§ .plg .fx-tb :is(tr,th,td){border-color:var(--az-l)}
+§ .plg .fx-tb th{color:var(--az-m)}
+§ .plg .fx-tb td{color:var(--t)}
+§ .plg .fx-tb td.g{color:var(--az-ok)}
+§ .plg .fx-rot{background:rgba(251,191,36,.14);color:var(--az-med)}
+§ .plg .fx-emp{color:var(--az-m)}
+§ .plg .fx-emp strong{color:#c7d2fe}
+/* box en vivo (box_vivo) dentro de la tarjeta: el mismo azul; tabla opaca porque la columna del jugador queda fija al deslizar */
+§ .bxv{--ac:#a5b4fc;--tx:#eef1ff;--su:rgba(226,232,240,.66);--li:rgba(165,180,252,.16);background:var(--az-f);box-shadow:none}
+§ .bxv.futbol,§ .bxv-st,§ .bxv-st.futbol{--ac:#a5b4fc}
+§ .bxv-eq img{box-sizing:content-box;padding:5px;border-radius:50%;background:#fff}
+§ .bxv-st .cab img{box-sizing:content-box;padding:2px;border-radius:50%;background:#fff}
+§ .bxv-reloj.vivo{color:var(--az-ok)}
+§ .bxv-reloj.vivo i,§ .bxv-j .cc{background:#4ade80}
+§ .bxv-pts span.pierde,§ .bxv-pts .sep{color:rgba(238,241,255,.45)}
+§ :is(.bxv-tab,.bxv-st){border-color:var(--az-l);background:#17163a;color:var(--t)}
+§ .bxv-j{color:var(--t)}
+§ .bxv-tab .bxv-j th{border-bottom-color:var(--az-l) !important;background:#17163a;color:var(--az-m)}
+§ .bxv-tab .bxv-j td{border-bottom-color:rgba(165,180,252,.1) !important}
+§ .bxv-j :is(th.n,td.n){background:#17163a}
+§ .bxv-j :is(.dor,.pos),§ .bxv-pie,§ .bxv-st .cab,§ .bxv-st .f span{color:var(--az-m)}
+§ .bxv-j td.c0{color:rgba(238,241,255,.42)}
+§ .bxv-j tr.grupo td{background:#211f4d;color:var(--s)}
+§ .bxv-tab .bxv-j tr.tot td,§ .bxv-j tr.tot td.n{background:#211f4d}
+§ .bxv-j .mk{background:var(--az-f2);color:var(--s)}
+§ .bxv-j .mk.gol{background:rgba(74,222,128,.14);color:var(--az-ok)}
+§ .bxv-j .mk.ag{background:rgba(248,113,113,.14);color:var(--az-no)}
+§ .bxv-j .mk.entra{color:var(--az-ok)}
+§ .bxv-j .mk.sale{color:var(--az-no)}
+§ .bxv-st .barra i{background:rgba(238,241,255,.18)}
+§ .bxv-st .barra i.mejor{background:#a5b4fc}
+/* selector del box (equipo / equipo / estadísticas): el elegido en el degradado */
+§ [data-testid="stButtonGroup"] button{border-color:rgba(238,241,255,.22) !important;background:transparent !important;color:var(--s) !important}
+§ [data-testid="stButtonGroup"] button:hover{background:rgba(238,241,255,.08) !important;color:#fff !important}
+§ [data-testid="stButtonGroup"] button:is([aria-checked="true"],[kind="segmented_controlActive"],[data-testid="stBaseButton-segmented_controlActive"]){
+  border-color:transparent !important;background:linear-gradient(135deg,#6366f1,#8b5cf6) !important;color:#fff !important}
+""".replace("§", '[class*="st-key-fut_px_fila_"]')
+
 _BQ_CSS = """
 .fbq{position:relative;scroll-margin-top:72px;font-size:1rem;line-height:1.3}
 .fbq [hidden]{display:none !important}
@@ -3408,7 +3593,7 @@ def _completar_mercados(f, m):
     try:
         h = [fa.filas_equipo(t, e["fd"]) for e in (L, V)]
         (hs_l, f_l), (hs_v, f_v) = (fa._hist_estadisticas(x, e, f.get("espn_ana") or f["espn"]) for x, e in zip(h, (L, V)))
-        pr = {"h_l": h[0], "h_v": h[1], "hs_l": hs_l, "hs_v": hs_v, "fuente_st": "espn" if "espn" in (f_l, f_v) else "liga",
+        pr = {"h_l": h[0], "h_v": h[1], "hs_l": hs_l, "hs_v": hs_v, "fuente_st": fa.fuente_stats(f_l, f_v),
               "liga_ct": fm.promedios_conteo(t), "margen": s["ll"] - s["lv"], "total": s.get("total"),
               "derbi": fm.es_derbi(L["fd"], V["fd"]), "avance": fa._avance(t, L["fd"], p["fecha"]), "arbitro": _arbitro(L["fd"], V["fd"])}
         out, nuevos = dict(m or {}), 0
@@ -4804,7 +4989,7 @@ def _buscar_y_ordenar(filas):
 def proximos_todas():
     """Cartelera de todas las ligas: quién juega hoy o mañana, con la simulación de cada partido a la vista."""
     import football as fb   # aquí dentro: football importa este módulo
-    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_SOBRIO}{_CSS_TARJETAS}{_CSS_MENU}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{fa.CSS}{_CSS_CARTELERA}{_CSS_SOBRIO}{_CSS_TARJETAS}{_CSS_AZUL}{_CSS_MENU}</style>", unsafe_allow_html=True)
     if st.session_state.get("fut_prox_dia") not in DIAS:
         st.session_state.pop("fut_prox_dia", None)
     _ir_al_partido()   # equipo recién tocado: a la pestaña de su partido (antes de dibujar las pestañas)
