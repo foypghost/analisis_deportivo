@@ -125,6 +125,16 @@ def test_la_ficha_de_futbol_lleva_torneo_fecha_y_el_marcador_con_escudos_y_goles
         {**g, "pf": 1, "pc": 1, "penales": True})
     assert "<small>Prórroga</small>" in fe._marcador_tip({**g, "p_pro": 1.0, "pc_pro": 0.0})
     assert "<small>Final</small>" in fe._marcador_tip({**g, "p_pro": float("nan")})
+    # 14 dic 2026: en un mercado de un tiempo manda ese tiempo: al medio su marcador; el final y los xG (del partido), aparte
+    m1 = fe._marcador_tip({**g, "mitad": 1, "p1": 0, "pc1": 2.0})
+    assert 'class="fx-tip-s mitad"' in m1 and "<small>xG" not in m1                           # los xG ya no van bajo cada equipo
+    assert '<b class="gana">2</b><i>–</i><b class="pierde">0</b></span><small class="mitad">1.er tiempo</small>' in m1
+    assert '<span class="fx-tip-fin"><span>Final <b>2 – 1</b></span><span>xG <b>1.76 – 0.82</b></span></span>' in m1
+    assert "Final · penales <b>1 – 1</b>" in fe._marcador_tip({**g, "mitad": 1, "p1": 0, "pc1": 0, "penales": True, "pf": 1, "pc": 1})
+    m2 = fe._marcador_tip({**g, "mitad": 2, "p2": 1, "pc2": 0})
+    assert '<b class="pierde">0</b><i>–</i><b class="gana">1</b></span><small class="mitad">2.º tiempo</small>' in m2
+    sin_mitad = fe._marcador_tip({**g, "mitad": 1})                  # el partido no trae los goles del tiempo: como uno del partido
+    assert 'class="fx-tip-s"' in sin_mitad and "<small>Final</small>" in sin_mitad and "fx-tip-fin" not in sin_mitad
     sin_escudo = fe._marcador_tip({**g, "rival_logo": "", "unidad": None})
     assert '<span class="fx-tip-esc vacio" aria-hidden="true"></span><b>CAZ</b>' in sin_escudo      # un círculo guarda el lugar del escudo
     css = fe._CSS_MEJORAS

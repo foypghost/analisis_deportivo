@@ -279,9 +279,19 @@ def test_goles_esperados_y_lo_que_cuenta_cada_barra():
     serie = [{"rival_abbr": "CAZ", "tp_tot": 11}]
     g = fl._con_ficha(serie, eq, fe.Mercado("tp_riv"))[0]
     assert (g["eq_abbr"], g["eq_logo"], g["unidad"]) == ("GDL", eq["logo"], ("tiro a puerta", "tiros a puerta", "de CAZ"))
-    assert fl._con_ficha(serie, eq, fe.Mercado("tp_tot"))[0]["unidad"][2] == "entre los dos"
-    assert fl._con_ficha(serie, eq, fe.Mercado("corners_2t"))[0]["unidad"][2] == "de GDL · 2.º tiempo"
+    assert fl._con_ficha(serie, eq, fe.Mercado("tp_tot"))[0]["unidad"][2] == "entre GDL y CAZ"
+    assert fl._con_ficha([{}], eq, fe.Mercado("tp_tot"))[0]["unidad"][2] == "entre los dos"              # sin la sigla del rival
     assert "unidad" not in fl._con_ficha(serie, eq, fe.Mercado("margen", "handicap"))[0]        # una diferencia no lleva unidad
+    # 14 dic 2026: en un mercado de un tiempo el texto lo dice claro («goles en el 1.er tiempo · entre GDL y CAZ») y la ficha sabe de
+    # qué tiempo es (`mitad`), para mostrar primero el marcador de ese tiempo
+    g = fl._con_ficha(serie, eq, fe.Mercado("t1"))[0]
+    assert g["unidad"] == ("gol en el 1.er tiempo", "goles en el 1.er tiempo", "entre GDL y CAZ") and g["mitad"] == 1
+    g = fl._con_ficha(serie, eq, fe.Mercado("corners_2t"))[0]
+    assert g["unidad"] == ("córner en el 2.º tiempo", "córners en el 2.º tiempo", "de GDL") and g["mitad"] == 2
+    assert [fl._mitad(c) for c in ("t1", "pc2", "g1", "corners_1t_tot", "hay_gol_2t", "btts_1t", "ht_ft", "remonta")] == [1, 2, 1, 1, 2, 1, 1, 1]
+    assert [fl._mitad(c) for c in ("total", "pf", "tp_tot", "anota_ambos_t", "gana_ambos_t", "margen", "corners")] == [None] * 7
+    assert "mitad" not in fl._con_ficha(serie, eq, fe.Mercado("tp_tot"))[0]
+    assert fl._con_ficha(serie, eq, fe.Mercado("hg1", "handicap", dato="g1"))[0]["mitad"] == 1      # hándicap del 1.er tiempo
 
 
 def test_goles_de_cada_tiempo_de_espn():

@@ -652,22 +652,38 @@ def _final_tip(g):
 
 
 def _marcador_tip(g):
-    """Marcador de la ficha de una barra, como en las apps de resultados: escudo, sigla y goles esperados (`xg`, `xg_riv`, si ESPN los
-    trae) de cada equipo; el local a la izquierda, como se escribe un resultado, y el equipo de la tarjeta resaltado. Al medio, el
-    resultado con los goles del ganador destacados y cómo terminó (final, prórroga o penales)."""
-    yo = ("yo", g.get("eq_abbr") or "", g.get("eq_logo"), g["pf"], g.get("xg"))
-    rv = ("", g.get("rival_abbr") or "", g.get("rival_logo"), g["pc"], g.get("xg_riv"))
+    """Marcador de la ficha de una barra, como en las apps de resultados: escudo y sigla de cada equipo (el local a la izquierda, como
+    se escribe un resultado; el equipo de la tarjeta resaltado) y, al medio, el resultado con los goles del ganador destacados.
+
+    · Mercado del partido: el resultado final, cómo terminó (final, prórroga o penales) y los goles esperados (`xg`, `xg_riv`, si ESPN
+      los trae) bajo cada equipo.
+    · Mercado de un tiempo (`mitad`: 1 o 2, p. ej. «Total de goles del 1.er tiempo»): manda ese tiempo. Al medio va su marcador (goles
+      de cada equipo en ese tiempo: `p1`/`pc1` o `p2`/`pc2`) con «1.er tiempo» debajo, y el resultado final y los goles esperados
+      (que son de todo el partido) quedan en una línea aparte, más chica. Si ese partido no trae los goles del tiempo, como uno del
+      partido."""
+    mitad = g.get("mitad")
+    gt = (g.get(f"p{mitad}"), g.get(f"pc{mitad}")) if mitad in (1, 2) else (None, None)
+    por_tiempo = _num(gt[0]) and _num(gt[1])
+    yo = ("yo", g.get("eq_abbr") or "", g.get("eq_logo"), g["pf"], g.get("xg"), gt[0])
+    rv = ("", g.get("rival_abbr") or "", g.get("rival_logo"), g["pc"], g.get("xg_riv"), gt[1])
     a, b = (rv, yo) if g.get("sede") == "away" else (yo, rv)
     xg = _num(a[4]) and _num(b[4])
 
     def equipo(t):
         return (f'<span class="fx-tip-eq {t[0]}">{_escudo_tip(t[2])}<b>{_e(t[1])}</b>'
-                + (f'<small>xG <b>{t[4]:.2f}</b></small>' if xg else "") + "</span>")
+                + (f'<small>xG <b>{t[4]:.2f}</b></small>' if xg and not por_tiempo else "") + "</span>")
 
     def goles(x, y):
-        return f'<b class="{"gana" if x > y else "pierde" if x < y else "empata"}">{x}</b>'
-    return (f'<span class="fx-tip-s">{equipo(a)}<span class="fx-tip-gl"><span>{goles(a[3], b[3])}<i>–</i>{goles(b[3], a[3])}</span>'
-            f'<small>{_final_tip(g)}</small></span>{equipo(b)}</span>')
+        return f'<b class="{"gana" if x > y else "pierde" if x < y else "empata"}">{_limpio(x)}</b>'
+    k = 5 if por_tiempo else 3                                   # qué marcador va al medio: el del tiempo o el final
+    debajo = '<small class="mitad">' + _TIEMPOS_TIP[mitad - 1] if por_tiempo else "<small>" + _final_tip(g)
+    centro = f'<span class="fx-tip-gl"><span>{goles(a[k], b[k])}<i>–</i>{goles(b[k], a[k])}</span>{debajo}</small></span>'
+    pie = ""
+    if por_tiempo:   # el resultado final y los goles esperados, aparte: son de todo el partido
+        como = {"Penales": " · penales", "Prórroga": " · con prórroga"}.get(_final_tip(g), "")
+        pie = (f'<span class="fx-tip-fin"><span>Final{como} <b>{a[3]} – {b[3]}</b></span>'
+               + (f'<span>xG <b>{a[4]:.2f} – {b[4]:.2f}</b></span>' if xg else "") + "</span>")
+    return f'<span class="fx-tip-s{" mitad" if por_tiempo else ""}">{equipo(a)}{centro}{equipo(b)}{pie}</span>'
 
 
 def _resultado_tip(g):
@@ -701,10 +717,10 @@ def _tip_barra(g, v, c, m, fmt, i, n, rotulo=""):
     """Ficha que aparece al pasar el mouse por una barra (solo CSS), en tres partes, como las fichas de las apps de resultados:
     · cabecera: torneo (`torneo`) y fecha; el rival y una pastilla «Cumple» / «No cumple». La sede no va: la dice la L / V de debajo
       de la barra;
-    · el dato de la barra en grande con lo que cuenta (`unidad`, p. ej. «tiros a puerta · entre los dos») y, en fútbol, cuánto fue en
-      cada tiempo (`tiempos`);
-    · el partido: en fútbol, el marcador con escudos y goles esperados (`eq_abbr`); en la NBA, el resultado y lo que pesa
-      (back-to-back, bajas, tiempo extra).
+    · el dato de la barra en grande con lo que cuenta (`unidad`, p. ej. «goles en el 1.er tiempo · entre ARS y RMA») y, en fútbol,
+      cuánto fue en cada tiempo (`tiempos`);
+    · el partido: en fútbol, el marcador con escudos y goles esperados (`eq_abbr`; en un mercado de un tiempo, primero el marcador de
+      ese tiempo: ver _marcador_tip); en la NBA, el resultado y lo que pesa (back-to-back, bajas, tiempo extra).
     `m` (cuánto le sobró o le faltó respecto de la línea) no se muestra. Sin `unidad` (NBA, hándicap, ganador), junto al número va
     el nombre del mercado (`rotulo`, sin «(más/menos)»)."""
     borde = max(1, round(n * .35))
@@ -1349,6 +1365,11 @@ _CSS_MEJORAS = """
 .fx-tip-gl i{font-style:normal;font-size:1rem;color:rgba(226,232,240,.32)}
 .fx-tip-gl small{padding:2px 7px;border-radius:99px;background:rgba(255,255,255,.07);font-size:.52rem;font-weight:800;letter-spacing:.1em;
   text-transform:uppercase;color:var(--tip-mute)}
+/* mercado de un tiempo: al medio, el marcador de ese tiempo (etiqueta índigo) y, abajo y más chico, el final y los goles esperados */
+.fx-tip-gl small.mitad{background:rgba(129,140,248,.2);box-shadow:inset 0 0 0 1px rgba(129,140,248,.35);color:#c7d2fe}
+.fx-tip-fin{grid-column:1 / -1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;margin-top:3px;padding:7px 4px 0;
+  border-top:1px solid rgba(255,255,255,.07);font-size:.6rem;font-weight:600;color:var(--tip-mute);white-space:nowrap}
+.fx-tip-fin b{font-weight:800;color:#e7eaff;font-variant-numeric:tabular-nums}
 /* el partido (NBA): ganó o perdió con el marcador y las marcas de la barra (back-to-back, estrella que faltó) */
 .fx-tip-res{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 8px 8px;padding:9px 11px;border-radius:11px;
   background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}

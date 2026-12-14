@@ -560,18 +560,39 @@ def _unidad(campo):
     return None
 
 
+# Mercados del descanso: se pagan con el marcador del 1.er tiempo (y el final), así que la ficha muestra primero el del 1.er tiempo
+_DEL_DESCANSO = {"ht_ft", "remonta", "pierde_ventaja"}
+
+
+def _mitad(campo):
+    """1 o 2 si el mercado es de un solo tiempo (goles, ganador o hándicap del tiempo, córners del 1.er tiempo, «hay gol en el 2.º»…)
+    o del descanso; None si es del partido entero. La ficha de cada barra muestra primero el marcador de ese tiempo."""
+    if campo in _DEL_DESCANSO:
+        return 1
+    if re.fullmatch(r"(t|p|pc|g|hg)[12]", campo):
+        return int(campo[-1])
+    m = re.search(r"_([12])t(?:_|$)", campo)
+    return int(m.group(1)) if m else None
+
+
 def _con_ficha(serie, eq, m):
     """La serie con lo que pide la ficha de cada barra: el equipo de la tarjeta (`eq_abbr`, `eq_logo`: el marcador lleva el escudo de los
-    dos) y, en los mercados de más/menos, qué cuenta el número (`unidad`: singular, plural y de quién, p. ej. «entre los dos»)."""
+    dos); de qué tiempo es el mercado (`mitad`: 1 o 2), y en los de más/menos, qué cuenta el número (`unidad`: singular y plural con el
+    tiempo, p. ej. «goles en el 1.er tiempo», y de quién: «entre ARS y RMA», «de ARS»)."""
     u = _unidad(m.campo) if m.tipo == "over" else None
+    mitad = _mitad(m.campo)
     abbr = eq.get("abbr") or _n(eq.get("nombre") or "")[:3].upper()
     out = []
     for g in serie:
         extra = {"eq_abbr": abbr, "eq_logo": eq.get("logo") or ""}
+        if mitad:
+            extra["mitad"] = mitad
         if u:
             sing, plur, quien, tiempo = u
-            de = {"tot": "entre los dos", "eq": f"de {abbr}", "riv": f"de {g.get('rival_abbr') or 'el rival'}"}[quien]
-            extra["unidad"] = (sing, plur, de + (f" · {tiempo}" if tiempo else ""))
+            ra = g.get("rival_abbr")
+            de = {"tot": f"entre {abbr} y {ra}" if ra else "entre los dos", "eq": f"de {abbr}", "riv": f"de {ra or 'el rival'}"}[quien]
+            en = f" en el {tiempo}" if tiempo else ""
+            extra["unidad"] = (sing + en, plur + en, de)
         out.append(dict(g, **extra))
     return out
 
