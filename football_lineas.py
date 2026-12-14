@@ -652,6 +652,7 @@ def _con_espn_seleccion(d, eq):
         return d, False
     if x.empty:
         return d, bool(ev)
+    textos = [c for c in ("TorneoSlug", "Torneo", "Penales") if c in x.columns]   # el torneo y los penales, para la ficha de cada barra
     dos = pd.Timedelta(days=2)
     pares = sorted((abs(a - b), ia, ib) for ia, (a, gf, gc) in enumerate(zip(d.Date, d.GF, d.GC))
                    for ib, (b, gf2, gc2) in enumerate(zip(x.Date, x.GF, x.GC)) if gf == gf2 and gc == gc2 and abs(a - b) <= dos)
@@ -659,13 +660,17 @@ def _con_espn_seleccion(d, eq):
     d = d.copy()
     for c in cols:
         d[c] = pd.to_numeric(d[c], errors="coerce") if c in d.columns else float("nan")
-    pos = [d.columns.get_loc(c) for c in cols]
+    for c in textos:
+        d[c] = None
+    pos, pos_t = [d.columns.get_loc(c) for c in cols], [d.columns.get_loc(c) for c in textos]
     usados_a, usados_b = set(), set()
     for _, ia, ib in pares:
         if ia not in usados_a and ib not in usados_b:
             usados_a.add(ia)
             usados_b.add(ib)
             d.iloc[ia, pos] = pd.to_numeric(x.iloc[ib][cols], errors="coerce").to_numpy(dtype=float)
+            for p, c in zip(pos_t, textos):
+                d.iat[ia, p] = x.iloc[ib][c]
     return d, True
 
 
@@ -740,6 +745,44 @@ def _derivados(r):
     return d
 
 
+# Nombre en español del torneo de cada partido (ESPN lo da en inglés) para la ficha de cada barra. Los que no están aquí salen de las
+# listas de ligas de esta página y, si tampoco, con el nombre de ESPN.
+_TORNEOS_ES = {
+    "uefa.champions": "Champions League", "uefa.europa": "Europa League", "uefa.europa.conf": "Conference League",
+    "uefa.super_cup": "Supercopa de Europa", "fifa.cwc": "Mundial de Clubes", "fifa.intercontinental_cup": "Copa Intercontinental",
+    "conmebol.libertadores": "Copa Libertadores", "conmebol.sudamericana": "Copa Sudamericana", "conmebol.recopa": "Recopa Sudamericana",
+    "concacaf.champions": "Concachampions", "concacaf.leagues.cup": "Leagues Cup",
+    "esp.1": "LaLiga", "eng.1": "Premier League", "ita.1": "Serie A", "ger.1": "Bundesliga", "fra.1": "Ligue 1",
+    "ned.1": "Eredivisie", "por.1": "Primeira Liga", "eng.2": "Championship", "esp.2": "LaLiga 2",
+    "esp.copa_del_rey": "Copa del Rey", "esp.super_cup": "Supercopa de España", "eng.fa": "FA Cup", "eng.league_cup": "Copa de la Liga",
+    "eng.charity": "Community Shield", "ita.coppa_italia": "Coppa Italia", "ita.super_cup": "Supercopa de Italia",
+    "ger.dfb_pokal": "Copa de Alemania", "ger.super_cup": "Supercopa de Alemania", "fra.coupe_de_france": "Copa de Francia",
+    "fra.super_cup": "Supercopa de Francia", "por.taca.portugal": "Copa de Portugal", "ned.cup": "Copa de Países Bajos",
+    "fifa.world": "Mundial", "uefa.euro": "Eurocopa", "uefa.nations": "Nations League", "conmebol.america": "Copa América",
+    "concacaf.gold": "Copa Oro", "concacaf.nations.league": "Liga de Naciones Concacaf", "caf.nations": "Copa África",
+    "afc.asian.cup": "Copa Asiática", "fifa.arab_cup": "Copa Árabe",
+}
+
+
+def _nombre_torneo(slug, nombre):
+    """Nombre corto del torneo de un partido: «Champions League», «LaLiga», «Eliminatorias», «Amistoso»… ("" si no se sabe)."""
+    slug = slug if isinstance(slug, str) else ""
+    nombre = nombre if isinstance(nombre, str) else ""
+    if slug in _TORNEOS_ES:
+        return _TORNEOS_ES[slug]
+    if slug.startswith("fifa.worldq"):
+        return "Eliminatorias"
+    if slug and not fr.es_oficial({"slug": slug}):
+        return "Amistoso"
+    for nom, s in ESPN_LIGA.items():
+        if s == slug:
+            return nom
+    for nom, (s, _tipo) in football_espn.TODAS.items():
+        if s == slug:
+            return nom
+    return nombre.strip()
+
+
 def _serie(d, abbr):
     """Convierte la ventana (DataFrame) en la lista de partidos que entienden las tarjetas de ficha_equipos."""
     out = []
@@ -767,6 +810,11 @@ def _serie(d, abbr):
             if pd.notna(v):
                 g[k] = fe._limpio(float(v))
         g["pf"], g["pc"] = int(r["GF"]), int(r["GC"])
+        torneo = _nombre_torneo(r.get("TorneoSlug"), r.get("Torneo"))   # solo los partidos de ESPN lo traen
+        if torneo:
+            g["torneo"] = torneo
+        if str(r.get("Penales")) == "True":
+            g["penales"] = True
         desc = r.get("Descanso")
         g["desc"] = None if pd.isna(desc) else int(desc)
         out.append(g)

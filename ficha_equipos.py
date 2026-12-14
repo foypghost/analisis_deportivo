@@ -624,58 +624,107 @@ def _nombre_rival(g):
     return nombres.get(str(g.get("rival_id"))) or g.get("rival") or "?"
 
 
+_MESES_TIP = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+_TIEMPOS_TIP = ("1.er tiempo", "2.º tiempo", "Prórroga")
+
+
+def _fecha_tip(d):
+    """Fecha de la ficha de una barra: «9 dic 2026» ("" si no hay)."""
+    return f"{d.day} {_MESES_TIP[d.month - 1]} {d.year}" if d else ""
+
+
+def _num(x):
+    """¿x es un número de verdad (no None ni NaN)?"""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
+
+
 def _escudo_tip(url):
     u = _logo_seguro(url)
-    return f'<img src="{_e(u)}" alt="">' if u else '<i aria-hidden="true"></i>'   # sin escudo, un círculo que guarda el lugar
+    return (f'<span class="fx-tip-esc"><img src="{_e(u)}" alt=""></span>' if u
+            else '<span class="fx-tip-esc vacio" aria-hidden="true"></span>')   # sin escudo, un círculo que guarda el lugar
+
+
+def _final_tip(g):
+    """Cómo terminó un partido de fútbol, para debajo del marcador: «Penales», «Prórroga» (si hubo goles en ella) o «Final»."""
+    if g.get("penales"):
+        return "Penales"
+    return "Prórroga" if sum(x for x in (g.get("p_pro"), g.get("pc_pro")) if _num(x)) > 0 else "Final"
 
 
 def _marcador_tip(g):
-    """Marcador de la ficha de una barra con el escudo pequeño de cada equipo (el local a la izquierda, como se escribe un resultado; el
-    equipo de la tarjeta resaltado) y, debajo de cada uno, sus goles esperados si ESPN los trae (`xg`, `xg_riv`)."""
+    """Marcador de la ficha de una barra, como en las apps de resultados: escudo, sigla y goles esperados (`xg`, `xg_riv`, si ESPN los
+    trae) de cada equipo; el local a la izquierda, como se escribe un resultado, y el equipo de la tarjeta resaltado. Al medio, el
+    resultado con los goles del ganador destacados y cómo terminó (final, prórroga o penales)."""
     yo = ("yo", g.get("eq_abbr") or "", g.get("eq_logo"), g["pf"], g.get("xg"))
     rv = ("", g.get("rival_abbr") or "", g.get("rival_logo"), g["pc"], g.get("xg_riv"))
     a, b = (rv, yo) if g.get("sede") == "away" else (yo, rv)
-    html = (f'<span class="fx-tip-eq {a[0]}">{_escudo_tip(a[2])}<b>{_e(a[1])}</b></span><b class="fx-tip-gl">{a[3]} – {b[3]}</b>'
-            f'<span class="fx-tip-eq d {b[0]}"><b>{_e(b[1])}</b>{_escudo_tip(b[2])}</span>')
-    if isinstance(a[4], (int, float)) and isinstance(b[4], (int, float)):
-        html += f'<span class="fx-tip-xg">{a[4]:.2f}</span><small>Goles esperados</small><span class="fx-tip-xg d">{b[4]:.2f}</span>'
-    return f'<span class="fx-tip-s">{html}</span>'
+    xg = _num(a[4]) and _num(b[4])
+
+    def equipo(t):
+        return (f'<span class="fx-tip-eq {t[0]}">{_escudo_tip(t[2])}<b>{_e(t[1])}</b>'
+                + (f'<small>xG <b>{t[4]:.2f}</b></small>' if xg else "") + "</span>")
+
+    def goles(x, y):
+        return f'<b class="{"gana" if x > y else "pierde" if x < y else "empata"}">{x}</b>'
+    return (f'<span class="fx-tip-s">{equipo(a)}<span class="fx-tip-gl"><span>{goles(a[3], b[3])}<i>–</i>{goles(b[3], a[3])}</span>'
+            f'<small>{_final_tip(g)}</small></span>{equipo(b)}</span>')
 
 
-def _tip_barra(g, v, c, m, fmt, i, n):
-    """Ficha que aparece al pasar el mouse por una barra (solo CSS): rival y fecha; el valor con lo que cuenta (`unidad`, p. ej. «tiros a
-    puerta · entre los dos») y una pastilla «Cumple» / «No cumple»; lo de cada tiempo (`tiempos`); el marcador con el escudo de cada
-    equipo y sus goles esperados (fútbol: `eq_abbr`), y lo que pesa en la NBA (back-to-back, bajas, tiempo extra). La sede no va: la dice
-    la L / V de debajo de la barra. `m` (cuánto le sobró o le faltó) ya no se muestra."""
+def _resultado_tip(g):
+    """NBA: el resultado del equipo de la tarjeta («Ganó» / «Perdió», con el marcador) y las marcas de ese partido (back-to-back,
+    estrellas que faltaron), con el mismo color que el punto de la barra."""
+    pf, pc = g.get("pf"), g.get("pc")
+    html = ""
+    if _num(pf) and _num(pc):
+        clase, txt = ("gana", "Ganó") if pf > pc else ("pierde", "Perdió") if pf < pc else ("", "Empató")
+        html = (f'<span class="fx-tip-res {clase}"><span>{txt}' + (" · tiempo extra" if g.get("ot") else "")
+                + f'</span><b>{pf} – {pc}</b></span>')
+    marcas = ([("a", "Back-to-back")] if g.get("desc") == 0 else []) \
+        + ([("r", "Sin " + ", ".join(g["bajas"]))] if g.get("bajas") else [])
+    if marcas:
+        html += '<span class="fx-tip-c">' + "".join(f'<i class="{k}">{_e(t)}</i>' for k, t in marcas) + "</span>"
+    return html
+
+
+def _tiempos_tip(t, fmt):
+    """Lo de cada tiempo (y la prórroga, si hubo goles en ella): una barra partida en proporción y, debajo, cuánto fue en cada uno."""
+    if not t:
+        return '<span class="fx-tip-h0">Sin detalle por tiempo</span>'
+    total = sum(x for x in t if x > 0)
+    tramos = "".join(f'<i class="t{k}" style="flex-grow:{x / total:.3f}"></i>' for k, x in enumerate(t) if x > 0) if total else ""
+    cifras = "".join(f'<span class="t{k}"><small>{r}</small><b>{fmt(x)}</b></span>' for k, (r, x) in enumerate(zip(_TIEMPOS_TIP, t)))
+    return (f'<span class="fx-tip-h{" tres" if len(t) > 2 else ""}"><span class="fx-tip-hb">{tramos}</span>'
+            f'<span class="fx-tip-hl">{cifras}</span></span>')
+
+
+def _tip_barra(g, v, c, m, fmt, i, n, rotulo=""):
+    """Ficha que aparece al pasar el mouse por una barra (solo CSS), en tres partes, como las fichas de las apps de resultados:
+    · cabecera: torneo (`torneo`) y fecha; el rival y una pastilla «Cumple» / «No cumple». La sede no va: la dice la L / V de debajo
+      de la barra;
+    · el dato de la barra en grande con lo que cuenta (`unidad`, p. ej. «tiros a puerta · entre los dos») y, en fútbol, cuánto fue en
+      cada tiempo (`tiempos`);
+    · el partido: en fútbol, el marcador con escudos y goles esperados (`eq_abbr`); en la NBA, el resultado y lo que pesa
+      (back-to-back, bajas, tiempo extra).
+    `m` (cuánto le sobró o le faltó respecto de la línea) no se muestra. Sin `unidad` (NBA, hándicap, ganador), junto al número va
+    el nombre del mercado (`rotulo`, sin «(más/menos)»)."""
     borde = max(1, round(n * .35))
-    pos = " izq" if i < borde else " der" if i >= n - borde else ""   # cerca de los extremos se ancla al borde para no salirse de la tarjeta
-    chips = []
-    if g.get("desc") == 0:
-        chips.append("⏱️ Back-to-back")
-    if g.get("bajas"):
-        chips.append("🩹 Sin " + ", ".join(_e(x) for x in g["bajas"]))
-    if g.get("ot"):
-        chips.append("⏳ Tiempo extra")
-    tiempos = ""
-    if "tiempos" in g:
-        t = g["tiempos"]
-        tiempos = (f'<span class="fx-tip-h{" tres" if len(t) > 2 else ""}">'      # 3.º: goles de la prórroga (no son del 2.º tiempo)
-                   + "".join(f'<span><small>{r}</small><b>{fmt(x)}</b></span>' for r, x in zip(("1.er tiempo", "2.º tiempo", "Prórroga"), t))
-                   + "</span>") if t else '<span class="fx-tip-h0">Sin detalle por tiempo</span>'
+    pos = " izq" if i < borde else " der" if i >= n - borde else ""   # sin «cqw», cerca de los extremos se ancla al borde de la tarjeta
+    estado = "si" if c else "no"
+    meta = "".join(f"<span>{_e(x)}</span>" for x in (g.get("torneo"), _fecha_tip(g.get("dia"))) if x)
+    cab = ('<span class="fx-tip-cab">' + (f'<span class="fx-tip-meta">{meta}</span>' if meta else "")
+           + f'<span class="fx-tip-tt"><b class="fx-tip-t">{"vs" if g.get("sede") != "away" else "@"} {_e(_nombre_rival(g))}</b>'
+           + f'<em class="fx-tip-r {"ok" if c else "no"}">{"Cumple" if c else "No cumple"}</em></span></span>')
     unidad = ""
     if g.get("unidad"):
         sing, plur, de = g["unidad"]
         unidad = f'<span class="fx-tip-u"><b>{_e(sing if abs(v) == 1 else plur)}</b>' + (f"<small>{_e(de)}</small>" if de else "") + "</span>"
-    pastilla = f'<em class="fx-tip-r {"ok" if c else "no"}">{"Cumple" if c else "No cumple"}</em>'
-    valor = f'<span class="fx-tip-n"><b class="fx-tip-v">{fmt(v)}</b>{unidad}</span>'
-    if "eq_abbr" in g:     # fútbol: el marcador va abajo, así que la fecha va sola y a su lado cabe la pastilla
-        fecha = f'{g["dia"]:%d/%m/%y}' if g.get("dia") else ""
-        filas = (f'<span class="fx-tip-f fx-tip-fr"><span>{fecha}</span>{pastilla}</span>'
-                 f'<span class="fx-tip-m">{valor}</span>{tiempos}{_marcador_tip(g)}')
-    else:
-        filas = f'<span class="fx-tip-f">{_e(_cuando(g).lstrip(" ·"))}</span><span class="fx-tip-m">{valor}{pastilla}</span>{tiempos}'
-    return (f'<span class="fx-tip{pos}" style="--i:{i};--n:{n}"><span class="fx-tip-t">{"vs" if g.get("sede") != "away" else "@"} {_e(_nombre_rival(g))}</span>'
-            + filas + (f'<span class="fx-tip-c">{" · ".join(chips)}</span>' if chips else "") + "</span>")
+    elif rotulo:
+        mercado = re.sub(r"\s*\([^)]*\)\s*$", "", rotulo)
+        unidad = f'<span class="fx-tip-u"><small>{_e(mercado)}</small></span>'
+    tiempos = _tiempos_tip(g["tiempos"], fmt) if "tiempos" in g else ""
+    dato = f'<span class="fx-tip-d"><span class="fx-tip-n"><b class="fx-tip-v">{fmt(v)}</b>{unidad}</span>{tiempos}</span>'
+    partido = _marcador_tip(g) if "eq_abbr" in g else _resultado_tip(g)
+    return f'<span class="fx-tip{pos} fx-tip-{estado}" style="--i:{i};--n:{n}">{cab}{dato}{partido}</span>'
 
 
 def _html_sedes_barras(juegos, denso):
@@ -686,7 +735,7 @@ def _html_sedes_barras(juegos, denso):
     return f'<div class="fx-sd{denso}" aria-hidden="true">{celdas}</div>'
 
 
-def _html_barras(juegos, vals, est, umbral, signo):
+def _html_barras(juegos, vals, est, umbral, signo, rotulo=""):
     """Una barra por partido (verde = cumplió la línea), con sus marcas de back-to-back, estrella ausente y tiempo extra."""
     fmt = (lambda v: format(v, "+g")) if signo else (lambda v: format(v, "g"))
     marcas = [_marcas_juego(g) for g in juegos]
@@ -696,7 +745,7 @@ def _html_barras(juegos, vals, est, umbral, signo):
         f'aria-label="{_e(g["etq"])}: {fmt(v)}" '
         f'style="height:{max((v - est.lo) / (est.hi - est.lo) * 100, 7):.0f}%;animation-delay:{min(i * .04, .6):.2f}s'
         f'{";opacity:%.2f" % (0.55 + 0.45 * min(1, m / est.escala)) if c else ""}">{fmt(v)}{mh}'
-        f'{_tip_barra(g, v, c, m, fmt, i, n)}</div>'
+        f'{_tip_barra(g, v, c, m, fmt, i, n, rotulo)}</div>'
         for i, (v, c, g, m, (mh, mt)) in enumerate(zip(vals, est.cumple, juegos, est.margenes, marcas)))
 
 
@@ -946,7 +995,7 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
     """Arma la tarjeta con los números de `est`. `juegos` y `vals` son los partidos que tienen dato de este mercado."""
     n, k, pct = est.n, est.k, est.pct
     modo, clave = mercado.tipo, mercado.campo
-    barras = _html_barras(juegos, vals, est, umbral, signo=modo != "over")
+    barras = _html_barras(juegos, vals, est, umbral, signo=modo != "over", rotulo=etiqueta)
     bloque_ctx, estrellas = _html_contexto(juegos, ventana, est.cumple)
     leyenda = _html_leyenda(juegos)
     aviso = f'<div class="fl-aviso">⚠️ Muestra pequeña ({n} partidos): tómalo con cautela.</div>' if n < 8 else ""
@@ -1104,8 +1153,7 @@ _CSS_MEJORAS = """
   background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);color:var(--fx-mute)}
 .fx-resumen.v{color:var(--fx-ok);background:rgba(74,222,128,.09);border-color:rgba(74,222,128,.25)}
 .fx-resumen.r{color:var(--fx-no);background:rgba(248,113,113,.09);border-color:rgba(248,113,113,.25)}
-.fl.eq .fl-b{transition:filter .15s}
-.fl.eq .fl-b:hover{filter:brightness(1.2)}
+.fl.eq .fl-b{transition:box-shadow .15s}
 /* local o visita: una L / V debajo de cada barra, alineada con ella (mismo relleno y separación que la fila de barras) */
 .fl.eq .fx-sd{display:flex;gap:5px;margin-top:6px;padding:0 4px}
 .fl.eq .fx-sd.denso{gap:3px}
@@ -1201,72 +1249,119 @@ _CSS_MEJORAS = """
 .fx-sede,.fx-chip{transition:transform .15s,border-color .15s,background .15s}
 .fx-sede:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.22)}
 .fx-chip:hover{transform:translateY(-1px);background:rgba(255,255,255,.13)}
-.fl.eq .fl-b:hover{opacity:1 !important;box-shadow:0 0 14px rgba(74,222,128,.55)}
-.fl.eq .fl-b:not(.ok):hover{box-shadow:0 0 14px rgba(248,113,113,.5)}
+/* al pasar el mouse la barra se aclara con una capa por dentro (sin «filter»: aclararía también la ficha que lleva dentro) */
+.fl.eq .fl-barras .fl-b:hover{opacity:1 !important;filter:none;box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(52,211,153,.5)}
+.fl.eq .fl-barras .fl-b:not(.ok):hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(248,113,113,.45)}
 .fl.eq .fl-barras{overflow:visible}
 .fl.eq .fl-b{position:relative;cursor:default}
 .fl.eq .fl-b:hover{z-index:30;overflow:visible}
-.fx-tip{position:absolute;bottom:calc(100% + 10px);left:50%;z-index:40;display:flex;flex-direction:column;gap:2px;
-  box-sizing:border-box;padding:11px 12px;border-radius:12px;background:rgba(12,17,36,.98);border:1px solid rgba(255,255,255,.16);
-  box-shadow:0 12px 32px rgba(0,0,0,.55);color:#e2e8f0;font-size:.72rem;font-weight:600;line-height:1.35;text-align:left;
-  letter-spacing:0;text-transform:none;white-space:normal;opacity:0;visibility:hidden;pointer-events:none;
-  writing-mode:horizontal-tb !important;text-orientation:mixed !important;direction:ltr;rotate:none;width:226px;
-  align-items:flex-start;font-variant-numeric:tabular-nums;
-  transform:translateX(-50%) translateY(6px);transition:opacity .15s,transform .15s,visibility .15s}
-.fx-tip.izq{left:0;transform:translateY(6px)}
-.fx-tip.der{left:auto;right:0;transform:translateY(6px)}
-.fl.eq .fl-b:hover .fx-tip{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
-.fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:translateY(0)}
-/* donde se puede medir el ancho de la fila de barras (cqw), la ficha se centra sobre su barra (--i de --n) pero sin salirse de la fila:
-   --w = ancho de cada barra, --x = dónde empieza; «izq» / «der» quedan para los navegadores que no lo entienden */
+/* ===== ficha de cada barra (sale al pasar el mouse): cabecera (torneo, fecha, rival y «Cumple»), el dato y el partido =====
+   Panel azul noche con una línea arriba del color del resultado (verde cumple, rojo no) y una flecha que apunta a su barra. */
+.fx-tip{--tip-ok:#34d399;--tip-no:#f87171;--tip-acc:var(--tip-ok);--tip-borde:rgba(165,180,252,.22);--tip-mute:rgba(203,211,245,.6);
+  --tip-fondo:#10142f;position:absolute;bottom:calc(100% + 13px);left:50%;z-index:40;box-sizing:border-box;width:248px;
+  display:flex;flex-direction:column;padding:0;border-radius:14px;border:1px solid var(--tip-borde);
+  background:linear-gradient(180deg,#1a1f4a 0%,var(--tip-fondo) 62%);
+  box-shadow:inset 0 2px 0 var(--tip-acc),0 22px 44px -14px rgba(2,6,23,.85),0 4px 12px rgba(2,6,23,.4);
+  color:#e7eaff;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:.72rem;font-weight:500;line-height:1.3;
+  text-align:left;letter-spacing:0;text-transform:none;white-space:normal;font-variant-numeric:tabular-nums;
+  writing-mode:horizontal-tb !important;text-orientation:mixed !important;direction:ltr;rotate:none;
+  opacity:0;visibility:hidden;pointer-events:none;transform:translateX(-50%) translateY(6px) scale(.98);transform-origin:50% 100%;
+  transition:opacity .16s ease,transform .22s cubic-bezier(.2,.8,.2,1),visibility .16s}
+.fx-tip.fx-tip-no{--tip-acc:var(--tip-no)}
+.fx-tip::after{content:"";position:absolute;bottom:-6px;left:50%;width:11px;height:11px;margin-left:-6px;box-sizing:border-box;
+  background:var(--tip-fondo);border-right:1px solid var(--tip-borde);border-bottom:1px solid var(--tip-borde);border-bottom-right-radius:3px;
+  transform:rotate(45deg)}
+.fx-tip.izq{left:0;transform:translateY(6px) scale(.98);transform-origin:0 100%}
+.fx-tip.der{left:auto;right:0;transform:translateY(6px) scale(.98);transform-origin:100% 100%}
+.fx-tip.izq::after,.fx-tip.der::after{display:none}
+.fl.eq .fl-b:hover .fx-tip{opacity:1;visibility:visible;transform:translateX(-50%)}
+.fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:none}
+/* donde se puede medir el ancho de la fila de barras (cqw), la ficha se centra sobre su barra (--i de --n) sin salirse de la fila y la
+   flecha apunta al centro de la barra: --w = ancho de cada barra, --x = dónde empieza, --tw = ancho de la ficha, --tl = dónde empieza
+   la ficha; «izq» / «der» quedan para los navegadores que no lo entienden */
 @supports (width:1cqw){
   .fl.eq .fl-barras{container-type:inline-size}
-  .fl.eq .fx-tip{--g:5px;--w:calc((100cqw - (var(--n) - 1) * var(--g)) / var(--n));--x:calc(var(--i) * (var(--w) + var(--g)));
-    left:calc(clamp(0px, var(--x) + var(--w) / 2 - 113px, 100cqw - 226px) - var(--x));right:auto;transform:translateY(6px)}
+  .fl.eq .fx-tip{--g:5px;--tw:min(248px,100cqw);--w:calc((100cqw - (var(--n) - 1) * var(--g)) / var(--n));--x:calc(var(--i) * (var(--w) + var(--g)));
+    --tl:clamp(0px,var(--x) + var(--w) / 2 - var(--tw) / 2,100cqw - var(--tw));--cx:clamp(14px,var(--x) + var(--w) / 2 - var(--tl),var(--tw) - 14px);
+    width:var(--tw);left:calc(var(--tl) - var(--x));right:auto;transform:translateY(6px) scale(.98);transform-origin:var(--cx) 100%}
   .fl.eq .fl-barras.denso .fx-tip{--g:3px}
-  .fl.eq .fl-b:hover .fx-tip,.fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:translateY(0)}
+  .fl.eq .fl-b:hover .fx-tip,.fl.eq .fl-b:hover .fx-tip.izq,.fl.eq .fl-b:hover .fx-tip.der{transform:none}
+  .fl.eq .fx-tip::after,.fl.eq .fx-tip.izq::after,.fl.eq .fx-tip.der::after{display:block;left:var(--cx)}
 }
-.fx-tip-t{font-size:.82rem;font-weight:800;color:#f8fafc}
-.fx-tip>span{writing-mode:horizontal-tb;display:block;max-width:100%}
-.fx-tip>.fx-tip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fx-tip-f{font-size:.68rem;color:rgba(226,232,240,.6)}
-.fx-tip>.fx-tip-fr{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:1px}
-/* el valor con lo que cuenta («tiros a puerta / entre los dos») y la pastilla «Cumple» / «No cumple» (en fútbol, en la fila de la fecha) */
-.fx-tip>.fx-tip-m{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin:6px 0 2px}
-.fx-tip-n{display:flex;align-items:center;gap:8px;min-width:0}
-.fx-tip-v{flex:none;font-size:1.6rem;line-height:1.1;font-weight:800;color:#f8fafc;font-variant-numeric:tabular-nums}
-.fx-tip-u{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.fx-tip-u b{font-size:.72rem;font-weight:800;color:#f8fafc}
-.fx-tip-u small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}
-.fx-tip-r{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:99px;font-style:normal;font-size:.6rem;
-  font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-.fx-tip-r::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
-.fx-tip-r.ok{color:var(--fx-ok);background:rgba(74,222,128,.12);box-shadow:inset 0 0 0 1px rgba(74,222,128,.35)}
-.fx-tip-r.no{color:var(--fx-no);background:rgba(248,113,113,.12);box-shadow:inset 0 0 0 1px rgba(248,113,113,.35)}
-/* lo de cada tiempo, en dos casillas (tres si hubo goles en la prórroga) */
-.fx-tip>.fx-tip-h{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;margin-top:6px}
-.fx-tip>.fx-tip-h.tres{grid-template-columns:1fr 1fr 1fr;gap:5px}
-.fx-tip-h.tres>span{padding:6px 7px}
-.fx-tip-h>span{display:flex;flex-direction:column;gap:2px;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.06);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
-.fx-tip-h small{font-size:.62rem;font-weight:600;color:rgba(226,232,240,.6)}
-.fx-tip-h b{font-size:1rem;font-weight:800;line-height:1.1;color:#f8fafc}
-.fx-tip-h0{margin-top:4px;font-size:.66rem;font-weight:600;color:rgba(226,232,240,.5)}
-/* marcador: escudo pequeño y sigla de cada equipo (el local a la izquierda) y, debajo de cada uno, sus goles esperados */
-.fx-tip>.fx-tip-s{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:4px;
-  width:100%;margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
-.fx-tip-eq{display:flex;align-items:center;gap:5px;min-width:0}
-.fx-tip-eq.d{justify-content:flex-end}
-.fx-tip-eq img,.fx-tip-eq i{flex:none;width:16px;height:16px;object-fit:contain}
-.fx-tip-eq i{border-radius:50%;background:rgba(255,255,255,.14)}
-.fx-tip-eq b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem;font-weight:700;color:rgba(226,232,240,.7)}
-.fx-tip-eq.yo b{font-weight:800;color:#f8fafc}
-.fx-tip-gl{font-size:.95rem;font-weight:800;line-height:1.1;color:#f8fafc;text-align:center;white-space:nowrap}
-.fx-tip-xg{padding-left:21px;font-size:.74rem;font-weight:700;color:#f8fafc}
-.fx-tip-xg.d{padding:0 21px 0 0;text-align:right}
-.fx-tip-s small{font-size:.56rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;text-align:center;white-space:nowrap;
-  color:rgba(226,232,240,.55)}
-.fx-tip-c{width:100%;margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);font-size:.68rem;color:rgba(226,232,240,.75)}
+:where(.fx-tip)>span{display:block;max-width:100%;writing-mode:horizontal-tb}   /* sin peso: cada parte dice su propio display */
+/* cabecera: torneo · fecha en versalitas; el rival y la pastilla «Cumple» / «No cumple» */
+.fx-tip-cab{padding:12px 13px 11px}
+/* el torneo a la izquierda y la fecha a la derecha; si no caben juntos, la fecha baja a otra línea (nada se corta con «…») */
+.fx-tip-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 10px;margin-bottom:6px;font-size:.58rem;
+  font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tip-mute)}
+.fx-tip-meta span{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-tip-meta span:first-child:not(:last-child){color:#c3c9f6}
+/* el rival y la pastilla: si el nombre es largo, la pastilla baja a la línea siguiente */
+.fx-tip-tt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px 10px}
+.fx-tip-t{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Plus Jakarta Sans',Inter,sans-serif;
+  font-size:.9rem;font-weight:800;letter-spacing:-.01em;color:#fff}
+.fx-tip-r{flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 4px;border-radius:99px;font-style:normal;
+  font-size:.56rem;font-weight:800;letter-spacing:.08em;line-height:1.2;text-transform:uppercase;white-space:nowrap}
+.fx-tip-r::before{content:"✓";display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;font-size:.52rem;
+  font-weight:900;line-height:1;letter-spacing:0;color:#052e1f;background:var(--tip-ok)}
+.fx-tip-r.ok{color:var(--tip-ok);background:rgba(52,211,153,.12);box-shadow:inset 0 0 0 1px rgba(52,211,153,.32)}
+.fx-tip-r.no{color:var(--tip-no);background:rgba(248,113,113,.12);box-shadow:inset 0 0 0 1px rgba(248,113,113,.32)}
+.fx-tip-r.no::before{content:"✕";color:#450a0a;background:var(--tip-no)}
+/* el dato: el número en grande (verde o rojo) con lo que cuenta y, debajo, la barra partida de cada tiempo */
+.fx-tip-d{padding:11px 13px 12px;border-top:1px solid rgba(255,255,255,.07)}
+.fx-tip-n{display:flex;align-items:center;gap:10px;min-width:0}
+.fx-tip-v{flex:none;font-family:var(--fuente-marcador,'Barlow Condensed',sans-serif);font-size:2.2rem;font-weight:800;line-height:.9;
+  letter-spacing:.01em;color:var(--tip-acc);font-variant-numeric:tabular-nums}
+.fx-tip-u{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.2}
+.fx-tip-u b{font-size:.8rem;font-weight:700;color:#fff}
+.fx-tip-u small{font-size:.64rem;font-weight:500;color:var(--tip-mute)}
+.fx-tip-h{display:block;margin-top:11px}
+.fx-tip-hb{display:flex;gap:2px;height:6px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.08)}
+.fx-tip-hb i{display:block;flex:0 1 0;min-width:4px;height:100%}
+.fx-tip-hb .t0,.fx-tip-hl .t0 small::before{background:#818cf8}
+.fx-tip-hb .t1,.fx-tip-hl .t1 small::before{background:#c084fc}
+.fx-tip-hb .t2,.fx-tip-hl .t2 small::before{background:#fbbf24}
+.fx-tip-hl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.fx-tip-h.tres .fx-tip-hl{grid-template-columns:1fr 1fr 1fr;gap:6px}
+.fx-tip-hl span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fx-tip-hl small{display:flex;align-items:center;gap:5px;font-size:.6rem;font-weight:600;color:var(--tip-mute);white-space:nowrap}
+.fx-tip-hl small::before{content:"";flex:none;width:6px;height:6px;border-radius:2px}
+.fx-tip-hl b{padding-left:11px;font-size:.95rem;font-weight:800;line-height:1;color:#fff}
+.fx-tip-h0{display:block;margin-top:9px;font-size:.62rem;font-weight:600;color:var(--tip-mute)}
+/* el partido (fútbol): escudo, sigla y goles esperados de cada equipo y, al medio, el resultado y cómo terminó */
+.fx-tip-s{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;margin:0 8px 8px;
+  padding:10px 6px 9px;border-radius:11px;background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.fx-tip-eq{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.fx-tip-esc{display:grid;place-items:center;width:28px;height:28px;box-sizing:border-box;padding:4px;border-radius:50%;
+  background:radial-gradient(circle at 30% 25%,#fff,#e4e8f5);box-shadow:0 3px 8px rgba(2,6,23,.45)}
+.fx-tip-esc img{display:block;width:100%;height:100%;object-fit:contain}
+.fx-tip-esc.vacio{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.fx-tip-eq>b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.66rem;font-weight:800;
+  letter-spacing:.06em;color:rgba(226,232,240,.66)}
+.fx-tip-eq.yo>b{color:#fff}
+.fx-tip-eq small{font-size:.58rem;font-weight:600;white-space:nowrap;color:var(--tip-mute)}
+.fx-tip-eq small b{font-weight:700;color:#e7eaff}
+.fx-tip-gl{display:flex;flex-direction:column;align-items:center;gap:4px}
+.fx-tip-gl>span{display:flex;align-items:center;gap:7px;font-family:var(--fuente-marcador,'Barlow Condensed',sans-serif);font-size:1.8rem;
+  font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.fx-tip-gl>span b{color:#fff}
+.fx-tip-gl>span b.pierde{color:rgba(226,232,240,.4)}
+.fx-tip-gl i{font-style:normal;font-size:1rem;color:rgba(226,232,240,.32)}
+.fx-tip-gl small{padding:2px 7px;border-radius:99px;background:rgba(255,255,255,.07);font-size:.52rem;font-weight:800;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--tip-mute)}
+/* el partido (NBA): ganó o perdió con el marcador y las marcas de la barra (back-to-back, estrella que faltó) */
+.fx-tip-res{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 8px 8px;padding:9px 11px;border-radius:11px;
+  background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.fx-tip-res span{font-size:.6rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tip-mute)}
+.fx-tip-res.gana span{color:#6ee7b7}
+.fx-tip-res.pierde span{color:#fca5a5}
+.fx-tip-res b{font-family:var(--fuente-marcador,'Barlow Condensed',sans-serif);font-size:1.3rem;font-weight:800;line-height:1;color:#fff}
+.fx-tip-c{display:flex;flex-wrap:wrap;gap:5px;padding:0 9px 10px}
+.fx-tip-c i{display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 7px;border-radius:99px;font-style:normal;font-size:.62rem;
+  font-weight:600;color:#dfe3fb;background:rgba(255,255,255,.07)}
+.fx-tip-c i::before{content:"";width:6px;height:6px;border-radius:50%}
+.fx-tip-c i.a::before{background:#fbbf24}
+.fx-tip-c i.r::before{background:#f43f5e}
 @media (prefers-reduced-motion:reduce){
   .fx-anillo,.fx-anillo i,.fx-num,.fx-resumen,.fx-titulo,.fx-sedes,.fx-nota,.fx-permite,.fx-sede .fx-bar i{animation:none}
   .fx-tip,.fx-sede,.fx-chip{transition:none}

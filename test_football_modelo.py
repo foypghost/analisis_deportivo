@@ -335,6 +335,23 @@ def test_goles_de_cada_tiempo_de_espn():
     assert (g["p2"], g["pc2"], g["remonta"], "p_pro" in g) == (2, 0, 1, False)
 
 
+def test_la_ficha_de_cada_barra_lleva_el_torneo_en_espanol():
+    """14 dic 2026: el torneo de cada partido (ESPN lo da en inglés) va en español en la ficha de cada barra, y también si se definió por
+    penales (el marcador queda empatado)."""
+    import football_lineas as fl
+    assert fl._nombre_torneo("uefa.champions", "UEFA Champions League") == "Champions League"
+    assert fl._nombre_torneo("esp.1", "LALIGA") == "LaLiga" and fl._nombre_torneo("fifa.worldq.conmebol", "WCQ - CONMEBOL") == "Eliminatorias"
+    assert fl._nombre_torneo("club.friendly", "Club Friendly") == "Amistoso" == fl._nombre_torneo("esp.joan_gamper", "Trofeo Joan Gamper")
+    assert fl._nombre_torneo("chi.1", "Chilean Primera") == "Primera División (Chile)"                 # de las listas de ligas de la página
+    assert fl._nombre_torneo("xyz.1", " Liga Rara ") == "Liga Rara" and fl._nombre_torneo(float("nan"), None) == ""
+    fila = {"Date": pd.Timestamp("2026-12-09"), "Rival": "Real Madrid", "Condicion": "Local", "GF": 2, "GC": 2, "Total": 4,
+            "TorneoSlug": "uefa.champions", "Torneo": "UEFA Champions League", "Penales": True}
+    g = fl._serie(pd.DataFrame([fila]), {})[0]
+    assert g["torneo"] == "Champions League" and g["penales"] is True
+    sin = fl._serie(pd.DataFrame([{**fila, "TorneoSlug": float("nan"), "Torneo": float("nan"), "Penales": float("nan")}]), {})[0]
+    assert "torneo" not in sin and "penales" not in sin                                              # partidos de football-data
+
+
 def test_las_selecciones_se_completan_con_espn():
     """14 dic 2026: las selecciones solo traían el marcador final (tabla de resultados). Ahora cada partido se completa con el de ESPN del
     mismo marcador y fecha (±2 días): goles de cada tiempo, tiros… La fecha, el rival y la sede siguen siendo los de la tabla (ESPN no
@@ -366,9 +383,11 @@ def test_las_selecciones_se_completan_con_espn():
     tabla = pd.DataFrame([fila("2026-07-03", "Cabo Verde", 3, 2, True), fila("2026-09-30", "Bolivia", 4, 0),   # la tabla trae el 4-0 dos veces
                           fila("2026-10-01", "Bolivia", 4, 0), fila("2026-11-13", "Uruguay", 1, 2)])
     espn = pd.DataFrame([{"Date": pd.Timestamp(d), "GF": gf, "GC": gc, "GF1T": a, "GC1T": b, "GF2T": gf - a, "GC2T": gc - b, "GFPro": 0.0,
-                          "GCPro": 0.0, "Goles1T": a + b, "Goles2T": gf + gc - a - b, "Tiros": 14.0, "TirosRival": 6.0}
-                         for d, gf, gc, a, b in (("2026-07-03 22:00", 3, 2, 2.0, 1.0), ("2026-10-01 23:30", 4, 0, 1.0, 0.0),
-                                                 ("2026-11-13 23:00", 1, 1, 0.0, 1.0))])            # ESPN da otro marcador contra Uruguay
+                          "GCPro": 0.0, "Goles1T": a + b, "Goles2T": gf + gc - a - b, "Tiros": 14.0, "TirosRival": 6.0,
+                          "TorneoSlug": slug, "Torneo": "x", "Penales": False}
+                         for d, gf, gc, a, b, slug in (("2026-07-03 22:00", 3, 2, 2.0, 1.0, "fifa.world"),
+                                                       ("2026-10-01 23:30", 4, 0, 1.0, 0.0, "fifa.worldq.conmebol"),
+                                                       ("2026-11-13 23:00", 1, 1, 0.0, 1.0, "fifa.friendly"))])   # otro marcador vs Uruguay
     eventos = [{"fecha": d.tz_localize("UTC")} for d in espn.Date]
     with patch.object(fl, "_id_espn_seleccion", lambda n: "202"), patch.object(fr, "jugados", lambda *a, **k: eventos), \
             patch.object(fr, "ultimos", lambda *a, **k: espn):
@@ -377,6 +396,7 @@ def test_las_selecciones_se_completan_con_espn():
     assert list(d.Neutral) == [True, False, False, False] and list(d.Rival) == list(tabla.Rival)        # la tabla manda en la sede y el rival
     s = fl._serie(d, {})
     assert (s[0]["sede"], s[0]["p1"], s[0]["p2"], s[0]["t1"], s[2]["p1"]) == ("neutral", 2, 1, 3, 1) and "p1" not in s[3]
+    assert [x.get("torneo") for x in s] == ["Mundial", None, "Eliminatorias", None]                  # el torneo, solo de los emparejados
     with patch.object(fl, "_id_espn_seleccion", lambda n: "202"), patch.object(fr, "jugados", lambda *a, **k: None):
         assert fl._con_espn_seleccion(tabla, {"nombre": "Argentina"})[1] is False                      # ESPN no responde: como antes
     with patch.object(fl, "_id_espn_seleccion", lambda n: None):

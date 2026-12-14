@@ -487,6 +487,8 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
                       "Rival": rv["nombre"], "RivalAbbr": rv["abbr"], "RivalLogo": rv.get("logo") or "",
                       "Condicion": "Local" if es_local else "Visita",
                       "Neutral": e["neutral"], "GF": gf, "GC": gc,
+                      # torneo (código y nombre de ESPN) y si se definió por penales: para la ficha de cada barra
+                      "TorneoSlug": e.get("slug") or "", "Torneo": e.get("torneo") or "", "Penales": bool(e.get("penales")),
                       # goles de cada tiempo (y de la prórroga, que no es del 2.º tiempo): ver _goles_por_tiempo
                       "GF1T": a.get("G1T", np.nan), "GC1T": b.get("G1T", np.nan), "GF2T": a.get("G2T", np.nan), "GC2T": b.get("G2T", np.nan),
                       "GFPro": a.get("GPro", np.nan), "GCPro": b.get("GPro", np.nan),
