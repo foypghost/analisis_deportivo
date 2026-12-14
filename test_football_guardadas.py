@@ -147,7 +147,8 @@ def test_marca_lo_que_hizo_cada_jugador_sumando_a_su_cambio():
     assert "✓ Tuvo 4 con su cambio" in marcas and "✗ Tuvo 0<" in marcas and ">No jugó<" in marcas
 
 
-def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
+def test_las_lineas_de_la_semana_que_van_en_racha_y_las_que_mas_aciertan():
+    """Lo que usa el resumen del día para el celular (resumen_celular): las líneas en racha y las que más aciertan en la semana."""
     def partido(hora, goles):
         return {"espn": "esp.1", "hora": f"2026-12-03T{hora}:00-03:00", "local": _fila()["p"]["local"], "visita": _fila()["p"]["visita"],
                 "fin": {"p90": goles, "corners": 9}}
@@ -158,36 +159,26 @@ def test_dice_las_lineas_que_van_en_racha_y_las_que_mas_aciertan():
     originales = fp.freg.dias_lineas, fp._tabla_vista
     fp.freg.dias_lineas, fp._tabla_vista = lambda: ["2026-12-04", "2026-12-03"], lambda pid, d: tabla
     try:
-        html = fp._rachas_html("2026-12-03", dia, {})
-        assert fp._rachas_html("2026-12-03", {"0": {**dia["0"], "fin": None}}, {}) == ""      # sin resultados no se dice nada
+        en_racha, mejores = fp._rachas(fp._semana("2026-12-03", dia, {}))
     finally:
         fp.freg.dias_lineas, fp._tabla_vista = originales
-    assert "La que más acierta es menos de 4.5 goles (6 de 8)" in html and "La racha más larga es de menos de 4.5 goles, con 5 seguidas" in html
-    corners = html.index('ra-g"><span>Córners')
-    assert html.index('ra-g"><span>Goles') < corners                  # la tabla que más acierta va primero
-    goles = html[html.index('ra-f"><span>Menos de 4.5 goles'):corners]
-    assert '<span class="x">5</span>' in goles and '<span class="x">6 de 8</span>' in goles and "75%" in goles
-    assert "Barcelona 4–1 Celta" in goles and "5 goles" in goles and goles.count('"ra-p"') == 8      # de qué partidos sale
+    assert en_racha[0][0] == "Menos de 4.5 goles" and fp._seguidas(en_racha[0][1]) == 5
+    assert mejores[0][0] == "Menos de 4.5 goles" and (fp._aciertos_de(mejores[0][1]), len(mejores[0][1])) == (6, 8)
+    assert mejores[0][1][0]["partido"] == "Barcelona 4–1 Celta"                      # de qué partidos sale
 
 
-def test_las_lineas_que_mejor_van_no_llevan_jugadores():
-    """14 dic 2026, a pedido del usuario: «Las líneas que mejor van» ya no muestra el grupo «Jugadores» (ni lo nombra en el resumen),
-    aunque sea el que más acierta. El resto de los grupos sigue igual."""
-    def jugada(tabla, linea, k, ok=True):
-        return {"tabla": tabla, "linea": linea, "ok": ok, "que": "", "p": .7, "dice": "", "cuota": 1.4, "pick": True, "dia": "2026-12-03",
-                "hora": f"2026-12-03T{10 + k}:00:00-03:00", "partido": "Barcelona 1–0 Celta", "liga": "La Liga", "espn": "esp.1"}
-    semana = {"Jugador con 1+ tiro": [jugada("Jugadores", "Jugador con 1+ tiro", k) for k in range(8)],
-              "Menos de 4.5 goles": [jugada("Goles", "Menos de 4.5 goles", k, k != 0) for k in range(6)]}
-    original = fp._semana
-    fp._semana = lambda *a: semana
+def test_proximos_ya_no_muestra_las_lineas_que_mejor_van():
+    """14 dic 2026, a pedido del usuario: «Hoy» sin partidos ya no lleva la tabla «Las líneas que mejor van»; queda «Las ligas que
+    más aciertan»."""
+    assert not hasattr(fp, "_rachas_html")
+    original = fp._ligas_html
+    fp._ligas_html = lambda *a: "<b>Las ligas que más aciertan</b>"
     try:
-        html = fp._rachas_html("2026-12-03", {}, {})
-        fp._semana = lambda *a: {"Jugador con 1+ tiro": semana["Jugador con 1+ tiro"]}
-        assert fp._rachas_html("2026-12-03", {}, {}) == ""                # solo con jugadores no queda nada que mostrar
+        assert fp._resumen_dia("2026-12-03", {}, {}) == "<b>Las ligas que más aciertan</b>"
+        fp._ligas_html = lambda *a: 1 / 0
+        assert fp._resumen_dia("2026-12-03", {}, {}) == ""                   # si falla, el resto de la página se ve igual
     finally:
-        fp._semana = original
-    assert "Jugador" not in html and 'ra-g"><span>Goles' in html
-    assert "La que más acierta es menos de 4.5 goles (5 de 6)" in html
+        fp._ligas_html = original
 
 
 def test_las_ligas_quitadas_no_salen_ni_cuentan():
@@ -226,13 +217,12 @@ def test_dice_en_que_ligas_se_acierta_mas():
     assert html.count('class="lg-r') == 3 and "Ligue 1 (3 de 3)" in html                          # con menos de 10, aparte
     assert fp._ligas_html_de(picks(liga, "esp.1", 10, 0, pick=False)) == ""
 
-    pedidos, originales = [], (fp._jugadas, fp._rachas_html)
+    pedidos, original = [], fp._jugadas
     fp._jugadas = lambda dia, ps, reg, dias=7: pedidos.append(dias) or jugadas
-    fp._rachas_html = lambda *a: 1 / 0                                     # si falla un resumen, el otro se ve igual
     try:
         assert fp._resumen_dia("2026-12-05", {}, {}) == html and pedidos == [None]          # todos los días guardados
     finally:
-        fp._jugadas, fp._rachas_html = originales
+        fp._jugadas = original
 
 
 def _pagina_pronosticos():

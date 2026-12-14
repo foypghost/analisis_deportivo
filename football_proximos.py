@@ -1034,31 +1034,10 @@ _CSS_CARTELERA = """
 .cr-t .cr-r a.cr-ver:focus-visible{outline:2px solid #12684a;outline-offset:2px}
 .cr-t .cr-r .cr-ver.off{border-color:#edf1ee;color:#b8c2bc;cursor:not-allowed}
 @media (pointer:coarse){.cr-t .cr-r .cr-ver{min-height:30px;padding:0 12px}}
-/* ---- las líneas que mejor van: una sola tabla, con las mismas columnas para todas ---- */
-.ra{container-type:inline-size;margin:0 0 8px;padding:8px 18px 10px;background:#fff;border:1px solid #e1e8e4;border-radius:14px;color:#14241c;font-size:.86rem;
-  font-variant-numeric:tabular-nums}
-.ra-f{display:grid;grid-template-columns:var(--c);align-items:center;gap:0 14px;padding:8px 0;text-align:right}
-.ra-f>:first-child{text-align:left}.ra-f small{display:none}
-.ra-h{font-size:.76rem;color:#5c6c63}
-.ra-g{margin:8px -10px 0;padding:8px 10px;border-radius:8px;background:#eef5f1;font-weight:700}
-.ra details+details{border-top:1px solid #eef3f0}
-.ra summary{list-style:none;cursor:pointer;border-radius:6px}.ra summary::-webkit-details-marker{display:none}
-.ra summary::after{content:"";justify-self:center;width:7px;height:7px;border:solid #5c6c63;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-.ra [open]>summary::after{transform:translateY(2px) rotate(225deg)}
-.ra summary:hover{background:#f6faf8}.ra summary:focus-visible{outline:2px solid #1c8a63;outline-offset:2px}
-.ra-t{display:flex;align-items:flex-end;justify-content:flex-end;gap:2px;height:16px}
-.ra-t i{width:4px;height:16px;border-radius:2px;background:#1c8a63}.ra-t .no{height:6px;background:#d0624f}
-.ra-v{font-size:.98rem;font-weight:800}.ra .si{color:#12684a}.ra .no{color:#b42318}
-.ra-d{margin:2px 0 12px;padding:10px 14px;border-radius:10px;background:#f6faf8;line-height:1.45}
-.ra-p{display:grid;grid-template-columns:14px 46px minmax(0,1.5fr) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:5px 0;border-top:1px solid #e1e8e4}
+/* ---- nota al pie de las tablas de resumen ---- */
 .rc-l{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:2px}.rc-c{display:inline-flex;align-items:baseline;gap:6px;padding:5px 11px;border-radius:8px;border:1px solid #e1e8e4;background:#fff;font-size:.8rem;line-height:1.3;color:#34443b}
 .rc-c b{font-weight:700;color:#12684a}.rc-c i{font-style:normal;font-size:.72rem;color:#8a968f}.rc-n{font-size:.84rem;color:#5c6c63}
-.ra-cnt{margin:8px 0 2px;font-size:.78rem;color:#5c6c63}.ra-sc{max-height:440px;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}
-.ra-corte{margin:6px 0 2px;padding:3px 0;border-top:2px dashed #d97706;font-size:.74rem;font-weight:700;color:#b45309}
-.ra-p:first-of-type{margin-top:8px}.ra-p :is(time,em){font-style:normal;color:#5c6c63}
 .ra-n{margin:0 0 24px;font-size:.8rem;line-height:1.5;color:#5c6c63}
-@container (max-width:640px){.ra-f{grid-template-columns:minmax(0,1fr) auto 50px 12px;gap:0 10px}.ra-f .x,.ra-h{display:none}.ra-f small{display:block;font-size:.74rem;font-weight:400;color:#5c6c63}
-  .ra-p{grid-template-columns:14px auto minmax(0,1fr) auto;gap:2px 8px}.ra-p time+b{grid-area:1/2/2/-1}.ra-p time{grid-area:2/2}.ra-p span{grid-area:2/3}.ra-p em{grid-area:2/4}}
 @media(max-width:420px){.cr-tabs{grid-template-columns:minmax(0,1fr)}.cr-r{gap:8px}.cr-b{width:30px}.cr-r:has(.cr-fav) .cr-b{display:none}}
 /* ---- las ligas que más aciertan: un podio en filas sueltas, cada liga con su barra y la raya de lo que pide su cuota ---- */
 .lg{container-type:inline-size;display:grid;gap:6px;margin:0 0 10px;font-family:'Inter',system-ui,sans-serif;color:#14241c;font-variant-numeric:tabular-nums}
@@ -2850,7 +2829,7 @@ def _marcar_lineas(html, p, e=None, lineas=None, rachas=None, liga=None, rachas_
     oportunidad, empate no válido, 1.er tiempo, remates, remates a puerta, faltas (y hándicap y goles de un equipo, en los de antes del 5 de
     diciembre de 2026) y, si el partido está en el registro (`e`), cada jugador. En `lineas` (una lista) se apunta cada una con lo que decía su recuadro y lo que pasó."""
     fin, e = (_FIN_SIN_DATOS, {}) if rachas is not None else (p.get("fin") or {}, e or {})
-    # con `rachas` ({línea: {seg, bien, n}}) no se marca lo que pasó, sino qué líneas del partido van en racha en la tabla «Las líneas que mejor van»
+    # con `rachas` ({línea: {seg, bien, n}}) no se marca lo que pasó, sino qué líneas del partido van en racha (lo de todos los partidos de la semana)
 
     def anotar(m, tabla, linea, ok, texto, que, x=None, eq=""):
         if rachas is not None:
@@ -3583,7 +3562,6 @@ def _seccion_mercados(filas, dia=None, guardadas=False):
 # «Más mercados», para volver a verlos tal cual cualquier día después.
 # ---------------------------------------------------------------------------
 _SIM_GUARDAR = ("p_l", "p_x", "p_v", "total", "o25", "btts", "ll", "lv", "lam_l", "lam_v")
-_MAX_DETALLE = 120        # partidos que se listan al abrir una línea de «Las líneas que mejor van» (todos los de la semana, con tope)
 _MIN_RACHA = 5             # veces que tiene que haber salido una línea para compararla con las demás
 _FIRMA_LINEAS: dict = {}   # dia -> firma de lo último guardado (si no cambió nada, no se vuelve a escribir el archivo)
 
@@ -3803,79 +3781,6 @@ def _rachas(lineas):
     return racha[:5], sorted(mejores, key=lambda f: (_aciertos_de(f[1]) / len(f[1]), len(f[1])), reverse=True)
 
 
-def _rachas_html(dia_txt, partidos, reg):
-    """Cómo les va a las líneas de cada tabla (córners, goles, remates…), de la mejor a la peor. Cada una se abre y muestra de qué partidos sale.
-    "" si todavía no hay bastantes resultados. Sin las de jugadores (14 dic 2026, a pedido del usuario): ni su grupo ni en el resumen de arriba."""
-    lineas = {k: js for k, js in _semana(dia_txt, partidos, reg).items() if js[0]["tabla"] != "Jugadores"}
-    en_racha, mejores = _rachas(lineas)
-    if not mejores:
-        return ""
-    es_hoy = dia_txt == f"{_hoy():%Y-%m-%d}"
-    hay_dia = any(j["dia"] == dia_txt for js in lineas.values() for j in js)
-    cols = [("Últimas 10", 72), ("Seguidas", 60), *([("Hoy" if es_hoy else "Ese día", 60)] if hay_dia else []), ("7 días", 66), ("Acierto", 54), ("Cuota", 42), ("Necesita", 58)]
-
-    def media(js, clave):
-        v = [j[clave] for j in js if j[clave]]
-        return sum(v) / len(v) if v else None
-
-    def celdas(nombre, js, total=False):
-        bien, dia, cuota = _aciertos_de(js), [j for j in js if j["dia"] == dia_txt], media(js, "cuota")
-        tira = "" if total else "".join(f'<i{"" if j["ok"] else " class=no"}></i>' for j in js[-10:])
-        semana, pide = f"{bien} de {len(js)}", 1 / cuota if cuota else None
-        breve = [semana] + ([f"cuota {cuota:.2f}"] if cuota else [])
-        supera = pide and len(js) >= _MIN_RACHA and bien / len(js) >= pide      # con 1 de 1 todavía no se sabe
-        seguidas = _seguidas(js) if len({j["linea"] for j in js}) == 1 and not total else ""
-        return (f'<span>{nombre}<small>{", ".join(breve)}</small></span><span class="ra-t" aria-hidden="true">{tira}</span>'
-                f'<span class="x">{seguidas}</span>'
-                + (f'<span class="x">{f"{_aciertos_de(dia)} de {len(dia)}" if dia else "–"}</span>' if hay_dia else "")
-                + f'<span class="x">{semana}</span><span class="ra-v{" si" if supera else ""}">{bien / len(js):.0%}</span>'
-                f'<span class="x">{f"{cuota:.2f}" if cuota else "–"}</span><span class="x">{f"{pide:.0%}" if pide else "–"}</span>')
-
-    def detalle(nombre, js):
-        una, prob = len({j["linea"] for j in js}) == 1, media(js, "p")
-        dice = js[-1]["dice"] if una else ""
-        texto = ". ".join(x for x in (dice, f"Las tablas le daban un {prob:.0%} de media" if prob else "") if x)
-        filas, seg = "", _seguidas(js)
-        for k, j in enumerate(reversed(js[-_MAX_DETALLE:])):
-            if una and seg and k == seg and seg < len(js):      # dónde se corta la racha de ahora
-                filas += f'<div class="ra-corte">↑ racha actual: {seg} seguidas</div>'
-            h = pd.Timestamp(j["hora"])
-            que = ", ".join(x for x in ("" if una else j["linea"], j["que"]) if x)
-            decia = f"La tabla decía {j['p']:.0%}" if j["p"] else ""
-            filas += (f'<div class="ra-p"><b class="{"si" if j["ok"] else "no"}">{"✓" if j["ok"] else "✗"}</b><time>{h.day} {_MESES_ES[h.month - 1][:3]}</time>'
-                      f'<b>{_e(j["partido"])}</b><span>{que}</span><em>{decia}</em></div>')
-        resto = len(js) - _MAX_DETALLE
-        cuenta = (f'<div class="ra-cnt">Los {len(js)} de esta semana, del más reciente al más antiguo'
-                  + (f" (se muestran los {_MAX_DETALLE} más recientes)" if resto > 0 else "") + "</div>")
-        filas = f'{cuenta}<div class="ra-sc">{filas}</div>'
-        return f'<div class="ra-d">{texto}.{filas}</div>' if texto else f'<div class="ra-d">{filas}</div>'
-
-    def fila(nombre, js):
-        return f'<details><summary class="ra-f">{celdas(nombre, js)}</summary>{detalle(nombre, js)}</details>'
-    tablas, cuerpo = {}, ""
-    for linea, js in lineas.items():
-        tablas.setdefault(js[0]["tabla"], []).append((linea, js))
-    todas = {t: _en_orden(j for _, js in ls for j in js) for t, ls in tablas.items()}
-    for t in sorted(tablas, key=lambda t: _fiable(todas[t]), reverse=True):
-        ls = sorted(tablas[t], key=lambda f: (len(f[1]) >= _MIN_RACHA, _fiable(f[1])), reverse=True)
-        n = min(4, sum(len(js) >= _MIN_RACHA for _, js in ls))
-        n = len(ls) if len(ls) - n == 1 else n      # una sola no se esconde detrás de «Otras»
-        cuerpo += f'<div class="ra-f ra-g">{celdas(t, todas[t], True)}</div>' + "".join(fila(*f) for f in ls[:n])
-        if ls[n:]:
-            cuerpo += fila(f"{'Otras ' if n else ''}{len(ls) - n} líneas", _en_orden(j for _, js in ls[n:] for j in js))
-    faltan = sum(not x.get("fin") for x in partidos.values()) if es_hoy else 0
-    mejor, js = mejores[0]
-    resumen = f"La que más acierta es {mejor.lower()} ({_aciertos_de(js)} de {len(js)})."
-    if en_racha:
-        resumen += f" La racha más larga es de {en_racha[0][0].lower()}, con {_seguidas(en_racha[0][1])} seguidas."
-    if faltan:
-        resumen += f" {'Falta' if faltan == 1 else 'Faltan'} {_pl(faltan, 'partido', 'partidos')} por terminar: todavía puede cambiar."
-    return (f'<div class="cr-sec"><div class="cr-sec-t">Las líneas que mejor van</div><div class="cr-sec-s">{resumen}</div></div>'
-            f'<div class="ra" style="--c:minmax(0,1fr) {" ".join(f"{w}px" for _, w in cols)} 12px"><div class="ra-f ra-h"><span>Línea</span>'
-            + "".join(f"<span>{c}</span>" for c, _ in cols) + f'</div>{cuerpo}</div><div class="ra-n">Toca una línea para ver de qué partidos sale. «Necesita» es el acierto que pide su '
-            'cuota estimada para no perder; en verde, las que lo superan. Una racha no asegura el próximo acierto.</div>')
-
-
 _MIN_LIGA = 10        # con menos picks una liga no entra en el orden (2 de 2 no dice nada): va al final, aparte
 
 
@@ -3983,14 +3888,13 @@ def resumen_celular(dia_txt):
 
 
 def _resumen_dia(dia_txt, partidos, reg):
-    """_rachas_html() y _ligas_html() sin romper la página: son un extra y, si fallan, lo demás se ve igual."""
-    out = ""
-    for fn in (_rachas_html, _ligas_html):
-        try:
-            out += fn(dia_txt, partidos, reg)
-        except Exception:  # noqa: BLE001
-            log.exception("no se pudo hacer el resumen del %s (%s)", dia_txt, fn.__name__)
-    return out
+    """_ligas_html() sin romper la página: es un extra y, si falla, lo demás se ve igual. 14 dic 2026, a pedido del usuario: ya no lleva
+    la tabla «Las líneas que mejor van»."""
+    try:
+        return _ligas_html(dia_txt, partidos, reg)
+    except Exception:  # noqa: BLE001
+        log.exception("no se pudo hacer el resumen del %s", dia_txt)
+        return ""
 
 
 def _desde_snap(pid, d):
