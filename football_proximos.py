@@ -2734,6 +2734,42 @@ def _partidos_de_todas(dia):
             if p["estado"] == "pre" and p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
 
 
+def _ya_empezados(dia):
+    """(en juego, terminados) de los partidos de ese día, con la misma cartelera guardada que «Hoy» (no pide nada nuevo). En juego, sin
+    las ligas de FotMob: no salen en «En vivo»."""
+    vivos = terminados = 0
+    for _, espn, p in _cartelera(tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0))):
+        if p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia:
+            vivos += p["estado"] == "in" and espn not in _DE_FOTMOB
+            terminados += p["estado"] == "post"
+    return vivos, terminados
+
+
+def _ir_a_vivo():
+    st.session_state["fut_prox_dia"] = "🔴 En vivo"
+
+
+def _aviso_sin_partidos(dia, cuando, acciones):
+    """El aviso de «Hoy» o «Mañana» sin partidos por jugar. Si es porque los de hoy ya empezaron, lo dice con cuántos van y pone un botón
+    a «En vivo» (14 dic 2026: con todo empezado, «Hoy» parecía vacío, como si se hubiera borrado)."""
+    vivos = terminados = 0
+    if cuando == "Hoy":
+        try:
+            vivos, terminados = _ya_empezados(dia)
+        except Exception:  # noqa: BLE001 - sin esto queda el aviso de siempre
+            log.exception("cartelera: no se pudieron contar los partidos ya empezados")
+    if not (vivos or terminados):
+        return "No quedan partidos por jugar ese día en las competiciones disponibles."
+    if vivos:
+        acciones.button(":material/sensors: Ver en vivo", key="fut_px_ir_vivo", on_click=_ir_a_vivo,
+                        help="Los partidos que se están jugando, con su análisis de antes del partido.")
+    jugando = f"{vivos} se {'está' if vivos == 1 else 'están'} jugando (míralos en «En vivo»)" if vivos else ""
+    fin = f"{terminados} {'terminó' if terminados == 1 else 'terminaron'}" if terminados else ""
+    if not vivos:
+        return f"Ya no quedan partidos por jugar hoy: {fin} y su resumen está aquí abajo."
+    return "Ya empezaron todos los partidos de hoy: " + " y ".join(x for x in (jugando, fin) if x) + "."
+
+
 def _partidos_en_vivo(dia):
     """Los partidos que se están jugando AHORA. Primero se mira el calendario guardado (10 min) y solo se refrescan los días con algún
     partido ya empezado o a punto de empezar."""
@@ -5089,8 +5125,9 @@ def proximos_todas():
             sel = _panel_competiciones(crudos, dia, vivo=en_vivo)
             rachas_eq = st.empty()   # «Rachas de equipos»: se completa cuando ya están las tablas de las ligas
         else:
-            titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
-                                         "No quedan partidos por jugar ese día en las competiciones disponibles.")), unsafe_allow_html=True)
+            aviso = ("No hay partidos en juego en este momento: mira los próximos en «Hoy»." if en_vivo else
+                     _aviso_sin_partidos(dia, cuando, acciones))
+            titulo.markdown(_titulo_menu(f"<b>{fecha}.</b> " + aviso), unsafe_allow_html=True)
     if not crudos:
         if eq:
             st.info(_aviso_no_juega(equipos[eq], en_vivo))
