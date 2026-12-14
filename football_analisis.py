@@ -1106,6 +1106,10 @@ CSS = nh._CSS_PROX.replace("nba_prox", "fut_prox") + """
 @media (pointer:coarse){.fx-seg-ver{min-height:32px;padding:0 14px}}
 @media (max-width:640px){.fx-seg{padding:14px 13px 12px}.fx-seg-pc b{font-size:1.4rem}}
 @media (prefers-reduced-motion:reduce){.fx-seg-ver{transition:none}}
+/* Historial: lo que pasó con cada pick del cuadro (football_proximos.marcador_de), debajo de «Línea del partido» y «Jugador» */
+.fx-seg-r{display:inline-flex;align-self:flex-start;align-items:center;gap:5px;max-width:100%;padding:3px 10px;border-radius:99px;
+  background:rgba(255,255,255,.08);font-size:.68rem;font-weight:700;line-height:1.35;color:#e0e7ff}
+.fx-seg-r.si{background:rgba(74,222,128,.16);color:#86efac}.fx-seg-r.no{background:rgba(248,113,113,.16);color:#fca5a5}
 """
 
 
@@ -2553,13 +2557,34 @@ def _caja_segura(rot, titulo, sub, conf, datos, pie, ver, siguen, cara="", etq="
             + (f'<div class="fx-seg-alt">Le siguen: {_e(siguen)}</div>' if siguen else "") + "</div>")
 
 
+# Un recuadro: título (<small>), línea (<b>) y su botón «Ver», sin pasar de un recuadro al siguiente
+_RE_RECUADRO_SEG = re.compile(r'<div class="pr-t [^"]*"><small>((?:(?!</small>).)*)</small><b>((?:(?!</b>).)*)</b>(<a class="pr-ver" href="[^"]*")?', re.S)
+
+
+def _recuadro_de_la_segura(pr, tiles):
+    """Anota en pr["segura"]["linea"] el título y la línea del recuadro de donde salió (el de su mismo botón «Ver»): con ellos
+    football_proximos.resolver_segura marca después si se dio, igual que en ese recuadro. Sin botón, resolver_segura lo busca en la
+    tabla guardada por su tipo y su línea."""
+    s = (pr.get("segura") or {}).get("linea")
+    if not s or not s.get("ver"):
+        return
+    href = f'<a class="pr-ver" href="{_e(s["ver"])}"'
+    for m in _RE_RECUADRO_SEG.finditer(tiles):
+        if m[3] == href:
+            s["rot"], s["val"] = m[1], m[2]
+            return
+
+
 def _html_segura(p, pr, cands):
     """«⭐ Lo más seguro contra este rival»: de todos los picks del partido, el más probable según el modelo corregido por mercado
     (_SESGO_MERCADO), y de los de jugadores, el de más confianza (_confianza: el modelo con sus partidos). Con cada factor a la vista y los
     que le siguen. Va arriba de los recuadros."""
     vistas = pr.get("vistas")
     a = _el_mejor(cands, lambda c: [c["mercado"], c["linea"]], vistas, "_segura")
+    seg = pr["segura"] = {"linea": None, "jugador": None}      # lo que se guarda en el Historial (football_registro._instantanea)
     if a:
+        seg["linea"] = {"mercado": a["mercado"], "linea": a["linea"], "clave": a.get("clave"), "conf": round(a["conf"], 4),
+                        "p": round(a["p"], 4), "cuota": a.get("cuota"), "ver": a.get("ver")}
         datos = [("Modelo", f'{a["p"]:.0%}', "si" if _llega(a["p"]) else "medio")]
         s = a.get("sesgo") or 0.0
         if abs(s) >= 0.005:
@@ -2578,6 +2603,9 @@ def _html_segura(p, pr, cands):
     if j:
         c, lado = j["c"], j["lado"]
         ab, rival = pr["r" + lado], pr["rv" if lado == "l" else "rl"]
+        seg["jugador"] = {"nombre": c["nombre"], "k": str(c["k"]), "stat": c["stat"], "texto": c.get("texto"), "linea": c["linea"],
+                          "minimo": _minimo(c), "lado": lado, "conf": round(j["conf"], 4), "p": round(j["p"], 4),
+                          "cuota": round(_cuota_jugador(c), 2), "casa": bool(c.get("cuota"))}
         datos = [("Modelo y casa" if c.get("cuota") else "Modelo", f'{c["conf"]:.0%}', "si" if c["conf"] >= _P_MIN_PICK else "medio")]
         datos += [(de, f"{si} de {n}", _tono_dato(si / n)) for de, si, n in j["evid"]]
         if c.get("racha", 0) >= 3:
@@ -2629,6 +2657,7 @@ def pronostico_html(p, pr):
     cands = []
     tiles = _recuadros(p, pr, cands)
     seguro = _html_segura(p, pr, cands)
+    _recuadro_de_la_segura(pr, tiles)
     secciones = _contexto(p, pr) + _arbitro_o_nada(p, pr) + _rachas_o_nada(p, pr)
     if not pr.get("en_camino"):
         secciones += _html_foco(p, pr) + _html_bajas(p, pr) + _html_emparejamientos(p, pr) + _html_simulacion(p, pr)

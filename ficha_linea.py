@@ -863,7 +863,8 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 /* ===== Robustez: aviso de pocos partidos, foco visible y contraste ===== */
 .__C__ .fl-aviso { display: flex; align-items: flex-start; gap: .55rem; margin: .1rem 0 1rem; padding: .55rem .85rem; border-radius: 12px;
   font-size: .8rem; line-height: 1.4; color: #fde68a; background: rgba(251, 191, 36, .12); border: 1px solid rgba(251, 191, 36, .38); }
-.__C__ .fl-aviso::before { content: "⚠"; flex: none; line-height: 1.4; }
+.__C__ .fl-aviso::before { content: "warning"; flex: none; line-height: 1.4; font-family: "Material Symbols Rounded"; font-feature-settings: "liga";
+  font-weight: 400; font-style: normal; letter-spacing: normal; text-transform: none; font-size: 1.15em; }   /* ícono de línea (iconos.py) */
 .__C__ .fl-aviso b { color: #fef3c7; }
 .__C__ .fl-pct small.fl-ic.poco, .__C__ .fl-pct small.fl-ic.poco b { color: #fde68a; }
 .__C__ .fl:has(.fl-aviso) .fl-pct b { text-decoration: underline dotted rgba(251, 191, 36, .75); text-underline-offset: 7px; }

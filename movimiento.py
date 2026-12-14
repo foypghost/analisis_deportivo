@@ -27,6 +27,8 @@ import streamlit as st
 _CSS = """
 <style>
 html { scroll-behavior: smooth; }
+/* la barra de Streamlit de arriba termina donde empieza la barra para bajar (el script mide su ancho): así no la tapa */
+header[data-testid="stHeader"] { right: var(--pl-barra, 0px) !important; width: auto !important; }
 
 /* ============ Aurora ambiental (la crea el script; degradados baratos, sin blur) ============ */
 [data-testid="stAppViewContainer"] { position: relative; z-index: 1; }
@@ -185,7 +187,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 13;
+  const P = window.parent, D = P && P.document, V = 14;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -345,6 +347,18 @@ _JS = r"""
     if (t.nodeType === 1 && (t === root || (t.matches && t.matches(ES_SCROLL)))) { scroller = t; if (!rafS) rafS = P.requestAnimationFrame(pintarScroll); }
   }, { passive: true, capture: true });
   bUp.onclick = () => { (scroller || root).scrollTo({ top: 0, behavior: 'smooth' }); sonar('click'); };
+
+  // La barra de Streamlit (Share, estrella…) va de borde a borde y, con fondo, tapaba el comienzo de la barra para bajar: mide cuánto
+  // ocupa esa barra y la cabecera termina justo antes (--pl-barra, ver _CSS). Sin barra visible (celular, Mac) queda en 0.
+  let rsB = null, vistoB = null, anchoB = -1;
+  function medirBarra() {
+    const s = D.querySelector('[data-testid="stMain"]') || D.querySelector('section.main');
+    const w = s ? Math.max(0, Math.round(s.getBoundingClientRect().width - s.clientWidth)) : 0;
+    if (w !== anchoB) { anchoB = w; root.style.setProperty('--pl-barra', w + 'px'); }
+    if (s && s !== vistoB && P.ResizeObserver) { if (rsB) rsB.disconnect(); rsB = new P.ResizeObserver(medirBarra); rsB.observe(s); vistoB = s; }
+  }
+  medirBarra(); on(P, 'resize', medirBarra);
+  clean.push(() => { if (rsB) rsB.disconnect(); root.style.removeProperty('--pl-barra'); });
   on(D, 'visibilitychange', () => root.classList.toggle('pl-pausa', D.hidden));
 
   // ---------------------------------------------------------------- Avisos y confeti
@@ -528,7 +542,7 @@ _JS = r"""
     });
   }
   let pend = 0;
-  const mo = new MutationObserver(() => { if (!pend) pend = setTimeout(() => { pend = 0; revisar(); }, 250); });   // solo agenda; el trabajo va con retraso
+  const mo = new MutationObserver(() => { if (!pend) pend = setTimeout(() => { pend = 0; revisar(); medirBarra(); }, 250); });   // solo agenda; el trabajo va con retraso
   mo.observe(D.body, { childList: true, subtree: true });
   timers.push(setTimeout(revisar, 600));
 

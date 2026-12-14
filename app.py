@@ -33,6 +33,7 @@ import diseno  # noqa: E402
 import efectos  # noqa: E402
 import estilos  # noqa: E402
 import fondos  # noqa: E402
+import iconos  # noqa: E402
 import football  # noqa: E402
 import football_proximos  # noqa: E402
 import inicio  # noqa: E402
@@ -126,6 +127,7 @@ efectos.aplicar(estilo)  # colores por deporte + animaciones
 pulido.aplicar(estilo)   # identidad visual sobria y unificada (no toca las tablas)
 movimiento.aplicar(estilo, list(SECCIONES).index(seccion))  # animaciones, interacciones y sonido
 marca.estilo()  # panel lateral ScoreLine (va al último para ganar a las capas anteriores)
+iconos.aplicar()  # los emojis de la página se ven como íconos de línea (el texto de Python no cambia)
 
 # Cada sección apunta a la función que la dibuja.
 PAGINAS = {

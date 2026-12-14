@@ -42,8 +42,8 @@ def _estilos_de_tabla(df):
     estilos.iloc[1::2, :] = FILA_ALTERNA
     if "Resultado" in df.columns:
         texto = df["Resultado"].astype(str)
-        ganado = texto.str.contains(r"✅|(?:^|\s)G\s", regex=True)
-        perdido = texto.str.contains(r"❌|(?:^|\s)P\s", regex=True)
+        ganado = texto.str.contains(r"✅|✓|(?:^|\s)G\s", regex=True)    # ✓/✗: lo que deja iconos.texto_plano
+        perdido = texto.str.contains(r"❌|✗|(?:^|\s)P\s", regex=True)
         estilos.loc[ganado.values, "Resultado"] = COLOR_GANADO
         estilos.loc[perdido.values, "Resultado"] = COLOR_PERDIDO
     return estilos
@@ -203,6 +203,16 @@ def _tabla_html(df, kwargs):
     return tabla.replace("$", "&#36;")  # evita que el markdown lo confunda con una fórmula
 
 
+def _sin_emojis(data, kwargs):
+    """La cuadrícula de Streamlit va en un <canvas>, donde los emojis no pasan a íconos (iconos.py): ahí van como texto
+    plano («🔴 En vivo» → «● En vivo», «✅» → «✓»). Si algo falla, la tabla sigue igual."""
+    try:
+        import iconos
+        return iconos.tabla_plana(data, kwargs)
+    except Exception:  # noqa: BLE001
+        return data, kwargs
+
+
 def _puede_dibujar(data, kwargs):
     """Solo se dibuja con el diseño propio si es un DataFrame normal, no muy grande y sin selección de filas."""
     return (isinstance(data, pd.DataFrame) and len(data) <= MAX_FILAS_TARJETA and data.columns.is_unique
@@ -223,7 +233,7 @@ def _instalar_estilo_tablas():
                 return self.markdown(_tabla_html(data, kwargs), unsafe_allow_html=True)
         except Exception:  # noqa: BLE001
             pass  # si el diseño propio falla, se usa la tabla de Streamlit
-        data, kwargs = _decorar_tabla(data, kwargs)
+        data, kwargs = _decorar_tabla(*_sin_emojis(data, kwargs))
         return original(self, data, *args, **kwargs)
 
     dataframe._diseno = 2

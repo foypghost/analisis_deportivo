@@ -487,7 +487,34 @@ def _instantanea(liga_espn, liga_nombre, p, pr, dia):
             "linea_total": p.get("linea_total"), "linea_txt": p.get("linea_txt"), "cuotas": p.get("cuotas"),
             "con_picks": con_picks,
             "picks_l": _picks(g("picks_l")) if con_picks else [], "picks_v": _picks(g("picks_v")) if con_picks else [],
-            "sim": sim or None, "lineas": pr.get("vistas"), "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
+            "sim": sim or None, "lineas": pr.get("vistas"), "segura": _segura(pr.get("segura")),
+            "v": _VERSION, "visto": int(time.time()), "final": None, "res": None, "jug_ok": False}
+
+
+def _segura(s):
+    """Los dos picks de «⭐ Lo más seguro contra este rival» (football_analisis._html_segura: la línea del partido y el jugador), cada uno
+    con lo que prometía y su resultado aún vacío. None si el análisis no los mostró."""
+    if not s or not (s.get("linea") or s.get("jugador")):
+        return None
+    return {k: ({**s[k], "ok": None, "real": None} if s.get(k) else None) for k in ("linea", "jugador")}
+
+
+def texto_segura(tipo, x, e):
+    """(acertó, qué pasó) de un pick de «Lo más seguro» (`tipo` «linea» o «jugador») de un partido terminado; None si aún no se sabe.
+    `acertó` es None cuando no cuenta: el jugador no jugó, la apuesta se devuelve o no hubo dato para comprobarla."""
+    if not x or not e.get("final"):
+        return None
+    if tipo == "jugador":
+        if x.get("ok") is not None:
+            return x["ok"], f'{"Acertó" if x["ok"] else "Falló"} · tuvo {float(x.get("real") or 0):g}' + (" con su cambio" if x.get("cambio") else "")
+        if e.get("jug_ok") or x.get("revisado"):
+            return None, "No jugó: no cuenta"
+        return (None, "Sin alineaciones de ESPN: no cuenta") if e.get("jug_error") else None
+    if x.get("ok") is not None:
+        return x["ok"], f'{"Acertó" if x["ok"] else "Falló"}' + (f' · {x["real"]}' if x.get("real") else "")
+    if x.get("nulo"):
+        return None, x.get("real") or "Se devuelve"
+    return (None, "Sin dato para comprobarla") if x.get("nd") else None
 
 
 def lineas_vistas(liga_espn, pid):
@@ -623,9 +650,23 @@ def _cerrar(e, gl, gv):
     e["res"] = _evaluar(e, gl, gv)
 
 
+def _marcar_pick(pk, jug):
+    """Anota en el pick lo que hizo su jugador (`jug`: {id: jugador} de su equipo en el partido)."""
+    j = jug.get(str(pk["k"]))
+    if j is None:                      # no jugó: el pick queda sin resultado (no cuenta ni a favor ni en contra)
+        pk["real"], pk["ok"] = None, None
+        return
+    nombres = fl._STATS_J.get(pk["stat"], ((), ""))[0]
+    suplente = jug.get(str(j.get("cambio"))) if pk["stat"] in _SUMA_CAMBIO else None
+    v, v_sup = (next((x["stats"][n] for n in nombres if n in x["stats"]), 0.0) if x else 0.0 for x in (j, suplente))
+    pk["real"], pk["ok"], pk["cambio"] = v + v_sup, bool(v + v_sup > float(pk["linea"])), v_sup > 0
+
+
 def _resolver_jugadores(e):
-    """Marca cada pick de jugador con lo que hizo en el partido. True si se pudo; False si ESPN aún no trae alineaciones."""
-    if not (e.get("picks_l") or e.get("picks_v")):
+    """Marca cada pick de jugador (y el jugador de «Lo más seguro») con lo que hizo en el partido. True si se pudo; False si ESPN aún no
+    trae alineaciones."""
+    seguro = (e.get("segura") or {}).get("jugador")
+    if not (e.get("picks_l") or e.get("picks_v") or seguro):
         return True
     js = get_json(fl.ESPN_RESUMEN.format(liga=e["liga_espn"]), params={"event": e["id"]})
     ros = fl._parse_resumen(js)
@@ -638,14 +679,12 @@ def _resolver_jugadores(e):
             return False
         jug = {j["id"]: j for j in ros[str(tid)]}
         for pk in e[lado]:
-            j = jug.get(str(pk["k"]))
-            if j is None:                      # no jugó: el pick queda sin resultado (no cuenta ni a favor ni en contra)
-                pk["real"], pk["ok"] = None, None
-                continue
-            nombres = fl._STATS_J.get(pk["stat"], ((), ""))[0]
-            suplente = jug.get(str(j.get("cambio"))) if pk["stat"] in _SUMA_CAMBIO else None
-            v, v_sup = (next((x["stats"][n] for n in nombres if n in x["stats"]), 0.0) if x else 0.0 for x in (j, suplente))
-            pk["real"], pk["ok"], pk["cambio"] = v + v_sup, bool(v + v_sup > float(pk["linea"])), v_sup > 0
+            _marcar_pick(pk, jug)
+    if seguro:
+        tid = str(e["local" if seguro.get("lado") == "l" else "visita"]["espn_id"])
+        if tid not in ros:
+            return False
+        _marcar_pick(seguro, {j["id"]: j for j in ros[tid]})
     return True
 
 
@@ -777,6 +816,75 @@ def _tabla_picks(e):
                           "": "no jugó" if (e.get("final") and p.get("ok") is None and e.get("jug_ok")) else
                               "" if p.get("ok") is None else "✅" if p["ok"] else "❌"})
     return pd.DataFrame(filas)
+
+
+_TIPOS_SEGURA = (("linea", "Línea del partido"), ("jugador", "Jugador"))
+
+
+def _fila_segura(etq, picks):
+    k = sum(bool(x["ok"]) for x in picks)
+    prom = [float(x["conf"]) for x in picks if x.get("conf") is not None]
+    return {"Pick": etq, "Aciertos": k, "Picks": len(picks), "Acierto real": _porc(k, len(picks)),
+            "Prometía": f"{sum(prom) / len(prom):.0%}" if prom else "–"}
+
+
+def _tabla_segura(entradas):
+    """«⭐ Lo más seguro contra este rival»: cuántos picks del cuadro acertaron frente al % que prometían (el que mostraba el cuadro).
+    Solo los que tienen resultado: el jugador que no jugó o la línea que se devuelve no cuentan."""
+    filas, todos = [], []
+    for tipo, etq in _TIPOS_SEGURA:
+        picks = [s[tipo] for e in entradas for s in [e.get("segura") or {}] if s.get(tipo) and s[tipo].get("ok") is not None]
+        todos += picks
+        filas.append(_fila_segura(etq, picks))
+    filas.append(_fila_segura("Los dos", todos))
+    return pd.DataFrame(filas), len(todos)
+
+
+def _pick_segura(tipo, x):
+    if tipo == "jugador":
+        que = x.get("minimo") or "más de {:g} {}".format(float(x.get("linea") or 0), x.get("texto") or x.get("stat"))
+        return "{} · {}".format(x.get("nombre"), que)
+    return "{}: {}".format(x.get("mercado"), x.get("linea"))
+
+
+def _lista_segura(entradas, tope=40):
+    """Los picks de «Lo más seguro» uno por uno, del partido más nuevo al más viejo: qué prometía y qué pasó."""
+    filas = []
+    for e in entradas:
+        s, f = e.get("segura") or {}, e.get("final")
+        marcador = "{:g}–{:g}".format(f["gl"], f["gv"]) if f else "vs"
+        partido = "{} {} {}".format(e["local"].get("nombre"), marcador, e["visita"].get("nombre"))
+        for tipo, etq in _TIPOS_SEGURA:
+            x = s.get(tipo)
+            if not x:
+                continue
+            r = texto_segura(tipo, x, e)
+            icono = ("🚫" if e.get("anulado") else "⏳" if r is None else "➖" if r[0] is None else "✅" if r[0] else "❌")
+            filas.append({"Fecha": _hora_local(e), "Partido": partido, "Tipo": etq, "Pick": _pick_segura(tipo, x),
+                          "Prometía": "–" if x.get("conf") is None else f'{float(x["conf"]):.0%}', "Resultado": icono,
+                          "Qué pasó": e["anulado"] if e.get("anulado") else "Pendiente" if r is None else r[1]})
+            if len(filas) >= tope:
+                return pd.DataFrame(filas)
+    return pd.DataFrame(filas)
+
+
+def _seccion_segura(entradas, cerradas):
+    """«⭐ Lo más seguro contra este rival» en el Historial: cuánto acierta lo que promete el cuadro y cada pick con lo que pasó."""
+    con = [e for e in entradas if (e.get("segura") or {}).get("linea") or (e.get("segura") or {}).get("jugador")]
+    if not con:
+        return
+    ids = {id(e) for e in con}
+    st.markdown("##### ⭐ Lo más seguro contra este rival")
+    tabla, n = _tabla_segura([e for e in cerradas if id(e) in ids])
+    if n:
+        st.dataframe(tabla, hide_index=True, use_container_width=True)
+        st.caption("«Prometía» es el % medio que mostraba el cuadro en esos picks. Si el acierto real queda cerca o por encima, lo que "
+                   "promete se cumple. No cuentan los jugadores que no jugaron ni las líneas que se devuelven o no se pudieron comprobar.")
+    else:
+        st.caption("Todavía ningún pick del cuadro tiene resultado: cuando terminen los partidos, aquí verás cuántos acertó.")
+    st.dataframe(_lista_segura(con), hide_index=True, use_container_width=True)
+    st.caption("Se guardan los dos picks del cuadro (la línea del partido y el jugador) de cada partido cuyo análisis se abrió antes de "
+               "empezar, tal como se vieron por última vez.")
 
 
 def _hora_local(e):
@@ -917,6 +1025,12 @@ def panel_historial():
         forzar = False
     with st.spinner("Buscando resultados…"):
         reg = resolver_y_guardar(reg, forzar)
+        try:      # «Lo más seguro»: completa los guardados antes y marca las líneas que ya se pueden comprobar
+            import football_proximos as fp   # aquí dentro: football_proximos importa este módulo
+            if fp.resolver_segura(reg):
+                guardar(reg)
+        except Exception:  # noqa: BLE001 - sin esto el Historial se ve igual, solo sin esos resultados
+            log.exception("historial: no se pudo completar «Lo más seguro»")
     if st.session_state.get(_ERR):
         st.warning(f"Aviso del historial: {st.session_state[_ERR]}")
     if not reg:
@@ -952,6 +1066,7 @@ def panel_historial():
                        "jugaron no cuentan.")
     else:
         st.info("Aún no hay partidos terminados. Cuando acaben, aquí aparecerán los aciertos.")
+    _seccion_segura(entradas, cerradas)
 
     st.markdown(f"<style>{_CSS_BANDA}</style>", unsafe_allow_html=True)      # los estilos de la franja de cada partido, una sola vez
     st.markdown("##### Partidos")

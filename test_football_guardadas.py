@@ -917,3 +917,143 @@ def test_los_recuadros_con_resultado_o_racha_siguen_verdes_en_el_analisis():
         if "background:var(--k-bg)" in cuerpo:
             verdes |= set(re.findall(r":has\(>([.\w-]+)\)", sel))
     assert claras <= verdes, claras - verdes
+
+
+# ---------------------------------------------------------------------------
+# «⭐ Lo más seguro contra este rival» en el Historial (14 dic 2026)
+# ---------------------------------------------------------------------------
+_EQ_SEG = {"local": {"nombre": "Guadalajara", "abbr": "GDL", "espn_id": "219"}, "visita": {"nombre": "Cruz Azul", "abbr": "CAZ", "espn_id": "218"}}
+_TABLA_SEG = ('<div class="pr-t med"><small>🟨 Pick tarjetas</small><b>▲ Más 3.5</b><a class="pr-ver" href="?lin=1-2-tarjetas-mas-3.5" title="Ver">Ver</a>'
+              '<span>Prob</span></div>'
+              '<div class="pr-t med"><small>🎯 Pick remates a puerta</small><b>▼ Menos 10.5</b><a class="pr-ver" href="?lin=1-2-tp-menos-10.5" title="Ver">Ver</a></div>'
+              '<div class="pr-t med"><small>Pick empate no válido</small><b><img class="pr-esc" src="x.png" alt="">GDL gana</b></div>')
+
+
+def _caja_seg(linea=("Menos de 10.5", "🎯 Remates a puerta del partido", 70), jugador=("Andrés Gudiño · 2+ paradas", 83)):
+    """El cuadro «Lo más seguro» tal como queda en la tarjeta guardada; sin `jugador`, el aviso de que ninguno paga lo pedido."""
+    def caja(rot, tit, sub, pc):
+        return (f'<div class="fx-seg-c"><small>{rot}</small><div class="fx-seg-l"><span class="fx-seg-cara"><img src="c.png"></span><strong>{tit}<i>{sub}</i></strong>'
+                f'<span class="fx-seg-pc"><b>{pc}%</b><i>confianza</i></span></div><div class="fx-seg-f"></div></div>')
+    j = (caja("Jugador", jugador[0], "CAZ · contra GDL", jugador[1]) if jugador else
+         '<div class="fx-seg-c"><small>Jugador</small><span class="fx-seg-v">Ningún pick de jugador paga entre 1.37 y 1.55.</span></div>')
+    return f'<div class="fx-seg"><div class="fx-seg-g">{caja("Línea del partido", *linea)}{j}</div></div>'
+
+
+def _entrada_seg(**extra):
+    pk = {"nombre": "Andrés Gudiño", "k": "224752", "stat": "paradas", "texto": "paradas", "linea": 1.5, "conf": 0.78, "ok": None, "real": None}
+    return {"id": "401938872", "liga_espn": "mex.1", "dia": "2026-12-13", "fecha": "2026-12-14T02:07Z", **_EQ_SEG,
+            "final": {"gl": 2, "gv": 1}, "picks_l": [], "picks_v": [pk], "jug_ok": False,
+            "lineas": {"_segura": ["🎯 Remates a puerta del partido", "Menos de 10.5"], "_segura_j": ["224752", "paradas", 1.5]}, **extra}
+
+
+def _con_stubs(prueba, vista="", fin=None):
+    """Corre `prueba` con la tarjeta guardada `vista` y los resultados del día `fin` (sin disco ni red)."""
+    originales = fp.freg._leer_vista, fp._con_resultados
+    fp.freg._leer_vista = lambda clave: {"html": vista}
+    fp._con_resultados = lambda dia: {"401938872": {"fin": fin}} if fin else {}
+    try:
+        return prueba()
+    finally:
+        fp.freg._leer_vista, fp._con_resultados = originales
+
+
+def test_lo_mas_seguro_guarda_el_recuadro_de_su_linea():
+    pr = {"segura": {"linea": {"mercado": "🎯 Remates a puerta del partido", "linea": "Menos de 10.5", "conf": 0.7, "ver": "?lin=1-2-tp-menos-10.5"},
+                     "jugador": None}}
+    fp.fa._recuadro_de_la_segura(pr, _TABLA_SEG)
+    assert (pr["segura"]["linea"]["rot"], pr["segura"]["linea"]["val"]) == ("🎯 Pick remates a puerta", "▼ Menos 10.5")
+    s = fp.freg._segura(pr["segura"])
+    assert s["linea"]["ok"] is None and s["linea"]["real"] is None and s["jugador"] is None
+    assert fp.freg._segura({"linea": None, "jugador": None}) is None and fp.freg._segura(None) is None
+
+
+def test_lo_mas_seguro_encuentra_el_recuadro_por_su_tipo_y_su_linea():
+    assert fp._rot_de_mercado("🎯 Remates a puerta del partido", "Menos de 10.5") == "pick remates a puerta"
+    assert fp._rot_de_mercado("⚽ Goles del partido", "Más de 2.5") == "pick total"
+    assert fp._rot_de_mercado("⏱️ Goles del 1.er tiempo", "Más de 0.5") == "pick goles 1.er tiempo"
+    assert fp._rot_de_mercado("🆚 Resultado del partido", "GDL gana (empate no válido)") == "pick empate no válido"
+    assert fp._rot_de_mercado("🆚 Resultado del partido", "GDL o empate") == "pick doble oportunidad"
+    assert fp._rot_de_mercado("👟 Remates de Cruz Azul", "Más de 11.5") == "pick remates totales de un equipo"
+    assert fp._rot_de_mercado("🟨 Tarjetas de Cruz Azul", "Menos de 2.5") == "pick tarjetas de un equipo"
+    assert fp._recuadro_de(_TABLA_SEG, "🎯 Remates a puerta del partido", "Menos de 10.5") == ("🎯 Pick remates a puerta", "▼ Menos 10.5")
+    assert fp._recuadro_de(_TABLA_SEG, "🎯 Remates a puerta del partido", "Menos de 9.5") is None       # otra línea: no es ese recuadro
+    assert fp._recuadro_de(_TABLA_SEG, "🎯 Remates a puerta del partido", "Más de 10.5") is None
+    assert fp._recuadro_de(_TABLA_SEG, "🆚 Resultado del partido", "GDL gana (empate no válido)")[0] == "Pick empate no válido"
+
+
+def test_lo_mas_seguro_se_marca_al_terminar_el_partido():
+    e = _entrada_seg()
+    e["segura"] = {"linea": {"mercado": "🎯 Remates a puerta del partido", "linea": "Menos de 10.5", "conf": 0.7, "rot": "🎯 Pick remates a puerta",
+                             "val": "▼ Menos 10.5", "ok": None, "real": None}, "jugador": None}
+    reg = {"mex.1:401938872": e}
+    assert _con_stubs(lambda: fp.resolver_segura(reg), fin={"p90": [2, 1], "tp": 9, "tp_eq": [5, 4]})
+    x = e["segura"]["linea"]
+    assert x["ok"] is True and x["real"].startswith("Hubo 9 remates a puerta en total") and not x["nulo"]
+    assert fp.freg.texto_segura("linea", x, e)[0] is True
+    assert not _con_stubs(lambda: fp.resolver_segura(reg), fin={"p90": [2, 1], "tp": 12})      # ya marcada: no se vuelve a tocar
+    # en la tarjeta guardada, lo que pasó va dentro del cuadro, bajo «Línea del partido»
+    marcada = fp._marcar_segura(_caja_seg(), e)
+    assert '<small>Línea del partido</small><span class="fx-seg-r si">✓ Acertó · Hubo 9 remates a puerta' in marcada
+    assert '<small>Jugador</small><div' in marcada                       # el jugador no estaba en «segura»: sin marca
+
+
+def test_lo_mas_seguro_empate_no_valido_y_sin_dato():
+    e = _entrada_seg(final={"gl": 1, "gv": 1})
+    e["segura"] = {"linea": {"mercado": "🆚 Resultado del partido", "linea": "GDL gana (empate no válido)", "rot": "Pick empate no válido",
+                             "val": '<img class="pr-esc" src="x.png" alt="">GDL gana', "ok": None, "real": None}, "jugador": None}
+    assert _con_stubs(lambda: fp.resolver_segura({"k": e}))
+    assert e["segura"]["linea"]["ok"] is None and e["segura"]["linea"]["nulo"] and "se devuelve" in e["segura"]["linea"]["real"]
+    assert fp.freg.texto_segura("linea", e["segura"]["linea"], e) == (None, "Terminó 1–1: se devuelve")
+    # remates a puerta sin el dato: se espera; pasados 3 días, queda «sin dato» y no cuenta
+    e2 = _entrada_seg(dia=f"{pd.Timestamp.now(tz=fp.ZONA):%Y-%m-%d}")
+    e2["segura"] = {"linea": {"rot": "🎯 Pick remates a puerta", "val": "▼ Menos 10.5", "ok": None, "real": None}, "jugador": None}
+    assert not _con_stubs(lambda: fp.resolver_segura({"k": e2})) and fp.freg.texto_segura("linea", e2["segura"]["linea"], e2) is None
+    e2["dia"] = "2026-12-01"
+    assert _con_stubs(lambda: fp.resolver_segura({"k": e2})) and e2["segura"]["linea"]["nd"]
+    assert fp.freg.texto_segura("linea", e2["segura"]["linea"], e2) == (None, "Sin dato para comprobarla")
+
+
+def test_lo_mas_seguro_se_rellena_en_los_guardados_desde_el_13_dic():
+    vista = _caja_seg() + f'<div class="pr-tiles">{_TABLA_SEG}</div><div class="cx cxp"></div>'
+    e = _entrada_seg()
+    assert _con_stubs(lambda: fp.resolver_segura({"mex.1:401938872": e}), vista, fin={"p90": [2, 1], "tp": 11})
+    lin, jug = e["segura"]["linea"], e["segura"]["jugador"]
+    assert (lin["rot"], lin["conf"], lin["ok"]) == ("🎯 Pick remates a puerta", 0.7, False)
+    assert (jug["nombre"], jug["minimo"], jug["lado"], jug["conf"]) == ("Andrés Gudiño", "2+ paradas", "v", 0.83)
+    # el registro recordaba un jugador de una vista anterior, pero el cuadro guardado no mostró ninguno: no se inventa
+    e = _entrada_seg()
+    _con_stubs(lambda: fp.resolver_segura({"mex.1:401938872": e}), _caja_seg(jugador=None))
+    assert e["segura"]["jugador"] is None and e["segura"]["linea"]["linea"] == "Menos de 10.5"
+    # los de antes del 13 dic no se tocan
+    viejo = _entrada_seg(dia="2026-12-12")
+    assert not _con_stubs(lambda: fp.resolver_segura({"k": viejo}), vista) and "segura" not in viejo
+
+
+def test_lo_mas_seguro_resuelve_su_jugador_con_los_demas():
+    e = _entrada_seg(picks_v=[])
+    e["segura"] = {"linea": None, "jugador": {"nombre": "Andrés Gudiño", "k": "224752", "stat": "paradas", "linea": 1.5, "lado": "v",
+                                              "conf": 0.83, "ok": None, "real": None}}
+    originales = fp.freg.get_json, fp.freg.fl._parse_resumen
+    fp.freg.get_json = lambda *a, **k: {}
+    fp.freg.fl._parse_resumen = lambda js: {"218": [{"id": "224752", "stats": {"saves": 4.0}}], "219": []}
+    try:
+        assert fp.freg._resolver_jugadores(e)
+    finally:
+        fp.freg.get_json, fp.freg.fl._parse_resumen = originales
+    x = e["segura"]["jugador"]
+    assert (x["ok"], x["real"]) == (True, 4.0)
+    assert fp.freg.texto_segura("jugador", x, e) == (True, "Acertó · tuvo 4")
+
+
+def test_tabla_de_lo_mas_seguro_en_el_historial():
+    def entrada(ok_l, ok_j, conf_l=0.7, conf_j=0.8):
+        return _entrada_seg(segura={"linea": {"mercado": "⚽ Goles del partido", "linea": "Menos de 3.5", "conf": conf_l, "ok": ok_l, "real": "x"},
+                                    "jugador": {"nombre": "A", "minimo": "1+ tiro", "conf": conf_j, "ok": ok_j, "real": 1.0}})
+    tabla, n = fp.freg._tabla_segura([entrada(True, True), entrada(False, None), entrada(True, False, 0.6, 0.6)])
+    filas = {f["Pick"]: f for f in tabla.to_dict("records")}
+    assert n == 5 and (filas["Línea del partido"]["Aciertos"], filas["Línea del partido"]["Picks"]) == (2, 3)
+    assert (filas["Jugador"]["Aciertos"], filas["Jugador"]["Picks"], filas["Jugador"]["Prometía"]) == (1, 2, "70%")
+    assert (filas["Los dos"]["Aciertos"], filas["Los dos"]["Picks"]) == (3, 5)
+    lista = fp.freg._lista_segura([entrada(True, None)])
+    assert list(lista["Tipo"]) == ["Línea del partido", "Jugador"] and list(lista["Resultado"]) == ["✅", "⏳"]
+    assert lista["Partido"][0] == "Guadalajara 2–1 Cruz Azul"

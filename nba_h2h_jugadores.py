@@ -457,7 +457,9 @@ CSS_H2H = """
 .h2h-lado.b .nom, .h2h-lado.b .eq, .h2h-lado.b .pts { color: var(--cb); }
 .h2h-lado.a.win .pts { text-shadow: 0 0 18px rgba(99,102,241,.45); }
 .h2h-lado.b.win .pts { text-shadow: 0 0 18px rgba(201,162,39,.55); }
-.h2h-lado.win .pts::after { content: "👑"; font-size: .4em; margin-left: .2em; vertical-align: super; }
+.h2h-lado.win .pts::after { content: "crown"; font-family: "Material Symbols Rounded"; font-feature-settings: "liga"; font-weight: 400;
+  font-style: normal; letter-spacing: normal; text-transform: none; font-size: .4em; margin-left: .2em; vertical-align: super;
+  color: #818cf8; color: color-mix(in oklab, currentColor 30%, #818cf8); }   /* ícono de línea, como los de iconos.py */
 .h2h-centro { text-align: center; }
 .h2h-vs { font-weight: 800; font-size: .8rem; letter-spacing: .14em; opacity: .55; }
 .h2h-dif { margin-top: 4px; font-size: .72rem; font-weight: 700; padding: .05rem .5rem; border-radius: 999px; color: #fff; display: inline-block; }
