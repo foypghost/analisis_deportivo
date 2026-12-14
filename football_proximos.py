@@ -1586,8 +1586,10 @@ _CSS_TARJETAS = """
 /* con el fondo aquí también: en vivo, con la línea ya decidida, _CSS_SOBRIO (:has(>.pr-vivo.si/.no)) le ganaba con un fondo claro */
 :is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.si),:has(>.pr-vivo.si)){border-color:rgba(95,211,164,.5);background:var(--k-bg);box-shadow:inset 3px 0 0 var(--k-ok),var(--k-sombra)}
 :is(.cr-ana,.pxr-tab) .pr-t:is(:has(>.pr-fin.no),:has(>.pr-vivo.no)){border-color:rgba(255,143,120,.5);background:var(--k-bg);box-shadow:inset 3px 0 0 var(--k-no),var(--k-sombra)}
-:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac){border-color:rgba(236,202,124,.45);box-shadow:inset 3px 0 0 var(--k-oro),var(--k-sombra)}
-:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac.lig){border-color:rgba(95,220,202,.45);box-shadow:inset 3px 0 0 #5fdcca,var(--k-sombra)}
+/* línea en racha: también con el fondo verde aquí. Si no, la regla clara de _CSS_CARTELERA (.pr-t:has(>.pr-fin.rac.lig), más específica
+   que la del fondo de arriba) dejaba casi blancos los recuadros con racha en la liga */
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac){border-color:rgba(236,202,124,.45);background:var(--k-bg);box-shadow:inset 3px 0 0 var(--k-oro),var(--k-sombra)}
+:is(.cr-ana,.pxr-tab) .pr-t:has(>.pr-fin.rac.lig){border-color:rgba(95,220,202,.45);background:var(--k-bg);box-shadow:inset 3px 0 0 #5fdcca,var(--k-sombra)}
 :is(.cr-ana,.pxr-tab) .pr-t>.pr-fin,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin{color:var(--k-s)}
 :is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.si,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin.si{color:var(--k-ok)}
 :is(.cr-ana,.pxr-tab) .pr-t>.pr-fin.no,:is(.cr-ana,.pxr-tab) .pr-t em .pr-fin.no{color:var(--k-no)}

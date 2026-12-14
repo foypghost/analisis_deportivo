@@ -902,3 +902,17 @@ def test_los_titulos_se_muestran_sin_emoji():
     assert '">5 seguidos' in v and '">Racha general' in v
     assert "✓ Hubo 3 tarjetas" in v and "🟨 4 🟥 1" in v
     assert fp._RE_RECUADRO.search(html)[1] == "🟨 Pick tarjetas" and fp._sin_iconos(v) == v
+
+
+def test_los_recuadros_con_resultado_o_racha_siguen_verdes_en_el_analisis():
+    """14 dic 2026: la cartelera pinta claro el recuadro de una línea que acertó, falló o va en racha (.pr-t:has(>.pr-fin…)). En el análisis
+    (tarjetas verdes) cada uno de esos fondos tiene su regla con el fondo verde, igual o más específica: sin ella, los de «Racha en la liga»
+    salían casi blancos."""
+    claras = set(re.findall(r"(?m)^\.pr-t:has\(>([.\w-]+)\)\{background:#", fp._CSS_CARTELERA))
+    claras |= set(re.findall(r"\}\.pr-t:has\(>([.\w-]+)\)\{background:#", fp._CSS_CARTELERA))
+    assert {".pr-fin.si", ".pr-fin.no", ".pr-fin.rac", ".pr-fin.rac.lig"} <= claras
+    verdes = set()
+    for sel, cuerpo in re.findall(r"(?m)^:is\(\.cr-ana,\.pxr-tab\) \.pr-t([^{]*)\{([^}]*)\}", fp._CSS_TARJETAS):
+        if "background:var(--k-bg)" in cuerpo:
+            verdes |= set(re.findall(r":has\(>([.\w-]+)\)", sel))
+    assert claras <= verdes, claras - verdes
