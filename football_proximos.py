@@ -26,7 +26,7 @@ import urllib.parse
 import zlib
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
-from functools import partial
+from functools import lru_cache, partial
 from html import escape as _e, unescape as _sin_e
 import logging
 
@@ -95,6 +95,20 @@ def _num(x):
         return None if math.isnan(v) else v
     except (TypeError, ValueError):
         return None
+
+
+@lru_cache(maxsize=20_000)
+def _utc_memo(fecha, coerce):
+    return pd.to_datetime(fecha, utc=True, errors="coerce" if coerce else "raise")
+
+
+def _utc(fecha, coerce=False):
+    """pd.to_datetime(fecha, utc=True) recordado. La cartelera vuelve a leer en cada clic las mismas fechas (el calendario de FotMob trae la
+    temporada entera: ~1.300 fechas) y leerlas una por una costaba ~0,5 s por clic. Da lo mismo que antes; un Timestamp no cambia."""
+    try:
+        return _utc_memo(fecha, coerce)
+    except TypeError:   # algo que no se puede recordar (no es texto): se lee como antes
+        return pd.to_datetime(fecha, utc=True, errors="coerce" if coerce else "raise")
 
 
 def _equipo_espn(c):
@@ -311,7 +325,7 @@ def _evento_fotmob(x, cod, ahora=None):
 
     def equipo(nombre, fid):
         return {"espn_id": "", "fm_id": fid, "abbr": _siglas_fm(nombre), "logo": football_espn.ESCUDO_FOTMOB.format(id=fid) if fid else "", "nombres": [nombre]}
-    ini = pd.to_datetime(x["fecha"], utc=True, errors="coerce")
+    ini = _utc(x["fecha"], True)
     gl, gv = x["goles"] if x["terminado"] and x["goles"] else (None, None)
     if gl is not None:
         estado, fin = "post", {"gl": int(gl), "gv": int(gv), "p90": [int(gl), int(gv)]}
@@ -333,7 +347,7 @@ def _cartelera_fotmob(dias, codigos):
         try:
             ps = []
             for x in football_espn.partidos_fotmob(cod):
-                ini = pd.to_datetime(x["fecha"], utc=True, errors="coerce")
+                ini = _utc(x["fecha"], True)
                 if not pd.isna(ini) and f"{ini.tz_convert(ny):%Y%m%d}" in dias:
                     ps.append(_evento_fotmob(x, cod, ahora))
             return cod, ps
@@ -359,6 +373,26 @@ def _clave_eq(e):
     return str(e.get("espn_id") or "") or f"fm:{e.get('fm_id') or ''}"
 
 
+@lru_cache(maxsize=512)
+def _emparejar_memo(nombres, nombres_espn):
+    """fl._emparejar recordado: {nombre football-data: posición del equipo en `nombres_espn`}. Los mismos nombres dan siempre el mismo
+    emparejamiento, y compararlos todos contra todos costaba ~0,2 s en cada clic de la cartelera."""
+    casado = fl._emparejar(list(nombres), [{"nombres": list(x), "i": i} for i, x in enumerate(nombres_espn)])
+    return {nombre: e["i"] for nombre, e in casado.items()}
+
+
+def _emparejar(nombres, espn):
+    """{nombre football-data: equipo ESPN}, igual que fl._emparejar (que solo mira los `nombres` de cada equipo)."""
+    try:
+        idx = _emparejar_memo(tuple(nombres), tuple(tuple(e["nombres"]) for e in espn))
+    except TypeError:   # algún nombre que no se puede recordar: se empareja como antes
+        return fl._emparejar(nombres, espn)
+    return {nombre: espn[i] for nombre, i in idx.items()}
+
+
+_SIN_EQUIPOS = {}   # código de ESPN → cuándo falló su lista de equipos (egy.1 da 404: ESPN no tiene la liga de Egipto)
+
+
 def _asignar(partidos, nombres, liga_espn):
     """Añade a cada equipo del calendario su nombre en football-data (`fd`) y su id en la lista de Líneas (`id`)."""
     espn, vistos = [], set()
@@ -368,7 +402,7 @@ def _asignar(partidos, nombres, liga_espn):
             if _clave_eq(e) not in vistos:
                 vistos.add(_clave_eq(e))
                 espn.append(e)
-    casado = fl._emparejar(nombres, espn)                      # {nombre football-data: equipo ESPN}
+    casado = _emparejar(nombres, espn)                         # {nombre football-data: equipo ESPN}
     inv = {_clave_eq(e): nombre for nombre, e in casado.items()}
     ids = {e["nombre"]: e for e in fl._equipos_liga(nombres, liga_espn)}
     for e in ids.values():   # escudo de cada equipo por nombre: el historial de los recuadros lo dibuja junto a cada rival
@@ -377,12 +411,15 @@ def _asignar(partidos, nombres, liga_espn):
             for x in e.get("alias") or []:
                 fa.ESCUDOS.setdefault(fl._n(x), e["logo"])
     for codigo in ([liga_espn] + fl.LIGA_VECINA.get(liga_espn, [])) if liga_espn else []:
+        if time.time() - _SIN_EQUIPOS.get(codigo, -1e9) < 600:   # falló hace menos de 10 min: no se vuelve a pedir en cada clic
+            continue
         try:   # y los de ESPN de la liga y su vecina (ascendidos y descendidos): _equipos_liga ya los pidió, no se pide nada nuevo
             for e in fl._equipos_espn(codigo):
                 for x in (e.get("nombres") or [])[:3] if e.get("logo") else []:
                     if x:
                         fa.ESCUDOS.setdefault(fl._n(x), e["logo"])
         except Exception:  # noqa: BLE001 - sin escudo el historial muestra las iniciales
+            _SIN_EQUIPOS[codigo] = time.time()   # un error no queda guardado en la caché: sin esto se volvía a pedir en cada clic
             continue
     for p in partidos:
         for lado in ("local", "visita"):
@@ -2712,7 +2749,7 @@ def _partidos_de_todas(dia):
     """Los partidos por jugar de ese día. ESPN reparte los días con la hora de Nueva York, que va detrás de la nuestra: los de la
     madrugada salen en el día anterior."""
     return [(n, espn, p) for n, espn, p in _cartelera(tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0)))
-            if p["estado"] == "pre" and p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia]
+            if p["estado"] == "pre" and p["fecha"] and _utc(p["fecha"]).tz_convert(ZONA).date() == dia]
 
 
 def _ya_empezados(dia):
@@ -2720,7 +2757,7 @@ def _ya_empezados(dia):
     las ligas de FotMob: no salen en «En vivo»."""
     vivos = terminados = 0
     for _, espn, p in _cartelera(tuple(f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0))):
-        if p["fecha"] and pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA).date() == dia:
+        if p["fecha"] and _utc(p["fecha"]).tz_convert(ZONA).date() == dia:
             vivos += p["estado"] == "in" and espn not in _DE_FOTMOB
             terminados += p["estado"] == "post"
     return vivos, terminados
@@ -2757,7 +2794,7 @@ def _partidos_en_vivo(dia):
     ahora, dias = pd.Timestamp.now(tz="UTC"), []
     for d in (f"{dia + timedelta(days=k):%Y%m%d}" for k in (-1, 0)):
         for _, _, p in _cartelera((d,)):
-            ini = pd.to_datetime(p["fecha"], utc=True) if p["estado"] == "pre" and p["fecha"] else None
+            ini = _utc(p["fecha"]) if p["estado"] == "pre" and p["fecha"] else None
             if p["estado"] == "in" or (ini is not None and ini - pd.Timedelta(minutes=10) <= ahora <= ini + pd.Timedelta(hours=3)):
                 dias.append(d)
                 break
@@ -4483,7 +4520,7 @@ def _panel_competiciones(crudos, dia, vivo=False):
     info = {}
     con_racha = _racha_por_partido(f"{dia:%Y-%m-%d}")
     for n, espn, p in crudos:
-        h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
+        h = _utc(p["fecha"]).tz_convert(ZONA)
         d = info.setdefault(n, {"espn": espn, "n": 0, "h": h, "gen": 0, "lig": 0})
         d["n"] += 1
         d["gen"] += bool((con_racha.get(p["id"]) or {}).get("gen"))
@@ -4598,7 +4635,7 @@ def _equipos_del_dia(crudos):
     los de su primer partido)."""
     out = {}
     for liga, espn, p in crudos:
-        h = pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)
+        h = _utc(p["fecha"]).tz_convert(ZONA)
         for lado, otro in (("local", "visita"), ("visita", "local")):
             e = p[lado]
             d = out.setdefault(_id_eq(e), {"id": _id_eq(e), "nombre": _nombre_eq(e), "abbr": e.get("abbr") or "",
@@ -4640,7 +4677,7 @@ def _agenda_fav(espn_id):
         cs = comp.get("competitors") or []
         yo = next((c for c in cs if str((c.get("team") or {}).get("id")) == str(espn_id)), None)
         rival = next((c for c in cs if c is not yo), None)
-        ini = pd.to_datetime(ev.get("date"), utc=True, errors="coerce")
+        ini = _utc(ev.get("date"), True)
         if yo is None or rival is None or pd.isna(ini):
             continue
         lg, t = ev.get("league") or {}, rival.get("team") or {}
@@ -5041,7 +5078,7 @@ def proximos_todas():
     elif en_vivo:
         txt = f"{_pl(len(crudos), 'partido', 'partidos')} en juego en {n_comp}."
     else:
-        primero = min(pd.to_datetime(p["fecha"], utc=True) for _, _, p in crudos).tz_convert(ZONA)
+        primero = min(_utc(p["fecha"]) for _, _, p in crudos).tz_convert(ZONA)
         txt = f"{_pl(len(crudos), 'partido', 'partidos')} en {n_comp}, desde las {primero:%H:%M} hora local."
     if en_vivo:
         txt += f" Marcadores de las {pd.Timestamp.now(tz=ZONA):%H:%M:%S}; el análisis es el de antes del partido."
@@ -5132,7 +5169,7 @@ def proximos_todas():
                 if t is not None and p["local"].get("fd") and p["visita"].get("fd") else None
             filas.append({"liga": n, "espn": espn, "espn_ana": espn_ana, "t": t, "clave_t": clave_t, "p": p, "sim": sim,
                           "cargando": n in pend or any(x in pend for x in COPA_LIGAS.get(espn, [])), "sin_mapas": bool(bajando or sin_mapas),
-                          "hora": pd.to_datetime(p["fecha"], utc=True).tz_convert(ZONA)})
+                          "hora": _utc(p["fecha"]).tz_convert(ZONA)})
 
     faltan_r = []    # equipos cuyos partidos de ESPN (rachas) aún no llegan
     try:
