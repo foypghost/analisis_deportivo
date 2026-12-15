@@ -409,3 +409,58 @@ def test_la_lista_de_con_un_toque_se_dibuja_con_pocos_y_con_muchos_partidos():
         at = AppTest.from_function(_pagina_con_un_toque, args=(n,)).run(timeout=60)
         assert not at.exception, [x.message for x in at.exception]
         assert sum(b.label.startswith("Elegir ") for b in at.button) == n
+
+
+def test_de_un_nombre_solo_se_ofrece_lo_que_se_puede_vigilar():
+    """14 dic 2026: escribir solo «Arturo Vidal» o «Curry» y apretar Enter ofrece lo que se puede vigilar de él: en fútbol remates, remates
+    al arco, tarjetas… (córners, del equipo); en la NBA puntos, rebotes, asistencias, triples…"""
+    e = A.entender("Arturo Vidal")
+    assert e["error"] and not e["partes"] and e["sujeto"] == "arturo vidal"     # sin nada que contar: la pantalla ofrece qué vigilar
+    assert A.entender("Curry 20")["sujeto"] == "curry"
+    nba_j, nba_e = {**JUG, "dep": "n", "nombre": "Stephen Curry"}, {**EQ, "dep": "n", "nombre": "Warriors"}
+    for c in (JUG, {**JUG, "pos": "G"}, EQ, nba_j, nba_e):
+        ops = A.sugeridas(c)
+        assert ops and len(set(ops)) == len(ops)
+        for k in ops:                                    # todo lo que se ofrece se puede crear (nada de «se cuentan por equipo»)
+            assert A.armar("", {"stat": k, "cada": 1}, c)[0], (c["dep"], c["tipo"], k)
+    assert "atajadas" not in A.sugeridas(JUG) and A.sugeridas({**JUG, "pos": "G"})[0] == "atajadas"
+    assert {"remates", "arco", "tarjetas"} <= set(A.sugeridas(JUG)) and "corners" in A.sugeridas(EQ)
+    assert {"puntos", "rebotes", "asistencias", "triples"} <= set(A.sugeridas(nba_j))
+    item = {"type": "player", "sport": "soccer", "id": "5", "displayName": "Thibaut Courtois", "position": {"abbreviation": "G"}, "teamRelationships": []}
+    assert A._candidato(item)["pos"] == "G"
+
+
+def _pagina_escribiendo():
+    import avisos_pagina as ap
+    ap._escribir()
+
+
+def test_al_escribir_un_nombre_se_elige_que_vigilar_y_se_crea_el_aviso():
+    from streamlit.testing.v1 import AppTest
+    _limpio()
+    arquero = {**JUG, "pos": "G"}
+    with _en_juego(lambda: _partido(saves=3)), patch.multiple(A, buscar=lambda s: [arquero], completar=lambda c: dict(c)):
+        at = AppTest.from_function(_pagina_escribiendo).run(timeout=60)
+        at.text_input(key="av_texto").input("Brayan Cortés").run(timeout=60)
+        assert not at.exception, [x.message for x in at.exception]
+        html = " ".join(m.value for m in at.markdown)
+        assert "Brayan Cortés · Colo Colo" in html and "Jugando ahora" in html
+        que = at.button_group(key="av_s_f_10")
+        assert que.options[0].endswith("Atajadas · 3") and que.options[1].endswith("Remates")   # con lo que lleva en el partido en juego
+        que.set_value("atajadas").run(timeout=60)
+        at.button_group(key="av_s_cuando_10_atajadas").set_value("marca").run(timeout=60)
+        assert at.number_input(key="av_s_n_10_atajadas").value == 4                    # ya lleva 3: el siguiente
+        at.button(key="av_s_crear").click().run(timeout=60)
+        assert not at.exception, [x.message for x in at.exception]
+    r = A.datos()["reglas"][-1]
+    assert (r["stat"], r["alcance"], r["pid"], r["marcas"], r["nombre"]) == ("atajadas", "jugador", "10", [4], "Brayan Cortés")
+    assert at.text_input(key="av_texto").value == ""                                    # el cuadro queda listo para otro
+
+
+def test_un_nombre_que_espn_no_conoce_lo_dice():
+    from streamlit.testing.v1 import AppTest
+    _limpio()
+    with patch.multiple(A, buscar=lambda s: []):
+        at = AppTest.from_function(_pagina_escribiendo).run(timeout=60)
+        at.text_input(key="av_texto").input("Fulanito Pérez").run(timeout=60)
+    assert not at.exception and "No encontré a «fulanito perez»" in at.warning[0].value

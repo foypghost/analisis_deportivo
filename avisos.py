@@ -446,7 +446,22 @@ def _candidato(x):
     rel = next((r for r in x.get("teamRelationships") or [] if r.get("type") == "team"), {})
     eid = str((rel.get("core") or {}).get("id") or "")
     return {"tipo": "jugador", "id": str(x["id"]), "nombre": x["displayName"], "dep": dep, "eid": eid,
-            "equipo": re.sub(r"\s*\(.*\)$", "", rel.get("displayName") or ""), "foto": _foto(dep, x["id"], eid)}
+            "equipo": re.sub(r"\s*\(.*\)$", "", rel.get("displayName") or ""), "foto": _foto(dep, x["id"], eid),
+            "pos": str((x.get("position") or {}).get("abbreviation") or "")}      # «G»: arquero
+
+
+# lo que se ofrece al escribir solo un nombre («Arturo Vidal», «Curry», «River»), en este orden. De un jugador, solo lo que ESPN cuenta por
+# jugador (los córners son del equipo); las atajadas, solo a los arqueros.
+SUGERIDAS = {("f", "jugador"): ("remates", "arco", "goles", "asistencias", "tarjetas", "faltas", "recibidas", "offsides"),
+             ("f", "equipo"): ("corners", "remates", "arco", "goles", "tarjetas", "faltas", "offsides", "atajadas"),
+             ("n", "jugador"): ("puntos", "rebotes", "asistencias", "triples", "robos", "tapones", "libres", "perdidas", "faltas"),
+             ("n", "equipo"): ("puntos", "triples", "rebotes", "asistencias", "robos", "tapones", "perdidas", "faltas")}
+
+
+def sugeridas(c) -> list:
+    """Lo que se puede vigilar de un jugador o equipo de buscar(): fútbol, remates, tarjetas, córners…; NBA, puntos, rebotes, triples…"""
+    out = list(SUGERIDAS[(c["dep"], c["tipo"])])
+    return ["atajadas"] + out if c["dep"] == "f" and c["tipo"] == "jugador" and c.get("pos") in ("G", "GK") else out
 
 
 def completar(c) -> dict:

@@ -265,7 +265,7 @@ _JS = r"""
 </script>
 """
 
-_EJEMPLOS = ("córners totales", "cada córner hasta 9", "Courtois lleva 2 atajadas", "cada remate de Arturo Vidal", "tarjetas de River",
+_EJEMPLOS = ("Arturo Vidal", "LeBron James", "córners totales", "cada córner hasta 9", "Courtois lleva 2 atajadas", "cada remate de Arturo Vidal", "tarjetas de River",
              "más de 8.5 córners totales del Chelsea", "un arquero lleva 3 atajadas", "Curry 20 puntos", "cuando empiece el partido de la U")
 
 
@@ -649,16 +649,117 @@ def _usar_ejemplo():
     ss["av_ej"] = None
 
 
+def _quien(cand, base) -> tuple:
+    """(HTML de quién es y cuándo juega, partido de hoy o None). Con el partido en juego, el partido lleva lo último leído de ESPN."""
+    p = None
+    try:
+        p = avisos.partido_de(base)
+        if p and p["estado"] == "in":
+            p = {**p, **avisos.foto_partido(cand["dep"], p["id"])}
+    except Exception:  # noqa: BLE001 - sin el partido igual se puede crear el aviso
+        p = None
+    de = _opcion(cand).split(" · ", 1)[1] if " · " in _opcion(cand) else ""
+    if p and p["estado"] == "in":
+        estado, cuando = "vivo", f"Jugando ahora · {p.get('minuto') or 'en vivo'} · {avisos._marcador(p)}"
+    elif p:
+        estado, cuando = "hoy", f"Juega hoy · {avisos.hora(p['inicio'])} · " + " – ".join(x["nombre"] for x in p["equipos"])
+    else:
+        estado, cuando = "espera", "Hoy no juega: el aviso se activa solo en su próximo partido"
+    return (f'<div class="av-fila">{_imagen(base)}<div class="av-tx"><b>{e(cand["nombre"])}{f" · {e(de)}" if de else ""}</b>'
+            f'<div class="av-est {estado}"><i></i><span>{e(_guion(cuando))}</span></div></div></div>'), p
+
+
+def _valores(base, opciones, p) -> dict:
+    """{estadística: cuánto lleva} del jugador o equipo en el partido en juego; {} si no está jugando o ESPN aún no lo publica."""
+    if not p or p["estado"] != "in" or "jug" not in p:
+        return {}
+    out = {}
+    for k in opciones:
+        try:
+            vals = [c["valor"] for c in avisos.contadores({**base, "stat": k}, p) if c["valor"] is not None]
+        except Exception:  # noqa: BLE001 - es solo un adorno
+            vals = []
+        if vals:
+            out[k] = max(vals)
+    return out
+
+
+def _sugerir(texto, sujeto):
+    """Escribiste solo un nombre («Arturo Vidal», «Curry», «River») y apretaste Enter: lo busco en ESPN y te muestro lo que se puede vigilar
+    de él (fútbol: remates, remates al arco, tarjetas, córners…; NBA: puntos, rebotes, asistencias, triples…), con cuánto lleva si está
+    jugando ahora. Tocas uno, eliges cuándo avisar y listo."""
+    ss = st.session_state
+    try:
+        cands = avisos.buscar(sujeto)
+        if not cands:
+            st.warning(f"No encontré a «{sujeto}» en ESPN. Escribe el nombre de un jugador o de un equipo (mejor el nombre completo), "
+                       "o lo que quieres contar: «córners totales», «Courtois lleva 2 atajadas».")
+            return
+        cand = cands[0]
+        if len(cands) > 1:
+            cand = st.selectbox("¿A quién te refieres?", cands, key=f"av_c_{sujeto}", format_func=_opcion)
+        cand = avisos.completar(cand)
+    except Exception:  # noqa: BLE001
+        st.warning("ESPN no respondió. Prueba otra vez en unos segundos.")
+        return
+    dep, opciones = cand["dep"], avisos.sugeridas(cand)
+    base = avisos.armar(texto, {"stat": opciones[0], "cada": 1}, cand)[0]      # solo para saber cuándo juega y cuánto lleva
+    html, p = _quien(cand, base)
+    st.markdown(html, unsafe_allow_html=True)
+    valores = _valores(base, opciones, p)
+
+    def etiqueta(k):
+        return f"{avisos.STATS[dep][k][0]} {_plural(dep, k).capitalize()}" + (f" · {valores[k]}" if k in valores else "")
+    kp = f"av_s_{dep}_{cand['id']}"
+    textos = _fijas(f"{kp}_txt", ss.get(kp), {k: etiqueta(k) for k in opciones})
+    pregunta = f"¿Qué quieres vigilar de {cand['nombre']}?"
+    stat = (st.pills(pregunta, opciones, key=kp, format_func=textos.get) if hasattr(st, "pills")
+            else st.radio(pregunta, opciones, index=None, key=kp, format_func=textos.get, horizontal=True))
+    if not stat:
+        st.caption("Toca lo que quieres vigilar." + (" El número es lo que lleva en este partido." if valores else ""))
+        return
+    sing, actual = avisos.STATS[dep][stat][1], valores.get(stat, 0)
+    escrito = re.search(r"\b(\d{1,3})\b", texto)              # «Curry 20»: avisa al llegar a 20
+    cuando = _segmentos(st, "¿Cuándo te aviso?", ["cada", "hasta", "marca"], f"av_s_cuando_{cand['id']}_{stat}", "marca" if escrito else "cada",
+                        {"cada": f"Cada {sing}", "hasta": "Cada uno, hasta…", "marca": "Solo al llegar a…"})
+    parte, n = {"stat": stat, "cada": 1}, 0
+    if cuando == "marca":
+        n = st.columns(2)[0].number_input("Al llegar a", 1, 999, max(actual + 1, int(escrito[1]) if escrito else 1), 1,
+                                          key=f"av_s_n_{cand['id']}_{stat}", help="Para una línea «Más de 8.5» pon 9: te aviso en cuanto llegue.")
+        parte = {"stat": stat, "marcas": [int(n)]}
+    elif cuando == "hasta":
+        n = st.columns(2)[0].number_input("Hasta llegar a", 1, 999, actual + 3, 1, key=f"av_s_h_{cand['id']}_{stat}",
+                                          help=f"Te aviso cada {sing} y, cuando llegue a este número, dejo de avisar.")
+        parte = {"stat": stat, "cada": 1, "hasta": int(n)}
+    if cuando != "cada" and stat in valores and n <= actual:
+        st.warning(f"Ya lleva {actual} {_plural(dep, stat)}: elige un número mayor.")
+        return
+    r, motivo = avisos.armar(f"{_plural(dep, stat)} de {cand['nombre']}", parte, cand)
+    if not r:
+        st.warning(motivo)
+        return
+    st.markdown(_tarjeta(r), unsafe_allow_html=True)
+    if avisos.repetido(r):
+        st.info("Ya tienes este aviso: está en «Tus avisos», abajo.", icon="✅")
+    else:
+        st.button("Crear aviso", type="primary", key="av_s_crear", on_click=_crear, args=([r], (kp,)))
+
+
 def _escribir():
-    texto = st.text_input("¿De qué quieres que te avise?", key="av_texto", max_chars=120, placeholder="córners totales · Courtois lleva 2 atajadas")
+    texto = st.text_input("¿De qué quieres que te avise?", key="av_texto", max_chars=120,
+                          placeholder="Un jugador o un equipo · córners totales · Courtois lleva 2 atajadas")
     if not texto.strip():
         if hasattr(st, "pills"):
             st.pills("Prueba con un ejemplo", list(_EJEMPLOS), key="av_ej", on_change=_usar_ejemplo)
         else:
             st.caption("**Ejemplos:** " + " · ".join(f"«{x}»" for x in _EJEMPLOS))
-        st.caption("Nombra al jugador o al equipo en la frase y el aviso lo sigue en sus partidos; si no, elige el partido.")
+        st.caption("Escribe solo el nombre de un jugador o de un equipo y presiona Enter: te muestro lo que se puede vigilar. O escribe la "
+                   "frase completa; el aviso lo sigue en sus partidos.")
         return
     ent = avisos.entender(texto)
+    if ent["error"] and not ent["partes"] and ent["sujeto"]:      # solo un nombre: «Arturo Vidal», «Curry», «River»
+        _sugerir(texto, ent["sujeto"])
+        return
     if ent["error"]:
         st.warning(ent["error"])
         return
