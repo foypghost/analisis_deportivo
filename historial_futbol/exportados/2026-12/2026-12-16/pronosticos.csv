@@ -1,8 +1,10 @@
 ﻿Hora;Liga;Local;Visita;% Local;% Empate;% Visita;Goles esp. local;Goles esp. visita;% Ambos anotan;Resultado;Acertó 1X2;Acertó total;Acertó ambos anotan;Acertó marcador;Guardado tarde
-11:30;Saudi Pro League (Arabia Saudita);Al Fateh;Al Kholood;35;24;41;1,47;1,6;62;Pendiente;;;;;
-12:00;Premier League (Egipto);Al Mokawloon Al Arab;Modern Sport FC;48;28;25;1,35;0,88;44;Pendiente;;;;;
-13:00;Saudi Pro League (Arabia Saudita);Al Fayha;Al Nassr;12;17;71;0,93;2,44;55;Pendiente;;;;;
+11:30;Saudi Pro League (Arabia Saudita);Al Fateh;Al Kholood;35;24;41;1,47;1,6;62;1-2;Sí;Sí;Sí;No;
+12:00;Premier League (Egipto);Al Mokawloon Al Arab;Modern Sport FC;48;28;25;1,35;0,88;44;1-3;No;No;No;No;
+13:00;Saudi Pro League (Arabia Saudita);Al Fayha;Al Nassr;12;17;71;0,93;2,44;55;2-4;Sí;No;Sí;No;
 14:00;Super League (Grecia);Atromitos;AEK;14;20;66;0,84;2,09;50;Pendiente;;;;;
+14:45;KNVB Beker (Países Bajos);GVVV;Feyenoord;7;11;82;0,97;3,32;60;Pendiente;;;;;
 15:00;Premier League (Egipto);Al Masry SC;Ghazl Al Mahalla;43;29;29;1,25;0,97;44;Pendiente;;;;;
+16:30;Carabao Cup (Inglaterra);Crystal Palace;Sunderland;46;25;30;1,59;1,23;56;Pendiente;;;;;
 17:00;Carabao Cup (Inglaterra);Liverpool;Bournemouth;48;24;28;1,73;1,26;59;Pendiente;;;;;
 17:00;Coppa Italia;Napoli;Fiorentina;55;22;23;1,95;1,19;60;Pendiente;;;;;
