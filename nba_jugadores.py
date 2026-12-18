@@ -772,7 +772,7 @@ CSS_SIM = """
 .sm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
 .sm-c { padding: .75rem .85rem .7rem; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10);
   transition: transform .2s ease, border-color .2s ease; }
-.sm-c:hover { transform: translateY(-3px); border-color: rgba(165,180,252,.55); }
+.sm-c:hover { border-color: rgba(165,180,252,.55); }
 .sm-c.sel { border-color: #a5b4fc; box-shadow: 0 0 0 2px rgba(165,180,252,.25); }
 .sm-c small { display: block; font-size: .62rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: rgba(255,255,255,.55); }
 .sm-c b { display: block; margin-top: .1rem; font-size: 2.1rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }

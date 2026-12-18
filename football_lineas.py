@@ -857,7 +857,7 @@ _AUTO_CSS = """<style>
 .fa-card{position:relative;background:#fff;color:#1f2a24;border:1px solid #dbe5de;border-radius:16px;padding:14px 14px 12px;overflow:hidden;
   box-shadow:0 1px 2px rgba(16,40,28,.06),0 8px 24px -12px rgba(16,40,28,.25);animation:faUp .55s cubic-bezier(.2,.7,.2,1) backwards;
   animation-delay:var(--d,0ms);transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
-.fa-card:hover{transform:translateY(-4px);border-color:#16a34a;box-shadow:0 18px 34px -14px rgba(16,40,28,.4)}
+.fa-card:hover{border-color:#16a34a;box-shadow:0 18px 34px -14px rgba(16,40,28,.4)}
 .fa-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c,#16a34a)}
 .fa-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;margin-bottom:6px}
 .fa-who{padding:2px 8px;border-radius:999px;color:#fff;font-size:11px;font-weight:700}

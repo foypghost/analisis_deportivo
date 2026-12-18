@@ -430,7 +430,7 @@ CSS_H2H = """
 .h2h-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, var(--ca), var(--cb)); }
 .h2h-card::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; pointer-events: none;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,.20), transparent); transform: skewX(-20deg); transition: left .7s ease; }
-.h2h-card:hover { transform: translateY(-5px); box-shadow: 0 14px 30px rgba(79,70,229,.25); border-color: var(--cb); }
+.h2h-card:hover { box-shadow: 0 14px 30px rgba(79,70,229,.25); border-color: var(--cb); }
 .h2h-card:hover::after { left: 120%; }
 
 .h2h-top { display: flex; gap: 8px; align-items: center; min-height: 1.7rem; margin: .25rem 0 .45rem; }
@@ -483,7 +483,7 @@ CSS_H2H = """
 .h2h-lista .h2h-card { padding: .6rem .8rem .55rem; border-radius: 12px; }
 .h2h-lista .h2h-card::before { height: 3px; }
 .h2h-lista .h2h-card::after { display: none; }
-.h2h-lista .h2h-card:hover { transform: none; box-shadow: 0 6px 16px rgba(79,70,229,.18); }
+.h2h-lista .h2h-card:hover { box-shadow: 0 6px 16px rgba(79,70,229,.18); }
 .h2h-lista .h2h-fila { margin: .12rem 0; font-size: .76rem; gap: 5px; grid-template-columns: 28px 1fr 34px 1fr 28px; }
 .h2h-lista .h2h-fila .bar { height: 6px; }
 .h2h-cab { display: flex; align-items: center; gap: 6px; margin: .15rem 0 .45rem; font-size: .74rem; min-width: 0; }

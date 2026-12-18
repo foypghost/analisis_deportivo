@@ -1333,8 +1333,8 @@ _CSS_MEJORAS = """
 .fx-permite{animation:fx-entra .5s ease-out .5s both}
 .fx-sede .fx-bar i{transform-origin:left;animation:fx-ancho .9s cubic-bezier(.22,.8,.3,1) .6s both}
 .fx-sede,.fx-chip{transition:transform .15s,border-color .15s,background .15s}
-.fx-sede:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.22)}
-.fx-chip:hover{transform:translateY(-1px);background:rgba(255,255,255,.13)}
+.fx-sede:hover{border-color:rgba(255,255,255,.22)}
+.fx-chip:hover{background:rgba(255,255,255,.13)}
 /* al pasar el mouse la barra se aclara con una capa por dentro (sin «filter»: aclararía también la ficha que lleva dentro) */
 .fl.eq .fl-barras .fl-b:hover{opacity:1 !important;filter:none;box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(52,211,153,.5)}
 .fl.eq .fl-barras .fl-b:not(.ok):hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(248,113,113,.45)}
@@ -1942,7 +1942,7 @@ _CSS_HOY = """<style>
 .fh-t span{font-weight:500;letter-spacing:0;text-transform:none;color:#94a3b8}
 [class*="st-key-fe_hoy_c"]{position:relative;min-width:0;gap:0 !important;padding:9px 12px;border-radius:15px;background:#fff;border:1px solid #e2e8f0;
   box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 18px -14px rgba(30,41,90,.4);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease}
-[class*="st-key-fe_hoy_c"]:hover{transform:translateY(-1px);border-color:#a5b4fc;box-shadow:0 1px 2px rgba(15,23,42,.05),0 12px 22px -14px rgba(79,70,229,.45)}
+[class*="st-key-fe_hoy_c"]:hover{border-color:#a5b4fc;box-shadow:0 1px 2px rgba(15,23,42,.05),0 12px 22px -14px rgba(79,70,229,.45)}
 [class*="st-key-fe_hoy_c"]:has(.fh.on){border-color:#6366f1;background:linear-gradient(180deg,#f5f6ff,#eceeff);box-shadow:0 0 0 2px rgba(99,102,241,.2)}
 [class*="st-key-fe_hoy_c"]:has(.fh.fin){background:#f8fafc}
 [class*="st-key-fe_hoy_c"] [data-testid="stMarkdownContainer"]{margin:0 !important}

@@ -470,7 +470,7 @@ def _racha(vals, cumple):
 # ---------------------------------------------------------------------------
 CSS = """<style>
 .tl{border:1px solid #dbe5de;border-radius:16px;padding:16px 16px 12px;background:#fff;color:#1f2a24;box-shadow:0 1px 2px rgba(16,40,28,.06),0 8px 24px -12px rgba(16,40,28,.25);animation:tlUp .55s cubic-bezier(.2,.7,.2,1) backwards;transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
-.tl:hover{transform:translateY(-3px);border-color:#16a34a;box-shadow:0 2px 4px rgba(16,40,28,.08),0 18px 34px -14px rgba(16,40,28,.35)}
+.tl:hover{border-color:#16a34a;box-shadow:0 2px 4px rgba(16,40,28,.08),0 18px 34px -14px rgba(16,40,28,.35)}
 .tl-h{display:flex;align-items:center;gap:10px;margin-bottom:4px}
 .tl-b{width:44px;height:44px;border-radius:50%;box-shadow:0 0 0 3px #fff,0 0 0 4px rgba(0,0,0,.12);transition:transform .3s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:15px;flex:none}
 .tl-n{font-weight:700;font-size:16px;line-height:1.15}
@@ -496,14 +496,14 @@ CSS = """<style>
 .tl-st{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:8px;opacity:.9}
 .tl-st span{margin-right:14px}
 .tl-chip{display:inline-block;min-width:22px;text-align:center;border-radius:6px;color:#fff;font-weight:700;font-size:12px;padding:2px 5px;margin-right:3px;animation:tlPop .4s cubic-bezier(.3,1.6,.5,1) backwards;transition:transform .15s ease}
-.tl-chip:hover{transform:translateY(-2px) scale(1.08)}
+.tl-chip:hover{transform:scale(1.08)}
 .tl-c:nth-child(1){--d:148ms}.tl-c:nth-child(2){--d:176ms}.tl-c:nth-child(3){--d:204ms}.tl-c:nth-child(4){--d:232ms}.tl-c:nth-child(5){--d:260ms}.tl-c:nth-child(6){--d:288ms}.tl-c:nth-child(7){--d:316ms}.tl-c:nth-child(8){--d:344ms}.tl-c:nth-child(9){--d:372ms}.tl-c:nth-child(10){--d:400ms}.tl-c:nth-child(11){--d:428ms}.tl-c:nth-child(12){--d:456ms}.tl-c:nth-child(13){--d:484ms}.tl-c:nth-child(14){--d:512ms}.tl-c:nth-child(15){--d:540ms}.tl-c:nth-child(16){--d:568ms}.tl-c:nth-child(17){--d:596ms}.tl-c:nth-child(18){--d:624ms}.tl-c:nth-child(19){--d:652ms}.tl-c:nth-child(20){--d:680ms}.tl-c:nth-child(21){--d:708ms}.tl-c:nth-child(22){--d:736ms}.tl-c:nth-child(23){--d:764ms}.tl-c:nth-child(24){--d:792ms}.tl-c:nth-child(25){--d:820ms}.tl-c:nth-child(26){--d:848ms}.tl-c:nth-child(27){--d:876ms}.tl-c:nth-child(28){--d:904ms}.tl-c:nth-child(29){--d:932ms}.tl-c:nth-child(30){--d:960ms}
 
 .tlt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:8px 0 14px}
 .tlt{position:relative;background:#fff;color:#1f2a24;border:1px solid #dbe5de;border-radius:16px;padding:14px 14px 12px;overflow:hidden;
   box-shadow:0 1px 2px rgba(16,40,28,.06),0 8px 24px -12px rgba(16,40,28,.25);
   animation:tlUp .55s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:var(--d,0ms);transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
-.tlt:hover{transform:translateY(-4px);border-color:#16a34a;box-shadow:0 18px 34px -14px rgba(16,40,28,.4)}
+.tlt:hover{border-color:#16a34a;box-shadow:0 18px 34px -14px rgba(16,40,28,.4)}
 .tlt::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c,#16a34a)}
 .tlt-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;margin-bottom:6px}
 .tlt-medal{font-size:18px}
@@ -536,7 +536,7 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]{background:var(--surf);bo
   transition:transform .18s ease,box-shadow .18s ease,background .25s ease,border-color .18s ease,color .2s ease}
 div[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child{display:none}
 div[data-testid="stRadio"] label[data-baseweb="radio"] p{color:inherit;font-weight:inherit;margin:0}
-div[data-testid="stRadio"] label[data-baseweb="radio"]:hover{transform:translateY(-2px);border-color:var(--gl);box-shadow:0 6px 14px -6px rgba(21,128,61,.45)}
+div[data-testid="stRadio"] label[data-baseweb="radio"]:hover{border-color:var(--gl);box-shadow:0 6px 14px -6px rgba(21,128,61,.45)}
 div[data-testid="stRadio"] label[data-baseweb="radio"]:active{transform:translateY(0) scale(.96)}
 div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked){background:linear-gradient(135deg,var(--g1),var(--g2));
   border-color:var(--g2);color:#fff;box-shadow:0 8px 18px -8px rgba(15,107,50,.8);animation:tlSel .35s cubic-bezier(.3,1.5,.5,1)}
@@ -546,7 +546,7 @@ div[data-baseweb="select"] > div,div[data-testid="stNumberInput"] div[data-basew
   background:var(--surf) !important;border-color:var(--bd) !important;border-radius:12px !important;color:var(--tx);
   transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease}
 div[data-baseweb="select"] > div:hover,div[data-testid="stNumberInput"] div[data-baseweb="input"]:hover{border-color:var(--gl) !important;
-  box-shadow:0 6px 16px -8px rgba(21,128,61,.5);transform:translateY(-1px)}
+  box-shadow:0 6px 16px -8px rgba(21,128,61,.5)}
 div[data-baseweb="select"] > div:focus-within,div[data-testid="stNumberInput"] div[data-baseweb="input"]:focus-within{
   border-color:var(--gl) !important;box-shadow:0 0 0 3px rgba(22,163,74,.25)}
 ul[role="listbox"]{background:var(--surf) !important;border-radius:12px;box-shadow:0 18px 40px -12px rgba(16,40,28,.35);animation:tlUp .2s ease both}

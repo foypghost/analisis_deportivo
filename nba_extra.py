@@ -392,8 +392,8 @@ _ESTILO_TIRA = """<style>
 .nx-ley i.li { width: 16px; height: 0; border-top: 2px dashed #E69F00; border-radius: 0; vertical-align: 3px; }
 .nx-tira { display: flex; gap: 8px; overflow-x: auto; padding: 14px 8px 12px; border: 1px solid rgba(127,127,127,.22);
   border-radius: 16px; background: rgba(127,127,127,.05); }
-.nx-j { flex: 1 0 64px; text-align: center; transition: transform .2s ease; }
-.nx-j:hover { transform: translateY(-4px); }
+.nx-j { flex: 1 0 64px; text-align: center; transition: filter .2s ease; }
+.nx-j:hover { filter: brightness(1.12); }
 .nx-pista { position: relative; height: 190px; display: flex; align-items: flex-end; justify-content: center;
   border-bottom: 2px solid rgba(127,127,127,.35); }
 .nx-pista::after { content: ""; position: absolute; left: -5px; right: -5px; bottom: var(--linea); border-top: 2px dashed #E69F00;

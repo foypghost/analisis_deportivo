@@ -69,7 +69,7 @@ CSS = """
   animation: cb-subir .55s ease both; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
 .cb-pata::before, .cb-resumen::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5px; background: var(--c, #6366f1); }
 .cb-resumen::before { background: linear-gradient(90deg, #4f46e5, #7c3aed, #c9a227); }
-.cb-pata:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(79,70,229,.22); border-color: var(--c); }
+.cb-pata:hover { box-shadow: 0 14px 30px rgba(79,70,229,.22); border-color: var(--c); }
 
 .cb-resumen { background: linear-gradient(135deg, rgba(99,102,241,.12), rgba(127,127,127,.05) 50%, rgba(201,162,39,.14)); }
 .cb-r-titulo { font-size: .72rem; letter-spacing: .12em; font-weight: 700; opacity: .7; text-transform: uppercase; margin-top: .2rem; }

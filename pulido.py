@@ -10,7 +10,8 @@ Principios de diseño
        menú lateral  → lista con marca lateral
        grupo / vista → control segmentado (pista gris + píldora blanca)
        pestañas      → texto con subrayado
-  3. Superficies blancas, bordes finos y sombras muy suaves. Nada se levanta ni brilla al pasar el mouse.
+  3. Superficies blancas, bordes finos y sombras muy suaves. Nada se levanta ni brilla al pasar el mouse
+     (si algo se levanta, con el mouse en su borde queda fuera, baja, vuelve a quedar dentro… y tiembla sin parar).
   4. Jerarquía tipográfica clara: títulos en minúscula/mayúscula normal, sin degradados ni mayúsculas gritadas.
   5. Se respeta prefers-reduced-motion (ya lo hace diseno.py).
 
@@ -132,7 +133,7 @@ html, body { background: var(--pl-fondo) !important; background-image: none !imp
 [data-testid="stMetricValue"] { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important; font-size: 1.9rem !important; font-weight: 700 !important; letter-spacing: -.02em !important; }
 [data-testid="stMetricLabel"] { text-transform: none !important; letter-spacing: 0 !important; font-size: .8rem !important; color: var(--pl-suave); }
 .tarjeta { background: #fff !important; border-color: var(--pl-linea) !important; box-shadow: var(--pl-sombra) !important; }
-.tarjeta:hover { transform: translateY(-2px) !important; border-color: #C7CEE0 !important; }
+.tarjeta:hover { border-color: #C7CEE0 !important; }
 .tarjeta::before { display: none !important; }
 [data-testid="stExpander"] { border-radius: 12px !important; border: 1px solid var(--pl-linea) !important; background: #fff !important; }
 [data-testid="stExpander"]:hover { box-shadow: none !important; }

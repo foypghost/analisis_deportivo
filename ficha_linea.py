@@ -778,12 +778,12 @@ div[data-baseweb="popover"] ul[role="listbox"] { max-height: 232px !important; }
 .__C__ .fl-barras.sigue-b .fl-b { animation: fl-alt-b .6s cubic-bezier(.22, 1, .36, 1) both; }
 /* Entrada de las barras: crecen desde la base, de izquierda a derecha (el retraso de cada una ya va en su style: i * .04 s).
    Solo cuando NO hay sigue-a/b (primera pintura o cambio de estadística/ventana); al mover la línea mandan fl-alt-a/b.
-   fill-mode «backwards»: al terminar no deja un transform fijo, así el :hover (elevar la barra) sigue funcionando. */
+   fill-mode «backwards»: al terminar no deja un transform fijo. */
 @keyframes fl-crece { from { transform: scaleY(0); opacity: 0; } 60% { opacity: 1; } to { transform: scaleY(1); opacity: 1; } }
 .__C__ .fl-barras:not(.sigue-a):not(.sigue-b) .fl-b { transform-origin: 50% 100%; animation: fl-crece .6s cubic-bezier(.22, 1, .36, 1) backwards; }
 @media (prefers-reduced-motion: reduce) { .__C__ .fl-barras .corte, .__C__ .fl-barras .fl-b { animation: none !important; } }
 /* Resaltado al pasar el mouse (o enfocar con el teclado): la barra activa se enciende y las demás se atenúan.
-   Sin :has() (navegadores antiguos) simplemente no se atenúan; la barra activa sigue elevándose. */
+   Sin :has() (navegadores antiguos) simplemente no se atenúan. La barra no se levanta: temblaba bajo el mouse. */
 .__C__ .fl-b { transition: transform .2s ease, filter .25s ease, opacity .25s ease; }
 .__C__ .fl-b:hover, .__C__ .fl-b:focus { filter: brightness(1.14) saturate(1.12); }
 .__C__ .fl-barras:has(.fl-b:hover, .fl-b:focus) .fl-b:not(:hover):not(:focus) { opacity: .4; filter: saturate(.6); }

@@ -448,7 +448,7 @@ button[data-baseweb="tab"]:hover { background: var(--card); }
   position: relative; background: var(--card); border: 1px solid var(--borde); border-radius: 18px; padding: 1.25rem 1.3rem;
   box-shadow: var(--sombra); animation: subir .55s ease both; transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease;
 }
-.tarjeta:hover { transform: translateY(-6px); box-shadow: var(--sombra-alta); border-color: rgba(201, 162, 39, .7); }
+.tarjeta:hover { box-shadow: var(--sombra-alta); border-color: rgba(201, 162, 39, .7); }
 .tarjeta-icono { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; font-size: 1.5rem; margin-bottom: .8rem;
   background: linear-gradient(135deg, rgba(79, 70, 229, .22), rgba(201, 162, 39, .22)); }
 .tarjeta-etiqueta { position: absolute; top: 1.1rem; right: 1.2rem; font-size: .66rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--oro); }
@@ -536,7 +536,7 @@ button[data-baseweb="tab"]:hover { background: var(--card); }
 
 /* Contenedores con borde del resumen de hoy */
 [class*="st-key-hoy_"] { border-radius: 18px; transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
-[class*="st-key-hoy_"]:hover { transform: translateY(-5px); box-shadow: var(--sombra-alta); border-color: rgba(201, 162, 39, .6); }
+[class*="st-key-hoy_"]:hover { box-shadow: var(--sombra-alta); border-color: rgba(201, 162, 39, .6); }
 [class*="st-key-hoy_"] [data-testid="stMetric"] { box-shadow: none; background: transparent; border: none; padding: .4rem .2rem; }
 [class*="st-key-hoy_"] [data-testid="stMetric"]:hover { transform: none; box-shadow: none; }
 

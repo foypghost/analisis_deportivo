@@ -74,7 +74,6 @@ DEFAULTS: dict[str, str] = {
   transform: translateX(-140%) skewX(-18deg);
 }
 .hoy-card:hover {
-  transform: translateY(-5px);
   border-color: rgba(255, 255, 255, .2);
   box-shadow: 0 26px 48px -18px hsl(var(--hv) 80% 50% / .5), 0 18px 40px -18px hsl(var(--hl) 80% 50% / .5);
 }
@@ -160,7 +159,7 @@ DEFAULTS: dict[str, str] = {
   background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: transform .18s ease, background .18s ease;
 }
-.hoy-chip:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .13); }
+.hoy-chip:hover { background: rgba(255, 255, 255, .13); }
 .hoy-chip.out { color: #fecaca; background: rgba(239, 68, 68, .16); border-color: rgba(239, 68, 68, .42); }
 .hoy-chip.dud { color: #fed7aa; background: rgba(249, 115, 22, .16); border-color: rgba(249, 115, 22, .42); }
 .hoy-chip.qst { color: #fde68a; background: rgba(234, 179, 8, .14); border-color: rgba(234, 179, 8, .4); }
@@ -265,7 +264,6 @@ button[data-baseweb="tab"][aria-selected="true"] * { color: #fff !important; }
   background: rgba(255,255,255,.10); color: rgba(255,255,255,.75); transition: transform .2s ease; animation: subir .5s ease both; }
 .fl-b.ok { background: linear-gradient(180deg, #86efac, #4ade80); color: #052e16; }
 .fl-b.push { background: transparent; border: 2px dashed rgba(255,255,255,.45); color: rgba(255,255,255,.85); }
-.fl-b:hover { transform: translateY(-4px); }
 .fl-riv { display: flex; gap: 8px; margin-top: .35rem; } .fl-riv span { flex: 1; text-align: center; font-size: .65rem; color: rgba(255,255,255,.45); }""",
     "equipos": """/* Tarjeta de líneas por equipo (ficha_equipos.py → clase «.fl.eq»).
    Todas las reglas llevan «.fl.eq» delante para ganarle a los estilos base de ficha_linea y no tocar la tarjeta de jugadores.
@@ -292,7 +290,7 @@ button[data-baseweb="tab"][aria-selected="true"] * { color: #fff !important; }
   animation: fe-entra .55s cubic-bezier(.2, .7, .2, 1) backwards;
   transition: transform .28s cubic-bezier(.2, .8, .2, 1), box-shadow .28s ease;
 }
-.fl.eq:hover { transform: translateY(-4px); box-shadow: 0 30px 56px -20px rgba(99, 102, 241, .55), 0 2px 0 rgba(255, 255, 255, .07) inset; }
+.fl.eq:hover { box-shadow: 0 30px 56px -20px rgba(99, 102, 241, .55), 0 2px 0 rgba(255, 255, 255, .07) inset; }
 .fl.eq::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 55%, #38bdf8 100%); }
 .fl.eq::after { display: none; }
 .fl.eq > * { grid-column: 1 / -1; position: relative; z-index: 1; min-width: 0; }
@@ -402,7 +400,7 @@ button[data-baseweb="tab"][aria-selected="true"] * { color: #fff !important; }
   padding: .65rem .8rem; border-radius: 14px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .07);
   transition: transform .18s ease, background .18s ease;
 }
-.fl.eq .fl-st:hover { transform: translateY(-3px); background: rgba(255, 255, 255, .09); }
+.fl.eq .fl-st:hover { background: rgba(255, 255, 255, .09); }
 .fl.eq .fl-st small { display: block; margin-bottom: .25rem; font-size: .62rem; line-height: 1.25; letter-spacing: .08em; text-transform: uppercase; color: rgba(205, 213, 245, .6); }
 .fl.eq .fl-st b { font-family: var(--fuente-marcador, 'Barlow Condensed', sans-serif); font-weight: 700; font-size: 1.4rem; line-height: 1.15; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fl.eq .fl-st b.pos { color: #4ade80; }

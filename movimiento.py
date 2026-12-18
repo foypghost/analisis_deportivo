@@ -6,8 +6,8 @@ Uso en app.py (lo ÚLTIMO que se inyecta):
 Qué incluye
   VISUAL    aurora ambiental con el color del deporte · entrada escalonada al cambiar de sección · barra de carga superior
             · barra de progreso de scroll · pulso en el encabezado · subrayado animado en pestañas · «pop» al elegir opciones
-  INTERACCIÓN  ondas (ripple) al pulsar · foco de luz que sigue al mouse en tarjetas y métricas · inclinación 3D en tarjetas de
-            partido · botón «subir» · panel flotante para silenciar el sonido y pasar al modo ligero
+  INTERACCIÓN  ondas (ripple) al pulsar · foco de luz que sigue al mouse en tarjetas y métricas · inclinación 3D en los
+            marcadores · botón «subir» · panel flotante para silenciar el sonido y pasar al modo ligero
   SONIDO    sintetizado con Web Audio (cero archivos): clic, tictac suave, interruptor, confirmación y fanfarria de gol
   VOZ       si el aviso trae «voz» (lo pone avisos.con_voz cuando eliges la voz en 🔔 Avisos), la voz en español del navegador lo lee
             después del sonido. El botón 🔊 silencia las dos cosas.
@@ -20,7 +20,8 @@ Optimización
   · Un único script, instalado una sola vez (no se duplica en cada ejecución de Streamlit), con delegación de eventos, listeners
     pasivos y un solo requestAnimationFrame por movimiento del mouse.
   · Se pausa cuando la pestaña no está visible, se apaga con prefers-reduced-motion y en equipos débiles arranca en modo ligero.
-  · Las tablas quedan fuera de TODOS los efectos (ni inclinación, ni ondas, ni sonidos, ni entrada animada).
+  · Las tablas quedan fuera de TODOS los efectos (ni inclinación, ni ondas, ni sonidos, ni entrada animada). Tampoco se inclinan las
+    tarjetas de línea (.fl): son tablas altas y en sus bordes temblaban hasta 30 veces por segundo.
 """
 import streamlit as st
 
@@ -101,7 +102,7 @@ div[role="radiogroup"] label:has(input:checked) { animation: pl-pop .32s cubic-b
 @keyframes pl-valor { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.96); } to { opacity: 1; transform: none; } }
 [data-testid="stMetricValue"] { animation: pl-valor .55s cubic-bezier(.2, .8, .2, 1) both; }
 
-/* ============ Tarjetas de partido: inclinación 3D (la mueve el script) y celebración de gol ============ */
+/* ============ Marcadores: inclinación 3D (la mueve el script) y celebración de gol ============ */
 .hoy-card, .fl, .tarjeta { transform-style: preserve-3d; backface-visibility: hidden; }
 @keyframes pl-gol { 0% { box-shadow: 0 0 0 0 rgba(250, 204, 21, .85); } 100% { box-shadow: 0 0 0 26px rgba(250, 204, 21, 0); } }
 .hoy-card.pl-gol { animation: pl-gol 1.1s ease-out 2; }
@@ -187,7 +188,7 @@ html:has([role="dialog"]) .pl-dock { opacity: 0; pointer-events: none; transitio
 _JS = r"""
 <script>
 (function () {
-  const P = window.parent, D = P && P.document, V = 14;
+  const P = window.parent, D = P && P.document, V = 15;
   if (!P || !D) return;
   if (P.__pl && P.__pl.v === V) return;                         // ya instalado: no se duplica en cada ejecución de Streamlit
   if (P.__pl && P.__pl.destroy) { try { P.__pl.destroy(); } catch (e) {} }
@@ -296,18 +297,21 @@ _JS = r"""
   }, { passive: true });
 
   // ---------------------------------------------------------------- Foco de luz + inclinación 3D (un solo rAF)
-  const GLOW = '[data-testid="stMetric"], .tarjeta', TILT = '.hoy-card, .fl, .tarjeta';
-  let raf = 0, px = 0, py = 0, pt = null, inclinada = null;
+  // El sitio de la tarjeta se mide EN REPOSO y manda mientras el mouse siga dentro: medirla ya inclinada (o soltarla porque al inclinarse
+  // se corrió de debajo del mouse) la hacía temblar.
+  const GLOW = '[data-testid="stMetric"], .tarjeta', TILT = '.hoy-card';
+  let raf = 0, px = 0, py = 0, pt = null, inclinada = null, sitio = null;
   function soltar() { if (inclinada) { inclinada.style.transform = ''; inclinada.style.willChange = ''; inclinada = null; } }
   function cuadro() {
     raf = 0; const t = pt; if (!t || !t.closest) return;
     if (t.closest(NO)) { soltar(); return; }
     const g = t.closest(GLOW);
     if (g) { const r = g.getBoundingClientRect(); g.style.setProperty('--mx', (px - r.left) + 'px'); g.style.setProperty('--my', (py - r.top) + 'px'); }
-    const c = t.closest(TILT);
-    if (c !== inclinada) { soltar(); inclinada = c; if (c) c.style.willChange = 'transform'; }
+    const sigue = inclinada && inclinada.isConnected && px >= sitio.left && px <= sitio.right && py >= sitio.top && py <= sitio.bottom;
+    const c = sigue ? inclinada : t.closest(TILT);
+    if (c !== inclinada) { soltar(); inclinada = c; if (c) { sitio = c.getBoundingClientRect(); c.style.willChange = 'transform'; } }
     if (c) {
-      const r = c.getBoundingClientRect(), x = (px - r.left) / r.width - .5, y = (py - r.top) / r.height - .5, m = Math.min(6, 2600 / r.width);
+      const r = sitio, x = (px - r.left) / r.width - .5, y = (py - r.top) / r.height - .5, m = Math.min(6, 2600 / r.width);
       c.style.transform = `perspective(1000px) rotateX(${(-y * m).toFixed(2)}deg) rotateY(${(x * m).toFixed(2)}deg) translateY(-3px)`;
     }
   }
@@ -343,6 +347,7 @@ _JS = r"""
     barra.style.transform = `scaleX(${Math.min(1, Math.max(0, p)).toFixed(4)})`; bUp.classList.toggle('ver', s.scrollTop > 500);
   }
   on(D, 'scroll', e => {
+    soltar();                                                   // al bajar la página, el sitio medido ya no vale
     const t = e.target === D ? root : e.target;
     if (t.nodeType === 1 && (t === root || (t.matches && t.matches(ES_SCROLL)))) { scroller = t; if (!rafS) rafS = P.requestAnimationFrame(pintarScroll); }
   }, { passive: true, capture: true });
