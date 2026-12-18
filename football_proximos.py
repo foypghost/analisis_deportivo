@@ -4220,7 +4220,7 @@ _CSS_MENU = """
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button{height:auto !important;padding:8px 12px !important}
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p{white-space:normal;line-height:1.3 !important;font-size:.79rem !important}
 .st-key-fut_px_menu :is([class*="st-key-fut_px_comp_copas_"],[class*="st-key-fut_px_comp_inter_"]) [data-testid="stButtonGroup"] button p:has(> img){text-indent:-27px;padding-left:27px !important}
-/* Historial: «Pronósticos por partido» y «Líneas guardadas» con la misma forma que las pestañas de los días, en una pista con el azul noche
+/* Historial: «Pronósticos por partido», «Líneas guardadas» y «Mejores líneas» con la misma forma que las pestañas de los días, en una pista con el azul noche
    de la página (14 dic 2026: antes, píldora verde con el círculo de radio y emojis) */
 [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"]{display:inline-flex !important;flex-wrap:nowrap !important;gap:4px !important;padding:5px !important;
   border:1px solid rgba(165,180,252,.26) !important;border-radius:14px !important;
@@ -4243,8 +4243,8 @@ _CSS_MENU = """
 .st-key-fut_hist_vista label div:has(+ [data-testid="stMarkdownContainer"]),
 .st-key-fut_hist_vista label[data-baseweb="radio"] > div:not(:has([data-testid="stMarkdownContainer"])){display:none !important}
 @media(max-width:640px){[data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"]{display:flex !important;width:100% !important;max-width:none !important}
-  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label{flex:1 1 0;justify-content:center;padding:8px 8px !important}
-  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label p{justify-content:center;font-size:.86rem !important;white-space:normal;text-align:center;line-height:1.2}}
+  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label{flex:1 1 0;justify-content:center;padding:8px 4px !important}
+  [data-testid="stMain"] .st-key-fut_hist_vista [role="radiogroup"] label p{flex-direction:column;gap:3px;justify-content:center;font-size:.8rem !important;white-space:normal;overflow-wrap:normal;word-break:normal;text-align:center;line-height:1.2}}
 /* equipos: buscador y favoritos, arriba de las competiciones */
 .st-key-fut_px_menu .st-key-fut_px_equipos{gap:8px !important;margin-bottom:22px}
 /* sin equipo elegido no hay botón al lado: el buscador ocupa todo el ancho */
@@ -4979,9 +4979,10 @@ def _buscar_y_ordenar(filas):
     return sorted((f for f in filas if not q or q in (f["p"]["local"]["nombre"], f["p"]["visita"]["nombre"])), key=claves[orden])
 
 
-# Las dos vistas del Historial: el valor queda igual (lo usan session_state y el resto del código); se muestran con íconos de línea
+# Las vistas del Historial: el valor queda igual (lo usan session_state y el resto del código); se muestran con íconos de línea
 _VISTAS_HIST = {"🎯 Pronósticos por partido": ":material/target: Pronósticos por partido",
-                "📋 Líneas guardadas": ":material/assignment: Líneas guardadas"}
+                "📋 Líneas guardadas": ":material/assignment: Líneas guardadas",
+                "📁 Mejores líneas": ":material/folder_special: Mejores líneas"}      # 18 dic 2026: cada línea, cuánto acierta y si es rentable
 
 
 def proximos_todas():
@@ -5032,6 +5033,9 @@ def proximos_todas():
         try:
             if vista.startswith("📋"):
                 _historial_lineas()
+            elif vista.startswith("📁"):
+                import football_mejores      # aquí dentro: football_mejores importa este módulo
+                football_mejores.panel()
             else:
                 freg.panel_historial()
         except Exception as e:  # noqa: BLE001
