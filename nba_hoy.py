@@ -4384,6 +4384,25 @@ def _url_estadistica(c) -> str:
                             "jug": f'{c["jid"]}-{c["stat"]}-{math.ceil(c["linea"]) - 0.5}'})
 
 
+def _url_lineas(j, que, mas, v):
+    """Dirección de «Líneas» con los dos equipos de este partido, el mercado `que` (una clave de ficha_equipos.ENLACES) y la línea ya
+    puestos. En el hándicap, `v` es el del local y `mas` = le dan puntos. None si algún dato no sirve para la dirección."""
+    import ficha_equipos   # aquí dentro, como nba_panel: los dos cargan a la vez que este módulo
+    import nba_panel
+    lin = f'{j["local"]["id"]}-{j["visita"]["id"]}-{que}-{"mas" if mas else "menos"}-{math.floor(abs(float(v))) + 0.5:.1f}'
+    if not ficha_equipos.RE_ENLACE.fullmatch(lin):
+        return None
+    return "?" + urllib.parse.urlencode({"s": NBA, "sl_nba_g": nba_panel.G_EQUIPOS, "sl_nba_v": nba_panel.LINEAS, "lin": lin})
+
+
+def _html_recuadro(tono, rot, val, sub, ver=None) -> str:
+    """Un recuadro del pronóstico. `ver` = dirección de «Líneas» con esta línea (_url_lineas): suma el botón «Ver» al lado de la línea.
+    Va después de </b> para que _marcar_resultados siga leyendo el título y la línea de las tarjetas guardadas."""
+    boton = (f'<a class="nb-ver" href="{_e(ver)}" target="_blank" title="Ver las estadísticas de esta línea" '
+             f'aria-label="Ver las estadísticas de {_e(rot.lower())}">Ver</a>' if ver else "")
+    return f'<div class="pr-t {tono}{" pr-nv" if ver else ""}"><small>{rot}</small><b>{val}</b>{boton}<em>{sub}</em></div>'
+
+
 def _html_mejor_jugador(equipos, logos=None, pr=None) -> str:
     """Ranking de los mejores picks de jugadores del partido, de mayor a menor % de acierto (los dos equipos juntos).
 
@@ -4633,25 +4652,33 @@ def _html_pron(j, pr, logos=None) -> str:
     casas = f' · casas: {_e(lec["ab"])} {lec["v"]:+g}' if lec else ""
     tiles = []
     ids_p = {rl: L["id"], rv: V["id"]}          # sigla → id, para los escudos del detalle desplegable
+
+    def ver_h(ab, v):
+        """«Ver» de un hándicap: en «Líneas» se escribe el del local y el de la visita es el opuesto."""
+        h = v if ab == rl else -v
+        return _url_lineas(j, "handicap", h > 0, h)
+
     alt = _alt_handicap(pr, j) if lec else None
     if alt:
         # un solo hándicap: el lado y la línea con más probabilidad (local o visita)
         tiles.append(("med", "Pick hándicap", f'{esc(alt["ab"])} {alt["v"]:+g}',
                       _sub_pick(alt, [], alt.get("etq"), alt.get("filas"), expl=_explica_linea(alt["ab"], alt["v"]), ids=ids_p, logos=logos,
-                                casa=_cuota_hand(j, lec, alt["ab"]))))
+                                casa=_cuota_hand(j, lec, alt["ab"])), ver_h(alt["ab"], alt["v"])))
     else:
-        tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas))
+        tiles.append(("", "Nuestro hándicap", nuestro, fuerza + casas,
+                      ver_h(rl if gana_l else rv, -_medio(m)) if round(m, 1) > 0 else None))
     altf = _alt_handicap_fav(pr, j) if lec else None
     if altf:
         tiles.append(("med", "Pick favorito", f'{esc(altf["ab"])} {altf["v"]:+g}',
                       _sub_pick(altf, [], altf.get("etq"), altf.get("filas"), expl=_explica_linea(altf["ab"], altf["v"]), ids=ids_p, logos=logos,
-                                casa=_cuota_hand(j, lec, altf["ab"]))))
+                                casa=_cuota_hand(j, lec, altf["ab"])), ver_h(altf["ab"], altf["v"])))
     elif lec:
         desc = _fav_descartado(pr, j)
         if desc:
             cf, fallos = desc
             tiles.append(("", "Favorito sin pick", f'{esc(cf["ab"])} {cf["v"]:+g}',
-                          f'{cf["p"]:.0%} de probabilidad · no se ofrece: ' + _e("; ".join(f.lower() for f in fallos))))
+                          f'{cf["p"]:.0%} de probabilidad · no se ofrece: ' + _e("; ".join(f.lower() for f in fallos)),
+                          ver_h(cf["ab"], cf["v"])))
     lt = j.get("linea_total")
     if lt:
         alt = _alt_total(pr, lt)
@@ -4659,16 +4686,18 @@ def _html_pron(j, pr, logos=None) -> str:
             dv = pr["total"] - float(lt)
             tiles.append(("", "Total sin pick", f'Línea {float(lt):.1f}',
                           f'Proyectamos {pr["total"]:.0f}, {abs(dv):.0f} pts {"por encima" if dv > 0 else "por debajo"} de la línea. '
-                          f'Cuando el modelo se aleja más de {_MAX_DESVIO_TOTAL:.0f} pts de la casa, suele fallar el modelo: no se recomienda.'))
+                          f'Cuando el modelo se aleja más de {_MAX_DESVIO_TOTAL:.0f} pts de la casa, suele fallar el modelo: no se recomienda.',
+                          _url_lineas(j, "total", dv > 0, lt)))
         if alt:
             tiles.append(("med", "Pick total", f'{"▲ Más" if alt["mas"] else "▼ Menos"} {alt["v"]:.1f}',
                           _sub_pick(alt, [("Proyectado", f'{pr["total"]:.0f}'), ("Mezcla con línea", f'{alt["tot_mezcla"]:.0f}'), ("Línea casas", f'{float(lt):.1f}')]
                                     + _hist_total(pr, alt, rl, rv),
                                     expl=f'Se cumple si suman {math.ceil(alt["v"]) if alt["mas"] else math.floor(alt["v"]):.0f} '
-                                         f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"]))))
+                                         f'o {"más" if alt["mas"] else "menos"}', ids=ids_p, logos=logos, casa=_cuota_total(j, alt["mas"])),
+                          _url_lineas(j, "total", alt["mas"], alt["v"])))
     tiles.append(("med", "Mejores picks de jugadores", "Cuota ~1.50+ y en racha",
                   _html_mejor_jugador([(rl, L["id"], pr.get("picks_l")), (rv, V["id"], pr.get("picks_v"))], logos, pr)))
-    chips = [f'<div class="pr-t {tono}"><small>{rot}</small><b>{val}</b><em>{sub}</em></div>' for tono, rot, val, sub in tiles]
+    chips = [_html_recuadro(*t) for t in tiles]
 
     return (f'<div class="pr"><div class="pr-marc">'
             f'<div class="pr-eq{" gana" if gana_l else ""}">{sigla(rl, ml_c[0])}<span class="pr-pts">{pl}</span></div>'
@@ -5865,6 +5894,15 @@ F [class*="st-key-nba_box_btn_"] [data-testid="stMarkdownContainer"]{container-t
 F [class*="st-key-nba_box_btn_"] button{padding:0 1rem !important;color:#4338ca;background:#eef2ff;border:1px solid #c7d2fe}
 F [class*="st-key-nba_box_btn_"] button:hover{color:#fff;background:#4f46e5;border-color:#4f46e5}
 F .bxv{margin-top:12px}
+/* botón «Ver» al lado de la línea de cada pick: abre sus estadísticas en «Líneas» (si no cabe, baja debajo, también centrado) */
+.pr-t.pr-nv>b{display:inline-block;margin:3px 5px 2px;vertical-align:middle}
+.pr-t.pr-nv>.nb-ver{display:inline-flex;align-items:center;justify-content:center;min-height:26px;margin:2px 5px;padding:0 13px;border:1px solid #cbd5e1;border-radius:8px;
+  background:#fff;font-size:.7rem;font-weight:700;line-height:1;color:#334155;text-decoration:none;vertical-align:middle;transition:background .15s,color .15s}
+.pr-t.pr-nv>.nb-ver:hover{background:#334155;border-color:#334155;color:#fff}
+.pr-t.pr-nv.med>.nb-ver{border-color:#e8c88a;color:#92400e}
+.pr-t.pr-nv.med>.nb-ver:hover{background:#92400e;border-color:#92400e;color:#fff}
+.pr-t.pr-nv>.nb-ver:focus-visible{outline:2px solid #92400e;outline-offset:2px}
+@media (pointer:coarse){.pr-t.pr-nv>.nb-ver{min-height:34px}}
 @media (max-width:1100px){.st-key-nba_prox_dia [role="radiogroup"]{max-width:100%;overflow-x:auto}}
 @container (max-width:1180px){
 F .px:not(.pm){flex-wrap:wrap;justify-content:center}

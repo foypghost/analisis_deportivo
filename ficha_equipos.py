@@ -2142,6 +2142,36 @@ def _zona_linea(m, mercado, sa, sb, ida, idb, por_id, temporadas, actual, ventan
                "El hándicap de la visita es el opuesto al del local. Verde más intenso = superó la línea por más margen.")
 
 
+# Botón «Ver» de los recuadros de picks de Próximos (nba_hoy._url_lineas): ?lin=local-visita-mercado-mas|menos-línea. En el hándicap la
+# línea es la del local: «mas» = le dan puntos (+), «menos» = los da (−). mercado -> (grupo, nombre, «Últimos N»: los que cuenta el recuadro)
+ENLACES = {"handicap": ("🆚 Resultado", "Hándicap", 20), "total": ("🏀 Puntos", "Total de puntos (over/under)", 10)}
+RE_ENLACE = re.compile(r"(\d{1,12})-(\d{1,12})-(" + "|".join(ENLACES) + r")-(mas|menos)-(\d{1,3}\.5)")
+
+
+def _abrir_enlace(por_id):
+    """Deja puestos los dos equipos, el mercado y la línea que trae la dirección (?lin=…): es el botón «Ver» de los picks de Próximos.
+    Se lee una vez por sesión, antes de dibujar los selectores; al cambiar de equipos se quita de la dirección."""
+    ss, qp = st.session_state, st.query_params
+    m = RE_ENLACE.fullmatch(qp.get("lin") or "")
+    if not m:
+        return
+    ida, idb, que, lado, linea = m.groups()
+    if ss.get("fe_url_leida"):
+        if (ss.get("fe_a"), ss.get("fe_b")) != (ida, idb):
+            del qp["lin"]
+        return
+    ss["fe_url_leida"] = True
+    if ida == idb or ida not in por_id or idb not in por_id:
+        return
+    grupo, mercado, ultimos = ENLACES[que]
+    clave = MERCADOS[mercado].clave
+    ss.update({"fe_a": ida, "fe_b": idb, "fe_grupo_mercado": grupo, f"fe_mercado_{grupo}": mercado, "fe_ventana": ultimos})
+    if que == "handicap":
+        ss[f"fe_lh_{clave}_{ida}_{idb}"] = f'{"+" if lado == "mas" else "-"}{linea}'
+    else:
+        ss[f"fe_l5_{clave}_{ida}_{idb}"], ss["fe_lado"] = float(linea), "Más de" if lado == "mas" else "Menos de"
+
+
 def render():
     st.title("🎯 Líneas de equipos")
     equipos = _equipos()
@@ -2153,6 +2183,7 @@ def render():
     actual = _temporada_actual()
     temporadas = (actual, actual - 1)  # temporada actual y anterior, por si aún van pocos partidos
 
+    _abrir_enlace(por_id)      # botón «Ver» de los picks de Próximos
     st.session_state.setdefault("fe_a", equipos[0]["id"])
     st.session_state.setdefault("fe_b", None)
     if st.session_state["fe_a"] not in por_id:
