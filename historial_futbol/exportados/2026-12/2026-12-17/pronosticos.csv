@@ -1,10 +1,11 @@
 ﻿Hora;Liga;Local;Visita;% Local;% Empate;% Visita;Goles esp. local;Goles esp. visita;% Ambos anotan;Resultado;Acertó 1X2;Acertó total;Acertó ambos anotan;Acertó marcador;Guardado tarde
 11:45;Saudi Pro League (Arabia Saudita);Al Riyadh;Al Ittihad;18;20;62;1,08;2,15;58;0-2;Sí;Sí;No;No;
-15:00;Copa del Rey (España);Andorra;Tenerife;53;25;22;1,6;0,94;49;Pendiente;;;;;
-16:00;Ekstraklasa (Polonia);Wisla Plock;Lech Poznan;22;22;56;1,11;1,89;57;Pendiente;;;;;
-17:00;Carabao Cup (Inglaterra);Fleetwood Town;Everton;15;20;65;0,86;2,08;51;Pendiente;;;;;
-17:00;Conference League;Ajax Amsterdam;Getafe;62;20;18;2,17;1,09;59;Pendiente;;;;;
-17:00;Conference League;FC Midtjylland;Hajduk Split;55;26;19;1,55;0,79;43;Pendiente;;;;;
-17:00;Conference League;Braga;Egnatia;75;15;10;2,55;0,81;51;Pendiente;;;;;
-17:00;Copa del Rey (España);Granada;Ath Bilbao;21;23;56;0,99;1,78;52;Pendiente;;;;;
-17:00;League Two (Inglaterra, 4ª);Crewe;Salford;31;24;45;1,3;1,61;58;Pendiente;;;;;
+15:00;Copa del Rey (España);Andorra;Tenerife;53;25;22;1,6;0,94;49;1-1;No;No;No;Sí;
+16:00;Ekstraklasa (Polonia);Wisla Plock;Lech Poznan;22;22;56;1,11;1,89;57;1-1;No;No;Sí;Sí;
+16:00;Taça de Portugal;Uniao Leiria;Porto;10;16;74;0,79;2,48;50;0-2;Sí;Sí;No;Sí;
+17:00;Carabao Cup (Inglaterra);Fleetwood Town;Everton;15;20;65;0,86;2,08;51;0-4;Sí;Sí;No;No;
+17:00;Conference League;Ajax Amsterdam;Getafe;62;20;18;2,17;1,09;59;1-2;No;Sí;Sí;No;
+17:00;Conference League;FC Midtjylland;Hajduk Split;55;26;19;1,55;0,79;43;0-0;No;Sí;Sí;No;
+17:00;Conference League;Braga;Egnatia;75;15;10;2,55;0,81;51;4-2;Sí;No;Sí;No;
+17:00;Copa del Rey (España);Granada;Ath Bilbao;21;23;56;0,99;1,78;52;0-6;Sí;Sí;No;No;
+17:00;League Two (Inglaterra, 4ª);Crewe;Salford;31;24;45;1,3;1,61;58;1-1;No;No;Sí;Sí;
