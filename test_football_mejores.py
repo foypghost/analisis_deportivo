@@ -16,7 +16,7 @@ def _partido(gl, gv, **otros):
 
 
 def _lineas(d):
-    return {(t, x): (ok, c) for t, x, ok, c in m.lineas_partido(d)}
+    return {(t, x): (ok, c) for t, x, ok, c, _ in m.lineas_partido(d)}
 
 
 def test_mide_cada_linea_del_partido_con_su_cuota():
@@ -31,6 +31,8 @@ def test_mide_cada_linea_del_partido_con_su_cuota():
     assert r["Goles de un equipo", "Visita con menos de 0.5 goles"][0] and r["Goles del 1.er tiempo", "Más de 1.5 goles al descanso"][0]
     assert r["Córners", "Más de 10.5 córners"][0] and not r["Córners", "Menos de 10.5 córners"][0]
     assert all(c >= 1.01 for _, c in r.values())
+    que = {x: q for _, x, _, _, q in m.lineas_partido(_partido(2, 0))}
+    assert que["Más de 10.5 córners"] == "11 córners" and que["Más de 0.5 goles al descanso"] == "2 goles al descanso" and que["Local o empate (1X)"] == ""
     assert not any(t in ("Tarjetas", "Remates") for t, _ in r)                                                # sin pronóstico ni dato, no se miden
 
 
@@ -74,7 +76,7 @@ def test_juntar_los_dias_da_lo_mismo_que_contarlo_todo():
             assert junto[k][campo] == todo[k][campo]
         assert abs(junto[k]["u"] - todo[k]["u"]) < 1e-9 and abs(junto[k]["v"] - todo[k]["v"]) < 1e-9
         assert junto[k]["ligas"].keys() == todo[k]["ligas"].keys() and junto[k]["bandas"].keys() == todo[k]["bandas"].keys()
-    assert {k: t[:2] for k, t in junto["Doble oportunidad", "Local o empate (1X)"]["bandas"].items()} == {0: [5, 8], 2: [4, 5]}
+    assert {k: t[:2] for k, t in junto["Doble oportunidad", "Local o empate (1X)"]["bandas"].items()} == {1: [5, 8], 4: [4, 5]}
 
 
 def _texto(html):
@@ -87,17 +89,53 @@ def test_las_listas_van_de_la_mejor_a_la_peor_y_separan_las_cuotas_estimadas():
     html = m.html(m.contar(js), 100, "2026-12-04")
     t = _texto(html)
     assert t.index("Doble oportunidad local (1X) 80 de 100") < t.index("Doble oportunidad visita (X2) 90 de 100") < t.index("Más de 2.5 goles 50 de 100")
-    assert "1 línea rentable de 3. La que más deja: Doble oportunidad local (1X), 80 de 100 (80%) y +20.0 u." in t
+    assert "De 3 líneas, 1 gana." in t and "necesita 67% 80% Rentable +20.0 u" in t
     assert t.index("Resultado y goles") < t.index("Córners, tarjetas y remates") < t.index("Más de 9.5 córners 70 de 100")      # aparte
     assert "compárala con la de tu casa" in t
     assert "Con menos de 20 partidos todavía: Más de 1.5 goles (5 de 5)" in t and "Cuenta 100 partidos con resultado y cuota desde el 4 de diciembre" in t
-    assert "habrías ganado 20.0: de cada 100 apostados vuelven 120.0. Acierta el 80.0% y, con lo que paga, hace falta el 66.7% para no perder." in t
+    assert ("Acierta 80 de 100 partidos, más o menos 8 de cada 10. Como paga 1.50 de media, necesita acertar el 67% para no perder y acierta el 80%: gana dinero . "
+            "De cada 100 apostados vuelven 120.") in t
     acierto = _texto(m.html(m.contar(js), 100, None, orden="Más aciertos"))
     assert acierto.index("Doble oportunidad visita (X2) 90") < acierto.index("Doble oportunidad local (1X) 80")
     uno = _texto(m.html(m.contar(js), 100, None, mercado="Goles"))
     assert "Más de 2.5 goles" in uno and "Doble oportunidad" not in uno and "córners" not in uno
     assert m.html({}, 0, None) == "" and m.html(m.contar(js), 100, None, mercado="Tarjetas") == ""
     assert "&lt;b&gt;" in m.html(m.contar([{**j, "partido": "<b>x"} for j in _js(20, 0)]), 20, None)
+
+
+def test_dice_donde_acierta_mas_y_donde_menos():
+    ligas = ("LaLiga (España)", 18, 2), ("Serie A (Italia)", 15, 5), ("Premier League (Inglaterra)", 8, 12), ("Ligue 1 (Francia)", 5, 0)
+    js = [j for liga, bien, mal in ligas for j in _js(bien, mal, 1.5, liga=liga)] + _js(1, 2, 2.4, liga="")
+    js[-1] = {**js[-1], "ok": True, "que": "D&#x27;Ambrosio: 3"}      # lo que pasó, escapado como sale de la tabla guardada
+    t = _texto(m.html(m.contar(js), 68, None))
+    assert "Donde más acierta es en LaLiga (18 de 20, 90%) y donde menos, en Premier League (8 de 20, 40%)." in t      # Ligue 1, con 5, no se compara
+    por_liga = t[t.index("Por liga"):]
+    assert por_liga.index("LaLiga 90% 18 de 20 +7.0 u") < por_liga.index("Serie A 75% 15 de 20 +2.5 u") < por_liga.index("Premier League 40% 8 de 20 −8.0 u")
+    assert "Ligue 1" not in por_liga and "1.37 a 1.55 71% 46 de 65 +4.0 u Más de 2.00 67% 2 de 3 +1.8 u" in t
+    assert "✓ Lecce 1–5 Inter D&#x27;Ambrosio: 3" in t
+    justo = _texto(m.html(m.contar(_js(143, 57, 1.41)), 200, None))      # 71.5 % y 70.9 %: con decimales, para que no diga 71 % y 71 %… ni al revés
+    assert "gana, pero por muy poco . De cada 100 apostados vuelven 100.8, y con estos partidos todavía puede ser suerte." in justo
+    assert m._iguales(489 / 684, 0.712) == ("71.5%", "71.2%") and m._iguales(0.78, 0.716) == ("78%", "72%") and m._iguales(0, None) == ("0%", "")
+
+
+def test_destaca_la_que_mas_acierta_la_que_mas_gana_y_la_que_mas_pierde():
+    js = (_js(90, 10, 1.05) + _js(80, 20, 1.5, linea="Visita o empate (X2)") + _js(50, 50, 1.7, "Goles", "Más de 2.5 goles") + _js(45, 55, 1.9, "Goles", "Menos de 2.5 goles"))
+    t = _texto(m.html(m.contar(js), 100, None))
+    assert "La que más acierta Doble oportunidad local (1X) 90% 90 de 100 Aun así pierde 5.5 u: acierta mucho, pero solo paga 1.05." in t
+    assert "La que más gana Doble oportunidad visita (X2) 80% 80 de 100 Gana 20.0 u pagando 1.50. De cada 100 apostados vuelven 120." in t
+    assert "La que más pierde Más de 2.5 goles 50% 50 de 100 Pierde 15.0 u. Necesita acertar el 59% para no perder." in t
+    poco = _texto(m.html(m.contar(_js(90, 10, 1.05) + _js(68, 32, 1.5, linea="Visita o empate (X2)") + js[-200:]), 100, None))
+    assert "La que más gana Doble oportunidad visita (X2) 68% 68 de 100 Gana 2.0 u pagando 1.50: muy poco para esos partidos, puede ser suerte." in poco
+    assert "La que más acierta" not in m.html(m.contar(js), 100, None, mercado="Goles") and "En qué acierta más la app" not in t
+
+
+def test_los_picks_dicen_en_que_mercado_se_acierta_mas():
+    js = (_js(40, 20, 1.45, "Jugadores", "Jugador con 2+ tiros") + _js(12, 3, 1.4, "Jugadores", "Jugador con 1+ falta") + _js(30, 30, 1.45, "Córners", "Más de 9.5 córners")
+          + _js(9, 1, 1.45, "Hándicap", "Hándicap +1"))
+    t = _texto(m.html(m.contar(js), 145, None, picks=True))
+    assert "En qué acierta más la app Donde más acierta es en Jugadores: 52 de 75 (69%). Donde menos, en Córners: 30 de 60 (50%)." in t      # Hándicap, con 10, no
+    assert t.index("En qué acierta más la app") < t.index("Línea por línea") and "Con menos de 20 picks todavía: Jugador con 1+ falta (12 de 15)" in t
+    assert "En qué acierta más la app" not in m.html(m.contar(js), 145, None, picks=True, mercado="Córners")
 
 
 def test_las_que_pasan_de_diez_van_detras_de_ver_mas():
@@ -118,7 +156,7 @@ def test_un_dia_que_no_cambio_no_se_vuelve_a_leer():
         cuentas, total, desde = m.cuenta_todos("2026-11-04")                  # el día siguiente a hoy no cuenta
         c = cuentas["Doble oportunidad", "Local o empate (1X)"]
         assert (c["b"], c["n"], total, desde) == (1, 2, 2, "2026-11-03") and leidos == ["2026-11-03", "2026-11-04"]
-        assert [p for _, _, p in c["ult"]] == ["Lecce 2–0 Inter", "Lecce 0–1 Inter"]
+        assert [p for _, _, p, _ in c["ult"]] == ["Lecce 2–0 Inter", "Lecce 0–1 Inter"]
         m.cuenta_todos("2026-11-04")
         assert len(leidos) == 2
         version["2026-11-04"], dias["2026-11-04"]["2"] = 2, _partido(3, 1)     # llegó un resultado: solo se relee ese día
