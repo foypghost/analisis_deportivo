@@ -352,7 +352,7 @@ def con_estadisticas(e, normal):
             filas = fa.filas_equipo(fb._liga_defecto(e.liga).t, e.nombre, _GUARDA)
             d = pd.DataFrame(football_espn.completar_stats_fotmob(e.liga_espn, filas, _N))
         elif e.espn_id:
-            d = fr.ultimos(e.espn_id, e.nombre, _N, e.liga_espn)
+            d = fr.ultimos(e.espn_id, e.nombre, _N, e.liga_espn, solo_oficiales=True)      # sin amistosos, como en «Líneas»
         else:
             return e
         if not len(d):
@@ -512,7 +512,7 @@ def _por_estadistica(listas, liga):
     return f'<div class="cr-sec"><div class="cr-sec-t">Los más regulares en cada estadística</div></div><div class="rg-g"><div>{"".join(cajas)}</div></div>' if len(cajas) > 1 else ""
 
 
-_LEER = ('<div class="ml-h"><b>Cómo leerlo.</b> Cada equipo tiene su propio registro, con sus últimos {n} partidos. El primer porcentaje es cuántas veces cumplió la línea; la raya de la '
+_LEER = ('<div class="ml-h"><b>Cómo leerlo.</b> Cada equipo tiene su propio registro, con sus últimos {n} partidos oficiales. El primer porcentaje es cuántas veces cumplió la línea; la raya de la '
          'barra, lo <b>normal en su liga</b>: si la pasa de largo, es algo propio de ese equipo. <b>Se espera</b> es lo probable en su próximo partido, y <b>cuota mínima</b>, lo menos '
          'que tendría que pagar tu casa para que valga la pena.{mas}</div>')
 _NOTA = ('<div class="ra-n">«Se espera» baja del porcentaje a propósito: medido con dos temporadas de 34 ligas, lo que salió 18 de 20 se repitió en el partido siguiente cerca del 80% de las '

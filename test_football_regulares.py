@@ -172,11 +172,12 @@ def test_al_abrir_un_equipo_se_piden_los_remates_que_su_liga_no_trae():
     sin = e._replace(reg=e.reg._replace(X=np.where(np.arange(len(m._COLS)) >= 3, np.nan, e.reg.X)), mejores=())
     t = _tabla(_regular)
     espn = t[t.Equipo == "Inter"].tail(20).assign(GFPro=0, GCPro=0, Torneo="Italian Serie A", TorneoSlug=["ita.1"] * 19 + ["uefa.champions"])
-    m.fr.ultimos = lambda *a, **k: pedidos.append(a) or espn
+    m.fr.ultimos = lambda *a, **k: pedidos.append((a, k)) or espn
     try:
         assert m.con_estadisticas(e, normal) is e and pedidos == []                                # su liga ya los trae: no se pide nada
         lleno = m.con_estadisticas(sin, normal)
-        assert pedidos == [("101", "Inter", 20, "ita.1")] and lleno.mejores[0].dato == "tiros_eq" and np.isfinite(lleno.reg.C[:, 0]).all()
+        assert pedidos == [(("101", "Inter", 20, "ita.1"), {"solo_oficiales": True})]              # los amistosos no cuentan
+        assert lleno.mejores[0].dato == "tiros_eq" and np.isfinite(lleno.reg.C[:, 0]).all()
         assert lleno.reg.torneos == [""] * 19 + ["Champions League"]                               # solo se nombra el torneo que no es su liga
         m.fr.ultimos = lambda *a, **k: 1 / 0
         assert m.con_estadisticas(sin, normal) is sin                                              # si ESPN falla, queda como estaba

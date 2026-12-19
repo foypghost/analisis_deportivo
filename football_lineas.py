@@ -472,13 +472,22 @@ def _registrar_campos_futbol():
 _registrar_campos_futbol()
 
 
-def _ctx_futbol(serie, bajas, proximo, h2h):
-    """Bloque «Próximo partido y bajas» con el formato de la NBA: {"hoy": {...}, "bajas": [...]} o None si no hay nada que mostrar."""
+def _dias_jugados(eq):
+    """Fechas de TODOS los partidos del club, amistosos incluidos: no salen en las barras, pero para el descanso también cuentan."""
+    try:
+        return [e["fecha"].date() for e in fr.jugados(eq.get("espn_id"), pd.Timestamp.now(tz="UTC")) or []]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _ctx_futbol(serie, bajas, proximo, h2h, jugados=()):
+    """Bloque «Próximo partido y bajas» con el formato de la NBA: {"hoy": {...}, "bajas": [...]} o None si no hay nada que mostrar.
+    `jugados` = fechas de todos los partidos del equipo (ver _dias_jugados); sin ellas, las de la serie."""
     hoy = None
     if proximo and proximo.get("fecha") is not None:
         desc, g7 = None, 0
         if not h2h:   # con enfrentamientos directos la serie no es la agenda real del equipo
-            dias = [g["dia"] for g in serie if g.get("dia") is not None and g["dia"] < proximo["fecha"]]
+            dias = [d for d in jugados or [g["dia"] for g in serie if g.get("dia") is not None] if d < proximo["fecha"]]
             if dias:
                 desc = (proximo["fecha"] - max(dias)).days - 1
                 g7 = sum(1 for d in dias if (proximo["fecha"] - d).days <= 7)
@@ -599,30 +608,32 @@ def _con_ficha(serie, eq, m):
     return out
 
 
-def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None):
+def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None, jugados=()):
     serie = _con_ficha(_con_tiempos(_con_escudos(serie, catalogo), m.campo), eq, m)
     eq2 = dict(eq, logo=eq.get("logo") or "")
-    return fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h, ctx=_ctx_futbol(serie, bajas, proximo, h2h),
+    return fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h, ctx=_ctx_futbol(serie, bajas, proximo, h2h, jugados),
                        rival=_rival_futbol(m, rival, proximo), equipo=_contexto_equipo(serie))
 
 
 def _ventana(t, equipo, n, rival=None, sede=None):
-    """Últimos n partidos del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más reciente.
-    Sin tabla (t=None, p. ej. equipos de ligas distintas) no hay partidos."""
+    """Últimos n partidos OFICIALES del equipo (opcionalmente solo contra `rival` y/o solo de local o de visita), del más antiguo al más
+    reciente. Sin tabla (t=None, p. ej. equipos de ligas distintas) no hay partidos."""
     if t is None:
         return pd.DataFrame()
     d = t[t.Equipo == equipo]
+    if "Amistoso" in d.columns:   # selecciones
+        d = d[~d.Amistoso]
     if rival:
         d = d[d.Rival == rival]
     return _de_sede(d, sede).sort_values("Date").tail(n)
 
 
 def _recientes(t, eq, n, liga_espn, sede=None):
-    """Últimos n partidos del equipo en TODAS las competiciones (ESPN). Si ESPN no responde o trae menos de n,
+    """Últimos n partidos oficiales del equipo en TODAS las competiciones (ESPN), sin amistosos. Si ESPN no responde o trae menos de n,
     completa (o reemplaza) con los partidos de liga de football-data. Devuelve (DataFrame, ¿se usó ESPN?)."""
     base = _ventana(t, eq["nombre"], n, sede=sede)
     try:
-        d = fr.ultimos(eq.get("espn_id"), eq["nombre"], n, liga_espn, sede)
+        d = fr.ultimos(eq.get("espn_id"), eq["nombre"], n, liga_espn, sede, solo_oficiales=True)
     except Exception:  # noqa: BLE001
         d = pd.DataFrame()
     if d.empty:
@@ -657,15 +668,15 @@ def _con_espn_seleccion(d, eq):
     La tabla solo trae el marcador: de ESPN salen los goles de cada tiempo, los tiros, córners, tarjetas… Cada partido se empareja con
     el de ESPN del mismo marcador y fecha (±2 días: la tabla va en hora local y ESPN en UTC), el más cercano primero. La fecha, el rival
     y la sede siguen siendo los de la tabla: ESPN no marca como cancha neutral los partidos del Mundial. Sin pareja, el partido queda
-    como estaba (solo el marcador)."""
+    como estaba (solo el marcador). `d` ya viene sin amistosos: los de ESPN tampoco se bajan."""
     i = _id_espn_seleccion(eq["nombre"]) if d is not None and not d.empty else None
     if not i:
         return d, False
     try:
         desde = d.Date.min() - pd.Timedelta(days=2)
         ev = fr.jugados(i, pd.Timestamp.now(tz="UTC"), _ANIOS_SELECCIONES) or []
-        k = sum(e["fecha"].tz_localize(None) >= desde for e in ev)
-        x = fr.ultimos(i, eq["nombre"], k, "selecciones", anios=_ANIOS_SELECCIONES) if k else pd.DataFrame()
+        k = sum(e["fecha"].tz_localize(None) >= desde for e in ev if fr.es_oficial(e))
+        x = fr.ultimos(i, eq["nombre"], k, "selecciones", anios=_ANIOS_SELECCIONES, solo_oficiales=True) if k else pd.DataFrame()
     except Exception:  # noqa: BLE001
         return d, False
     if x.empty:
@@ -1504,7 +1515,7 @@ def _precargar_liga(equipos, liga_espn):
     def uno(eq):
         try:
             _bajas_de(liga_espn, eq, completo=False)
-            fr.ultimos(eq.get("espn_id"), eq["nombre"], 10, liga_espn)
+            fr.ultimos(eq.get("espn_id"), eq["nombre"], 10, liga_espn, solo_oficiales=True)   # como los pide la tarjeta
         except Exception:  # noqa: BLE001
             pass
 
@@ -2784,7 +2795,8 @@ def render(liga, jugador=False):
     mercado = st.selectbox("Mercado", opciones_m, key=f"ff_mercado_{grupo}")
     ventanas = [5, 10, 15, 20, 25] + (["h2h"] if idb and misma else [])
     ventana = st.radio("Partidos a analizar", ventanas, index=1, horizontal=True, key="ff_ventana",
-                       format_func=lambda v: "Enfrentamientos directos" if v == "h2h" else f"Últimos {v}")
+                       format_func=lambda v: "Enfrentamientos directos" if v == "h2h" else f"Últimos {v}",
+                       help="Solo partidos oficiales: liga, copas y torneos internacionales. Los amistosos no cuentan.")
     h2h = ventana == "h2h"
     if idb:   # los dos equipos de local, o los dos de visita
         sedes = {"Todos los partidos": (None, None), "🏠 A y B de local": ("Local", "Local"),
@@ -2851,11 +2863,13 @@ def render(liga, jugador=False):
     sa, sb = _serie(da, abbr), (_serie(db, abbr) if idb else [])
     diag.marca("Preparar series")
     if not sa:
-        if h2h:
+        if h2h and nacional:
+            st.info("Estas selecciones no se han enfrentado en partidos oficiales en los últimos tres años (los amistosos no cuentan).")
+        elif h2h:
             st.info("No hay enfrentamientos directos entre estos equipos en las últimas temporadas disponibles de esta liga "
                     "(por ejemplo, si juegan en grupos distintos o uno ascendió hace poco).")
         else:
-            st.warning("No hay partidos terminados para el Equipo A" + (f" jugando de {sede_a.lower()}" if sede_a else "")
+            st.warning("No hay partidos oficiales terminados para el Equipo A" + (f" jugando de {sede_a.lower()}" if sede_a else "")
                        + " en las temporadas cargadas.")
         return
 
@@ -2877,7 +2891,7 @@ def render(liga, jugador=False):
     medianas = [median([g[clave] for g in s if g.get(clave) is not None]) for s in (sa, sb) if any(g.get(clave) is not None for g in s)]
     if not medianas:
         st.warning("ESPN no publica este dato para estos partidos (por ejemplo, los córners de cada tiempo solo vienen en los partidos "
-                   "con narración jugada a jugada; la liga de Uruguay y muchos amistosos y eliminatorias de selecciones no traen "
+                   "con narración jugada a jugada; la liga de Uruguay y muchas eliminatorias de selecciones no traen "
                    "estadísticas). Prueba otro mercado." if espn_ok else
                    "ESPN no respondió y los datos de respaldo no traen este mercado. Prueba otro mercado o vuelve a intentar en unos minutos.")
         return
@@ -2920,16 +2934,17 @@ def render(liga, jugador=False):
         umbral = -ln if modo == "handicap" else abs(ln)
         # la sede elegida se ve en el encabezado de la tarjeta: «Tiros a puerta del equipo · 🏠 de local · últimos 5 partidos»
         etiqueta = mercado if clave_dc in ("dc_1x", "dc_x2") and not h2h else mercado + {"Local": " · 🏠 de local", "Visita": " · ✈️ de visita"}.get(sede, "")
+        px = proximos.get(eq["id"])
         try:
             html = _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, ln, h2h, None if h2h else rival,
-                                   _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), proximos.get(eq["id"]), catalogo=todos)
+                                   _bajas_de(ctxs[eq["_u"]]["liga_espn"], eq), px, catalogo=todos, jugados=_dias_jugados(eq) if px else ())
         except Exception as e:  # noqa: BLE001  (un dato raro no debe dejar la pantalla sin análisis)
             col.error(f"No se pudo dibujar la tarjeta de {eq['nombre']}: {e!r}")
             col.markdown(fe._tarjeta(eq, serie, m, umbral, lado, etiqueta, hand=ln, h2h=h2h), unsafe_allow_html=True)
             continue
         with col:   # 📸 imagen para historias (mismo diseño que en Jugadores y NBA)
             football_historia.boton(f"ff_{eq['id']}_{col_i}", eq, serie, m, umbral, lado, mercado, sede, hand=ln, h2h=h2h,
-                                    proximo=proximos.get(eq["id"]), catalogo=todos)
+                                    proximo=px, catalogo=todos)
         col.markdown(html, unsafe_allow_html=True)
 
     _boton_auto(eq_a, eq_b, grupos_f, sa, sb, h2h, ventana, recientes, sede_a, sede_b, t_h2h, abbr)

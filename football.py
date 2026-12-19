@@ -207,11 +207,22 @@ def _cuota_previa(df: pd.DataFrame, *cols) -> pd.Series:
     return out
 
 
+# Amistosos de selecciones, con su nombre en la tabla de resultados. Además de «Friendly», los torneos por invitación: ESPN los publica como
+# amistosos (medido el 19 dic 2026 con las 126 selecciones que los jugaron) y los tres últimos, que ESPN no trae, son de la misma clase.
+AMISTOSOS_SELECCIONES = {
+    "Friendly", "FIFA Series", "CONCACAF Series", "Kirin Cup", "Unity Cup", "Canadian Shield", "Soccer Ashes", "Al Ain International Cup",
+    "Jordan International Tournament", "Basra International Tournament", "The Kallang Football Series", "Tri-Nations Series", "Tri-Nations Cup",
+    "South Asian Super Cup", "Morocco, Capital of African Football", "Diamond Jubilee International Football Tournament", "VFF Cup",
+    "Merdeka Tournament", "Mapinduzi Cup", "MSG Prime Minister's Cup", "King's Cup", "Mukuru 4 Nations", "Outrigger Challenge Cup"}
+
+
 def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por equipo y partido, con estadísticas y banderas para rachas y líneas.
 
     Las columnas Cuota* son las cuotas del PARTIDO (local / empate / visita y más-menos de 2.5), iguales en las dos filas: con ellas
-    la prueba hacia atrás de «Próximos» se hace como en vivo, apoyada en las casas."""
+    la prueba hacia atrás de «Próximos» se hace como en vivo, apoyada en las casas.
+    Solo las selecciones traen `Amistoso` (las ligas no tienen amistosos)."""
+    amistoso = {"Amistoso": df["Torneo"].isin(AMISTOSOS_SELECCIONES)} if "Torneo" in df.columns else {}
     cuotas = {"CuotaL": _cuota_previa(df, "AvgH", "B365H", "PSH", "AvgCH", "B365CH", "PSCH"),
               "CuotaE": _cuota_previa(df, "AvgD", "B365D", "PSD", "AvgCD", "B365CD", "PSCD"),
               "CuotaV": _cuota_previa(df, "AvgA", "B365A", "PSA", "AvgCA", "B365CA", "PSCA"),
@@ -230,7 +241,7 @@ def partidos_por_equipo(df: pd.DataFrame) -> pd.DataFrame:
             "Corners": df[f"{p}C"], "CornersRival": df[f"{q}C"], "Faltas": df[f"{p}F"],
             "Amarillas": df[f"{p}Y"], "Rojas": df[f"{p}R"],
             "FaltasRival": df[f"{q}F"], "AmarillasRival": df[f"{q}Y"], "RojasRival": df[f"{q}R"],
-            "Arbitro": df["Referee"].astype("string").str.strip() if "Referee" in df.columns else None, **cuotas})
+            "Arbitro": df["Referee"].astype("string").str.strip() if "Referee" in df.columns else None, **cuotas, **amistoso})
 
     t = pd.concat([lado(True), lado(False)], ignore_index=True).sort_values(["Equipo", "Date"]).reset_index(drop=True)
     t["Resultado"] = np.where(t.GF > t.GC, "G", np.where(t.GF < t.GC, "P", "E"))

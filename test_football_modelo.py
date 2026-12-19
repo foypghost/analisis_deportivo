@@ -412,7 +412,7 @@ def test_las_selecciones_se_completan_con_espn():
                          for d, gf, gc, a, b, slug in (("2026-07-03 22:00", 3, 2, 2.0, 1.0, "fifa.world"),
                                                        ("2026-10-01 23:30", 4, 0, 1.0, 0.0, "fifa.worldq.conmebol"),
                                                        ("2026-11-13 23:00", 1, 1, 0.0, 1.0, "fifa.friendly"))])   # otro marcador vs Uruguay
-    eventos = [{"fecha": d.tz_localize("UTC")} for d in espn.Date]
+    eventos = [{"fecha": d.tz_localize("UTC"), "slug": s} for d, s in zip(espn.Date, espn.TorneoSlug)]
     with patch.object(fl, "_id_espn_seleccion", lambda n: "202"), patch.object(fr, "jugados", lambda *a, **k: eventos), \
             patch.object(fr, "ultimos", lambda *a, **k: espn):
         d, ok = fl._con_espn_seleccion(tabla, {"nombre": "Argentina"})
@@ -426,6 +426,50 @@ def test_las_selecciones_se_completan_con_espn():
     with patch.object(fl, "_id_espn_seleccion", lambda n: None):
         d, ok = fl._con_espn_seleccion(tabla, {"nombre": "Padania"})
         assert d is tabla and not ok                                                                  # sin número de ESPN: como antes
+
+
+def test_los_amistosos_no_salen_en_las_barras():
+    """19 dic 2026: las barras de «Líneas» solo cuentan partidos oficiales. Se quitan ANTES de tomar los últimos N (así «Últimos 10» siguen
+    siendo 10), pero el descanso sí los tiene en cuenta: un amistoso también se juega."""
+    from unittest.mock import patch
+    import football as fb
+    import football_lineas as fl
+    import football_recientes as fr
+
+    # clubes: la agenda de ESPN
+    def ev(dia, slug, local="359", neutral=False):
+        eq = {"359": {"id": "359", "nombre": "Arsenal", "abbr": "ARS"}, "9": {"id": "9", "nombre": "Otro", "abbr": "OTR"}}
+        return {"id": dia, "fecha": pd.Timestamp(dia, tz="UTC"), "slug": slug, "torneo": slug, "neutral": neutral, "penales": False, "gl": 1, "gv": 0,
+                "local": eq[local], "visita": eq["9" if local == "359" else "359"]}
+    agenda = [ev("2026-08-09", "friendly.emirates_cup"), ev("2026-08-12", "club.friendly"), ev("2026-08-16", "eng.charity", neutral=True),
+              ev("2026-08-21", "eng.1"), ev("2026-08-25", "uefa.champions", "9"), ev("2026-08-28", "club.friendly"), ev("2026-08-31", "eng.1")]
+    arsenal = {"espn_id": "359", "nombre": "Arsenal"}
+    with patch.object(fr, "_cache", {}), patch.object(fr, "jugados", lambda *a, **k: agenda), patch.object(fr, "_stats_partido", lambda e: {}):
+        liga = pd.DataFrame(columns=["Date", "Equipo", "Rival", "Condicion", "Neutral"])
+        d, ok = fl._recientes(liga, arsenal, 10, "eng.1")
+        assert ok and list(d.TorneoSlug) == ["eng.charity", "eng.1", "uefa.champions", "eng.1"]
+        assert list(d.Descanso) == [3, 4, 3, 2]                                  # el último descansó 2 días: jugó un amistoso el 28
+        d = fl._recientes(liga, arsenal, 3, "eng.1")[0]
+        assert [str(x.date()) for x in d.Date] == ["2026-08-21", "2026-08-25", "2026-08-31"]      # 3 pedidos, 3 oficiales
+        assert len(fr.ultimos("359", "Arsenal", 10, "eng.1")) == 7               # lo que usa el análisis sigue igual: con los amistosos
+        assert len(fl._dias_jugados(arsenal)) == 7
+    px = {"fecha": pd.Timestamp("2026-09-02").date(), "rival": "OTR", "sede": "home"}
+    serie = [{"dia": pd.Timestamp("2026-08-25").date()}]
+    hoy = fl._ctx_futbol(serie, None, px, False, [e["fecha"].date() for e in agenda])["hoy"]
+    assert (hoy["desc"], hoy["g7"]) == (1, 2)                                    # el 31 y el amistoso del 28
+    assert fl._ctx_futbol(serie, None, px, False)["hoy"]["desc"] == 7            # sin la agenda, con la serie
+
+    # selecciones: la tabla de resultados trae el nombre del torneo
+    juegos = [("2026-03-01", "Friendly"), ("2026-03-05", "FIFA World Cup qualification"), ("2026-03-09", "FIFA Series"),
+              ("2026-06-12", "FIFA World Cup"), ("2026-06-20", "Kirin Cup"), ("2026-06-25", "Copa América")]
+    df = pd.DataFrame([{"Date": pd.Timestamp(d), "Temporada": "2026", "HomeTeam": "Chile", "AwayTeam": "Japón", "FTHG": 1, "FTAG": 0, "Torneo": t,
+                        "Neutral": False, **{f"{p}{c}": float("nan") for p in "HA" for c in ("S", "ST", "C", "F", "Y", "R")},
+                        "HTHG": float("nan"), "HTAG": float("nan")} for d, t in juegos])
+    t = fb.partidos_por_equipo(df)
+    assert [str(x.date()) for x in fl._ventana(t, "Chile", 2).Date] == ["2026-06-12", "2026-06-25"]
+    assert len(fl._ventana(t, "Japón", 25, "Chile")) == 3 and len(t) == 12       # también en los enfrentamientos directos; la tabla, completa
+    assert list(fl._ventana(t, "Chile", 25).Descanso.fillna(-1)) == [3, -1, 4]   # el 25 de junio: 4 días desde la Copa Kirin
+    assert "Amistoso" not in fb.partidos_por_equipo(df.drop(columns="Torneo")).columns          # las ligas no tienen amistosos
 
 
 def test_el_pick_de_tarjetas_cuenta_las_rojas():

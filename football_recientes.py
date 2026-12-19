@@ -465,12 +465,14 @@ def _stats_partido(e):
 
 
 # ---------------------------------------------------------------- tabla del equipo
-def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
+def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2, solo_oficiales=False):
     """Últimos `n` partidos terminados del equipo en todas las competiciones (de las últimas `anios` temporadas), del más antiguo al
-    más reciente. Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame vacío si ESPN no responde."""
+    más reciente; con `solo_oficiales`, sin los amistosos. Mismas columnas que football.partidos_por_equipo (+ RivalAbbr). DataFrame
+    vacío si ESPN no responde."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
-    eventos = jugados(espn_id, pd.Timestamp.now(tz="UTC"), anios) or []
+    todos = jugados(espn_id, pd.Timestamp.now(tz="UTC"), anios) or []
+    eventos = [e for e in todos if es_oficial(e)] if solo_oficiales else todos
     eventos = _de_sede(eventos, espn_id, sede)[-n:]   # se filtra ANTES de tomar los últimos n (los n últimos de esa sede)
     if not eventos:
         return pd.DataFrame()
@@ -515,20 +517,22 @@ def _ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
     t["Goles1T"], t["Goles2T"] = t.GF1T + t.GC1T, t.GF2T + t.GC2T
     t["CornersTotal"] = t.Corners + t.CornersRival
     t["Corners1TTotal"], t["Corners2TTotal"] = t.Corners1T + t.Corners1TRival, t.Corners2T + t.Corners2TRival
-    dia = t["Date"].dt.normalize()
-    desc = (dia - dia.shift()).dt.days - 1
-    t["Descanso"] = desc.where(desc <= 14).clip(lower=0)
+    # desde el partido anterior que de verdad jugó, aunque ese no salga aquí (un amistoso, o uno de la otra sede)
+    dia, jugo = t["Date"].dt.normalize(), pd.Series([e["fecha"].tz_localize(None).normalize() for e in todos])
+    antes = [jugo[jugo < d].max() for d in dia]
+    desc = (dia - pd.Series(antes, dtype="datetime64[ns]")).dt.days - 1
+    t["Descanso"] = desc.where(desc <= 14)
     return t
 
 
-def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2):
+def ultimos(espn_id, nombre_equipo, n, liga_espn, sede=None, anios=2, solo_oficiales=False):
     """Igual que antes, pero el resultado se recuerda 5 minutos: cambiar de mercado o de tarjeta ya no vuelve a armar la tabla."""
     if not espn_id or not liga_espn:
         return pd.DataFrame()
     def armar():
-        d = _ultimos(espn_id, nombre_equipo, n, liga_espn, sede, anios)
+        d = _ultimos(espn_id, nombre_equipo, n, liga_espn, sede, anios, solo_oficiales)
         return None if d.empty else d
-    d = _cacheado(("ul", str(espn_id), nombre_equipo, n, liga_espn, sede, anios), 300, armar)
+    d = _cacheado(("ul", str(espn_id), nombre_equipo, n, liga_espn, sede, anios, solo_oficiales), 300, armar)
     return pd.DataFrame() if d is None else d.copy()
 
 
@@ -536,7 +540,7 @@ _calentando: dict = {}
 
 
 def precalentar(espn_id, nombre_equipo, liga_espn, n=25):
-    """En segundo plano baja los últimos `n` partidos con sus estadísticas. Así, al pasar de «Últimos 5» a «Últimos 25»
+    """En segundo plano baja los últimos `n` partidos oficiales con sus estadísticas. Así, al pasar de «Últimos 5» a «Últimos 25»
     (o a otra sede) los datos ya están en caché y el cambio es instantáneo. No bloquea la pantalla ni lanza errores."""
     if not espn_id or not liga_espn:
         return
@@ -548,7 +552,7 @@ def precalentar(espn_id, nombre_equipo, liga_espn, n=25):
 
     def tarea():
         try:
-            ultimos(espn_id, nombre_equipo, n, liga_espn)
+            ultimos(espn_id, nombre_equipo, n, liga_espn, solo_oficiales=True)
         except Exception:  # noqa: BLE001
             pass
     threading.Thread(target=tarea, daemon=True).start()
