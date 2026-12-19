@@ -483,14 +483,15 @@ def _ctx_futbol(serie, bajas, proximo, h2h):
                 desc = (proximo["fecha"] - max(dias)).days - 1
                 g7 = sum(1 for d in dias if (proximo["fecha"] - d).days <= 7)
         hoy = {"desc": desc, "b2b": desc == 0, "g7": g7, "cuando": str(proximo.get("cuando", "")),
-               "etq": f'{"vs" if proximo.get("sede") == "home" else "@"} {proximo.get("rival", "?")}'}
+               "etq": f'{"vs" if proximo.get("sede") == "home" else "@"} {proximo.get("rival", "?")}', "sede": proximo.get("sede"),
+               "rival": proximo.get("rival_nombre") or ""}
     if hoy is None and bajas is None:
         return None
     return {"hoy": hoy, "bajas": bajas, "fuentes": getattr(bajas, "fuentes", ())}
 
 
 def _rival_futbol(m, rival, proximo):
-    """Bloque «Rival frente a esta línea» (formato NBA). None si este mercado no tiene dato equivalente del rival."""
+    """Bloque «El rival» (formato NBA). None si este mercado no tiene dato equivalente del rival."""
     if not rival or m.campo not in fe.CAMPOS_EXTRA:
         return None
     eq_r, serie_r = rival
@@ -499,24 +500,23 @@ def _rival_futbol(m, rival, proximo):
     abbr_r = eq_r.get("abbr") or eq_r["nombre"][:3].upper()
     juega = bool(proximo and eq_r.get("espn_id") and str(proximo.get("rival_id")) == str(eq_r.get("espn_id")))
     sede = ("away" if proximo.get("sede") == "home" else "home") if juega else None
-    return {"nombre": eq_r["nombre"], "abbr": abbr_r, "juegos": serie_r, "sede": sede,
-            "nota": f'Próximo partido ({proximo.get("cuando", "")}): vs {abbr_r}' if juega else ""}
+    return {"nombre": eq_r["nombre"], "abbr": abbr_r, "juegos": serie_r, "sede": sede}
 
 
 def _contexto_equipo(serie):
-    """Cuadros propios del fútbol (goles a favor y en contra, récord, portería a cero), con el estilo de «Contexto del partido»."""
+    """«Cómo llega el equipo»: goles a favor y en contra, resultados y portería a cero, con la misma cuadrícula de las cifras."""
     cm = [g for g in serie if g.get("pf") is not None and g.get("pc") is not None]
     if not cm:
         return ""
+    n = len(cm)
     gan = sum(g["pf"] > g["pc"] for g in cm)
     emp = sum(g["pf"] == g["pc"] for g in cm)
-    cero = sum(g["pc"] == 0 for g in cm)
-    tiles = [fe._tile("⚽ Goles a favor", f'{mean(g["pf"] for g in cm):.1f}', "", "Promedio de goles anotados en estos partidos."),
-             fe._tile("🧤 Goles en contra", f'{mean(g["pc"] for g in cm):.1f}', "", "Promedio de goles recibidos en estos partidos."),
-             fe._tile("📊 Récord (G-E-P)", f"{gan}-{emp}-{len(cm) - gan - emp}", "pos" if gan / len(cm) >= 0.5 else "neg", "Ganados, empatados y perdidos."),
-             fe._tile("🧱 Portería a cero", f"{cero}/{len(cm)} · {round(100 * cero / len(cm))}%", "pos" if cero / len(cm) >= 0.5 else "neg",
-                      "Partidos en que no recibió goles.")]
-    return f'<div class="fl-sub">Contexto del equipo</div><div class="fl-stats">{"".join(tiles)}</div>'
+    per, cero = n - gan - emp, sum(g["pc"] == 0 for g in cm)
+    return fe._seccion("Cómo llega el equipo", f"En {'estos' if n != 1 else 'este'} {n} partido{'s' if n != 1 else ''}, sea cual sea la línea") + fe._cuadros([
+        ("⚽ Goles a favor", f'{mean(g["pf"] for g in cm):.1f}', "marca por partido", "", "Promedio de goles anotados en estos partidos."),
+        ("🧤 Goles en contra", f'{mean(g["pc"] for g in cm):.1f}', "recibe por partido", "", "Promedio de goles recibidos en estos partidos."),
+        ("📊 Resultados", f'<i class="g">{gan} G</i><i class="e">{emp} E</i><i class="p">{per} P</i>', f"ganó {gan}, empató {emp} y perdió {per}", "res", "Ganados, empatados y perdidos."),
+        ("🧱 Portería a cero", f"{cero} de {n}", f"partidos sin recibir goles ({round(100 * cero / n)}%)", "", "Partidos en que no recibió goles.")])
 
 
 def _con_escudos(serie, catalogo):
@@ -580,12 +580,13 @@ def _con_ficha(serie, eq, m):
     """La serie con lo que pide la ficha de cada barra: el equipo de la tarjeta (`eq_abbr`, `eq_logo`: el marcador lleva el escudo de los
     dos); de qué tiempo es el mercado (`mitad`: 1 o 2), y en los de más/menos, qué cuenta el número (`unidad`: singular y plural con el
     tiempo, p. ej. «goles en el 1.er tiempo», y de quién: «entre ARS y RMA», «de ARS»)."""
+    cosa = _unidad(m.campo) or (("gol", "goles") if m.campo in ("margen", "g1", "g2") else ("", ""))      # lo que cuentan las cifras de la tarjeta
     u = _unidad(m.campo) if m.tipo == "over" else None
     mitad = _mitad(m.campo)
     abbr = eq.get("abbr") or _n(eq.get("nombre") or "")[:3].upper()
     out = []
     for g in serie:
-        extra = {"eq_abbr": abbr, "eq_logo": eq.get("logo") or ""}
+        extra = {"eq_abbr": abbr, "eq_logo": eq.get("logo") or "", "cosa": cosa[:2]}
         if mitad:
             extra["mitad"] = mitad
         if u:
@@ -601,13 +602,8 @@ def _con_ficha(serie, eq, m):
 def _tarjeta_futbol(eq, serie, m, umbral, lado, etiqueta, hand, h2h, rival, bajas, proximo, catalogo=None):
     serie = _con_ficha(_con_tiempos(_con_escudos(serie, catalogo), m.campo), eq, m)
     eq2 = dict(eq, logo=eq.get("logo") or "")
-    html = fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h,
-                       ctx=_ctx_futbol(serie, bajas, proximo, h2h), rival=_rival_futbol(m, rival, proximo))
-    extra = _contexto_equipo(serie)
-    if extra and html.rstrip().endswith("</div>"):
-        i = html.rstrip().rfind("</div>")
-        html = html[:i] + extra + html[i:]
-    return html
+    return fe._tarjeta(eq2, serie, m, umbral, lado, etiqueta, hand=hand, h2h=h2h, ctx=_ctx_futbol(serie, bajas, proximo, h2h),
+                       rival=_rival_futbol(m, rival, proximo), equipo=_contexto_equipo(serie))
 
 
 def _ventana(t, equipo, n, rival=None, sede=None):
@@ -1457,7 +1453,7 @@ def render_jugador(liga):
 def _proximos_de(liga_espn, eqs):
     """{id del equipo: próximo partido} dentro de hoy y mañana, según el calendario de ESPN (el mismo de la pestaña Próximos).
 
-    Cada valor: {cuando: «hoy»/«mañana», rival, rival_id, sede: «home»/«away», fecha}. Vacío si no hay dato o ESPN no responde."""
+    Cada valor: {cuando: «hoy»/«mañana», rival, rival_nombre, rival_id, sede: «home»/«away», fecha}. Vacío si no hay dato o ESPN no responde."""
     if not liga_espn:
         return {}
     try:
@@ -1474,7 +1470,8 @@ def _proximos_de(liga_espn, eqs):
             for lado, otro, sede in (("local", "visita", "home"), ("visita", "local", "away")):
                 for e in eqs:
                     if e and str(e.get("espn_id")) == p[lado]["espn_id"] and e["id"] not in out:
-                        out[e["id"]] = {"cuando": cuando, "rival": p[otro]["abbr"], "rival_id": p[otro]["espn_id"], "sede": sede, "fecha": dia}
+                        out[e["id"]] = {"cuando": cuando, "rival": p[otro]["abbr"], "rival_nombre": next((x for x in p[otro].get("nombres") or [] if x), ""),
+                                        "rival_id": p[otro]["espn_id"], "sede": sede, "fecha": dia}
         return out
     except Exception:  # noqa: BLE001
         return {}

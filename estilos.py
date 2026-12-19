@@ -373,43 +373,7 @@ button[data-baseweb="tab"][aria-selected="true"] * { color: #fff !important; }
 .fl.eq .fl-riv.denso { gap: 3px; }
 .fl.eq .fl-riv span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; font-size: .64rem; color: rgba(205, 213, 245, .6); }
 .fl.eq .fl-riv.denso span { font-size: .5rem; }
-.fl.eq .fl-leyenda { margin-top: .75rem; font-size: .72rem; color: rgba(205, 213, 245, .6); }
-.fl.eq .fl-leyenda i { display: inline-block; width: 8px; height: 8px; margin: 0 .4rem 0 1rem; border-radius: 50%; vertical-align: middle; background: #fbbf24; }
-.fl.eq .fl-leyenda i.r { background: #f43f5e; }
-.fl.eq .fl-leyenda i.o { border-radius: 3px; background: transparent; box-shadow: inset 0 0 0 2px #a78bfa; }
 
-/* ---------- Próximo partido y bajas ---------- */
-.fl.eq .fl-hoy {
-  margin-top: 1.1rem; padding: .85rem 1.05rem; border-radius: 16px; font-size: .82rem; line-height: 1.75; color: #dbe2ff;
-  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08);
-}
-.fl.eq .fl-hoy b { color: #fff; }
-.fl.eq .fl-hoy .tag {
-  display: inline-block; margin-left: .5rem; padding: .08rem .55rem; border-radius: 999px; font-size: .62rem; font-weight: 800; letter-spacing: .1em;
-  color: #fcd34d; background: rgba(251, 191, 36, .16); border: 1px solid rgba(251, 191, 36, .4);
-}
-.fl.eq .fl-hoy .chip {
-  display: inline-block; margin: .15rem .3rem .15rem 0; padding: .1rem .6rem; border-radius: 999px; font-size: .72rem; font-weight: 600;
-  color: #fecaca; background: rgba(239, 68, 68, .16); border: 1px solid rgba(239, 68, 68, .4);
-}
-.fl.eq .fl-hoy .chip.dud { color: #fde68a; background: rgba(234, 179, 8, .14); border-color: rgba(234, 179, 8, .4); }
-
-/* ---------- Estadísticas ---------- */
-.fl.eq .fl-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-top: 1.1rem; }
-.fl.eq .fl-st {
-  padding: .65rem .8rem; border-radius: 14px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .07);
-  transition: transform .18s ease, background .18s ease;
-}
-.fl.eq .fl-st:hover { background: rgba(255, 255, 255, .09); }
-.fl.eq .fl-st small { display: block; margin-bottom: .25rem; font-size: .62rem; line-height: 1.25; letter-spacing: .08em; text-transform: uppercase; color: rgba(205, 213, 245, .6); }
-.fl.eq .fl-st b { font-family: var(--fuente-marcador, 'Barlow Condensed', sans-serif); font-weight: 700; font-size: 1.4rem; line-height: 1.15; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fl.eq .fl-st b.pos { color: #4ade80; }
-.fl.eq .fl-st b.neg { color: #f87171; }
-.fl.eq .fl-sub {
-  display: flex; align-items: center; gap: .7rem; margin-top: 1.3rem; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
-  color: rgba(205, 213, 245, .6);
-}
-.fl.eq .fl-sub::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, .1); }
 .fl.eq .fl-aviso {
   margin-top: .9rem; padding: .55rem .85rem; border-radius: 12px; font-size: .76rem; color: #fde68a;
   background: rgba(234, 179, 8, .1); border: 1px solid rgba(234, 179, 8, .3);

@@ -184,34 +184,42 @@ def _pagina():
     football_mejores.panel()
 
 
-def test_la_pestana_se_arma_y_solo_cuenta_los_picks_si_se_piden():
+def test_la_pestana_abre_por_equipos_y_solo_cuenta_lo_demas_si_se_pide():
     from streamlit.testing.v1 import AppTest
     hoy = f"{m.fp._hoy():%Y-%m-%d}"
     cuentas, buscados, pedidos = m.contar(_js(80, 20) + _js(70, 30, 1.6, "Córners", "Más de 9.5 córners")), [], []
-    originales = m.freg.dias_lineas, m.fp._con_resultados, m.cuenta_todos, m.cuenta_picks, m.freg.resolver_y_guardar, m.freg.cargar
+    originales = m.freg.dias_lineas, m.fp._con_resultados, m.cuenta_todos, m.cuenta_picks, m.freg.resolver_y_guardar, m.freg.cargar, m.freq.vista
     dias = [f"{pd.Timestamp(hoy) + pd.Timedelta(days=k):%Y-%m-%d}" for k in (1, 0, -1, -2, -3)]
     m.freg.dias_lineas, m.fp._con_resultados = lambda: dias, lambda d: buscados.append(d) or {}
-    m.cuenta_todos = lambda h: (cuentas, 100, hoy)
+    m.cuenta_todos = lambda h: pedidos.append("todos") or (cuentas, 100, hoy)
+    m.freq.vista = lambda h: m.st.markdown(f"registro por equipos hasta {h}")
     m.cuenta_picks = lambda h: pedidos.append(h) or (m.contar(_js(30, 5, 1.45, "Jugadores", "Jugador con 2+ tiros")), 35, hoy)
     m.freg.resolver_y_guardar, m.freg.cargar = lambda r, forzar=False: r, lambda: {}
     try:
         at = AppTest.from_function(_pagina, default_timeout=60)
         at.run()
         assert not at.exception and buscados == dias[1:4] and pedidos == []
+        assert at.radio[0].value == m.EQUIPOS and any(x.value == f"registro por equipos hasta {hoy}" for x in at.markdown)      # lo primero, los equipos
+        at.radio[0].set_value(m.TODOS).run()
+        assert not at.exception and pedidos == ["todos"]
         assert any("Doble oportunidad local (1X)" in x.value for x in at.markdown)
         assert at.selectbox[0].options == ["Todos", "Doble oportunidad", "Córners"]
         at.selectbox[0].set_value("Córners").run()
         assert not at.exception and not any("Doble oportunidad local" in x.value for x in at.markdown)
         at.radio[0].set_value(m.PICKS).run()
-        assert not at.exception and pedidos == [hoy] and any("Jugador con 2+ tiros" in x.value for x in at.markdown)
+        assert not at.exception and pedidos == ["todos", "todos", hoy] and any("Jugador con 2+ tiros" in x.value for x in at.markdown)
         m.cuenta_picks = lambda h: 1 / 0                                      # si falla, se avisa sin romper la página
         at.run()
         assert not at.exception and "No se pudo armar" in at.warning[0].value
-        m.freg.dias_lineas = lambda: []
+        m.freq.vista = lambda h: 1 / 0
+        at.radio[0].set_value(m.EQUIPOS).run()
+        assert not at.exception and "registro por equipos" in at.warning[0].value
+        m.freg.dias_lineas = lambda: []                                       # sin nada guardado, los equipos salen igual (con los partidos de su liga)
+        m.freq.vista = lambda h: m.st.markdown("registro")
         at.run()
-        assert not at.exception and "Todavía no hay líneas guardadas" in at.info[0].value
+        assert not at.exception and any(x.value == "registro" for x in at.markdown)
     finally:
-        m.freg.dias_lineas, m.fp._con_resultados, m.cuenta_todos, m.cuenta_picks, m.freg.resolver_y_guardar, m.freg.cargar = originales
+        m.freg.dias_lineas, m.fp._con_resultados, m.cuenta_todos, m.cuenta_picks, m.freg.resolver_y_guardar, m.freg.cargar, m.freq.vista = originales
 
 
 def test_el_historial_tiene_la_tercera_pestana():

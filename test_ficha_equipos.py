@@ -178,29 +178,120 @@ def test_en_los_mercados_de_si_o_no_la_ficha_dice_si_o_no():
     assert m["Total de goles impar"].sino == "si" and m["Gana el equipo (1X2)"].sino == "" and m["Más córners que el rival"].sino == ""
 
 
-def test_las_cifras_dicen_de_que_son():
-    """14 dic 2026: los recuadros de cifras (promedio, ponderado, tendencia…) no decían de qué eran. Ahora llevan un título con el mercado
-    y la ventana, y bajo cada cifra una línea corta con qué es. En los de sí/no, cifras que sirven (últimos 5, racha, ponderado en %,
-    tendencia) en vez del promedio de una serie de +1 / −1; y sin el «· −1» en los rivales ni el «promedio +0.6» en local/visita."""
+def _tarjeta_de_prueba(mercado, umbral, lado, etiqueta, vals=(1, 3, 1, 4, 2, 4, 2, 2, 6, 5), cosa=("gol", "goles"), **kw):
     original, fe._nombre_rival = fe._nombre_rival, lambda g: g["rival"]
     eq = {"nombre": "Arsenal", "logo": "", "color": "#ef0107"}
-    sedes = ["home", "away"] * 5
-    juegos = [{"etq": f"vs R{i}", "rival": f"Rival {i}", "sede": s, "x": v, "goles": t, "pf": t, "pc": 0}
-              for i, (s, v, t) in enumerate(zip(sedes, [-1, 1, -1, 1, 1, 1, 1, 1, 1, 1], [1, 3, 1, 4, 2, 4, 2, 2, 6, 5]))]
+    juegos = [{"etq": f"vs R{i}", "rival": f"Rival {i}", "sede": ("home", "away")[i % 2], "x": v, "pf": 1, "pc": 0, "cosa": cosa} for i, v in enumerate(vals)]
     try:
-        sino = fe._tarjeta(eq, juegos, fe.Mercado("x", "ganador", sino="si"), 0, "Más de", "Ambos anotan o +2.5 goles")
-        total = fe._tarjeta(eq, juegos, fe.Mercado("goles"), 2.5, "Más de", "Total de goles del partido (más/menos)")
+        return fe._tarjeta(eq, juegos, mercado, umbral, lado, etiqueta, **kw)
     finally:
         fe._nombre_rival = original
-    assert '<div class="fl-sub">Cifras · Ambos anotan o +2.5 goles · últimos 10 partidos</div>' in sino
-    assert '<div class="fl-sub">Cifras · Total de goles del partido · últimos 10 partidos</div>' in total
-    assert "<small>Últimos 5</small><b class=\"pos\">5 de 5</b><em>veces que se cumplió</em>" in sino
-    assert "<small>Racha actual</small><b class=\"pos\">7 seguidas</b><em>cumpliéndose</em>" in sino
-    assert "<small>Tendencia</small><b class=\"\">↑ 100%</b><em>últimos 3 · antes 71%</em>" in sino
-    assert "Margen medio" not in sino and "Línea justa" not in sino and "promedio +" not in sino and "· -1" not in sino
-    assert "se cumplió 3 de 5" in sino                                        # local/visita, sin el promedio de +1 / −1
-    assert "<em>por partido</em>" in total and "<em>de más de 2.5</em>" in total and "<em>por partido, sobre o bajo línea 2.5</em>" in total
-    assert "@ Rival 7 · 2</span>" in total and "20% · promedio 2.4" in total    # en los de número, el valor y el promedio siguen
+
+
+def _texto(html):
+    import re
+    from html import unescape
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html))).replace(" :", ":").replace(" .", ".").replace(" ,", ",").strip()
+
+
+def test_las_cifras_se_entienden_solas():
+    """19 dic 2026: «que el que analice no tenga que buscar en otra aplicación para entender lo que entrega el sistema». Una lectura en
+    palabras, lo esencial (ya se cumplió, probabilidad y cuota mínima) y seis cifras con su unidad y qué significan."""
+    html = _tarjeta_de_prueba(fe.Mercado("x"), 2.5, "Más de", "Total de goles del partido (más/menos)")
+    t = _texto(html)
+    assert "Qué dicen los números Total de goles del partido, últimos 10 partidos" in t
+    assert "Salen 3.0 goles de media por partido, 0.5 más que la línea de 2.5. Va en subida: 4.3 en los últimos 3 partidos y 2.4 en los 7 anteriores." in t
+    assert "Ya se cumplió 50% 5 de 10 partidos" in t
+    est = fe._estadisticas([1, 3, 1, 4, 2, 4, 2, 2, 6, 5], 2.5, "Más de", "over")
+    assert f"Probabilidad estimada {est.prob}% de más de 2.5 goles Cuota mínima {100 / est.prob:.2f} si tu casa paga menos, no compensa" in t
+    assert f"La estimación para el próximo ({est.prob}%) es más alta que las veces que ya se cumplió (50%) porque cuando se cumple es por más margen que cuando falla." in t
+    for frase in ("Promedio 3.0 goles por partido", "Promedio reciente 3.3 lo último pesa más", "Frente a la línea +0.5 goles por encima de 2.5",
+                  "Tendencia ↑ +1.9 4.3 en los últimos 3, antes 2.4", "Variación ± 1.7 de 1 a 6 goles, según el partido",
+                  "Línea pareja 3.5 ahí sería mitad y mitad; 2.5 es más fácil"):
+        assert frase in t, frase
+    menos = _texto(_tarjeta_de_prueba(fe.Mercado("x"), 2.5, "Menos de", "Total de goles del partido (más/menos)"))
+    assert "Frente a la línea +0.5 goles por encima de 2.5" in menos and "3.5 ahí sería mitad y mitad; 2.5 es más difícil" in menos
+    assert '<b class="neg">+0.5</b>' in _tarjeta_de_prueba(fe.Mercado("x"), 2.5, "Menos de", "Goles")      # en «Menos de», estar por encima va en contra
+    assert html.count('class="eq-g n3"') == 1 and html.count('class="eq-g n6"') == 1                      # filas completas: ningún hueco
+
+
+def test_handicap_ganador_y_si_o_no_hablan_de_lo_suyo():
+    margen = (-1, 2, 0, 1, 3, -2, 1, 2, 1, 0)
+    h = _texto(_tarjeta_de_prueba(fe.Mercado("x", "handicap"), 1.5, "Más de", "Hándicap de goles", margen, hand=-1.5))
+    assert "Su diferencia media con el rival es de +0.7 goles por partido; con el hándicap de -1.5 queda en -0.8." in h
+    assert "de cubrir el -1.5" in h and "Frente al hándicap -0.8 goles, ya sumado el -1.5" in h and "Diferencia media +0.7 goles por partido" in h
+    assert "de -2 a +3 goles, según el partido" in h and "Hándicap parejo" in h and "-1.5 es más difícil" in h
+    assert "V vs Rival 9 empató" in h and "L vs Rival 0 perdió por 1" in h and "L vs Rival 8 ganó por 1" in h      # en palabras, no «+0 goles»
+    assert "diferencia media" in h and "+0.0" not in h and "-0.0" not in h
+    g = _texto(_tarjeta_de_prueba(fe.Mercado("x", "ganador"), 0, "Más de", "Gana el equipo (1X2)", margen))
+    assert "de ganar" in g and "Racha actual 1 seguido sin cumplirse" in g and "Frente a" not in g and "con ese hándicap sería mitad y mitad" in g
+    c = _texto(_tarjeta_de_prueba(fe.Mercado("x", "ganador", tag="MÁS CÓRNERS"), 0, "Más de", "Más córners que el rival", margen, ("córner", "córners")))
+    assert "de tener más córners que el rival" in c and "L vs Rival 0 1 córner menos" in c and "V vs Rival 9 igual que el rival" in c
+    sino = _texto(_tarjeta_de_prueba(fe.Mercado("x", "ganador", sino="si"), 0, "Más de", "Ambos anotan o +2.5 goles", (-1, 1, -1, 1, 1, 1, 1, 1, 1, 1)))
+    assert "Se cumplió en 8 de 10 partidos (80%) y en 5 de los últimos 5. Lleva 7 seguidos cumpliéndose." in sino
+    assert "Últimos 5 5 de 5 veces que se cumplió Racha actual 7 seguidos cumpliéndose" in sino and "Tendencia ↑ 100% en los últimos 3, antes 71%" in sino
+    assert "Cuota mínima" not in sino and "Promedio" not in sino and "promedio" not in sino                # el promedio de +1 / −1 no dice nada
+    assert "La raya" not in sino and "la línea," not in sino                                             # ni hay línea que explicar
+
+
+def test_local_visita_y_los_fallos_van_en_columnas():
+    html = _tarjeta_de_prueba(fe.Mercado("x"), 2.5, "Más de", "Goles", ctx={"hoy": {"etq": "@ MAN", "cuando": "mañana", "desc": 6, "g7": 1, "b2b": False,
+                                                                                     "sede": "away", "rival": "Manchester United"}, "bajas": None})
+    t = _texto(html)
+    assert "se cumplió no se cumplió la línea, 2.5 L de local V de visita" in t                           # qué es cada cosa, bajo las barras
+    assert "Local y visita Se cumple más de visita: 80% contra 20%" in t
+    assert "De local 1 de 5 se cumplió el 20%, promedio 2.4 goles" in t and "De visita próximo partido 4 de 5 se cumplió el 80%, promedio 3.6 goles" in t
+    assert "Cuándo no se cumplió 5 de 10 partidos, del más reciente al más antiguo V vs Rival 7 2 goles L vs Rival 6 2 goles" in t
+    assert "L vs Rival 0 1 gol" in t                                                                        # «1 gol», no «1 goles»
+    assert "Próximo partido" in t and "Cuándo Mañana de visita contra Manchester United Descanso 6 días desde su último partido Carga 1 partido en los 7 días anteriores" in t
+    orden = [t.index(x) for x in ("Qué dicen los números", "Local y visita", "Próximo partido Con", "Bajas y dudas", "Cuándo no se cumplió")]
+    assert orden == sorted(orden)                            # las cifras primero y las listas al final: dos equipos lado a lado quedan parejos
+    assert "grid-template-rows:subgrid" in fe._CSS_MEJORAS                                               # rótulos, números y notas, a la misma altura
+
+
+def test_el_rival_va_con_el_mismo_formato_y_visto_desde_el():
+    """19 dic 2026: el bloque del rival usaba siglas, repetía el próximo partido y decía «vs» jugando de visita. Ahora: una conclusión, qué se
+    midió en palabras, cuatro cifras y sus partidos en que no se dio."""
+    def rival(vals, campo="x", **kw):
+        return {"nombre": "Man United", "abbr": "MAN", "sede": "home", **kw,
+                "juegos": [{"rival": f"Rival {i}", "sede": ("home", "away")[i % 2], campo: v, "pf": 1, "pc": 0} for i, v in enumerate(vals)]}
+    fe.CAMPOS_EXTRA.update(x=("x", 1, "comun"), y=("y", -1, "permite"))
+    try:
+        html = _tarjeta_de_prueba(fe.Mercado("x"), 2.5, "Más de", "Total de goles del partido (más/menos)", rival=rival((3, 4, 5, 2, 3)))
+        t = _texto(html)
+        eq, est = {"nombre": "Arsenal"}, fe._estadisticas([2, 3, 4, 1], 1.5, "Más de", "handicap")
+        h = _texto(" ".join(fe._html_permite(est, fe.Mercado("y", "handicap"), 1.5, "Más de", rival((-2, 0, 3, 5), "y"), "Hándicap de goles", -1.5, ("gol", "goles"), eq["nombre"])))
+        pocos = _texto(" ".join(fe._html_permite(est, fe.Mercado("x"), 1.5, "Más de", rival((1, 2)), "Goles")))
+    finally:
+        del fe.CAMPOS_EXTRA["x"], fe.CAMPOS_EXTRA["y"]
+    assert "El rival: Man United A favor Arsenal la cumple en el 50% de sus partidos y los de Man United van en la misma dirección." in t
+    assert "En los partidos de Man United salen 3.4 goles de media, y 4 de 5 fueron de más de 2.5." in t
+    assert ("Se dio en sus partidos 80% 4 de 5 partidos Promedio 3.4 goles por partido De local 3 de 3 se dio el 100%, así juega el próximo "
+            "De visita 1 de 2 se dio el 50%") in t
+    assert "Partidos de Man United en que no se dio 1 de 5 partidos, del más reciente al más antiguo V vs Rival 3 2 goles" in t
+    assert "MAN" not in t and "Próximo partido" not in t                                                 # ni siglas ni el próximo partido repetido
+    # en un hándicap la diferencia se cuenta desde el rival: perdió por 2 = quien lo enfrentó cubrió el -1.5
+    assert "Los rivales de Man United habrían cubierto el -1.5 en 1 de 4 partidos." in h and "Diferencia media +1.5 goles por partido" in h
+    assert "L vs Rival 2 ganó por 3 V vs Rival 1 empató" in h and "Se contradicen: Arsenal suele cumplirla, pero los de Man United van en contra." in h
+    assert pocos == "El rival: Man United No hay datos suficientes de Man United para esta estadística."
+
+
+def test_dice_por_que_la_estimacion_no_es_lo_mismo_que_el_acierto():
+    def por_que(vals, linea, lado="Más de"):
+        return fe._por_que(fe._estadisticas(vals, linea, lado, "over"))
+    assert "porque lo más reciente va a favor" in por_que([1, 1, 2, 1, 2, 3, 2, 3, 4, 3], 2.5)
+    assert "porque cuando se cumple es por más margen que cuando falla" in por_que([9, 2, 8, 2, 9, 2, 2, 8, 2, 9], 2.5)
+    assert "porque 10 partidos son pocos para darlo por hecho" in por_que([3, 4, 3, 5, 4, 3, 4, 5, 3, 4], 2.5)
+    assert "va en línea con las veces que ya se cumplió (50%)" in por_que([1, 4, 1, 4, 1, 4, 1, 4, 4, 1], 2.5)
+
+
+def test_la_probabilidad_no_promete_de_mas():
+    """Con pocos partidos la distribución normal exagera: se acerca al 50 % según cuántos partidos hay (ver _PRUDENCIA)."""
+    vals = [3, 4, 3, 5, 4, 3, 4, 5, 3, 4]
+    est = fe._estadisticas(vals, 2.5, "Más de", "over")
+    assert 80 <= est.prob <= 90                                                                          # antes decía 97 %
+    assert est.prob + fe._estadisticas(vals, 2.5, "Menos de", "over").prob == 100
+    assert fe._estadisticas(vals[-5:], 2.5, "Más de", "over").prob < est.prob < fe._estadisticas(vals * 2, 2.5, "Más de", "over").prob
 
 
 def test_bajas_de_un_equipo_de_las_fuentes_al_dia():
@@ -236,11 +327,12 @@ def test_bajas_de_un_equipo_de_las_fuentes_al_dia():
     assert [b["Jugador"] for b in city] == ["Mateo Kovačić"]                            # «Man City» del Fantasy, por su alias
     assert fuentes_liga == ("FotMob",) and len(liga) == 2 and nada == (None, ())        # fuera de la Premier, solo FotMob
     assert fb._con_etiqueta({"Jugador": "X", "Estado": "Day-To-Day", "Lesión": "Ankle"})["Etiqueta"] == "duda"   # las de ESPN
-    hoy = fe._html_hoy({"hoy": None, "bajas": lista, "fuentes": fuentes}, [])
-    assert "Bukayo Saka · baja, vuelve el 27 dic</span>" in hoy and 'class="chip dud"' in hoy
-    assert '<small class="fl-fuente">Según Fantasy Premier League, FotMob y ESPN</small>' in hoy
-    assert "sin lesionados ni sancionados según FotMob." in fe._html_hoy({"hoy": None, "bajas": [], "fuentes": ("FotMob",)}, [])
-    assert "ESPN no reporta lesionados." in fe._html_hoy({"hoy": None, "bajas": []}, [])          # la NBA, como siempre
+    hoy = fe._html_bajas({"hoy": None, "bajas": lista, "fuentes": fuentes}, [])
+    assert "<b>Bukayo Saka</b><em>baja, vuelve el 27 dic</em>" in hoy and 'class="eq-f duda"' in hoy
+    assert "2 no juegan y 1 en duda, según Fantasy Premier League, FotMob y ESPN" in hoy
+    assert "en duda, día a día" in fe._html_bajas({"hoy": None, "bajas": [{"Jugador": "X", "Estado": "Day-To-Day"}]}, [])     # la NBA, en español
+    assert "Sin lesionados ni sancionados según FotMob." in fe._html_bajas({"hoy": None, "bajas": [], "fuentes": ("FotMob",)}, [])
+    assert "Sin lesionados ni sancionados según ESPN." in fe._html_bajas({"hoy": None, "bajas": []}, [])
 
 
 def test_debajo_de_cada_barra_va_l_o_v():

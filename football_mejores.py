@@ -1,7 +1,8 @@
 """Fútbol · «Mejores líneas»: la carpeta del Historial que dice, con todos los partidos guardados, cuántas veces acierta cada línea y si es
 rentable o no (18 dic 2026, a pedido del usuario: «la línea de doble oportunidad local, cuántas veces acierta y si es rentable»).
 
-Dos cuentas, a elegir arriba:
+Tres vistas, a elegir arriba:
+  · «Por equipos» (la primera, 19 dic 2026): el registro de cada equipo y en qué es regular. Está en football_regulares.py.
   · «Todos los partidos»: cada línea en todos los partidos terminados, la recomendara la app o no.
   · «Picks de la app»: las veces que la app la dio como pick (lo mismo que cuenta «Líneas guardadas», por línea en vez de por liga).
 
@@ -27,6 +28,7 @@ import football_analisis as fa
 import football_modelo as fm
 import football_proximos as fp
 import football_registro as freg
+import football_regulares as freq
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ _NOMBRE = {("Doble oportunidad", "Local o empate (1X)"): "Doble oportunidad loca
            ("Empate no válido", "Gana el local"): "Gana el local, empate no válido",
            ("Empate no válido", "Gana la visita"): "Gana la visita, empate no válido",
            ("Ganador", "Gana el local"): "Gana el local (1)", ("Ganador", "Empate"): "Empate (X)", ("Ganador", "Gana la visita"): "Gana la visita (2)"}
-TODOS, PICKS = "Todos los partidos", "Picks de la app"
+EQUIPOS, TODOS, PICKS = "Por equipos", "Todos los partidos", "Picks de la app"
 _ORDENES = ("Más rentables", "Más aciertos")
 
 CSS = """
@@ -429,9 +431,16 @@ def _mercados(cuentas):
 @fp._fragmento
 def _vista(hoy):
     """Los controles y las listas. En un fragmento: elegir otra cuenta, otro mercado u otro orden no vuelve a dibujar la página."""
-    c_datos, c_mercado, c_orden = st.columns([2.2, 1.3, 1.1], vertical_alignment="bottom")
-    datos = c_datos.radio("Qué se cuenta", (TODOS, PICKS), horizontal=True, key="fut_ml_datos")
+    datos = st.radio("Qué se cuenta", (EQUIPOS, TODOS, PICKS), horizontal=True, key="fut_ml_datos")
+    if datos == EQUIPOS:
+        try:
+            freq.vista(hoy)
+        except Exception:  # noqa: BLE001
+            log.exception("mejores líneas: no se pudo armar el registro por equipos")
+            st.warning("No se pudo armar el registro por equipos. Prueba de nuevo en un momento.")
+        return
     picks = datos == PICKS
+    c_mercado, c_orden, _ = st.columns([1.3, 1.1, 1.6], vertical_alignment="bottom")
     try:
         if picks:
             with st.spinner("Contando los picks de la app…"):
@@ -458,11 +467,8 @@ def _vista(hoy):
 def panel():
     """«📁 Mejores líneas», la tercera pestaña del Historial de fútbol."""
     dias, hoy = freg.dias_lineas(), f"{fp._hoy():%Y-%m-%d}"
-    if not dias:
-        st.info("Todavía no hay líneas guardadas. Se guardan solas cada vez que abres «Hoy» o «Mañana».")
-        return
     with st.spinner("Buscando los resultados…"):
         for d in [x for x in dias if x <= hoy][:fp._DIAS_RESULTADOS]:      # los que terminaron después de la última visita
             fp._con_resultados(d)
-    st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)      # aparte: la página oculta los bloques que llevan estilos
+    st.markdown(f"<style>{CSS}{freq.CSS}</style>", unsafe_allow_html=True)      # aparte: la página oculta los bloques que llevan estilos
     _vista(hoy)

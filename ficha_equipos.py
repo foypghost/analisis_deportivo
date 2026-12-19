@@ -377,7 +377,8 @@ def _contexto_hoy(team_id, temporada, completos):
     cuando = "hoy" if dif == 0 else "mañana" if dif == 1 else f.strftime("%d/%m")
     return {"etq": f'{"vs" if mio.get("homeAway") == "home" else "@"} {(rival.get("team") or {}).get("abbreviation", "?")}',
             "cuando": cuando, "desc": desc, "g7": sum(1 for x in fechas if 0 < (f - x).days <= 7),
-            "b2b": desc == 0, "rival_id": str((rival.get("team") or {}).get("id")), "sede": mio.get("homeAway")}
+            "b2b": desc == 0, "rival_id": str((rival.get("team") or {}).get("id")), "sede": mio.get("homeAway"),
+            "rival": (rival.get("team") or {}).get("displayName") or ""}
 
 
 @st.cache_data(ttl=60, show_spinner=False, max_entries=150)
@@ -423,38 +424,50 @@ def _bajas_hoy(team_id, nombre):
     return df[df["Equipo"] == nombre].to_dict("records")
 
 
-def _html_hoy(ctx, estrellas):
-    """Bloque «hoy» de la tarjeta: calendario del próximo partido y bajas."""
+# Cómo viene cada baja en las fuentes -> qué significa (las del fútbol ya traen su «Etiqueta» en español)
+_ESTADOS = {"out": "no juega", "suspended": "sancionado", "suspension": "sancionado", "doubtful": "difícil que juegue", "questionable": "en duda",
+            "day-to-day": "en duda, día a día", "probable": "es probable que juegue"}
+
+
+def _html_proximo(h):
+    """«Próximo partido»: cuándo, contra quién, descanso y carga. `h` = ctx["hoy"] (None si no se conoce)."""
+    if not h:
+        return ""
+    en_casa = h["sede"] == "home" if h.get("sede") else str(h["etq"]).startswith("vs")
+    contra = h.get("rival") or re.sub(r"^(vs|@)\s+", "", str(h["etq"]))
+    cuando, desc = str(h["cuando"]), h["desc"]
+    return _seccion("Próximo partido", "Con cuánto descanso y cuántos partidos encima llega") + _cuadros([
+        ("Cuándo", _e(cuando[:1].upper() + cuando[1:]), f'{"de local" if en_casa else "de visita"} contra {_e(contra)}', "", ""),
+        ("Descanso", "Sin dato" if desc is None else "Ninguno" if h["b2b"] else f'{desc} día{"s" if desc != 1 else ""}',
+         "jugó el día anterior (back-to-back)" if h["b2b"] else "desde su último partido", "neg" if h["b2b"] else "", "Días completos sin jugar antes de ese partido."),
+        ("Carga", f'{h["g7"]} partido{"s" if h["g7"] != 1 else ""}', "en los 7 días anteriores", "", "Partidos jugados en los 7 días previos, en todas las competiciones que trae la tarjeta."),
+    ])
+
+
+def _html_bajas(ctx, estrellas):
+    """«Bajas y dudas»: cada jugador con lo que se sabe de él, y de dónde salió."""
     if not ctx:
         return ""
-    lineas = []
-    h = ctx.get("hoy")
-    if h:
-        d = "sin dato" if h["desc"] is None else f'{h["desc"]} día{"s" if h["desc"] != 1 else ""} de descanso'
-        tag = '<span class="tag">BACK-TO-BACK</span>' if h["b2b"] else ""
-        lineas.append(f'📅 <b>Próximo ({_e(h["cuando"])}):</b> {_e(h["etq"])} · {d} · {h["g7"]} partido{"s" if h["g7"] != 1 else ""} en los últimos 7 días{tag}')
     bajas = ctx.get("bajas")
     fuentes = list(ctx.get("fuentes") or ())   # fútbol: de dónde salieron (Fantasy de la Premier, FotMob, ESPN)
-    segun = (", ".join(fuentes[:-1]) + " y " + fuentes[-1]) if len(fuentes) > 1 else "".join(fuentes)
-    if bajas is None:
-        lineas.append("🩹 <b>Bajas:</b> no se pudieron leer las lesiones ahora.")
-    elif not bajas:
-        lineas.append(f"🩹 <b>Bajas:</b> sin lesionados ni sancionados según {_e(segun)}." if segun else
-                      "🩹 <b>Bajas:</b> ESPN no reporta lesionados.")
-    else:
-        est = {normalizar(x) for x in estrellas}
+    segun = (", ".join(fuentes[:-1]) + " y " + fuentes[-1]) if len(fuentes) > 1 else "".join(fuentes) or "ESPN"
+    if not bajas:
+        nada = "No se pudieron leer las lesiones ahora." if bajas is None else f"Sin lesionados ni sancionados según {_e(segun)}."
+        return _seccion("Bajas y dudas") + f'<p class="eq-t">{nada}</p>'
+    est = {normalizar(x) for x in estrellas}
 
-        def fuera(b):   # baja segura (rojo); lo demás es duda (amarillo)
-            return str(b.get("Estado")).lower() in ("out", "suspended", "suspension")
-        bajas = sorted(bajas, key=lambda b: (not fuera(b), str(b.get("Jugador"))))
-        chips = "".join(
-            f'<span class="chip{"" if fuera(b) else " dud"}" title="{_e(str(b.get("Lesión") or ""))}">'
-            f'{"⭐ " if normalizar(b.get("Jugador", "")) in est else ""}{_e(str(b.get("Jugador")))} · {_e(str(b.get("Etiqueta") or b.get("Estado")))}</span>'
-            for b in bajas[:10])
-        mas = f" (+{len(bajas) - 10} más)" if len(bajas) > 10 else ""
-        fuente = f'<small class="fl-fuente">Según {_e(segun)}</small>' if segun else ""
-        lineas.append(f'🩹 <b>Bajas ({len(bajas)}):</b> {chips}{mas}{fuente}')
-    return f'<div class="fl-hoy">{"<br>".join(lineas)}</div>' if lineas else ""
+    def fuera(b):   # baja segura (rojo); lo demás es duda (amarillo)
+        return str(b.get("Estado")).lower() in ("out", "suspended", "suspension")
+    bajas = sorted(bajas, key=lambda b: (not fuera(b), str(b.get("Jugador"))))
+    no = sum(map(fuera, bajas))
+    cuantos = " y ".join(x for x in (f"{no} no juega{'n' if no != 1 else ''}" if no else "", f"{len(bajas) - no} en duda" if len(bajas) > no else "") if x)
+    celdas = "".join(
+        f'<span class="eq-f {"baja" if fuera(b) else "duda"}" title="{_e(str(b.get("Lesión") or ""))}"><i></i>'
+        f'<b>{"⭐ " if normalizar(b.get("Jugador", "")) in est else ""}{_e(str(b.get("Jugador")))}</b>'
+        f'<em>{_e(str(b.get("Etiqueta") or _ESTADOS.get(str(b.get("Estado")).lower()) or b.get("Estado")))}</em></span>'
+        for b in bajas[:10])
+    mas = f'<span class="eq-f mas"><b>y {len(bajas) - 10} más</b></span>' if len(bajas) > 10 else ""
+    return _seccion("Bajas y dudas", f"{cuantos}, según {_e(segun)}") + f'<div class="eq-l ancha">{celdas}{mas}</div>'
 
 
 class _SerieIncompleta(Exception):
@@ -574,9 +587,15 @@ class Estadisticas:
     lo: float         # límites del eje de las barras
     hi: float
     direc: int        # hacia qué lado se apuesta (+1 / −1)
-    tendencia: tuple  # (flecha, diferencia) o None si hay menos de 6 partidos
+    tendencia: tuple  # (flecha, diferencia, cuántos recientes, su promedio, el de los anteriores) o None si hay menos de 6 partidos
     justa: float      # línea que deja el promedio ponderado en el centro
     prob: int         # probabilidad estimada (%) o None si no hay variación
+
+
+# La distribución normal con pocos partidos promete de más: con los últimos 10, lo que decía 85 % se cumplía el 77 % y lo que decía 94 %, el
+# 84 %. Medido el 19 dic 2026 con 2 temporadas de 34 ligas de fútbol (413.000 casos) y de la NBA (87.000): en los dos deportes se arregla
+# acercando la estimación al 50 %, tanto más cuantos menos partidos hay (queda n / (n + 2.7) de la distancia; probado con 5, 10, 15, 20 y 25).
+_PRUDENCIA = 2.7
 
 
 def _estadisticas(vals, umbral, lado, modo):
@@ -597,12 +616,13 @@ def _estadisticas(vals, umbral, lado, modo):
     tendencia = None                                                         # último tercio contra el resto
     if n >= 6:
         k3 = max(3, n // 3)
-        delta = mean(vals[-k3:]) - mean(vals[:-k3])
-        tendencia = ("↑" if delta > 0.25 * sd else "↓" if delta < -0.25 * sd else "→", delta)
+        ult, antes = mean(vals[-k3:]), mean(vals[:-k3])
+        delta = ult - antes
+        tendencia = ("↑" if delta > 0.25 * sd else "↓" if delta < -0.25 * sd else "→", delta, k3, ult, antes)
     prob = None                                                              # distribución normal con el promedio ponderado
     if sd > 0:
         cdf = 0.5 * (1 + math.erf(((umbral - mu_p) / sd) / math.sqrt(2)))
-        prob = round(100 * ((1 - cdf) if direc == 1 else cdf))
+        prob = round(50 + (100 * ((1 - cdf) if direc == 1 else cdf) - 50) * n / (n + _PRUDENCIA))
     return Estadisticas(n=n, k=k, pct=round(100 * k / n), cumple=cumple, margenes=margenes, mm=mean(margenes), mu=mu, mu_p=mu_p,
                         sd=sd, escala=1.5 * sd or 1.0, lo=lo, hi=hi, direc=direc, tendencia=tendencia,
                         justa=_medio(mu_p), prob=prob)
@@ -611,10 +631,57 @@ def _estadisticas(vals, umbral, lado, modo):
 # ---------------------------------------------------------------------------
 # HTML de la tarjeta (solo presentación: todos los números llegan ya calculados)
 # ---------------------------------------------------------------------------
-def _tile(rotulo, valor, clase="", ayuda="", nota=""):
-    """Un recuadro de cifra: rótulo, el número y, si va `nota`, debajo, en corto, qué es (la `ayuda` completa sale al pasar el mouse)."""
-    return (f'<div class="fl-st" title="{_e(ayuda)}"><small>{rotulo}</small><b class="{clase}">{valor}</b>'
-            + (f"<em>{_e(nota)}</em>" if nota else "") + "</div>")
+def _seccion(titulo, nota=""):
+    """Título de un bloque de la tarjeta y, a su lado, en una frase, qué cuenta."""
+    return f'<div class="eq-sec"><b>{titulo}</b>{f"<span>{nota}</span>" if nota else ""}</div>'
+
+
+def _cuadros(datos):
+    """Cifras en una cuadrícula: [(rótulo, valor, qué es, color, ayuda)]; `color`: "pos", "neg" o "". En cada fila, los rótulos, los números y
+    las explicaciones quedan a la misma altura aunque alguno ocupe dos líneas."""
+    celdas = "".join(f'<div class="eq-c" title="{_e(ayuda)}"><small>{rotulo}</small><b class="{clase}">{valor}</b><em>{nota}</em></div>'
+                     for rotulo, valor, nota, clase, ayuda in datos)
+    return f'<div class="eq-g n{len(datos)}">{celdas}</div>'
+
+
+# Qué cuenta cada dato de la NBA: (uno, varios). El fútbol lo trae puesto en cada partido («cosa»: ver football_lineas._con_ficha)
+_COSAS = {"reb": ("rebote", "rebotes"), "oreb": ("rebote ofensivo", "rebotes ofensivos"), "ast": ("asistencia", "asistencias"), "stl": ("robo", "robos"),
+          "blk": ("tapón", "tapones"), "to": ("pérdida", "pérdidas"), "fal": ("falta", "faltas"),
+          **dict.fromkeys(("tri", "tri_t", "gtri"), ("triple", "triples")), **dict.fromkeys(("ftm", "ftm_t", "fta", "gft"), ("tiro libre", "tiros libres")),
+          **dict.fromkeys(("dos", "dos_t", "g2"), ("tiro de 2", "tiros de 2")),
+          **dict.fromkeys(("total", "pf", "pc", "margen", "paint", "fast"), ("punto", "puntos"))}
+
+
+def _cosa(juegos, campo):
+    """(uno, varios) de lo que cuenta el dato de la tarjeta: ("gol", "goles"), ("rebote", "rebotes")…; ("", "") si no se sabe (los porcentajes)."""
+    g = juegos[0] if juegos else {}
+    if "cosa" in g:
+        return g["cosa"]
+    if "per" not in g:      # solo los partidos de la NBA dicen cuántos cuartos se jugaron
+        return "", ""
+    return _COSAS.get(campo) or (("punto", "puntos") if re.fullmatch(r"[tpg][qh][1-4]", campo) else ("", ""))
+
+
+def _dec(x, signo=False):
+    """Un número con un decimal y, si hace falta, su signo; el cero va sin signo («0.0», no «+0.0» ni «-0.0»)."""
+    return "0.0" if abs(x) < .05 else f"{x:{'+' if signo else ''}.1f}"
+
+
+def _cant(x, cosa, signo=False):
+    """Un promedio con lo que cuenta: «3.0 goles», «+0.6 goles»."""
+    return f"{_dec(x, signo)} {cosa[1]}".strip()
+
+
+def _valor(v, cosa, signo=False):
+    """Lo que pasó en un partido: «2 goles», «1 gol», «+3 puntos»."""
+    return f"{v:{'+' if signo and v else ''}g} {cosa[0] if abs(v) == 1 else cosa[1]}".strip()
+
+
+def _diferencia(v, cosa):
+    """Una diferencia contra el rival, en palabras: «ganó por 2», «empató», «perdió por 1» (goles y puntos) o «3 córners menos»."""
+    if cosa[1] in ("goles", "puntos"):
+        return "empató" if v == 0 else f'{"ganó" if v > 0 else "perdió"} por {abs(v):g}'
+    return "igual que el rival" if v == 0 else f'{_valor(abs(v), cosa)} {"más" if v > 0 else "menos"}'
 
 
 def _marcas_juego(g):
@@ -788,66 +855,126 @@ def _html_barras(juegos, vals, est, umbral, signo, rotulo="", sino=""):
         for i, (v, c, g, m, (mh, mt)) in enumerate(zip(vals, est.cumple, juegos, est.margenes, marcas)))
 
 
-def _html_estadisticas(est, modo, umbral=None, lado="Más de", hand=None):
-    """Las cifras del dato de la tarjeta, cada una con una línea que dice qué es (14 dic 2026: solo se explicaban al pasar el mouse)."""
-    tend = f"{est.tendencia[0]} {est.tendencia[1]:+.1f}" if est.tendencia else "—"
-    justa_txt = f"{-est.justa + 0:+g}" if modo == "handicap" else f"{est.justa:g}"
-    prob_txt = f"{est.prob}%" if est.prob is not None else "—"
-    if modo == "handicap" and hand is not None:
-        linea, de_que = f"hándicap {hand:+g}", f"de cubrir el {hand:+g}"
-    elif modo == "over" and umbral is not None:
-        linea, de_que = f"línea {abs(umbral):g}", f"de {lado.lower()} {abs(umbral):g}"
+def _html_estadisticas(est, vals, mercado, umbral, lado="Más de", hand=None, cosa=("", "")):
+    """«Qué dicen los números»: una lectura en palabras, lo esencial (ya se cumplió, probabilidad estimada y cuota mínima) y las seis cifras de
+    las que sale, cada una con lo que cuenta y qué significa (19 dic 2026: «que no haya que buscar en otra aplicación para entenderlo»)."""
+    modo, direc, n = mercado.tipo, est.direc, est.n
+    linea, dif = f"{abs(umbral):g}", est.mu - umbral
+    if modo == "over":
+        de_que = f"de {lado.lower()} {linea} {cosa[1]}".strip()
+        frase = (f"Salen <b>{_cant(est.mu, cosa)}</b> de media por partido, "
+                 + (f"justo la línea de {linea}." if abs(dif) < .05 else f'{abs(dif):.1f} {"más" if dif > 0 else "menos"} que la línea de {linea}.'))
+    elif modo == "handicap":
+        de_que = f"de cubrir el {hand:+g}"
+        frase = f"Su diferencia media con el rival es de <b>{_cant(est.mu, cosa, True)}</b> por partido; con el hándicap de {hand:+g} queda en {_dec(est.mm, True)}."
     else:
-        linea, de_que = "el 0", "de ganar"
-    return "".join([
-        _tile("Margen medio vs línea", f"{est.mm:+.1f}", "pos" if est.mm > 0 else "neg" if est.mm < 0 else "",
-              "Promedio de cuánto se pasó (+) o se quedó corto (−) de la línea.", f"por partido, sobre o bajo {linea}"),
-        _tile("Promedio", f"{est.mu:.1f}", "", "Promedio simple del dato en la ventana.", "por partido"),
-        _tile("Ponderado", f"{est.mu_p:.1f}", "", "Los partidos recientes pesan más (cada partido anterior vale 10 % menos).",
-              "promedio, lo reciente pesa más"),
-        _tile("Variación (±)", f"{est.sd:.1f}", "", "Desviación estándar: qué tan irregulares son sus resultados.",
-              "cuánto cambia de un partido a otro"),
-        _tile("Tendencia", tend, "", "Promedio del último tercio de partidos menos el del resto.", "último tercio vs el resto"),
-        _tile("Línea justa", justa_txt, "", "Línea que dejaría el promedio ponderado en el centro.", "la que quedaría pareja"),
-        _tile("Prob. estimada", prob_txt, "", "Probabilidad de cumplir la línea si los resultados siguen una distribución normal "
-                                              "con su promedio ponderado y su variación. Es una estimación, no una garantía.", de_que),
-    ])
+        de_que = "de ganar" if mercado.tag == "GANADOR" else f"de tener más {cosa[1]} que el rival".replace("  ", " ")
+        frase = f"Su diferencia media con el rival es de <b>{_cant(est.mu, cosa, True)}</b> por partido."
+    signo = modo != "over"
+    num = lambda x: _dec(x, signo)                                   # noqa: E731
+    if est.tendencia:
+        flecha, delta, k3, ult, antes = est.tendencia
+        frase += (f' {dict(zip("↑↓→", ("Va en subida", "Va en bajada", "Se mantiene parejo")))[flecha]}: {num(ult)} en los últimos {k3} partidos '
+                  f"y {num(antes)} en los {n - k3} anteriores.")
+        tend = (f"{flecha} {_dec(delta, True)}", f"{num(ult)} en los últimos {k3}, antes {num(antes)}", "" if flecha == "→" else "pos" if direc * delta > 0 else "neg")
+    else:
+        tend = ("—", "se ve desde 6 partidos", "")
+    if est.prob is not None:
+        frase += f" {_por_que(est)}"
+    esencial = [
+        ("Ya se cumplió", f"{est.pct}%", f"{est.k} de {n} partidos", "pos" if est.pct >= 50 else "neg", "Veces que se cumplió en los partidos de arriba."),
+        ("Probabilidad estimada", "—" if est.prob is None else f"{est.prob}%", de_que if est.prob is not None else "todos los partidos dieron lo mismo",
+         "" if est.prob is None else "pos" if est.prob >= 50 else "neg",
+         "Para el próximo partido, con el promedio reciente y la variación. No cuenta quién es el rival. Es una estimación, no una garantía."),
+        ("Cuota mínima", "—" if not est.prob else f"{100 / est.prob:.2f}", "si tu casa paga menos, no compensa", "",
+         "La cuota que equilibra la probabilidad estimada: 100 entre el porcentaje."),
+    ]
+    facil = direc * (est.justa - umbral)      # > 0: la línea elegida es más fácil que la pareja
+    esta = f"{hand:+g}" if modo == "handicap" else linea
+    pareja = ("con ese hándicap sería mitad y mitad" if modo == "ganador" else "es la elegida: mitad y mitad" if facil == 0 else
+              f'ahí sería mitad y mitad; {esta} es más {"fácil" if facil > 0 else "difícil"}')
+    if modo == "ganador":
+        seguidas = next((i for i, x in enumerate(reversed(est.cumple)) if x != est.cumple[-1]), n)
+        frente = ("Racha actual", f"{seguidas} seguido{'s' if seguidas != 1 else ''}", "cumpliéndose" if est.cumple[-1] else "sin cumplirse", "pos" if est.cumple[-1] else "neg",
+                  "Partidos seguidos, contando desde el último, con el mismo resultado.")
+    else:
+        frente = ("Frente al hándicap" if signo else "Frente a la línea", _dec(est.mm if signo else dif, True),
+                  f"{cosa[1] or 'de media'}, ya sumado el {hand:+g}" if signo else "justo en la línea" if abs(dif) < .05 else
+                  f'{cosa[1] or "de media"} {"por encima" if dif > 0 else "por debajo"} de {linea}', "pos" if est.mm > 0 else "neg" if est.mm < 0 else "",
+                  "Cuánto se separa su promedio de la línea. Verde: a favor de lo elegido.")
+    bajo, alto = min(vals), max(vals)
+    seis = [
+        ("Diferencia media" if signo else "Promedio", num(est.mu), f"{cosa[1]} por partido".strip(), "", "Promedio simple de estos partidos."),
+        ("Diferencia reciente" if signo else "Promedio reciente", num(est.mu_p), "lo último pesa más", "",
+         "Promedio en el que cada partido anterior vale un 10 % menos que el siguiente."),
+        frente,
+        ("Tendencia", tend[0], tend[1], tend[2], "Promedio de los partidos más recientes menos el de los anteriores."),
+        ("Variación", f"± {est.sd:.1f}", f"de {_valor(bajo, ('', ''), signo)} a {_valor(alto, cosa, signo)}, según el partido", "",
+         "Desviación estándar: cuánto se aleja un partido normal del promedio. Cuanto más baja, más regular es."),
+        ("Hándicap parejo" if signo else "Línea pareja", _valor(-est.justa + 0, ("", ""), True) if signo else f"{est.justa:g}", pareja, "",
+         "La línea que deja su promedio reciente en el centro."),
+    ]
+    return f'<p class="eq-t">{frase}</p>{_cuadros(esencial)}{_cuadros(seis)}'
+
+
+def _por_que(est):
+    """Por qué la probabilidad estimada no es lo mismo que las veces que se cumplió: de las tres cosas que las separan, la que más pesa."""
+    dif = est.prob - est.pct
+    if abs(dif) < 5:
+        return f"La estimación para el próximo ({est.prob}%) va en línea con las veces que ya se cumplió ({est.pct}%)."
+
+    def normal(margen):
+        return 50 * (1 + math.erf(margen / est.sd / math.sqrt(2)))
+    sube = 1 if dif > 0 else -1
+    reciente = est.direc * (est.mu_p - est.mu)
+    a_favor, en_contra = [m for m in est.margenes if m > 0], [-m for m in est.margenes if m <= 0]
+    margen = mean(a_favor) - mean(en_contra) if a_favor and en_contra else 0          # > 0: se cumple por más de lo que falla
+    pocos = f"{est.n} partidos son pocos para {'darlo por hecho' if sube < 0 else 'descartarlo'}" if (est.pct - 50) * sube < 0 else ""
+    causas = [
+        (normal(est.mm) - est.pct, ("cuando se cumple es por más margen que cuando falla" if sube > 0 else "cuando falla es por más margen que cuando se cumple")
+         if margen * sube > 0 else pocos),
+        (normal(est.mm + reciente) - normal(est.mm), f'lo más reciente va {"a favor" if sube > 0 else "en contra"}'),
+        (est.prob - normal(est.mm + reciente), pocos)]
+    porque = next((txt for peso, txt in sorted(causas, key=lambda c: -c[0] * sube) if txt and peso * sube > 0), pocos or "mira cuánto salió en cada partido, no solo si pasó la línea")
+    return f'La estimación para el próximo ({est.prob}%) es más {"alta" if sube > 0 else "baja"} que las veces que ya se cumplió ({est.pct}%) porque {porque}.'
 
 
 def _html_estadisticas_sino(est):
-    """Las cifras de un mercado de sí/no («Ambos anotan», «Hay gol en el 1.er tiempo»…): promedio, variación o línea justa de una serie
-    de +1 / −1 no dicen nada. Van las veces que se cumplió en los últimos 5, la racha, el % con lo reciente pesando más y la tendencia."""
+    """Lo mismo para un mercado de sí/no («Ambos anotan», «Hay gol en el 1.er tiempo»…): promedio, variación o línea pareja de una serie de
+    +1 / −1 no dicen nada. Van las veces que se cumplió en los últimos 5, la racha, el % con lo reciente pesando más y la tendencia."""
     c, n = list(est.cumple), est.n
     ult = c[-5:]
     seguidas = next((i for i, x in enumerate(reversed(c)) if x != c[-1]), n) if c else 0
     pesos = [0.9 ** (n - 1 - i) for i in range(n)]
     pond = round(100 * sum(p for p, x in zip(pesos, c) if x) / sum(pesos)) if n else 0
-    tiles = [
-        _tile("Últimos 5", f"{sum(ult)} de {len(ult)}", "pos" if 2 * sum(ult) > len(ult) else "neg", "Veces que se cumplió en los 5 más recientes.",
-              "veces que se cumplió"),
-        _tile("Racha actual", f"{seguidas} seguida{'s' if seguidas != 1 else ''}", "pos" if c and c[-1] else "neg",
-              "Partidos seguidos, contando desde el último, con el mismo resultado.", "cumpliéndose" if c and c[-1] else "sin cumplirse"),
-        _tile("Ponderado", f"{pond}%", "", "Porcentaje de veces que se cumplió, con lo reciente pesando más (cada partido anterior vale 10 % menos).",
-              "se cumple, lo reciente pesa más"),
+    va = bool(c and c[-1])
+    frase = (f"Se cumplió en <b>{est.k} de {n} partidos</b> ({est.pct}%) y en {sum(ult)} de los últimos {len(ult)}. "
+             + (f'Lleva {seguidas} seguidos {"cumpliéndose" if va else "sin cumplirse"}.' if seguidas > 1 else f'En el último {"sí" if va else "no"} se cumplió.'))
+    datos = [
+        ("Últimos 5", f"{sum(ult)} de {len(ult)}", "veces que se cumplió", "pos" if 2 * sum(ult) > len(ult) else "neg", "Veces que se cumplió en los 5 más recientes."),
+        ("Racha actual", f"{seguidas} seguido{'s' if seguidas != 1 else ''}", "cumpliéndose" if va else "sin cumplirse", "pos" if va else "neg",
+         "Partidos seguidos, contando desde el último, con el mismo resultado."),
+        ("Acierto reciente", f"{pond}%", "lo último pesa más", "pos" if pond >= 50 else "neg",
+         "Porcentaje de veces que se cumplió en el que cada partido anterior vale un 10 % menos que el siguiente."),
     ]
     if n >= 6:   # último tercio contra el resto, como la tendencia de los demás mercados
         k3 = max(3, n // 3)
         p_ult, p_antes = round(100 * sum(c[-k3:]) / k3), round(100 * sum(c[:-k3]) / (n - k3))
         flecha = "↑" if p_ult - p_antes >= 10 else "↓" if p_antes - p_ult >= 10 else "→"
-        tiles.append(_tile("Tendencia", f"{flecha} {p_ult}%", "", f"Se cumplió en el {p_ult} % de los últimos {k3} y en el {p_antes} % de los anteriores.",
-                           f"últimos {k3} · antes {p_antes}%"))
-    return "".join(tiles)
+        datos.append(("Tendencia", f"{flecha} {p_ult}%", f"en los últimos {k3}, antes {p_antes}%", {"↑": "pos", "↓": "neg"}.get(flecha, ""),
+                      f"Se cumplió en el {p_ult} % de los últimos {k3} y en el {p_antes} % de los anteriores."))
+    return f'<p class="eq-t">{frase}</p>{_cuadros(datos)}'
 
 
 def _html_contexto(juegos, ventana, cumple):
-    """(bloque «Contexto del partido», estrellas de la ventana): cómo cumplió la línea según sede, descanso y estrellas, más ritmo."""
+    """(bloque «Según el descanso y las estrellas», estrellas de la ventana): cuántas veces cumplió la línea en cada caso."""
     def _frac(sel):
         idx = [i for i, x in enumerate(sel) if x]
         if not idx:
             return None
         kk = sum(cumple[i] for i in idx)
         p = round(100 * kk / len(idx))
-        return f"{kk}/{len(idx)} · {p}%", "pos" if p >= 50 else "neg", len(idx)
+        return f"{kk} de {len(idx)}", "pos" if p >= 50 else "neg", len(idx), p
 
     grupos = []
     if any(g.get("desc") == 0 for g in juegos):
@@ -859,23 +986,24 @@ def _html_contexto(juegos, ventana, cumple):
         grupos += [("🩹 Sin estrella", [bool(g.get("bajas")) for g in juegos],
                     f"Partidos en que faltó alguna de las 2 estrellas de la ventana ({quienes}). Se detecta porque no aparece en el box score."),
                    ("⭐ Con estrellas", [g.get("bajas") == [] for g in juegos], "Partidos con las 2 estrellas en cancha.")]
-    tiles, chico = [], False
+    tiles = []
     for rot, sel, ayuda in grupos:
         f = _frac(sel)
         if f:
-            tiles.append(_tile(rot, f[0], f[1], ayuda))
-            chico = chico or f[2] < 3
-    bloque = (f'<div class="fl-sub">Contexto del partido</div><div class="fl-stats">{"".join(tiles)}</div>' if tiles else "")
-    if chico:
-        bloque += '<div class="fl-aviso">⚠️ Algún grupo tiene menos de 3 partidos: su porcentaje no es confiable.</div>'
+            tiles.append((rot, f[0], f"se cumplió el {f[3]}%" + (' <span class="fx-poco">(pocos partidos)</span>' if f[2] < 3 else ""), f[1], ayuda))
+    bloque = _seccion("Según el descanso y las estrellas", "Cuántas veces se cumplió en cada caso") + _cuadros(tiles) if tiles else ""
     return bloque, estrellas
 
 
-def _html_leyenda(juegos):
-    items = ([("a", "back-to-back")] if any(g.get("desc") == 0 for g in juegos) else []) \
-        + ([("r", "faltó una estrella")] if any(g.get("bajas") for g in juegos) else []) \
-        + ([("o", "tiempo extra")] if any(g.get("ot") for g in juegos) else [])
-    return ('<div class="fl-leyenda">Marcas en las barras:' + "".join(f'<i class="{c}"></i>{t}' for c, t in items) + '</div>') if items else ""
+def _html_leyenda(juegos, corte=""):
+    """Qué es cada cosa de las barras, justo debajo de ellas. `corte`: la línea dibujada («2.5»), si tiene sentido."""
+    sedes = {g.get("sede") for g in juegos}
+    items = [("ok", "", "se cumplió"), ("no", "", "no se cumplió")] + ([("raya", "", f"la línea, {corte}")] if corte else []) \
+        + [(c, x, txt) for sede, c, x, txt in (("home", "l", "L", "de local"), ("away", "v", "V", "de visita"), ("neutral", "n", "N", "cancha neutral")) if sede in sedes] \
+        + ([("a", "", "back-to-back")] if any(g.get("desc") == 0 for g in juegos) else []) \
+        + ([("r", "", "faltó una estrella")] if any(g.get("bajas") for g in juegos) else []) \
+        + ([("o", "", "tiempo extra")] if any(g.get("ot") for g in juegos) else [])
+    return '<div class="eq-ley">' + "".join(f'<span><i class="{c}">{x}</i>{txt}</span>' for c, x, txt in items) + "</div>"
 
 
 def _por_sede(juegos, vals, cumple):
@@ -892,38 +1020,37 @@ def _pct_sede(d, sede):
     return round(100 * d[sede][0] / d[sede][1])
 
 
-def _celda_sede(icono, nombre, dato, signo, top=False, marca="", sino=False):
+def _celda_sede(icono, nombre, dato, signo, top=False, sino=False, cosa=("", ""), proximo=False):
     if not dato:
         return f'<div class="fx-sede vacio"><span class="fx-t">{icono} {nombre}</span><em>sin partidos</em></div>'
     k, n, m = dato
     p = round(100 * k / n)
-    prom = f"{m:+.1f}" if signo else f"{m:.1f}"
-    poco = '<small class="fx-poco">⚠️ pocos partidos</small>' if n < 3 else ""
-    detalle = f"{p}% · se cumplió {k} de {n}" if sino else f"{p}% · promedio {prom}"   # sí/no: el promedio de +1 / −1 no dice nada
+    marca = '<i class="eq-prox" title="Su próximo partido lo juega así">próximo<span> partido</span></i>' if proximo else ""
+    detalle = f"se cumplió el {p}%" + ("" if sino else f", {'diferencia media' if signo else 'promedio'} {_cant(m, cosa, signo)}")   # sí/no: el promedio de +1 / −1 no dice nada
+    detalle += ' <span class="fx-poco">(pocos partidos)</span>' if n < 3 else ""
     return (f'<div class="fx-sede {"si" if p >= 50 else "no"}{" top" if top else ""}">'
-            f'<span class="fx-t">{icono} {nombre}{marca}</span><b>{k}/{n}</b>'
+            f'<span class="fx-t">{icono} {nombre}{marca}</span><b>{k} de {n}</b>'
             f'<div class="fx-bar"><i style="width:{p}%"></i></div>'
-            f'<small>{detalle}</small>{poco}</div>')
+            f'<small>{detalle}</small></div>')
 
 
-def _html_fallos(juegos, vals, cumple, signo, titulo, ok_txt, maximo=10, sino=False):
-    """Lista de rivales contra los que NO se cumplió la línea (el más reciente primero), con el valor de ese partido (en un mercado de
-    sí/no, sin valor: sería un «−1»)."""
-    fmt = (lambda v: format(v, "+g")) if signo else (lambda v: format(v, "g"))
+def _html_fallos(juegos, vals, cumple, signo, titulo, ok_txt, maximo=10, sino=False, cosa=("", "")):
+    """Los partidos en que NO se cumplió la línea (el más reciente primero), en columnas: L / V como debajo de las barras, el rival y lo que
+    salió ese día (una diferencia va en palabras: «perdió por 1»; en un mercado de sí/no, sin valor: sería un «−1»)."""
     fallos = [(g, v) for g, v, c in zip(juegos, vals, cumple) if not c][::-1]
     if not fallos:
-        return f'<div class="fx-fallos ok">✅ {ok_txt}</div>'
-    chips = "".join(
-        f'<span class="fx-chip no" title="{_e(_nombre_rival(g))}{_e(_cuando(g))}">'
-        f'{"vs" if g.get("sede") == "home" else "@"} {_e(g.get("rival") or "?")}{"" if sino else " · " + fmt(v)}</span>'
+        return f'<p class="eq-t ok">✅ {ok_txt}</p>'
+    letras = {"home": ("l", "L"), "away": ("v", "V")}
+    celdas = "".join(
+        f'<span class="eq-f" title="{_e(_nombre_rival(g))}{_e(_cuando(g))}"><i class="{letras.get(g.get("sede"), ("n", "N"))[0]}">{letras.get(g.get("sede"), ("n", "N"))[1]}</i>'
+        f'<b><small>vs</small> {_e(_nombre_rival(g) if "per" in g else g.get("rival") or "?")}</b>{"" if sino else f"<em>{_diferencia(v, cosa) if signo else _valor(v, cosa)}</em>"}</span>'
         for g, v in fallos[:maximo])
-    mas = f'<span class="fx-chip">+{len(fallos) - maximo} más</span>' if len(fallos) > maximo else ""
-    return (f'<div class="fx-fallos"><div class="fx-fallos-t">❌ {titulo} <em>({len(fallos)} de {len(vals)})</em></div>'
-            f'<div class="fx-chips">{chips}{mas}</div></div>')
+    mas = f'<span class="eq-f mas"><b>y {len(fallos) - maximo} más</b></span>' if len(fallos) > maximo else ""
+    return (_seccion(titulo, f"{len(fallos)} de {len(vals)} partidos, del más reciente al más antiguo") + f'<div class="eq-l">{celdas}{mas}</div>')
 
 
-def _html_sede(juegos, vals, cumple, signo, sino=False):
-    """Bloque «Local vs visita»: cuántas veces se cumple la línea en cada sede y dónde rinde mejor."""
+def _html_sede(juegos, vals, cumple, signo, sino=False, cosa=("", ""), proximo=None):
+    """Bloque «Local y visita»: cuántas veces se cumple la línea en cada sede y dónde rinde mejor. `proximo`: en qué sede juega el próximo."""
     d = _por_sede(juegos, vals, cumple)
     if not d:
         return ""
@@ -932,16 +1059,14 @@ def _html_sede(juegos, vals, cumple, signo, sino=False):
         ph, pa = _pct_sede(d, "home"), _pct_sede(d, "away")
         if abs(ph - pa) >= 15:
             mejor = "home" if ph > pa else "away"
-            veredicto = (f'{"🏠 Se cumple más de local" if mejor == "home" else "✈️ Se cumple más de visita"} '
-                         f'({max(ph, pa)}% vs {min(ph, pa)}%)')
+            veredicto = f'Se cumple más {"de local" if mejor == "home" else "de visita"}: {max(ph, pa)}% contra {min(ph, pa)}%'
         else:
-            veredicto = f"Rinde parecido en casa y de visita ({ph}% · {pa}%)"
+            veredicto = f"Se cumple parecido: {ph}% de local y {pa}% de visita"
     else:
         veredicto = "Solo hay partidos de una sede en esta ventana"
-    return (f'<div class="fx-titulo"><span>Local vs visita</span><em>{veredicto}</em></div>'
-            f'<div class="fx-sedes">{_celda_sede("🏠", "Local", d.get("home"), signo, mejor == "home", sino=sino)}'
-            f'{_celda_sede("✈️", "Visita", d.get("away"), signo, mejor == "away", sino=sino)}</div>'
-            f'<div class="fx-nota">Debajo de cada barra, <b>L</b> = partido de local y <b>V</b> = de visita.</div>')
+    return (_seccion("Local y visita", veredicto)
+            + f'<div class="fx-sedes">{_celda_sede("🏠", "De local", d.get("home"), signo, mejor == "home", sino, cosa, proximo == "home")}'
+              f'{_celda_sede("✈️", "De visita", d.get("away"), signo, mejor == "away", sino, cosa, proximo == "away")}</div>')
 
 
 # Qué dato del partido del RIVAL equivale a «lo que permite» frente a la estadística del equipo.
@@ -974,33 +1099,33 @@ def _campo_permitido(campo):
     return f"r_{campo}", 1, "permite"
 
 
-def _frase_rival(tipo, modo, mas, k, n, r, lin, etiqueta, hand):
-    """Frase completa: qué condición se midió en los partidos del rival y cuántas veces se dio."""
-    cuenta = f"en {k} de {n} partidos"
-    sup = "superó" if mas else "quedó bajo"
-    if modo == "handicap":
-        return f"{cuenta} de {r}, su rival habría cubierto el hándicap de {hand:+g}"
-    if modo == "ganador":
-        return f"{cuenta} de {r}, su rival cumplió «{etiqueta}»"
+def _frase_rival(tipo, mercado, mas, k, n, r, lin, de_que, hand, mu, cosa):
+    """En palabras: qué se miró en los partidos del rival y cuántas veces se dio."""
+    cuenta = f"en <b>{k} de {n} partidos</b>"
+    if mercado.tipo == "handicap":
+        return f"Los rivales de {r} habrían cubierto el {hand:+g} {cuenta}."
+    if mercado.tipo == "ganador":
+        return f"«{de_que}» se dio {cuenta} de {r}." if tipo == "comun" else f"Los rivales de {r} cumplieron «{de_que}» {cuenta}."
+    cifra, pasa = f"<b>{_cant(mu, cosa)}</b>", "de más de" if mas else "de menos de"
+    veces = f"y {k} de {n} fueron {pasa} {lin}."
     if tipo == "permite":
-        return f"{cuenta} de {r}, su rival {sup} {lin} en «{etiqueta}»"
+        return f"Contra {r}, sus rivales promedian {cifra} por partido, {veces}"
     if tipo == "ataca":
-        return f"{cuenta}, {r} {sup} {lin} con su propio ataque"
-    return f"{cuenta} de {r}, «{etiqueta}» {sup} {lin}"
+        return f"{r} promedia {cifra} por partido, {veces}"
+    return f"En los partidos de {r} salen {cifra} de media, {veces}"
 
 
 _VEREDICTOS_RIVAL = ("A favor", "Parejo", "En contra")
 
 
-def _html_permite(est, mercado, umbral, lado, rival, etiqueta="", hand=None):
-    """Bloque del rival: repite la MISMA condición de la tarjeta sobre los últimos partidos del rival."""
+def _html_permite(est, mercado, umbral, lado, rival, etiqueta="", hand=None, cosa=("", ""), equipo="el equipo"):
+    """(bloque «El rival», sus partidos en que no se dio): la MISMA condición de la tarjeta sobre los últimos partidos del rival."""
     campo, signo, tipo = _campo_permitido(mercado.campo)
-    r = rival["abbr"]
+    r = _e(rival.get("nombre") or rival["abbr"])
     jr = [g for g in rival["juegos"] if g.get(campo) is not None]
-    titulo = f"🆚 Rival: {_e(r)} frente a esta línea"
+    titulo = f"El rival: {r}"
     if len(jr) < 3:
-        return (f'<div class="fx-permite medio"><div class="fx-p-cab"><span>{titulo}</span></div>'
-                f'<div class="fx-p-nota">No hay datos suficientes de {_e(r)} para esta estadística.</div></div>')
+        return f'{_seccion(titulo)}<p class="eq-t">No hay datos suficientes de {r} para esta estadística.</p>', ""
     vr = [signo * g[campo] for g in jr]
     mas = mercado.tipo == "handicap" or lado == "Más de"
     cr = [v > umbral for v in vr] if mas else [v < umbral for v in vr]
@@ -1008,40 +1133,38 @@ def _html_permite(est, mercado, umbral, lado, rival, etiqueta="", hand=None):
     pr = round(100 * k / n)
     nivel = "ok" if pr >= 60 else "no" if pr <= 40 else "medio"
     veredicto = _VEREDICTOS_RIVAL[("ok", "medio", "no").index(nivel)]
-    cumple = est.pct >= 50
+    cumple, equipo = est.pct >= 50, equipo[:1].upper() + equipo[1:]
+    suele = f"{equipo} suele cumplirla" if est.pct >= 60 else f"{equipo} la cumple en el {est.pct}% de sus partidos"
     if nivel == "medio":
-        cruce = f"{_e(r)} queda en el medio: no confirma ni contradice la línea."
+        cruce = f"{r} queda en el medio: no confirma ni contradice."
     elif cumple and nivel == "ok":
-        cruce = f"✅ Coinciden: el equipo cumple la línea y los partidos de {_e(r)} van en la misma dirección."
+        cruce = f"{'Coinciden: ' if est.pct >= 60 else ''}{suele} y los de {r} van en la misma dirección."
     elif cumple:
-        cruce = f"⚠️ Se contradicen: el equipo cumple la línea, pero los partidos de {_e(r)} van en contra."
+        cruce = f"{'Se contradicen: ' if est.pct >= 60 else ''}{suele}, pero los de {r} van en contra."
     elif nivel == "ok":
-        cruce = f"El equipo no la cumple seguido, pero los partidos de {_e(r)} sí van en esa dirección."
+        cruce = f"{equipo} no la cumple seguido, pero los partidos de {r} sí van en esa dirección."
     else:
-        cruce = f"❌ Coinciden en contra: ni el equipo ni los partidos de {_e(r)} cumplen la línea."
-    mu = mean(vr)
-    lin = f"{abs(umbral):g}"
-    frase = _frase_rival(tipo, mercado.tipo, mas, k, n, _e(r), lin, _e(etiqueta), hand)
-    if mercado.tipo == "over":
-        detalle = f"Promedio de {_e(r)} en esto: {mu:.1f} (línea {lin})"
-    elif mercado.sino:   # sí/no: el promedio de +1 / −1 no dice nada
-        detalle = f"En {k} de sus últimos {n} partidos."
+        cruce = f"Coinciden en contra: ni {equipo} ni los partidos de {r} suelen cumplirla."
+    mu, dif = mean(vr), mercado.tipo != "over"
+    lin, sino = f"{abs(umbral):g}", bool(mercado.sino)
+    de_que = _e(re.sub(r"\s*\([^)]*\)\s*$", "", etiqueta))
+    frase = _frase_rival(tipo, mercado, mas, k, n, r, lin, de_que, hand, mu, cosa)
+    if sino:          # sí/no: el promedio de +1 / −1 no dice nada
+        medio = ("Últimos 5", f"{sum(cr[-5:])} de {len(cr[-5:])}", "veces que se dio", "", "Veces que se dio en sus 5 partidos más recientes.")
+    elif dif:         # la diferencia, vista desde el propio rival, como la lista de abajo («ganó por 2»)
+        medio = ("Diferencia media", _dec(signo * mu, True), f"{cosa[1]} por partido".strip(), "", f"Lo que {r} le saca en promedio a sus rivales (con menos, lo que le sacan).")
     else:
-        detalle = f"Diferencia promedio: {mu:+.1f}"
+        medio = ("Promedio", _dec(mu), f"{cosa[1]} por partido".strip(), "", f"Promedio de los partidos de {r}.")
+    cifras = [("Se dio en sus partidos", f"{pr}%", f"{k} de {n} partidos", {"ok": "pos", "no": "neg"}.get(nivel, "mid"), "La misma línea, en los últimos partidos del rival."), medio]
     d = _por_sede(jr, vr, cr)
-    chips = ""
-    for sede, icono, nombre in (("home", "🏠", "en casa"), ("away", "✈️", "de visita")):
+    for sede, nombre in (("home", "De local"), ("away", "De visita")):
         if sede in d:
             kk, nn, _ = d[sede]
-            hoy = " hoy" if rival.get("sede") == sede else ""
-            marca = " · hoy juega así" if rival.get("sede") == sede else ""
-            chips += f'<span class="fx-chip{hoy}">{icono} {_e(r)} {nombre}: {kk} de {nn}{marca}</span>'
-    nota = f'<div class="fx-p-nota">{_e(rival["nota"])}</div>' if rival.get("nota") else ""
-    return (f'<div class="fx-permite {nivel}"><div class="fx-p-cab"><span>{titulo}</span><em>{veredicto}</em></div>'
-            f'<div class="fx-p-cuerpo"><b>{pr}%</b><span>Se dio {frase}.<br>{detalle}</span></div>'
-            f'<div class="fx-chips">{chips}</div>'
-            f'{_html_fallos(jr, vr, cr, mercado.tipo != "over", f"No se dio contra (partidos de {_e(r)})", f"Se dio contra todos los rivales de {_e(r)}.")}'
-            f'<div class="fx-p-cruce">{cruce}</div>{nota}</div>')
+            cifras.append((nombre, f"{kk} de {nn}", f"se dio el {round(100 * kk / nn)}%" + (", así juega el próximo" if rival.get("sede") == sede else ""), "", ""))
+        else:
+            cifras.append((nombre, "—", "sin partidos", "", ""))
+    return (f'{_seccion(titulo, f"""<i class="eq-v {nivel}">{veredicto}</i>""")}<p class="eq-t"><b>{cruce}</b> {frase}</p>{_cuadros(cifras)}',
+            _html_fallos(jr, [g[campo] for g in jr], cr, dif, f"Partidos de {r} en que no se dio", f"Se dio contra todos los rivales de {r}.", sino=sino, cosa=cosa))
 
 
 def _logo_seguro(url):
@@ -1068,13 +1191,12 @@ def _etiquetas_rival(juegos):
         for g, u in zip(juegos, logos))
 
 
-def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival=None):
+def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival=None, equipo=""):
     """Arma la tarjeta con los números de `est`. `juegos` y `vals` son los partidos que tienen dato de este mercado."""
     n, k, pct = est.n, est.k, est.pct
     modo, clave = mercado.tipo, mercado.campo
     barras = _html_barras(juegos, vals, est, umbral, signo=modo != "over", rotulo=etiqueta, sino=mercado.sino)
     bloque_ctx, estrellas = _html_contexto(juegos, ventana, est.cumple)
-    leyenda = _html_leyenda(juegos)
     aviso = f'<div class="fl-aviso">⚠️ Muestra pequeña ({n} partidos): tómalo con cautela.</div>' if n < 8 else ""
     denso = " denso" if n > 10 else ""
     # con muchos partidos las etiquetas de rival no caben: quedan en el texto que sale al pasar el mouse
@@ -1091,14 +1213,21 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
         resumen = f'{"Superó" if lado == "Más de" else "Quedó bajo"} la línea en {k} de {n}'
     clase = "si" if pct >= 50 else "no"
     sino = bool(mercado.sino)
-    sedes = _html_sede(juegos, vals, est.cumple, signo=modo != "over", sino=sino)
-    sedes += _html_fallos(juegos, vals, est.cumple, signo=modo != "over", titulo="No se cumplió contra",
-                          ok_txt="Se cumplió contra todos los rivales de esta ventana.", sino=sino)
+    cosa, signo = _cosa(juegos, clave), modo != "over"
+    h = (ctx or {}).get("hoy") or {}
+    proximo = h.get("sede") or ({"v": "home", "@": "away"}.get(str(h.get("etq"))[:1]) if h else None)
+    leyenda = _html_leyenda(juegos, f"{abs(umbral):g}" if modo == "over" else "")
     # las cifras, con un título que dice de qué son: el mercado (sin «(más/menos)») y la ventana
     de_que = re.sub(r"\s*\([^)]*\)\s*$", "", etiqueta)
-    cifras = (f'<div class="fl-sub">Cifras · {_e(de_que)} · {ventana_txt}</div>'
-              f'<div class="fl-stats fl-cifras">{_html_estadisticas_sino(est) if sino else _html_estadisticas(est, modo, umbral, lado, hand)}</div>')
-    permite = _html_permite(est, mercado, umbral, lado, rival, etiqueta, hand) if rival else ""
+    el_rival, rival_no = _html_permite(est, mercado, umbral, lado, rival, etiqueta, hand, cosa, _e(eq["nombre"])) if rival else ("", "")
+    # primero lo que se concluye y las cifras; al final, las listas. Así, con dos equipos lado a lado, los mismos bloques quedan a la misma altura
+    bloques = [
+        _seccion("Qué dicen los números", f"{_e(de_que)}, {ventana_txt}") + (_html_estadisticas_sino(est) if sino else _html_estadisticas(est, vals, mercado, umbral, lado, hand, cosa)) + aviso,
+        _html_sede(juegos, vals, est.cumple, signo, sino, cosa, proximo),
+        equipo, bloque_ctx, _html_proximo(h), el_rival, _html_bajas(ctx, estrellas),
+        _html_fallos(juegos, vals, est.cumple, signo, "Cuándo no se cumplió", "Se cumplió contra todos los rivales de esta ventana.", sino=sino, cosa=cosa),
+        rival_no]
+    abajo = "".join(f"<section>{x}</section>" for x in bloques if x)
     return f"""
 <div class="fl eq" style="--tc:{_e(eq.get('color') or '#4f46e5')}">
   <img class="fl-logo" src="{_e(eq['logo'])}" alt="">
@@ -1110,17 +1239,18 @@ def _html_tarjeta(eq, juegos, ventana, vals, est, mercado, umbral, lado, etiquet
   </div>
   <div class="fx-resumen {'v' if pct >= 50 else 'r'}">{resumen}</div>
   <div class="fl-barras{denso}"><div class="corte" style="bottom:{(umbral - est.lo) / (est.hi - est.lo) * 100:.1f}%"></div>{barras}</div>
-  {_html_sedes_barras(juegos, denso)}{riv}{leyenda}{sedes}{permite}{_html_hoy(ctx, estrellas)}
-  {cifras}{bloque_ctx}{aviso}
+  {_html_sedes_barras(juegos, denso)}{riv}{leyenda}
+  <div class="eq-b">{abajo}</div>
 </div>""".replace("$", "&#36;")
 
 
-def _tarjeta(eq, juegos, mercado, umbral, lado, etiqueta, hand=None, h2h=False, ctx=None, rival=None):
+def _tarjeta(eq, juegos, mercado, umbral, lado, etiqueta, hand=None, h2h=False, ctx=None, rival=None, equipo=""):
     """HTML de una tarjeta. `mercado` es un Mercado: su tipo decide si es 'over' (más/menos de umbral), 'handicap'
     (margen + hándicap > 0) o 'ganador'.
 
     ctx = {"hoy": próximo partido, "bajas": lesionados} (opcional, ver _contexto_hoy y _bajas_hoy).
-    rival = {"nombre", "abbr", "juegos", "sede", "nota"} (opcional): sus partidos recientes, para ver si permite la línea."""
+    rival = {"nombre", "abbr", "juegos", "sede"} (opcional): sus partidos recientes, para ver si permite la línea.
+    equipo = HTML de un bloque propio del deporte (opcional): va después de las cifras, p. ej. «Cómo llega el equipo» en fútbol."""
     ventana = juegos  # todos los partidos de la ventana, aunque alguno no tenga dato de este mercado
     clave = mercado.campo
     con_dato = [g for g in juegos if g.get(clave) is not None]
@@ -1128,7 +1258,7 @@ def _tarjeta(eq, juegos, mercado, umbral, lado, etiqueta, hand=None, h2h=False, 
         return f'<div class="fl eq"><div class="fl-nombre">{_e(eq["nombre"])}</div><div class="fl-ctx">Sin datos de {etiqueta.lower()}.</div></div>'
     vals = [g[clave] for g in con_dato]
     est = _estadisticas(vals, umbral, lado, mercado.tipo)
-    return _html_tarjeta(eq, con_dato, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival)
+    return _html_tarjeta(eq, con_dato, ventana, vals, est, mercado, umbral, lado, etiqueta, hand, h2h, ctx, rival, equipo)
 
 
 # ---------------------------------------------------------------------------
@@ -1214,8 +1344,7 @@ def _armar_rival(otro, serie_otro, ctx, por_id, temporadas, n, sin_ot):
     sede = None
     if prox and prox.get("rival_id") == r["id"]:
         sede = "away" if prox.get("sede") == "home" else "home"   # el rival juega en la sede contraria
-    return {"nombre": r["nombre"], "abbr": r["abbr"] or r["nombre"][:3], "juegos": serie, "sede": sede,
-            "nota": f'Próximo partido ({prox["cuando"]}): {prox["etq"]}' if sede else ""}
+    return {"nombre": r["nombre"], "abbr": r["abbr"] or r["nombre"][:3], "juegos": serie, "sede": sede}
 
 
 _CSS_MEJORAS = """
@@ -1263,61 +1392,66 @@ _CSS_MEJORAS = """
 .fl.eq .fl-b.ot::after{content:"OT";position:absolute;top:4px;left:50%;transform:translateX(-50%);padding:1px 6px;border-radius:99px;
   font-size:.58rem;font-weight:800;letter-spacing:.06em;line-height:1.3;color:#fff;background:#7c3aed;text-shadow:none;pointer-events:none;
   writing-mode:horizontal-tb !important;text-orientation:mixed !important}
-.fx-titulo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin:16px 0 8px;
-  font-size:.7rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--fx-mute)}
-.fx-titulo em{font-style:normal;font-weight:700;letter-spacing:.02em;text-transform:none;color:#e2e8f0;font-size:.76rem}
-.fx-sedes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.fx-sede{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 8px;padding:10px 12px 11px;border-radius:14px;
-  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08)}
+/* ===== debajo de las barras: cada bloque con su título y, a la derecha, qué cuenta; todas las cifras en la misma cuadrícula ===== */
+.eq-ley{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:.75rem;color:rgba(226,232,240,.78)}
+.eq-ley span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.eq-ley i,.eq-f i{flex:none;display:grid;place-items:center;width:17px;height:17px;border-radius:50%;font-style:normal;font-size:.6rem;font-weight:800;line-height:1;color:#fff}
+.eq-ley .ok,.eq-ley .no{width:11px;height:11px;border-radius:3px;background:#10b981}.eq-ley .no{background:#dc5555}
+.eq-ley .raya{width:18px;height:0;border-radius:0;border-top:2px dashed #f5c542}
+.eq-ley .l,.eq-f .l{background:#0284c7}.eq-ley .v,.eq-f .v{background:#ea580c}.eq-ley .n,.eq-f .n{background:rgba(255,255,255,.2)}
+.eq-ley .a,.eq-ley .r{width:8px;height:8px;background:#fbbf24}.eq-ley .r{background:#f43f5e}
+.eq-ley .o{width:10px;height:10px;border-radius:3px;box-shadow:inset 0 0 0 2px #a78bfa}
+.eq-b{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:28px;margin-top:26px}
+.eq-sec{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.12)}
+.eq-sec b{font-size:1rem;font-weight:700;letter-spacing:-.005em;color:#fff}
+.eq-sec span{font-size:.8rem;color:rgba(226,232,240,.78)}
+.fl.eq :is(.eq-t,.eq-t b){font-family:inherit !important}.fl.eq .eq-t{max-width:118ch;margin:0 0 14px !important;font-size:.88rem !important;line-height:1.6;color:#dbe2ff}.eq-t b{color:#fff}.fl.eq .eq-t:last-child{margin-bottom:0 !important}
+.fl.eq .eq-t.ok{font-weight:600;color:var(--fx-ok)}
+/* cada cuadro toma sus tres filas (rótulo, número, qué es) de la cuadrícula: quedan a la misma altura en toda la fila */
+.eq-g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 10px;margin-bottom:-10px}
+.eq-g+.eq-g{margin-top:10px}
+.eq-c{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-content:start;margin-bottom:10px;padding:12px 14px;border-radius:14px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.eq-c small{font-size:.78rem;font-weight:600;line-height:1.3;color:rgba(226,232,240,.8)}
+.eq-c b{margin:5px 0 4px;font-family:var(--fuente-marcador,'Barlow Condensed',sans-serif);font-size:1.65rem;font-weight:700;line-height:1.1;color:#fff;font-variant-numeric:tabular-nums}
+.eq-c b.pos,.eq-c b .g{color:var(--fx-ok)}.eq-c b.neg,.eq-c b .p{color:var(--fx-no)}.eq-c b.mid,.eq-c b .e{color:var(--fx-mid)}.eq-c b.res{white-space:nowrap}.eq-c b i{margin-right:.3em;font-style:normal}
+.eq-c em{font-size:.76rem;font-style:normal;line-height:1.4;color:rgba(226,232,240,.72)}
+.eq-g.n3 .eq-c{grid-column:span 2}.eq-g.n2 .eq-c{grid-column:span 3}.eq-g.n1 .eq-c{grid-column:1/-1}.eq-g.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* listas en columnas iguales: los partidos en que falló y las bajas */
+.eq-l{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:8px 10px}.eq-l.ancha{grid-template-columns:repeat(auto-fill,minmax(310px,1fr))}
+.eq-f{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;font-size:.82rem;line-height:1.3;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.eq-f b{font-weight:600;color:#fff;overflow-wrap:anywhere}.eq-f em{font-style:normal;font-weight:700;text-align:right;color:#fca5a5;font-variant-numeric:tabular-nums}
+.eq-f.baja i,.eq-f.duda i{width:9px;height:9px;background:var(--fx-no)}.eq-f.duda i{background:var(--fx-mid)}.eq-f.duda em{color:#fde68a}
+.eq-f.mas{grid-template-columns:1fr}.eq-f.mas b{font-weight:500;color:rgba(226,232,240,.72)}
+.eq-f b small{font-size:.74rem;font-weight:500;color:rgba(226,232,240,.62)}
+.eq-prox{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:99px;font-style:normal;font-size:.72rem;font-weight:600;white-space:nowrap;background:rgba(129,140,248,.24);color:#c7d2fe}
+.eq-v{display:inline-block;padding:3px 11px;border-radius:99px;font-style:normal;font-size:.78rem;font-weight:700;background:rgba(251,191,36,.16);color:var(--fx-mid)}
+.eq-v.ok{background:rgba(74,222,128,.16);color:var(--fx-ok)}.eq-v.no{background:rgba(248,113,113,.16);color:var(--fx-no)}
+/* local y visita: las filas (título, barra y detalle) también se comparten entre las dos, para que queden a la misma altura */
+.fx-sedes{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-bottom:-10px}
+.fx-sede{display:grid;grid-row:span 3;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;gap:0 8px;margin-bottom:10px;
+  padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
 .fx-sede.top{border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.08)}
 .fx-sede.top.no{border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.07)}
-.fx-sede .fx-t{font-size:.68rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--fx-mute)}
-.fx-sede b{font-size:1.15rem;font-variant-numeric:tabular-nums;color:#f8fafc}
-.fx-sede .fx-bar{grid-column:1 / -1;height:5px;margin-top:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
+.fx-sede .fx-t{font-size:.82rem;font-weight:600;color:rgba(226,232,240,.85)}
+.fx-sede b{font-family:var(--fuente-marcador,'Barlow Condensed',sans-serif);font-size:1.5rem;font-weight:700;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;color:#f8fafc}
+.fx-sede .fx-bar{grid-column:1 / -1;height:5px;margin:8px 0 7px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
 .fx-sede .fx-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#22c55e,#4ade80)}
 .fx-sede.no .fx-bar i{background:linear-gradient(90deg,#ef4444,#f87171)}
-.fx-sede small{grid-column:1 / -1;font-size:.7rem;color:var(--fx-mute)}
-.fx-sede small.fx-poco{color:var(--fx-mid)}
+.fx-sede small{grid-column:1 / -1;font-size:.78rem;line-height:1.4;color:rgba(226,232,240,.78)}
+.fx-poco{color:var(--fx-mid)}
 .fx-sede.vacio{opacity:.55}
-.fx-sede.vacio em{grid-column:1 / -1;font-style:normal;font-size:.72rem;color:var(--fx-mute)}
-.fx-nota{margin-top:6px;font-size:.68rem;color:var(--fx-mute)}
-.fx-permite{margin:16px 0 4px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.045);
-  border:1px solid rgba(255,255,255,.08);border-left:4px solid var(--fx-mid)}
-.fx-permite.ok{border-left-color:var(--fx-ok);background:rgba(74,222,128,.06)}
-.fx-permite.no{border-left-color:var(--fx-no);background:rgba(248,113,113,.06)}
-.fx-p-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;
-  font-size:.74rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#e2e8f0}
-.fx-p-cab em{font-style:normal;padding:2px 10px;border-radius:99px;font-size:.68rem;background:rgba(251,191,36,.16);color:var(--fx-mid)}
-.fx-permite.ok .fx-p-cab em{background:rgba(74,222,128,.16);color:var(--fx-ok)}
-.fx-permite.no .fx-p-cab em{background:rgba(248,113,113,.16);color:var(--fx-no)}
-.fx-p-cuerpo{display:flex;align-items:center;gap:12px;margin:8px 0 6px}
-.fx-p-cuerpo b{font-size:1.9rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--fx-mid)}
-.fx-permite.ok .fx-p-cuerpo b{color:var(--fx-ok)}
-.fx-permite.no .fx-p-cuerpo b{color:var(--fx-no)}
-.fx-p-cuerpo span{font-size:.78rem;line-height:1.45;color:var(--fx-mute)}
-.fx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-.fx-chip{padding:3px 10px;border-radius:99px;font-size:.7rem;font-weight:600;background:rgba(255,255,255,.07);color:#cbd5e1}
-.fx-chip.hoy{background:rgba(129,140,248,.22);color:#c7d2fe}
-.fx-fallos{margin:12px 0 4px}
-.fx-fallos-t{margin-bottom:6px;font-size:.7rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--fx-mute)}
-.fx-fallos-t em{font-style:normal;font-weight:600;letter-spacing:0;text-transform:none}
-.fx-fallos.ok{font-size:.76rem;font-weight:700;color:var(--fx-ok)}
-.fx-chip.no{background:rgba(248,113,113,.14);color:#fecaca;border:1px solid rgba(248,113,113,.28)}
-.fx-permite .fx-fallos{margin:4px 0 8px}
-.fx-p-cruce{font-size:.8rem;font-weight:700;color:#f1f5f9}
-.fx-p-nota{margin-top:4px;font-size:.7rem;color:var(--fx-mute)}
-.fl-hoy{margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);
-  font-size:.8rem;line-height:1.9;color:#cbd5e1}
-.fl-hoy .tag{margin-left:8px;padding:2px 8px;border-radius:99px;font-size:.65rem;font-weight:700;background:rgba(251,191,36,.18);color:#fbbf24}
-.fl-hoy .chip{display:inline-block;margin:2px 4px 2px 0;padding:2px 10px;border-radius:99px;font-size:.72rem;font-weight:600;
-  background:rgba(248,113,113,.14);color:#fecaca;border:1px solid rgba(248,113,113,.28)}
-.fl-hoy .chip.dud{background:rgba(251,191,36,.12);color:#fde68a;border-color:rgba(251,191,36,.3)}
-.fl-hoy .fl-fuente{display:block;margin-top:5px;font-size:.66rem;font-weight:500;color:rgba(205,213,245,.55)}
-.fl.eq .fl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
-.fl.eq .fl-st{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:9px 11px}
-/* bajo cada cifra, en corto, qué es («por partido», «lo reciente pesa más»…) */
-.fl.eq .fl-st em{display:block;margin-top:3px;font-style:normal;font-size:.62rem;font-weight:500;line-height:1.3;color:rgba(205,213,245,.55)}
-.fl.eq .fl-sub+.fl-cifras{margin-top:.7rem}
+.fx-sede.vacio em{grid-column:1 / -1;font-style:normal;font-size:.78rem;color:var(--fx-mute)}
+/* según el ancho de la tarjeta (dos equipos lado a lado, celular), no el de la pantalla: van al final para que manden */
+@container (max-width:860px){.eq-g{grid-template-columns:repeat(3,minmax(0,1fr))}.eq-g.n3 .eq-c{grid-column:span 1}.eq-g.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.eq-g.n2 .eq-c{grid-column:auto}}
+@container (max-width:700px){.eq-g.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.eq-prox span{display:none}}
+@container (max-width:520px){.eq-g{grid-template-columns:repeat(2,minmax(0,1fr))}.eq-g.n3 .eq-c:first-child{grid-column:1/-1}
+  .fx-sedes,.eq-l,.eq-l.ancha{grid-template-columns:minmax(0,1fr)}.eq-prox span{display:inline}}
+@container (max-width:400px){.eq-c b.res{align-self:end;font-size:1.4rem}}
+/* dos equipos lado a lado: se reserva el alto habitual de cada lectura para que los bloques de las dos tarjetas queden a la misma altura */
+@container (min-width:401px) and (max-width:520px){.eq-b>section:has(.n6)>.eq-t{min-height:8em}.eq-b>section:has(.eq-v)>.eq-t{min-height:4.8em}}
+@container (min-width:521px) and (max-width:700px){.eq-b>section:has(.n6)>.eq-t{min-height:6.4em}.eq-b>section:has(.eq-v)>.eq-t{min-height:4.8em}}
 @property --fx-p{syntax:"<number>";inherits:false;initial-value:0}
 @property --fx-n{syntax:"<integer>";inherits:false;initial-value:0}
 @keyframes fx-llenar{from{--fx-p:0}}
@@ -1329,12 +1463,10 @@ _CSS_MEJORAS = """
 .fx-num::before{content:counter(fxn) "%"}
 .fx-anillo{border-radius:50%;animation:fx-pulso 1.6s ease-out 1.2s 1}
 .fx-resumen{animation:fx-entra .45s ease-out .15s both}
-.fx-titulo,.fx-sedes,.fx-nota{animation:fx-entra .5s ease-out .35s both}
-.fx-permite{animation:fx-entra .5s ease-out .5s both}
+.fx-sedes{animation:fx-entra .5s ease-out .35s both}
 .fx-sede .fx-bar i{transform-origin:left;animation:fx-ancho .9s cubic-bezier(.22,.8,.3,1) .6s both}
-.fx-sede,.fx-chip{transition:transform .15s,border-color .15s,background .15s}
+.fx-sede{transition:border-color .15s,background .15s}
 .fx-sede:hover{border-color:rgba(255,255,255,.22)}
-.fx-chip:hover{background:rgba(255,255,255,.13)}
 /* al pasar el mouse la barra se aclara con una capa por dentro (sin «filter»: aclararía también la ficha que lleva dentro) */
 .fl.eq .fl-barras .fl-b:hover{opacity:1 !important;filter:none;box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(52,211,153,.5)}
 .fl.eq .fl-barras .fl-b:not(.ok):hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.1),0 0 16px rgba(248,113,113,.45)}
@@ -1454,8 +1586,8 @@ _CSS_MEJORAS = """
 .fx-tip-c i.a::before{background:#fbbf24}
 .fx-tip-c i.r::before{background:#f43f5e}
 @media (prefers-reduced-motion:reduce){
-  .fx-anillo,.fx-anillo i,.fx-num,.fx-resumen,.fx-titulo,.fx-sedes,.fx-nota,.fx-permite,.fx-sede .fx-bar i{animation:none}
-  .fx-tip,.fx-sede,.fx-chip{transition:none}
+  .fx-anillo,.fx-anillo i,.fx-num,.fx-resumen,.fx-sedes,.fx-sede .fx-bar i{animation:none}
+  .fx-tip,.fx-sede{transition:none}
 }
 """
 
