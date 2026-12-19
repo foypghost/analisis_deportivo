@@ -1,22 +1,22 @@
 ﻿Hora;Competición;Local;Visita;Resultado;% Local;% Empate;% Visita;Goles esperados;% Más de 2.5;% Ambos anotan;% Gol en el 1.er tiempo;% Gol en el 2.º tiempo;% Más de 9.5 córners;% Más de 3.5 tarjetas;% Más de 8.5 remates al arco;% Más de 24.5 remates totales;% Más de 5.5 atajadas
-01:00;J1 League (Japón);Chiba;Cerezo Osaka;;42;25;33;2,82;53;57;71;79;;;;;
-01:00;J1 League (Japón);Kyoto;Okayama;;41;27;32;2,52;46;51;67;75;;;;;
-01:00;A-League (Australia);Wellington Phoenix;Auckland FC;;46;25;29;2,74;52;55;70;78;51;50;46;54;50
-02:00;J1 League (Japón);Mito;FC Tokyo;;14;21;65;2,66;50;45;69;77;;;;;
-02:00;J1 League (Japón);Nagoya Grampus;Sanfrecce Hiroshima;;28;24;48;3,0;58;59;74;81;;;;;
-02:30;J1 League (Japón);Avispa Fukuoka;Shimizu S-Pulse;;37;29;34;2,17;37;44;62;70;;;;;
-02:30;J1 League (Japón);V-Varen Nagasaki;Urawa Reds;;25;24;51;2,86;54;56;72;80;;;;;
-03:00;J1 League (Japón);Kashima Antlers;Verdy;;59;23;18;2,66;50;48;69;77;;;;;
-03:00;J1 League (Japón);Vissel Kobe;Yokohama F. Marinos;;48;24;28;2,85;54;56;72;79;;;;;
-03:00;A-League (Australia);Brisbane Roar FC;Western Sydney Wanderers FC;;35;24;41;2,95;56;59;73;81;53;62;56;64;58
-04:00;J1 League (Japón);Gamba Osaka;Machida;;28;25;47;2,68;50;53;70;77;;;;;
-04:00;J1 League (Japón);Kawasaki Frontale;Kashiwa Reysol;;33;23;44;3,19;62;63;76;83;;;;;
-05:40;A-League (Australia);Melbourne City FC;Melbourne Victory;;37;26;37;2,64;49;54;69;77;52;64;47;57;52
-07:30;Süper Lig (Turquía);Konyaspor;Eyupspor;;69;19;12;2,8;53;45;71;79;45;51;49;55;53
-09:00;2. Bundesliga (Alemania);Karlsruhe;Dresden;;37;24;39;3,12;60;62;75;82;56;56;62;74;63
-09:00;2. Bundesliga (Alemania);St Pauli;Hertha;;34;24;42;3,1;60;62;75;82;61;69;63;78;63
-09:00;2. Bundesliga (Alemania);Wolfsburg;Bielefeld;;52;23;25;2,94;56;57;73;80;59;58;57;72;59
-09:00;Coupe de France;Les Ulis;St-Ouen L'Aumone;;44;27;29;2,49;45;50;67;75;47;72;49;51;56
+01:00;J1 League (Japón);Chiba;Cerezo Osaka;1-0;42;25;33;2,82;53;57;71;79;;;;;
+01:00;J1 League (Japón);Kyoto;Okayama;5-1;41;27;32;2,52;46;51;67;75;;;;;
+01:00;A-League (Australia);Wellington Phoenix;Auckland FC;1-3;46;25;29;2,74;52;55;70;78;51;50;46;54;50
+02:00;J1 League (Japón);Mito;FC Tokyo;0-0;14;21;65;2,66;50;45;69;77;;;;;
+02:00;J1 League (Japón);Nagoya Grampus;Sanfrecce Hiroshima;0-4;28;24;48;3,0;58;59;74;81;;;;;
+02:30;J1 League (Japón);Avispa Fukuoka;Shimizu S-Pulse;1-1;37;29;34;2,17;37;44;62;70;;;;;
+02:30;J1 League (Japón);V-Varen Nagasaki;Urawa Reds;1-1;25;24;51;2,86;54;56;72;80;;;;;
+03:00;J1 League (Japón);Kashima Antlers;Verdy;2-1;59;23;18;2,66;50;48;69;77;;;;;
+03:00;J1 League (Japón);Vissel Kobe;Yokohama F. Marinos;2-1;48;24;28;2,85;54;56;72;79;;;;;
+03:00;A-League (Australia);Brisbane Roar FC;Western Sydney Wanderers FC;0-3;35;24;41;2,95;56;59;73;81;53;62;56;64;58
+04:00;J1 League (Japón);Gamba Osaka;Machida;1-0;28;25;47;2,68;50;53;70;77;;;;;
+04:00;J1 League (Japón);Kawasaki Frontale;Kashiwa Reysol;4-0;33;23;44;3,19;62;63;76;83;;;;;
+05:40;A-League (Australia);Melbourne City FC;Melbourne Victory;0-0;37;26;37;2,64;49;54;69;77;52;64;47;57;52
+07:30;Süper Lig (Turquía);Konyaspor;Eyupspor;1-0;69;19;12;2,8;53;45;71;79;45;51;49;55;53
+09:00;2. Bundesliga (Alemania);Karlsruhe;Dresden;3-4;37;24;39;3,12;60;62;75;82;56;56;62;74;63
+09:00;2. Bundesliga (Alemania);St Pauli;Hertha;1-4;34;24;42;3,1;60;62;75;82;61;69;63;78;63
+09:00;2. Bundesliga (Alemania);Wolfsburg;Bielefeld;1-1;52;23;25;2,94;56;57;73;80;59;58;57;72;59
+09:00;Coupe de France;Les Ulis;St-Ouen L'Aumone;1-0;44;27;29;2,49;45;50;67;75;47;72;49;51;56
 09:30;Premier League (Inglaterra);Brentford;Newcastle;;49;23;27;3,02;58;59;74;81;53;66;58;71;59
 09:30;Championship (Inglaterra, 2ª);Birmingham;West Ham;;33;25;42;2,89;55;58;72;80;55;59;56;70;58
 09:30;Championship (Inglaterra, 2ª);Bristol City;Cardiff;;35;23;41;3,2;62;64;76;83;65;65;65;77;63
@@ -90,7 +90,7 @@
 12:00;Championship (Escocia, 2ª);Partick;Ayr;;63;21;16;2,91;56;51;73;80;52;52;45;10;46
 12:00;Championship (Escocia, 2ª);Stenhousemuir;Inverness C;;19;24;57;2,56;47;47;68;76;52;51;41;11;45
 12:00;NB I (Hungría);Debrecen;Paksi SE;;58;21;21;3,34;65;62;77;84;;;;;
-12:15;La Liga (España);Valencia;Espanol;;44;27;30;2,51;46;51;67;75;50;78;42;52;49
+12:15;La Liga (España);Valencia;Espanol;;43;27;30;2,5;46;50;67;75;50;78;42;52;49
 12:15;Segunda División (España);Ceuta;Eibar;;30;25;45;2,76;52;55;71;78;51;81;55;67;59
 12:30;Eredivisie (Países Bajos);Excelsior;AZ Alkmaar;;24;22;54;3,21;62;61;76;83;54;41;60;61;59
 12:30;Eerste Divisie (Países Bajos, 2ª);VVV-Venlo;Jong FC Utrecht;;55;20;25;3,81;73;70;82;88;70;45;81;89;76
@@ -107,7 +107,7 @@
 14:00;Coupe de France;Union Cosnoise;Auxerre;;29;26;45;2,66;50;53;69;77;50;66;53;55;59
 14:15;Pro League (Bélgica);Cercle Brugge;Waregem;;41;25;34;2,9;55;58;72;80;56;62;54;61;57
 14:30;Premier League (Inglaterra);Liverpool;Tottenham;;51;23;26;2,99;57;58;74;81;59;69;56;69;57
-14:30;La Liga (España);Osasuna;Villarreal;;30;25;45;2,83;54;57;72;79;54;71;52;61;55
+14:30;La Liga (España);Osasuna;Villarreal;;29;24;47;2,99;57;59;72;79;54;71;52;61;55
 14:30;Bundesliga (Alemania);RB Leipzig;Dortmund;;49;21;30;3,72;72;70;81;87;58;51;75;80;70
 14:30;Segunda División (España);Burgos;Girona;;36;27;37;2,56;47;52;68;76;47;82;47;60;53
 14:30;Segunda División (España);Real Sociedad II;Cordoba;;;;;;;;;;;;;;
@@ -127,7 +127,7 @@
 16:45;Pro League (Bélgica);Lommel SK;RAAL La Louviere;;41;25;34;2,79;53;56;71;79;54;58;51;64;55
 16:45;Pro League (Bélgica);Charleroi;Genk;;42;24;33;2,94;56;59;73;80;55;62;57;71;59
 16:45;National League (Inglaterra, 5ª);Tamworth;Hartlepool United;;36;25;39;2,95;57;59;73;81;;67;;;
-17:00;La Liga (España);Barcelona;Sociedad;;85;9;6;4,58;84;60;87;92;68;49;86;85;77
+17:00;La Liga (España);Barcelona;Sociedad;;84;10;6;4,44;82;60;87;92;68;49;86;85;77
 17:00;Eredivisie (Países Bajos);Utrecht;Heerenveen;;32;22;46;3,41;66;66;78;85;57;47;72;80;70
 17:00;Segunda División (España);Almeria;Valladolid;;50;24;26;2,9;55;57;73;80;51;82;54;58;56
 17:00;Coupe de France;Saint-Pierre Milizac;Paris SG;;4;11;85;3,19;62;34;76;83;54;40;70;72;69
